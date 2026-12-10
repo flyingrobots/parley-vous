@@ -224,7 +224,8 @@ describe("the runner", () => {
   }, 60_000);
 
   test("OG-06 is compared member by member in each reader that ran", async () => {
-    const lines = await run({ root: ".", env: {} });
+    // The Rust reader runs here when PARLEY_VOUS_CLI names the built command.
+    const lines = await run({ root: ".", env: { PARLEY_VOUS_CLI: process.env.PARLEY_VOUS_CLI } });
     const fixture = JSON.parse(readFileSync(`${ROOT}/OG-06/unreadable-receipt/fixture.json`, "utf8")) as { expected: { lens: { member: string }[] } };
     for (const artifact of ARTIFACTS) {
       const verdict = of(lines, "fixture").find((f) => f.case === "OG-06" && f.artifact === artifact);
@@ -232,6 +233,12 @@ describe("the runner", () => {
       if (verdict?.verdict === "unavailable") continue;
       const members = of(lines, "member").filter((m) => m.case === "OG-06" && m.artifact === artifact);
       expect(members.map((m) => m.member)).toEqual(fixture.expected.lens.map((e) => e.member));
+      // What a reader printed is kept, with the store's temporary path replaced: an observation is
+      // committed as a record, and names no machine-local path.
+      const observed = of(lines, "observed").find((o) => o.case === "OG-06" && o.artifact === artifact);
+      expect(observed).toBeDefined();
+      expect(JSON.stringify(observed)).not.toContain("og-store-");
+      expect((observed?.lens.asker as { cwd?: string } | undefined)?.cwd).toBe("<store>");
     }
   }, 60_000);
 

@@ -20,7 +20,7 @@
 // The Rust reader is run through the built `parley-vous` command named by `PARLEY_VOUS_CLI`
 // (`cargo build -p parley-vous --bin parley-vous`); without it the Rust results are `unavailable`.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { queryReceipts } from "../packages/parley-vous/src/read/index.ts";
@@ -248,21 +248,36 @@ function unlock(paths: readonly string[]): void {
   for (const p of paths) chmodSync(p, 0o644);
 }
 
+const parseLines = (text: string) => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
+
+/**
+ * The lens line a read printed and the codes of the warnings on its own run. The store's temporary
+ * path is replaced by `<store>`, so an observation names no machine-local path and two runs compare.
+ */
+function observe(stdout: readonly Record<string, unknown>[], stderr: readonly Record<string, unknown>[], cwd: string, missing: string): Observation {
+  const lens = stdout.find((l) => l.event === "lens");
+  if (!lens) return { status: "unavailable", detail: missing };
+  const paths = [realpathSync(cwd), cwd].sort((a, b) => b.length - a.length);
+  let text = JSON.stringify(lens);
+  for (const p of paths) text = text.split(JSON.stringify(p).slice(1, -1)).join("<store>");
+  const warnings = [...stdout, ...stderr].filter((l) => l.event === "warning").map((l) => String(l.code));
+  return { status: "observed", lens: JSON.parse(text) as Record<string, unknown>, warnings };
+}
+
 const tsReader: Adapter = async (fixture, dir) => {
   const store = materialize(fixture, dir);
   if ("unavailable" in store) return { status: "unavailable", detail: store.unavailable };
   try {
     const read = fixture.read!;
+    const stdout: string[] = [];
+    const stderr: string[] = [];
     const outcome = await queryReceipts(
       { asker: { tool: ASKER }, view: read.view, window: { from: read.window.from, to: read.window.to }, budget: { records: read.budget.records } },
-      { cwd: store.cwd, env: { XDG_STATE_HOME: store.state } },
+      { cwd: store.cwd, env: { XDG_STATE_HOME: store.state }, stdout: { write: (l) => { stdout.push(l); } }, stderr: { write: (l) => { stderr.push(l); } } },
     );
     if (outcome.refused) return { status: "unavailable", detail: `the reader refused the read: ${outcome.refusals.map((r) => r.code).join(", ")}` };
     if (outcome.declined) return { status: "unavailable", detail: `the reader declined the read: ${outcome.decline.problem}` };
-    const lens = outcome.lines.find((l) => l.event === "lens");
-    if (!lens) return { status: "unavailable", detail: "the read wrote no lens line" };
-    const warnings = outcome.lines.filter((l) => l.event === "warning").map((l) => String(l.code));
-    return { status: "observed", lens, warnings };
+    return observe(parseLines(stdout.join("\n")), parseLines(stderr.join("\n")), store.cwd, "the read wrote no lens line");
   } finally {
     unlock(store.locked);
   }
@@ -278,12 +293,7 @@ const rustReader: Adapter = async (fixture, dir, env) => {
     const read = fixture.read!;
     const args = ["query", "--asker", ASKER, "--view", read.view, "--from", String(read.window.from), "--to", String(read.window.to), "--records", String(read.budget.records)];
     const child = spawnSync(resolve(cli), args, { cwd: store.cwd, env: { PATH: process.env.PATH ?? "", HOME: store.state, XDG_STATE_HOME: store.state }, encoding: "utf8" });
-    const parse = (text: string) => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
-    const out = parse(child.stdout ?? "");
-    const err = parse(child.stderr ?? "");
-    const lens = out.find((l) => l.event === "lens");
-    if (!lens) return { status: "unavailable", detail: `the command wrote no lens line (status ${String(child.status)})` };
-    return { status: "observed", lens, warnings: [...out, ...err].filter((l) => l.event === "warning").map((l) => String(l.code)) };
+    return observe(parseLines(child.stdout ?? ""), parseLines(child.stderr ?? ""), store.cwd, `the command wrote no lens line (status ${String(child.status)})`);
   } finally {
     unlock(store.locked);
   }
