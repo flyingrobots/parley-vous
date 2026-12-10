@@ -1,9 +1,9 @@
 # RFC 0001: Parley-vous: Observer Geometry Compatibility and Evidence Semantics
 
-- **Status:** Editor's edition, reconciled against the repository, with the owner's rulings through the closure rulings of 2026-12-09 applied and the final design review's corrections of 2026-12-09 applied. **Proposed; not ratified.**
-- **Date:** 2026-12-09 (final design review corrections)
+- **Status:** **Accepted.** Ratified by the owner on 2026-12-09 as presented at commit `d21920cf`, with [ADR 0010](../adr/0010-observer-geometry-compatibility.md#ratification-2026-12-09). This is the Editor's edition, reconciled against the repository, with the owner's rulings through 2026-12-09 and the final design review's corrections applied. Accepted as architecture; nothing in it is implemented, and no schema is frozen.
+- **Date:** 2026-12-09 (final design review corrections; ratified the same day)
 - **Supersedes:** RFC 0001, draft for review, 2026-12-07 (commit `66840e90`)
-- **Decision:** [ADR 0010](../adr/0010-observer-geometry-compatibility.md), status proposed
+- **Decision:** [ADR 0010](../adr/0010-observer-geometry-compatibility.md), status accepted
 - **Companions:** [reconciliation report](0001-reconciliation.md), [field-level proposals and identity contracts](0001-contracts.md), [task plan and traceability](0001-task-plan.md), [decisions](0001-decisions.md)
 - **Release gate:** flyingrobots/parley-vous#224 and the schema-freezing portion of PR #363
 - **Principle:** Claim only as supported.

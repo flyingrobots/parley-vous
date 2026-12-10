@@ -18,7 +18,7 @@ Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` d
 - [Round 3](#round-3)
 - [Third review round](#third-review-round)
 - [The closure review](#the-closure-review)
-- [The final design review](#the-final-design-review)
+- [The final design review](#the-final-design-review), with [the ratification](#the-ratification)
 
 ## Summary
 
@@ -670,3 +670,24 @@ Two things are stated so that the record is not read for more than it holds:
 - **The owner read `a3fd0397`; the candidate's governing text is `f4f5e1e5`'s.** The difference between them is those six amendments and nothing else.
 
 The commit that carries this section records the confirmations. It changes no governing contract: the contracts file and the RFC are byte for byte what `f4f5e1e5` holds; the task plan differs by one sentence that now cites the confirmation of the adapters; the decisions file gains Table 9 and two sentences that point to it.
+
+### The ratification
+
+The owner ratified RFC 0001 and ADR 0010 on 2026-12-09, as presented at commit `d21920cf`, and approved each of the six amendments of Table R6-5 and the restored example ([decisions, Table 10](0001-decisions.md#ratification-of-2026-12-09)). The six are therefore **amended, verified closed by one verifier at `f4f5e1e5`, and approved by the owner**.
+
+The owner accepted the closure evidence as it stands, as a narrow amendment to the review procedure for this RFC and not as a claim that both reviewers approved the final revision. This report keeps the distinction:
+
+| Fact | Where it is recorded |
+| --- | --- |
+| Both reviewers examined `c9b1c21b`, and each returned not ready | Tables R6-2 and R6-3 |
+| Codex verified all eighteen findings closed, ten at `a3fd0397` and eight at `f4f5e1e5`, and the six defects of its first verification | Tables R6-4 and R6-6 |
+| The adversarial reviewer examined no revision after `c9b1c21b` | The verification of `f4f5e1e5`, above |
+| The final verification was focused, and was not a complete fresh review | The same |
+| The RFC and the contracts file at `d21920cf` are unchanged from `f4f5e1e5` | `git diff f4f5e1e5 d21920cf` over those two files prints nothing |
+| No implementation's conformance has been established | Nothing was generated, built or run in this review |
+
+_Table R6-7. The limits of the evidence on which the RFC was ratified._
+
+The review-and-repair cycle that produced `f4f5e1e5` stays recorded as run without the owner's authorization. The owner's approval of its amendments does not authorize it after the fact.
+
+The commit that carries this section records the ratification. It changes the status lines of the ADR, the RFC, the contracts file, the decisions file and the task plan, the sentences of the ADR that said the decision was not yet made, and these records. It changes no rule, shape, case, gate row or task criterion.

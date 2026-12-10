@@ -1,8 +1,8 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). W1 and X1 were ruled on 2026-12-09 ([closure rulings](#closure-rulings-of-2026-12-09)). A [final design review](#final-design-review-2026-12-09) of 2026-12-09 approved the design with targeted amendments, which are applied. The focused review of the resulting revision and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). W1 and X1 were ruled on 2026-12-09 ([closure rulings](#closure-rulings-of-2026-12-09)). A [final design review](#final-design-review-2026-12-09) of 2026-12-09 approved the design with targeted amendments, which are applied. Two reads and two verifications of the resulting revisions followed, the owner confirmed every returned choice, and the owner [ratified](#ratification-of-2026-12-09) RFC 0001 and ADR 0010 on 2026-12-09 at commit `d21920cf`.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
-ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
+ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-of-2026-12-09)). Each ruling below records what the owner chose among the options asked. No ruling here, and not the ratification, freezes a schema or authorizes filing the gated tasks, changing an existing issue, or implementation.
 
 ## Contents
 
@@ -18,6 +18,8 @@ ADR 0010 is still **proposed**. A ruling below records what the owner chose amon
 - [One reading returned after the closure review](#one-reading-returned-after-the-closure-review), both answered
 - [Closure rulings of 2026-12-09](#closure-rulings-of-2026-12-09)
 - [Final design review, 2026-12-09](#final-design-review-2026-12-09)
+- [Owner confirmations of 2026-12-09](#owner-confirmations-of-2026-12-09)
+- [Ratification of 2026-12-09](#ratification-of-2026-12-09)
 
 ## Ruled
 
@@ -493,3 +495,42 @@ What the owner also said, which bounds everything above:
 - "ADR 0010 remains Proposed until I explicitly ratify it. No gated task filing, implementation, merge, schema freeze or release is authorized yet."
 
 **What the confirmations did not see.** The owner read commit `a3fd0397`. Commit `f4f5e1e5` came after it and made six amendments ([reconciliation, Table R6-5](0001-reconciliation.md#the-verification-of-a3fd0397)). None of them changes a choice in Table 9. One of them touches the wording of the fourth: the sentence that said building the manifest means hashing every unit now says every unit is attempted and what was acquired is hashed, which is the distinction the owner's ruling draws between a recorded failure and an unattempted unit. The owner has not read `f4f5e1e5`.
+
+## Ratification of 2026-12-09
+
+The owner ratified RFC 0001 and ADR 0010 on 2026-12-09, having read the amendments of `f4f5e1e5` and the candidate `d21920cf`. The owner's words are quoted; nothing here adds to them.
+
+> I approve all six amendments in `f4f5e1e5`, including the restored escaped-string example.
+>
+> I hereby ratify RFC 0001 and ADR 0010, as presented at commit `d21920cf`.
+>
+> Option A, as amended, is accepted. C1–C12, F1–F16 and all recorded owner rulings are binding architectural commitments for Parley-vous.
+
+| Amendment of `f4f5e1e5` | The owner's disposition |
+| --- | --- |
+| Building the manifest means attempting every unit and hashing what was acquired | Approved: "correctly implements the previous ruling" |
+| T11f's evidence is the core's; the per-package table is T17's | Approved: "removes a hidden prerequisite" |
+| T17's line names the approved exception; F13 can record a package that emits no `inv` | Approved: "preserves the authorized scope-reduction path" |
+| One owner of the directory and index row for OG-50, OG-56 and OG-64 | Approved: "establishes clear task accountability" |
+| The manifest findings attributed to the adversarial reviewer alone | Approved: "accurate review provenance" |
+| The final design review said to have been given text, and to have named no commit | Approved: "removes an unsupported provenance claim" |
+| The example of equal `run` values with its escape restored | Approved |
+
+_Table 10. The owner's disposition of the amendments made after `a3fd0397`._
+
+**The review evidence the owner accepted.** "I explicitly accept the available closure evidence as sufficient for architectural ratification. This is a narrow amendment to the review procedure for this RFC. It is not a claim that both independent reviewers approved the final revision." The facts the owner asked to be preserved are in [ADR 0010](../adr/0010-observer-geometry-compatibility.md#ratification-2026-12-09) and in the [reconciliation report](0001-reconciliation.md#the-ratification). "I accept these limitations for architectural ratification. No release verification requirement is relaxed."
+
+**The cycle that was not ordered.** "The additional review-and-repair cycle remains recorded as having occurred without my authorization. Approval of its resulting amendments does not retroactively authorize that cycle."
+
+**What is authorized.** Marking ADR 0010 Accepted; recording the date and the accepted revision; recording the dispositions above; bringing the RFC's status and these records into line; completing T0 with evidence of settlement; preparing PR #538 for its ordinary review and merge gate; and preparing T1's live-issue reconciliation, "including the exact proposed issue changes, dependency edges, task identities and resource requirements". "The amended task plan is approved as the planning baseline. The estimates of 193 hours and a 77-hour logical critical path remain estimates, not execution commitments."
+
+**What is not.**
+
+- "No further architectural review cycle is requested."
+- "Do not change the governing semantics while recording ratification. Any substantive deviation requires a separate architectural decision."
+- "Do not merge PR #538 automatically."
+- "Do not file the gated execution tasks, mutate existing issues, begin implementation, freeze schemas or publish packages without the corresponding explicit authorization."
+- "PR #363's freeze and release hold remains binding."
+- "F1–F16 remain unchanged. Conform-or-disable remains binding. All independent conformance and exact-artifact release evidence requirements remain binding."
+
+The three gates the owner keeps apart: architectural ratification, which this is; execution authorization, which follows the reconciliation of the live issues and approval of the exact Taskalisk graph; and release authorization, which is F1 to F16 shown against the release artifacts.
