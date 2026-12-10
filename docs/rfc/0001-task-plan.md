@@ -55,7 +55,7 @@ flowchart TD
   T6["T6 history.transform losses"]
   T10["T10 receipt.outputs"]
   T7["T7 from, origin, triggered_by"]
-  subgraph T11["T11 Witnessed retention (container)"]
+  subgraph T11["T11 Witnessed retention"]
     T11a["T11a The message"]
     T11b["T11b The anchor"]
     T11c["T11c The pass"]
@@ -72,6 +72,8 @@ flowchart TD
   T13["T13 Extension and capability text"]
   T14["T14 Corpus run on every implementation"]
   T16["T16 Release evidence bound to the candidate"]
+  C226["#226 Corpus run on the installed packages (existing)"]
+  C313["#313 Installed-artifact integration (existing)"]
   T17["T17 Integration and applicability matrix"]
   A243["#243 TypeScript adapter (existing)"]
   A218["#218 Python adapter (existing)"]
@@ -85,6 +87,7 @@ flowchart TD
   T15 --> T4 & T5 & T6 & T11a
   T10 --> T7
   T4 --> T8b --> T8a
+  T4 --> T8a
   T4 --> T8c
   T5 --> T8c
   T7 --> T8d & T12
@@ -94,9 +97,10 @@ flowchart TD
   T11d & T11e --> T11f
   A243 --> A218
   T8a & T8b & T8c & T8d & T12 & T6 & T11f & T9 & T13 & A243 & A218 --> T17 --> T14 --> T16 --> G
+  C226 & C313 --> T14
 ```
 
-_Figure 1. The proposed order. Every edge is a prerequisite, and none stands for a shared file. `from` depends on output slots (T10 before T7); the lens depends on the manifest, and the manifest on the receipt and artifact identities (T15 before T4); retention subjects are commitments (T15 before T11a). The three existing issues are in the graph because the live graph already makes them prerequisites of the release ([Issue topology](#issue-topology))._
+_Figure 1. The proposed order. Every edge is a prerequisite, and none stands for a shared file. `from` depends on output slots (T10 before T7); the lens depends on the manifest, and the manifest on the receipt and artifact identities (T15 before T4); retention subjects are commitments (T15 before T11a). The five existing issues are in the graph because the live graph already makes them prerequisites of the release ([Issue topology](#issue-topology))._
 
 The edge from T2 is no longer "every gate fixture exists". T2 is the corpus's layout, runner and index. Each task writes its own failing fixtures as its first commit, and T17 holds the corpus whole (P5 of the [final design review](0001-decisions.md#final-design-review-2026-12-09)).
 
@@ -107,9 +111,9 @@ The DAG above is the logical order. Several tasks that it leaves free to run tog
 | Resource | Lock key | Tasks that write it | How it is coordinated |
 | --- | --- | --- | --- |
 | The SDL and everything generated from it: `schemas/`, `generated/`, the generated message types in three languages, and each package's synced copy | `spec/parley-vous.graphql` | T15, T4, T5, T6, T10, T7, T11a | A run-time lock around one section: merge `main`, regenerate, commit, sync each package, commit, merge. A task takes the key with `git locks with` for that section only. The generated files and the manifest digests are whole-file outputs, so two regenerations cannot be merged by hand |
-| The normative specification | `spec/parley-vous-v0.3.md` | T3, T15, T5, T6, T13, and T8c's sentence for §3.3 | T3 merges first; it is already a prerequisite of T4, T13 and T9. Each other task edits only the sections its criteria name and takes the key at run time to merge. T8c's sentence is applied in T3's revision, as its criterion says |
-| The core reader | `crates/parley-vous-core/src/read/` | T8a, T8b, T8c, T12 | T8b precedes T8a by a real edge. T8c and T12 touch other modules; each rebases on `main` and takes the key at run time to merge. If the first of them finds the modules are not separable, it proposes the edge then |
-| The conformance corpus | None | T2, T17, and every task that writes fixtures | No lock. A task writes only under its own case directories, and only T2 and T17 write the index and the runner |
+| The normative specification | `spec/parley-vous-v0.3.md` | T3, T15, T5, T6, T13, and T8c's sentence for §3.3 | No order is imposed by this row. Each task edits only the sections its criteria name and takes the key at run time to merge. T3 precedes T4, T13 and T9 by edges of the DAG, for reasons of content; T15, T5 and T6 only contend with it. T8c's sentence is applied in T3's revision, as its criterion says |
+| The core reader | `crates/parley-vous-core/src/read/` | T8a, T8b, T8c, T12, and T5's rename of the reader's public names | T8b precedes T8a by a real edge. T8c, T12 and T5 touch other modules; each merges `main` and takes the key at run time to merge its own change. If the first of them finds the modules are not separable, it proposes the edge then |
+| The conformance corpus | None | T2, T17, and every task that writes fixtures | No lock. A task writes only under its own case directories and its own cases' rows of the index. The runner computes each state, and only T2 and T17 change the runner and the index's form |
 | `CHANGELOG.md`, the Unreleased section | None | Every task | No lock. Entries are appended |
 
 _Table 2a. Shared write resources. A key is a `git-locks` key. None is declared in `.holds`._
@@ -126,7 +130,7 @@ One independently verifiable outcome is one executable task, with its own issue 
 | #222, the core writer | A container | T8d amended it | It stays a container. T8d and T10 are new tasks and join its `.children` |
 | #437, "Milestone: make spec §8 and §9 normative" | A task of 2 hours, used as a grouping | T1, T3, T6 and T13 amended it | T1 proposes converting it to a container, since nothing can be done in it that is not one of its parts. T3, T6 and T13 are new tasks and become its children. If another issue names it in `.blocked_by`, T1 moves that edge to the part it needs first |
 | #513, corrections to the proposal | A task of 4 hours, no blockers | T3 and T4 amended it | Its terminology changes are part of T3. T1 proposes closing it as completed by T3, or narrowing it to what T3 leaves, after reading its body |
-| #226, the bash and bats corpus | A task of 8 hours, blocked by #243, #218, #120, #121, #123, #220 and #242 | T2, T14 and T17 amended it | It cannot hold T2: T2 precedes every implementation task, and #226 waits for both adapters. T2 and T17 are new tasks. #226 stays the corpus run against the installed packages and is T14's issue, with #313 |
+| #226, the bash and bats corpus | A task of 8 hours, blocked by #243, #218, #120, #121, #123, #220 and #242 | T2, T14 and T17 amended it | It cannot hold T2: T2 precedes every implementation task, and #226 waits for both adapters. T2 and T17 are new tasks. #226 stays the corpus run against the installed packages. It is not T14's issue: T14 is new and #226 blocks it, as #313 does |
 | #313, installed-artifact integration | A task of 6 hours, blocked by #242, #243, #218, #220 and #312 | T14 amended it | T14 is a new task that #226 and #313 block. Their own scope is unchanged |
 | #224, the release workflow | A task, blocked by thirteen issues, #226, #243, #313 and #436 among them | T16 amended it | T16 is a new task, and #224 gains T16 in its `.blocked_by`. The hold note of T1 stays |
 | #440, causal invocation links | A task blocked by #382 and #224 | T7 and T12 amended it | It cannot hold them: #224 blocks it, and T7 and T12 precede the gate that #224 waits for. T7 and T12 are new tasks. #440 keeps what follows the release, and its body says so |
@@ -205,9 +209,27 @@ Each task is done when every line below holds and the named evidence exists. "A 
 **T2.**
 
 - `conformance/` has its layout, one directory for each case, and a runner that gives one result per case and artifact.
-- An index lists every case from OG-01 to OG-64 with its set (gate or capability), the task that owns its fixture, the fixture's path, and its state: absent, failing or passing. It is seeded from Table 3. Every gate case has exactly one owning task.
+- An index lists every case from OG-01 to OG-64 with its set (gate or capability), the one task that owns its case directory, the fixture's path, and its state: absent, failing or passing. It is seeded from Table 3, whose rows name the tasks that take part in a case and not its owner. Where two tasks take part (OG-01 and OG-55 are in both T7 and T12), the index names one as owner and lists what the other observes in that directory. Every gate case, or named half of one, has exactly one owner, and Table 2c gives the owner of each case that no task's evidence line names alone. The runner computes each case's state; a task writes only its own cases' rows.
+
+| Case | Owner | Why that task |
+| --- | --- | --- |
+| OG-08, OG-20, OG-31, OG-35 | T8a | The lens's `stable`, `basis` and identity as the reader states them |
+| OG-21 | T8a | The ledger's counts as the reader writes them |
+| OG-09, OG-46 | T4 | The window's axis and the reader's own check of a lens, both stated with the schema |
+| OG-13 | T8c | The fold across derivations |
+| OG-14, OG-24, OG-25 | T15 | Identities and the manifest's vectors |
+| OG-16 | T5 | Reuse |
+| OG-23, OG-44, the reduced OG-38 | T8b | Authority before acquisition |
+| OG-01, OG-02, OG-55 | T7, with T12 observing the reader's resolution | Both tasks take part |
+| OG-18 | T10, with T12 observing | Both tasks take part |
+| OG-50 | T10 for the writer's half, T12 for the reader's | Two named halves |
+| OG-56 | T11d for receipts, T11e for history segments | Two named halves |
+| OG-64 | T11a for the unknown `persisted` value, T11c for the failed writes, T16 for the shipped wording | Three named parts |
+
+_Table 2c. The owner of each gate case that no task's evidence line names alone. The earlier T2 held every gate fixture, so these fifteen cases and seven shared ones had an owner only through it. Each owner's evidence includes its cases here._
+
 - The unreadable-receipt fixture (OG-06) is written here and fails on `origin/main` in both the TypeScript and Rust readers.
-- The rule every owning task follows is stated in the corpus's README and checked by T17: the task's first commit adds its fixtures, each with the expected observable result written by hand, and each either fails at that commit or carries a note that it already passes, with the run that shows it. A fixture is never produced by the implementation it tests.
+- The rule every owning task follows is stated in the corpus's README and checked by T17: the task's first commit adds its fixtures, each with the expected observable result written by hand, and each is run against a named `origin/main` commit as well as at the fixture's own commit. It fails on that `origin/main` commit, or carries a note that it already passes there, with the run that shows it. A fixture that passes on the task's branch only because a prerequisite task implemented the behavior says so, and names that task. A fixture is never produced by the implementation it tests.
 - The runner does not fail on an absent fixture before T17. From T17 on, an absent or failing fixture of a gate case fails it.
 - Evidence: the test run at the commit that adds the layout, the index and OG-06.
 
@@ -221,7 +243,7 @@ Each task is done when every line below holds and the named evidence exists. "A 
 **T15.**
 
 - The spec states the framing grammar of `receipt-bytes/1` with contracts Table 7a, the three domains and the manifest encoding with its membership rules, with no rule left to "as the reference implementation does". The grammar names no schema and no schema catalog.
-- `conformance/identity/` holds the vectors of the contracts file, plus: a control character, a quote and an unpaired surrogate in a manifest string; a duplicate entry; equal bytes in two sources; receipts swapped between sources; one relative name in two sources; a projected copy; conflicting entries for one unit; a unit name that is not UTF-8; and, for every file of OG-45 and every row of Table 7a, its identity eligibility, digest, structural validity and reuse eligibility; a line that repeats a member the grammar reads; and one framed file read by two implementations that hold different schemas, which give the same eligibility and digest and may give different validation (M2). V3 to V5 are rebuilt for the round 2 membership.
+- `conformance/identity/` holds the vectors of the contracts file, plus: a control character, a quote and an unpaired surrogate in a manifest string; a duplicate entry; equal bytes in two sources; receipts swapped between sources; one relative name in two sources; a projected copy; conflicting entries for one unit; a unit name that is not UTF-8; a failed sidecar's entry, two failed sidecars of one receipt, and a sidecar whose path leaves the directory; an inventory with a unit never opened, for which no manifest is built; and, for every file of OG-45 and every row of Table 7a, its identity eligibility, digest, structural validity and reuse eligibility; a line that repeats a member the grammar reads, an interior line whose `_schema` repeats `version` among them, each given as raw bytes and each refused by every implementation on the text of the line, so that a JSON parser that keeps the first or the last value of a repeated name cannot make the file pass; the byte-level inputs of the grammar (a line nested 200 deep, a member `1e400`, an escaped unpaired surrogate in `run`, a raw byte `0xFF` in a string, and `run` written `"A"` on one line and `"\u0041"` on another), with an implementation that cannot decide one reporting that and never "not framed"; and one framed file read by two implementations that hold different schemas, which give the same eligibility and digest and may give different validation (M2). V3 to V5 are rebuilt for the round 2 membership.
 - The Rust core, the TypeScript package, the Python package and a bash script using only `printf` and `shasum` produce every value. Each builds the manifest bytes itself. The bash script is the hand-built oracle and stays in the corpus after any generated encoder is adopted.
 - `EvidenceManifest` is in `spec/parley-vous.graphql` as a type with no `@parley_vous_message`; `bun run generate` and `generate:check` pass with it. If the pinned generator refuses the declaration, the task stops and the owner decides what follows; the task is not closed on a refusal (Codex, round 2).
 - The reference encoder is in the Rust core. No generated encoder is adopted in this task. Adopting a generated encoder is a separate, later gate, OG-54: it gives every vector, and no vector changes. The bash oracle is rebuilt by someone other than the author of the other three constructions.
@@ -296,8 +318,8 @@ Governing contracts for all six, in the retention section of the contracts file:
 - The core's pass follows the six steps in the contract's order, over the receipt custodies.
 - A fault injected at each stop point of Table 5c leaves the state that table gives, and a failed, partial or uncertain write is handled as the contract states beside it (OG-53, OG-64). The anchor is written first and never replaced (invariant 1).
 - Each part's outcome is the one Table 5b-i gives over the names of Table 5b, found by the one listing the contract allows (OG-62).
-- A second pass by one run over one custody is handled as Table 5e's `pass` token gives.
-- Evidence: fixtures for OG-10, OG-53, OG-62 and the write-failure half of OG-64, with a fault injected at each step of the pass.
+- A second pass by one run over one custody is handled as Table 5e's `pass` token gives, with a fixture.
+- Evidence: fixtures for OG-10, OG-53, OG-62 and the write-failure half of OG-64, with a fault injected at each step of the pass; the second-pass fixture.
 
 **T11d. Recovery and the invariants, in one custody.**
 
@@ -322,7 +344,7 @@ Governing contracts for all six, in the retention section of the contracts file:
 **T11f. Enable or disable.**
 
 - **Where recovery safety cannot be established, destructive retention refuses or stays disabled.** This holds per writer and per custody: an invariant without a passing test, or a cross-custody case T11e could not demonstrate, means that writer performs no destructive managed retention in that custody, and a test asserts no destructive filesystem call. That is a conforming outcome of this task (A2: conform or disable), and the release evidence says which outcome each writer and custody has.
-- The TypeScript and Python writers run the core's pass through their adapters (#243, #218). Where the owner has approved shipping one without its adapter ([The legacy writers](#the-legacy-writers)), that writer performs no deletion, and a test asserts no destructive filesystem call.
+- This task decides for the core's pass, per custody. What each package does is shown at T17, where the packages run the core; this task does not wait for the adapters.
 - Until this task merges, nothing built from `main` is released with the new pass: the release evidence of T16 needs this task's table.
 - Evidence: the list of the eleven invariants with the test named for each; a table of each writer and custody with its outcome, enabled or disabled, and the run that shows it.
 
@@ -373,9 +395,9 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 
 **T8d.**
 
-- The core names its derivation. The TypeScript and Python writers run the core through their adapters and carry its derivation; a writer the owner has approved shipping without its adapter names its own derivation or emits no `inv` ([The legacy writers](#the-legacy-writers)).
+- The core names its derivation. What each package carries is shown at T17, where the packages run the core; this task does not wait for the adapters.
 - The writer's interface refuses `inv` when told an input is unbound (OG-04).
-- Evidence: the fixture; each derivation name in the changelog.
+- Evidence: the fixture; the core's derivation name in the changelog.
 
 **T12.**
 
@@ -407,6 +429,7 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 
 - A matrix of every gate case against every artifact (Rust crate, TypeScript package, Python package, bash corpus) and role (writer, reader, doctor), each cell marked applicable or not with the reason. Reader cases are not run against a writer-only package.
 - Every package is built from one commit; the outputs of T6, T8a, T8b, T8c, T8d, T9, T11f, T12 and T13 are present together at that commit, and the TypeScript and Python packages at that commit run the core (#243, #218).
+- Each shipped writer is shown, per package at this commit, to carry the derivation it uses and to have the retention outcome T11f gives its custody. A package the owner has approved shipping without its adapter ([The legacy writers](#the-legacy-writers)) names its own derivation or emits no `inv`, and performs no deletion, with a test that asserts no destructive filesystem call.
 - The corpus is whole: T2's index shows a fixture for every gate case, none absent, each written by its owning task before that task's implementation.
 - The matrix is run against the installed command and the installed packages, not the source tree, so OG-51's refusals are shown at every released entry point.
 - Evidence: the matrix; the build of all packages at one commit.
@@ -449,7 +472,7 @@ Each gate row is met when the evidence in its last column exists for the exact c
 | F10 | §9, §1.2a, §10, related work | T3 | OG-49 | The diff; a reviewer confirms questions 3 and 4 are answered by existing text |
 | F11 | `from`, `origin`, `triggered_by` | T7, T10, T12 | OG-01, OG-02, OG-17, OG-18, OG-30, OG-50, OG-55 | Fixtures pass; the stale-environment test passes |
 | F12 | `loss.by` | T4, T8a | OG-06, OG-21, OG-46 | One fixture for each row of the defect table |
-| F13 | `inv_derivation`; completeness | T7, T8c, T8d | OG-13, OG-33, OG-37 | Three derivation names; no fold across derivations |
+| F13 | `inv_derivation`; completeness | T7, T8c, T8d | OG-13, OG-33, OG-37 | Each shipped writer carries the name of the derivation it uses, shown per package; no fold across derivations |
 | F14 | `receipt.outputs` | T10 | OG-05, OG-18, OG-33, OG-47 | A failing run's recorded write; an absent record read as unknown |
 | F15 | `receipt.retention` | T15, T11a to T11f | OG-10, OG-11, OG-29, OG-53, OG-56, OG-62, OG-64; OG-48 (the writer's channels; the reader's half **(c)**), OG-52 **(c)** | A named test for each of the eleven invariants, with a stop injected after every write, rename and removal; or no destructive call where disabled. OG-64: the unknown-`persisted` fixture, and T16's inventory of shipped retention wording |
 | F16 | Support and refusal, extension handling, independent conformance | T9, T13, T17, T14, T16 | OG-28, OG-32, OG-49 | T14's report over every implementation; the gate refusing without it |

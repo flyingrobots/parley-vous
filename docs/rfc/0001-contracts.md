@@ -782,7 +782,14 @@ _Table 7. The three domains._
 4. The last line has a member `_schema` that is an object whose `id` is the string `parley-vous.end` and whose `version` is a string.
 5. No line before the last has a `_schema` object whose `id` is the string `parley-vous.end`.
 
-The grammar reads four member names: `run` and `_schema` in a line's own object, and `id` and `version` in `_schema`. A line that repeats one of them in the object where the grammar reads it fails the step that reads it, because which value a parser keeps would otherwise decide the answer. The `version` may be any string: the grammar does not ask whether a schema for it exists. A later version of either message that cannot keep this grammar takes a new domain, `receipt-bytes/2`; this one is not changed.
+The grammar reads four member names: `run` and `_schema` in a line's own object, and `id` and `version` in that line's `_schema` object. A repeat of any of them where the grammar reads it fails step 2, on every line and whether or not a later step needs the value: a line whose own object repeats `run` or `_schema` fails, and so does a line whose `_schema` object repeats `id` or `version`. Which value a parser keeps would otherwise decide the answer, so an implementation detects the repeat in the text of the line and not in a value a parser has already reduced. So an interior line `{"run":"r","_schema":{"id":"tool.step","version":"a","version":"b"}}` fails step 2, although step 5 reads only its `id`. A member named `_schema` anywhere deeper in a line is not read, and a repeat inside it is validation (spec §1.5). The `version` may be any string: the grammar does not ask whether a schema for it exists. A later version of either message that cannot keep this grammar takes a new domain, `receipt-bytes/2`; this one is not changed.
+
+**What "a JSON object" means in step 2.** The grammar is fixed at the level of bytes, so that no parser's limits enter it:
+
+- A line is a JSON object when its bytes are valid UTF-8 and are, whole, the `object` production of RFC 8259 with optional `ws` before and after it. Nothing else is asked: no numeric range, no nesting depth and no length. A member `"x":1e400` and a value nested 200 deep are JSON here.
+- Bytes that are not valid UTF-8 are not a line of JSON, and they are never replaced before the test. An escape that names an unpaired surrogate (`\ud800`) is grammatical, and the line is a JSON object.
+- The four member names, and the values of `run`, are compared as sequences of code points after their escapes are read. A pair of surrogate escapes is one code point, and an unpaired one is itself. So `"run":"A"` and `"run":"A"` are equal.
+- An implementation that cannot decide a line within its own limits (spec §1.5 lets a reader have them; Table 3's `line.beyond_reader_limit` and `line.number_unrepresentable` are such states) assigns the file no `receipt-bytes/1` identity and reports that it did not decide. It never reports the file as not framed. Two implementations therefore never give different answers for one file, though one of them may give none.
 
 | The file | `receipt-bytes/1` | `artifact-bytes/1` |
 | --- | --- | --- |
@@ -795,11 +802,12 @@ The grammar reads four member names: `run` and `_schema` in a line's own object,
 | A second protocol `end` | No (step 5) | Yes |
 | No final LF | No (step 1) | Yes |
 | A byte-order mark | No (step 2) | Yes |
+| A line that repeats `run` or `_schema` in its own object, or `id` or `version` in its `_schema` object | No (step 2) | Yes |
 | A tool's own record named `end` as the last line | No (step 4) | Yes |
 
 _Table 7a. Framing by file. A file that fails a step has no `receipt-bytes/1` identity and may have an `artifact-bytes/1` one._
 
-Framing, validation and reuse eligibility are separate. A gap in `seq`, a record that fails its own schema, a line that breaks a rule of spec §1.5 which the grammar does not read, and a head or `end` at a version a reader holds no schema for are validation: such a file has an identity, is ineligible wherever validation is required, and may be assessed differently by two readers that know different schemas (Table 3b-i). An `end` whose `status` fails its schema passes step 4 and is a validation failure. There is no length limit on any line here.
+Framing, validation and reuse eligibility are separate. For a file that passes all five steps: a gap in `seq`, a record that fails its own schema, a line that breaks a rule of spec §1.5 which the grammar does not read, and a head or `end` at a version a reader holds no schema for are validation: such a file has an identity, is ineligible wherever validation is required, and may be assessed differently by two readers that know different schemas (Table 3b-i). An `end` whose `status` fails its schema passes step 4 and is a validation failure. There is no length limit on any line here.
 
 Identity eligibility and the digest are functions of the bytes alone. Structural validity and reuse eligibility are a reader's assessments. T15 publishes all four for every file of OG-45, including a schema-invalid `end`, a valid `end` longer than retention's tail read, and one framed file read by two implementations with different schemas available, which agree on the first two outputs and may differ on the last two.
 
@@ -845,7 +853,7 @@ type EvidenceSource @parley_vous_closed {
   location: String! @parley_vous_minLength(value: 1)
 }
 
-"One unit a listing showed. One shape for the three kinds, so that no union is needed."
+"One unit a listing showed, or one sidecar that a loaded receipt names and that failed to resolve. One shape for the three kinds, so that no union is needed."
 type ManifestEntry @parley_vous_closed
   @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["id"])
   @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["copy", "id"])
@@ -853,7 +861,7 @@ type ManifestEntry @parley_vous_closed
   kind: String! @parley_vous_enum(values: ["receipt", "artifact", "defect"])
   "The key of the source it was listed in."
   source: String! @parley_vous_minLength(value: 1)
-  "Its name within that source, relative, as listed. Not an absolute path."
+  "Its name within that source, relative, as listed; for a failed sidecar, the path its sidecar record states. Not an absolute path."
   unit: String! @parley_vous_minLength(value: 1)
   copy: String @parley_vous_optional @parley_vous_enum(values: ["incomplete", "segment", "projected"])
   code: String @parley_vous_optional @parley_vous_enum(values: ["unavailable", "invalid"])
@@ -866,7 +874,7 @@ The directive repeated on `ManifestEntry` is not declared `repeatable` today (Co
 **Membership (Codex 9).** Round 1's entries carried no source, so two equal receipts in two sources were a duplicate that stopped the encoding, and two receipts swapped between sources gave one manifest. Now:
 
 - **The inventory** is every unit the listing of the authorized sources showed, before any window is applied. It is fixed by that listing, before anything is loaded (M3: the [final design review](0001-decisions.md#final-design-review-2026-12-09)).
-- **The entries** are the acquisition evidence for that inventory, and nothing else. Each unit of the inventory has the one entry that Table 9 gives for what acquiring it found. A sidecar that a loaded receipt names and that failed to resolve adds one `defect` entry; that entry is evidence found while loading, and it does not join the inventory. A second, differing observation of one `(source, unit)` adds a second entry, as rule 6 states. No other entry exists.
+- **The entries** are the acquisition evidence for that inventory, and nothing else. Each unit of the inventory has the one entry that Table 9 gives for what acquiring it found. A sidecar that a loaded receipt names and that failed to resolve adds one `defect` entry, which is evidence found while loading and does not join the inventory. Its `source` is the receipt's; its `unit` is the `path` the `sidecar` record states, which spec §5 makes relative to the receipt's directory; and its `code` is `unavailable` or `invalid` as the two sidecar rows of Table 3 give. Where that `path` is absolute or leaves the directory (`sidecar.escapes_bundle`), it is a locator and cannot enter: the manifest is then not built, as for a name that cannot be encoded. A unit of the inventory whose acquisition was never attempted, as on a drill-down that opens only the receipts it names or a read its budget stopped, has nothing to state: the manifest is then not built either, and the lens says `identity: unidentified` (`withheld` under a policy that withholds it). A manifest is never built over part of its inventory. A second, differing observation of one `(source, unit)` adds a second entry, as rule 6 states. No other entry exists.
 - Each entry names its `source` key and its `unit`. A relative name within a source is part of the evidence's identity; an absolute path, a host name or any other locator is not, and does not enter.
 - A unit name that is not valid UTF-8 cannot be encoded. The manifest is then not built, and the lens says `identity: unidentified` under a policy that discloses identity (`withheld` under one that withholds it, as always).
 - The members and order of each entry are `kind`, `source`, `unit`, then `copy`, `code` or `id` as the kind requires, in that order.
@@ -895,7 +903,7 @@ _Table 8. The manifest's members, in order._
 | --- | --- |
 | A complete receipt | `{"kind":"receipt","source":…,"unit":…,"id":{"over":"receipt-bytes/1","alg":"sha256","hex":…}}` |
 | Another file acquired | `{"kind":"artifact","source":…,"unit":…,"copy":…,"id":{"over":"artifact-bytes/1","alg":"sha256","hex":…}}`, `copy` being `incomplete`, `segment` or `projected` |
-| A unit that could not be acquired | `{"kind":"defect","source":…,"unit":…,"code":…}`, `code` being `unavailable` or `invalid` |
+| A unit that could not be acquired, or a sidecar that failed to resolve | `{"kind":"defect","source":…,"unit":…,"code":…}`, `code` being `unavailable` or `invalid` |
 
 _Table 9, round 2. The three entry kinds._
 
@@ -903,7 +911,7 @@ What does not enter the manifest: a sidecar file that resolved (the receipt's `s
 
 The manifest binds what was held, not what was asked. The query, the policy, the reader's version, the budget and the fold are the plan, and they are on the lens. Two lenses with one `evidence.id` and different plans are different observations (OG-31).
 
-A basic reader need not build a manifest: under a policy that discloses identity it then writes `identity: unidentified`, and under one that withholds it, `withheld`. Building the manifest means hashing every file the read loads, which the shipped reader already reads whole.
+A basic reader need not build a manifest: under a policy that discloses identity it then writes `identity: unidentified`, and under one that withholds it, `withheld`. Building the manifest means hashing every unit of the inventory. The shipped reader's window read already reads each of them whole; a drill-down that opens only the receipts it names does not, and by the membership rule it states no identity.
 
 ## Test vectors
 

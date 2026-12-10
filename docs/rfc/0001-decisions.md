@@ -445,7 +445,7 @@ A final review of the RFC, the contracts file and the task plan, as they stand a
 | P2 | Must | One independently verifiable outcome is one executable task. Existing issues coordinate where that fits; none becomes a bucket for tasks with different prerequisites | Task plan: Issue topology |
 | P3 | Must | T16 refuses a candidate with an unresolved material finding even where a disposition is proposed. Only verified closure, or an approved and verified scope reduction that keeps the core, is eligible | Task plan: T16 |
 | P4 | Should | T11 becomes a container of bounded tasks. Every invariant, case and the conform-or-disable provision are kept | Task plan: T11a to T11f |
-| P5 | Should | A workstream depends on its own failing fixtures where practical, not on the whole gate corpus. The unified corpus and the release gates stay | Task plan: T2a to T2g |
+| P5 | Should | A workstream depends on its own failing fixtures where practical, not on the whole gate corpus. The unified corpus and the release gates stay | Task plan: T2, the owning tasks' first commits, and T17 |
 | P6 | Must | T3's statement that `t` orders nothing across runs is corrected to C7's rule | Task plan: T3 |
 | P7 | Must | #243 and #218 are reconciled with the release graph | Task plan: The legacy writers |
 
@@ -453,8 +453,15 @@ _Table 8. The final design review's points. The names E1 and P1 to P7 are this f
 
 Three choices were made in applying it and are the owner's to confirm, because the review did not make them:
 
-- **The grammar reads four member names and refuses a repeat of any of them.** M2 asks for a deterministic grammar. A line that repeats `run` or `_schema` has no single value to compare, so the grammar fails it. Spec §1.5 already makes such a line invalid; the grammar states the part it depends on and no more.
+- **The grammar reads four member names and refuses a repeat of any of them, on every line.** M2 asks for a deterministic grammar. A line that repeats `run` or `_schema` in its own object, or `id` or `version` in its `_schema` object, has no single value to compare, so the grammar fails it at step 2, whether or not a later step needs the value. Spec §1.5 already makes such a line invalid; the grammar states the part it depends on and no more.
 - **A file of one line is not framed.** The head and the `end` are different records, so the grammar needs two lines.
 - **How T11 and T2 are divided.** The review's proposed structure for T11 did not reach this repository with its text. The division in the task plan is this reconciliation's.
 
 The review authorizes nothing: ADR 0010 stays Proposed, and no gated task is filed, implemented, frozen, merged or released on it. The task plan is not approved for filing until the amended plan and the live-issue reconciliation are returned.
+
+Both reviewers of commit `c9b1c21b` found the grammar and the manifest rule still open at their edges ([reconciliation](0001-reconciliation.md#the-two-reads-of-c9b1c21b)). Closing them took four more choices, which are also the owner's to confirm:
+
+- **An escaped unpaired surrogate is JSON for the grammar.** RFC 8259's grammar admits it, and the grammar here asks nothing a parser adds. Bytes that are not UTF-8 are not.
+- **An implementation that cannot decide a line reports that, and never "not framed".** So two implementations never disagree, though one may abstain. This is the one way a reader's limits still show, and it shows as no answer.
+- **A failed sidecar's manifest entry takes the receipt's `source` and the sidecar record's `path` as its `unit`.** A path that leaves the directory is a locator, and the manifest is then not built.
+- **No manifest is built over part of its inventory.** A read that did not attempt every listed unit states no evidence identity. This is the weaker claim; the alternative, an identity that varies with the budget, would let two reads of one store differ in identity for a reason the manifest does not record.

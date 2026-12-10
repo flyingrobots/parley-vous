@@ -565,3 +565,43 @@ Two things this reconciliation found while applying it, which the review did not
 - **Four of the plan's issue assignments could not have been filed as written.** #222 and #223 are containers, so no task can amend them as a task. #226 is blocked by both adapters, so it cannot hold the fixtures that precede every implementation task. #440 is blocked by the release issue #224, so it cannot hold T7 and T12, which precede the gate #224 waits for. Table 2b records each.
 
 What the review itself said it did not do: it did not have the latest reviewer reports, the ADR, or a verified commit naming the three documents, and it ran no generator, no corpus and no `taskalisk plan`. Nothing in this section was executed either: no SDL was generated, no fixture written, and no issue filed or edited for the plan.
+
+### The two reads of `c9b1c21b`
+
+Two reviewers read the one commit `c9b1c21b` against its parent `32f9f06f`, on one prompt, without sight of each other: Codex (`codex exec`, read-only sandbox) and an adversarial reviewer in a fresh context. Each was told the architecture, C1 to C12 and F1 to F16 were settled and not under review. **Both returned NOT READY.** Neither found a defect in the architecture, a field or gate row added, or a rule lost by the editorial removals.
+
+The state of every finding below is **amendment applied, verification pending** unless its row says otherwise. An amendment applied is not a finding verified closed; the verification, and who made it on which commit, is recorded under the tables once it exists.
+
+| Finding | What was found | Class, by the reviewer | Disposition |
+| --- | --- | --- | --- |
+| Codex 1 | A repeated `version` in an interior line's `_schema` was refused by the decisions file's wording and accepted by the numbered steps | Blocking: ambiguous wire state | **Fixed.** A repeat of any of the four names where the grammar reads it fails step 2 on every line; Table 7a has the row; T15 has the case as raw bytes, refused on the text of the line |
+| Codex 2 | "A record that fails its own schema … has an identity" lacked the condition that the file is framed | Editorial | **Fixed.** The sentence begins "For a file that passes all five steps" |
+| Codex 3 | F13's closing evidence was "three derivation names", which adapters over the core cannot supply | Blocking: unverifiable acceptance obligation | **Fixed.** The evidence is the derivation each shipped writer uses, per package |
+| Codex 4 | Table 2a told two tasks to rebase on `main`, which the repository's agreement forbids | Blocking: authority violation | **Fixed.** "merges `main`" |
+| Codex 5 | Figure 1 lacked #226 and #313 before T14 and the direct edge T4 to T8a; Table 2b named #226 both T14's issue and its blocker; Table 2a's "T3 merges first" imposed an order on tasks that only contend | Execution | **Fixed** in the figure, Table 2b and Table 2a |
+| Codex 6 | T2 let a fixture be judged at its own commit only, not on `origin/main`; Table 3 names participating tasks and not one owner; the decisions file cited "T2a to T2g", which do not exist | Execution | **Fixed.** Each fixture is run against a named `origin/main` commit; one owner per case or named half (Table 2c); the citation is corrected |
+| Codex 7 | C9 still offered a length-framed encoding beside the ruling that chose canonical JSON; section 13 quoted only the word "`cause`" for A1 | Editorial | **Fixed.** The open choice is removed from C9 and quoted whole in Table 14, with C7's first sentence |
+| Codex 8 | The ADR said the review of the exact revision was recorded where it was not | Editorial | **Fixed.** The ADR says what was read and that both reads returned not ready, and claims no closure |
+
+_Table R6-2. Codex's read of `c9b1c21b`: 8 findings, 3 blocking by its own classing._
+
+| Finding | What was found | Class, by the reviewer | Disposition |
+| --- | --- | --- | --- |
+| Adversarial 1 | "A JSON object" was not fixed at the level of bytes, so a parser's nesting limit, numeric range, surrogate handling and UTF-8 decoding could each change eligibility; and equality of `run` was undefined across escapes | Blocking: ambiguous wire state; unsupported guarantee | **Fixed.** The grammar says what a JSON object is in bytes, how names and `run` compare, and that an implementation which cannot decide a line says so and never "not framed". T15 has each input |
+| Adversarial 2a | A failed sidecar's manifest entry had no stated `unit` or `code`; two failing sidecars of one receipt could be equal entries, which rule 6 refuses | Blocking: ambiguous wire state. Not a regression: the earlier text was as silent | **Fixed.** `source` is the receipt's, `unit` is the sidecar record's `path`, `code` is by Table 3; a path that leaves the directory builds no manifest |
+| Adversarial 2b | A listed unit whose acquisition was never attempted had either no entry or a defect entry | Blocking, at lower confidence | **Fixed, by a choice returned to the owner.** No manifest is built over part of its inventory |
+| Adversarial 3 | The same as Codex 3 | Blocking: unverifiable acceptance obligation | **Fixed** with Codex 3 |
+| Adversarial 4 | T8d and T11f had criteria that need the adapters and no edge to them | Execution | **Fixed.** Those criteria moved to T17, which the adapters already precede |
+| Adversarial 5 | Dividing T2 left fifteen gate cases named by no task, and seven cases had two owners against "exactly one" | Execution | **Fixed.** Table 2c names each owner, by case or named half |
+| Adversarial 6, 7 | The same as Codex 5 | Editorial | **Fixed** with Codex 5 |
+| Adversarial 8 | Table 2a omitted T5 from the core reader's writers, and said only T2 and T17 write an index whose state changes with every fixture | Editorial | **Fixed.** T5 is listed; the runner computes each state |
+| Adversarial 9 | The second-pass case lost its fixture in the division of T11 | Editorial | **Fixed.** T11c names the fixture and its evidence |
+| Adversarial 10 | The same as Codex 8 | Editorial | **Fixed** with Codex 8 |
+
+_Table R6-3. The adversarial read of `c9b1c21b`: 10 findings, 3 blocking by its own classing, one of those at lower confidence._
+
+What the two reads established, in the reviewers' words and not this report's: Table 7a agrees with the numbered steps row by row; no schema or `version` lookup enters the grammar; the membership bullets, rule 6 and Tables 8 and 9 no longer contradict each other; nothing was added to the protocol and F1 to F16 are unchanged apart from F15's list of tasks; no editorial removal deleted a rule in force; Table 2 sums to 193 hours and its longest path is 77; and every invariant, case and provision of the old T11 is in T11a to T11f, the second-pass fixture excepted, which is restored.
+
+One outcome did change inside M2, and the adversarial reviewer named it: a head or `end` that breaks a rule of spec §1.5 (an integer written `1.0`, for one) was not framed under the old "valid by the line rules", and is now framed and invalid. That is what M2 asks for, since rule 1 of §1.5 cannot be applied without a schema.
+
+What neither reviewer checked: the live GitHub state behind Table 2b; the "about 25 hours" of Table 2a's reasoning; and anything that needs a generator, a parser, the corpus or `taskalisk plan` to run.
