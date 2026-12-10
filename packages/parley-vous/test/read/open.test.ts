@@ -225,7 +225,7 @@ describe("RD-31 a sidecar opens with its contents, or says why not", () => {
       // What is there is the pointer, and only the pointer: no contents are claimed.
       expect(recordOf(o).event).toBe("sidecar");
       expect(o.problem).toContain("missing");
-      expect(o.bundle!.replay.reasons).toContain("sidecar.missing");
+      expect(o.bundle!.reuse.reasons).toContain("sidecar.missing");
     }
     expect(answer.counts.sidecarUnavailable).toBe(2);
     expect(answer.counts.opened).toBe(1);
@@ -254,7 +254,7 @@ describe("RD-31 a sidecar opens with its contents, or says why not", () => {
 
 // ---- RD-32 ------------------------------------------------------------------------------------
 
-describe("RD-32 an id that does not resolve, and a bundle that cannot be replayed", () => {
+describe("RD-32 an id that does not resolve, and a bundle that cannot be reused", () => {
   test("an id that does not resolve says which half did not", async () => {
     const { dir, env } = scratch();
     fiveSteps(repoReceipts(dir));
@@ -271,7 +271,7 @@ describe("RD-32 an id that does not resolve, and a bundle that cannot be replaye
     expect(answer.counts).toEqual({ asked: 3, opened: 1, sidecarUnavailable: 0, runNotFound: 1, seqNotFound: 1, overBudget: 0 });
   });
 
-  test("a record whose bundle is unavailable for replay still opens and says so", async () => {
+  test("a record whose bundle is unavailable for reuse still opens and says so", async () => {
     const { dir, env } = scratch();
     const receipts = repoReceipts(dir);
     writeReceipt(receipts, RUN_A, [head(RUN_A), step(RUN_A, 2)]); // no end: it never terminated
@@ -280,11 +280,11 @@ describe("RD-32 an id that does not resolve, and a bundle that cannot be replaye
     expect(kinds(answer)).toEqual(["opened", "opened"]);
     const [unended, failed] = answer.opened;
     expect(recordOf(unended!).record).toEqual(loadedAt(dir, env, RUN_A, 2).record);
-    expect(unended!.bundle!.replay.unavailable).toBe(true);
-    expect(unended!.bundle!.replay.reasons).toContain("receipt.no_end");
+    expect(unended!.bundle!.reuse.unavailable).toBe(true);
+    expect(unended!.bundle!.reuse.reasons).toContain("receipt.no_end");
     expect(unended!.bundle!.terminated).toBe(false);
     expect((recordOf(failed!).record as { status: number }).status).toBe(2);
-    expect(failed!.bundle!.replay.reasons).toContain("end.status_nonzero");
+    expect(failed!.bundle!.reuse.reasons).toContain("end.status_nonzero");
     expect(failed!.bundle!.status).toBe(2);
   });
 });
@@ -393,8 +393,8 @@ describe("RD-34 every id a real digest names opens", () => {
     const [top] = answer.opened;
     expect(recordOf(top!).run).toBe(broke.run);
     expect(recordOf(top!).event).toBe("error");
-    expect(top!.bundle!.replay.unavailable).toBe(true);
-    expect(top!.bundle!.replay.reasons).toContain("end.status_nonzero");
+    expect(top!.bundle!.reuse.unavailable).toBe(true);
+    expect(top!.bundle!.reuse.reasons).toContain("end.status_nonzero");
     const load = loadReceipts({ cwd: dir, env });
     for (const o of answer.opened) {
       const loaded = load.bundles.find((b) => b.run === o.id.run)!.records.find((r) => r.seq === o.id.seq)!;
