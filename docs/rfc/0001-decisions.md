@@ -22,6 +22,7 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Ratification of 2026-12-09](#ratification-of-2026-12-09)
 - [Rulings on the pull request's review, 2026-12-09](#rulings-on-the-pull-requests-review-2026-12-09)
 - [Rulings on the task drafts, 2026-12-09](#rulings-on-the-task-drafts-2026-12-09)
+- [Execution gate rulings, 2026-12-09](#execution-gate-rulings-2026-12-09)
 
 ## Ruled
 
@@ -585,3 +586,30 @@ _Table 12. The owner's rulings on the task drafts._
 - **One change to an existing issue follows from the T16 ruling and is not authorized yet:** an acceptance line on #224 for the run after the freeze. Its exact text is proposed with the redraft.
 
 Still not authorized: filing the gated tasks, changes to existing issues other than #537, implementation, merging automatically, a schema freeze and publication.
+
+## Execution gate rulings, 2026-12-09
+
+The redraft of the task set (branch `rfc-0001-task-drafts`, commit `b752bd29`) and three further findings of the pull request's review were returned to the owner, who ruled: "Approve the decomposition into 39 tasks. Accept the revised estimates. Resolve the remaining concerns with targeted amendments, not another wholesale redraft." ADR 0010 remains Accepted and F1 to F16 remain binding.
+
+| Matter | Ruling, in the owner's words or a close paraphrase where marked |
+| --- | --- |
+| The decomposition | "The 39-task decomposition, T11 container and T18 are approved. T18 is a child of #223. Keep T11c intact at nine hours. Approve the 204-hour estimate excluding T0, subject to honest re-estimation of the changes below." |
+| #224 | The acceptance line is approved "exactly as written": "The corpus and the gate run again after the commit that freezes the schemas and before publication, on the artifacts to be published, and publication does not proceed unless both pass; each command is recorded with the exit status of the checker itself." It joins T1's proposed edit of #224 |
+| T16's candidate | "T16 must establish evidence for the actual final pre-freeze candidate; changes invalidating T17/T14 evidence require re-verification." |
+| Retention between T11c and T11f | "At T11c, disable the old destructive managed-retention path. The new pass remains unavailable for destructive production operation until T11f establishes eligibility per custody. No fallback to the old pass." The default-build tests are kept and strengthened: "no destructive managed-retention filesystem calls through any applicable production entry point while eligibility is unestablished" |
+| Capability cases | "Capability-only cases may have an explicitly unassigned owner, with their deferral reason and activation condition. Every gate case and reduced gate portion requires an owner. Do not create speculative capability tasks. OG-54 stays deferred." |
+| OG-33 | "T10b owns the writer portion and directory/index row; T8c3 owns the reader portion. T10b does not wait for the reader." |
+| `inv_derivation` without `inv` | "T18 owns the line-level invocation-pair validity rule across all relevant carriers, with negative fixtures. T8d owns correct emission; T8c3 owns fail-closed fold and lookup behavior. Do not duplicate the validity rule in T4c." |
+| Output completeness with no claim | "When the caller makes no output-footprint completeness claim, write required `complete: unknown`. Optional input-completeness members remain omitted where unstated." Applied in the contracts file |
+| A withholding policy for tests | "A test-only withholding policy is permitted through an internal testing boundary. It must exercise the real reader implementation and must not be selectable through any released production entry point." |
+| Table 3d's pairs | "Register Table 3d's pairs as named gate fixture portions in the existing noninterference cases. Share the overlapping OG-60 identity fixture. T8c2 owns the withheld-run behavior and evidence." T8c2 is retitled "The reader preserves noninterference for policy-withheld runs" |
+| Readings confirmed | The TypeScript and Python identity constructions are corpus oracles and the production encoder is the Rust core's; the split of T8b stands; T8c2 follows the components it exercises. "If T8b1 cannot establish a usable host authority context, return that result immediately." |
+| Edges | The redraft's edge changes are approved, "including T5b and T11b waiting on T1 alone". Added: T2 to T15a, T7a to T18, T5a to T18, T18 to T8c3. T7b's reader-side fold test moves to T8c3 |
+| A sidecar record with no usable path | "Missing or unusable sidecar path: no manifest is built. Preserve the applicable typed defect and existing disclosure posture. Do not fabricate a unit coordinate or invalidate the receipt's framing identity. Add the fixture to T15a." Applied in the contracts file |
+| OG-59 and Table 1d | "Table 1d governs. Accept unchanged carriage or lawful omission with the limitation preserved. Where a required member cannot be carried, withhold the dependent record. Never rewrite producer testimony as unknown." Applied in the RFC's case row. "This is an X1 reconciliation, not a new semantic decision." |
+| #537 and an inherited `GIT_DIR` | "Approve the narrow additional fixture-safety amendment. Isolate repository-selection as well as configuration variables through a controlled subprocess environment. Use a second disposable repository as a sentinel in the regression. No production behavior changes. This specific #537 amendment is authorized." Applied to #537 on 2026-12-09 |
+| Filing mechanics | The `.id` placeholder is stripped for `taskalisk create` and the assigned identity verified afterwards; the T11 container may be created through `gh` and is then validated through Taskalisk. "These are legitimate administrative adaptations, not permission to bypass graph validation." |
+
+_Table 13. The owner's execution gate rulings._
+
+What stays as it was: "Gated task filing and existing-issue reconciliation beyond the specifically approved #537 amendment require the final filing authorization. Implementation, schema freezing and publication remain unauthorized." And of the evidence so far: "A preview with edges stripped is not evidence of DAG conformance. Recheck existing issue state and the complete proposed graph before filing."

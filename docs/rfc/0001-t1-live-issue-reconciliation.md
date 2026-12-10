@@ -110,22 +110,20 @@ Ruled 2026-12-09. #513 is not edited by T1, and no edge is added. T3's issue lis
 
 ### #537: the regression test's isolation
 
-The owner ruled that the review's finding on the fixture-signing draft belongs to #537: "Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion." This is the one change to an existing issue the rulings authorize. The owner approved the exact text below on 2026-12-09, and it was **applied** that day: the live body of #537 differs from the earlier one in these two bullets only.
+The owner ruled twice on 2026-12-09, and both edits are **applied**. First, the review's finding on the fixture-signing draft was moved to #537, and the regression criterion was amended to require isolated configuration. Then CodeRabbit showed that an inherited `GIT_DIR` could still send a fixture tag into another repository, and the owner approved "the narrow additional fixture-safety amendment": a controlled subprocess environment and a sentinel repository. Nothing else in #537 changed: the fix stays the one `-c` override in the fixture helper, and no production Git behavior changes.
 
-In section 4, Scope, the bullet that begins "A regression test that runs a fixture tag with `tag.gpgsign` forced **on**" becomes:
-
-```markdown
-- A regression test that runs a fixture tag inside an isolated Git configuration. The test process sets `GIT_CONFIG_GLOBAL` to a temporary file it wrote and `GIT_CONFIG_NOSYSTEM=1`, and clears any inherited `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG_PARAMETERS`, so that no setting of the contributor's reaches the fixture. Inside that configuration it runs once with `tag.gpgsign` on and once with it off. With it on, the test fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
-```
-
-In section 7, Definition of Done, the bullet that begins "The signing settings are set in the test process's own environment" becomes:
+Section 4, Scope, now holds these two bullets in place of the regression-test bullet:
 
 ```markdown
-- The test process's Git configuration is isolated and not only overridden: `GIT_CONFIG_GLOBAL` names a temporary file, `GIT_CONFIG_NOSYSTEM=1` is set, and inherited configuration variables are cleared. The helper's `-c tag.gpgsign=false` is the fix for the fixtures; it is not that isolation. Nothing is read from or written to the contributor's global or repository Git configuration.
+- A regression test that runs a fixture tag in a controlled subprocess environment. The fixture-only `git` helper builds the environment it gives `git` from a short list of permitted variables, and inherits nothing else. So no inherited variable that selects a repository, a worktree, an index or an object directory reaches it (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR` and `GIT_NAMESPACE` among them), and no inherited configuration override does either (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`). `GIT_CONFIG_GLOBAL` names a temporary file the test wrote, and `GIT_CONFIG_NOSYSTEM=1` is set. Inside that environment the test runs once with `tag.gpgsign` on and once with it off. With it on, the test fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
+- A sentinel regression for the repository itself. The test makes a second disposable repository and names it in its own process environment through `GIT_DIR` before the fixture helper runs. The fixture tag is then found in the fixture repository and nowhere else, and the sentinel's refs are the same before and after.
 ```
 
-Nothing else in #537 changes: the fix stays the one `-c` override in the fixture helper, and no production signing behavior changes.
+Section 7, Definition of Done, now holds this bullet in place of the one on configuration:
 
+```markdown
+- The fixture helper's `git` subprocess runs in an environment the helper constructs from permitted variables, and not in the inherited one: no inherited repository-selection, worktree, index, object-directory or configuration variable reaches it, `GIT_CONFIG_GLOBAL` names a temporary file and `GIT_CONFIG_NOSYSTEM=1` is set. The helper's `-c tag.gpgsign=false` is the fix for the fixtures; it is not that isolation. Nothing is read from or written to the contributor's global or repository Git configuration, and no repository but the fixture's is written: a sentinel repository named through an inherited `GIT_DIR` is unchanged by the test.
+```
 
 ### #222 and #223: new children
 
