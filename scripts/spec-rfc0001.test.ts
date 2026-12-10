@@ -119,21 +119,29 @@ test("§1.2a holds Table 0b's substitutions and a row for every vocabulary of Ta
   expect(rowsB.length).toBe(5);
   for (const row of rowsB) expect(SPEC_1_2A).toContain(row);
 
-  const tableA = section(RFC_C10, "| Vocabulary |", ["_Table 0a"]);
-  const vocabularies = firstCells(tableA).map((cell) => plain(cell).replaceAll("[R1]", "").trim());
-  expect(vocabularies.length).toBe(13);
-  const specRows = firstCells(table(SPEC_1_2A, "| Vocabulary |")).map(plain);
-  expect(specRows).toEqual(vocabularies);
+  // Table 0a whole, row by row, with only the review marks (**[R1]**, **[U3]** and the like) removed.
+  let unmarked = table(RFC_C10, "| Vocabulary |");
+  for (const mark of ["R1", "U3", "U4", "U5"]) unmarked = unmarked.replaceAll(` **[${mark}]**`, "");
+  expect(unmarked.includes("**[")).toBe(false);
+  const rfcRows = unmarked.split("\n");
+  expect(rfcRows.length).toBe(15);
+  expect(table(SPEC_1_2A, "| Vocabulary |").split("\n")).toEqual(rfcRows);
+});
+
+test("§1.2a states the three obligations the Law is read as, and that unknown is a claim", () => {
+  const lines = SPEC_1_2A.split("\n");
+  for (const heading of ["- **Non-amplification.** ", "- **Non-substitution.** ", "- **Conservation of material limitations.** "]) {
+    expect([heading, lines.some((line) => line.startsWith(heading))]).toEqual([heading, true]);
+  }
+  expect(SPEC_1_2A).toContain("Unknown is a claim, too.");
 });
 
 test("§1.3 states C7's rule for `seq` and `t` and no longer lets `t` order runs", () => {
   const text = plain(SPEC_1_3);
   expect(text).not.toContain("ordering across runs MAY use `t`");
-  expect(text).toContain("`seq` orders the records within a run");
-  expect(text).toContain("`t` records the writer's clock");
-  expect(text).toContain("named display order or a writer-reported temporal window");
-  expect(text).toContain("happens-before");
-  expect(text).toContain("data dependence");
+  expect(text).toContain("`seq` orders the records within a run; it does not necessarily order the real-world times of the effects they describe. Ordering within a run MUST use `seq`.");
+  // The normative sentence whole, with its bold keywords, so that flipping MUST NOT to MUST fails.
+  expect(SPEC_1_3).toContain("`t` records the writer's clock. Across runs, `t` **MAY** define a named display order or a writer-reported temporal window, and it **MUST NOT** be taken to establish happens-before or data dependence between runs");
 });
 
 test("§3.3 holds the two sentences the owner approved after contracts Table 3c, unchanged", () => {
@@ -156,15 +164,66 @@ test("the specification calls the cached-answer operation reuse, and says replay
   for (const name of ["### 2.3", "### 5.3", "### 5.4"]) {
     expect(plain(section(SPEC, name, ["### ", "## "])).toLowerCase()).toContain("reuse");
   }
-  const lowered = SPEC.toLowerCase();
-  // The sentence that says reuse is not replay, and the anchor of RFC 0001 C6's heading, which says the same.
-  const remainder = lowered.replaceAll("it is not replay", "").replaceAll("reuse-is-not-replay", "");
-  expect(remainder).not.toContain("replay");
+  for (const name of ["### 2.3", "### 5.3", "### 5.4"]) {
+    // Here "replay" appears only to say reuse is not it: in the sentence, and in RFC 0001 C6's anchor.
+    const remainder = section(SPEC, name, ["### ", "## "]).toLowerCase().replaceAll("it is not replay", "").replaceAll("reuse-is-not-replay", "");
+    expect([name, remainder.includes("replay")]).toEqual([name, false]);
+  }
+  // The cross-references elsewhere that name the §2.3 operation, as this revision renamed them.
+  const text = plain(SPEC);
+  for (const reference of [
+    "is what buys reuse and change detection",
+    "which is why §2.3 and §5.3 forbid reusing a result from a redacted receipt",
+    "and that it is eligible for reuse (§2.3, §5.3)",
+    "so this one flag is the aggregate a reuse decision (§2.3) reads",
+    "treat the bundle as unavailable for reuse (§2.3)",
+    "or may have reached it in part, so a reuse decision has one place to look",
+  ]) expect(text).toContain(reference);
+});
+
+test("each paragraph or list item this revision edited is on one source line", () => {
+  const lines = SPEC.split("\n");
+  const oneLine = (start: string, end: string): boolean => lines.some((line) => line.includes(start) && line.includes(end));
+  const edited: [string, string][] = [
+    ["Knowing they *were* the same question is what buys reuse", "Collapsing the two identifiers loses one or the other."],
+    ["`inv` **MUST NOT** incorporate the value of any declared secret", "forbid reusing a result from a redacted receipt."],
+    ["A run opens with one line and closes with one line.", "None implies another."],
+    ["- `redacted` is `true` when a receipt head that carries `redacted`", "the receipt is to be read as redacted."],
+    ["- A reader that finds a sidecar missing", "unavailable for reuse (§2.3)."],
+    ["- A reader **MUST NOT** reuse a result from, or serve a cached answer for", "and their answers may differ."],
+    ["**Redaction events.**", "so a reuse decision has one place to look."],
+    ["A reader **MUST** ignore a final line that is not newline-terminated", "termination alone is none of those."],
+  ];
+  for (const [start, end] of edited) expect([start, oneLine(start, end)]).toEqual([start, true]);
 });
 
 test("§9 names asker, principal, view, budget, authority, evidence and scope apart", () => {
   const rows = firstCells(table(SPEC_9, "| Coordinate |"));
   expect(rows).toEqual(["**Asker**", "**Principal**", "**View**", "**Budget**", "**Authority**", "**Evidence**", "**Scope**"]);
+});
+
+test("§9 makes no same-answer promise from asker, view, budget and window alone", () => {
+  // Authority, disclosure and the evidence held change an answer, and so do the records a drill-down asks for.
+  expect(SPEC_9).not.toContain("get the same answer");
+  expect(SPEC_9).not.toContain("two askers requesting the same view");
+});
+
+test("§9 says what an excluded count counts, and never counts a withheld run's records", () => {
+  const bullets = SPEC_9.split("\n").filter((line) => line.startsWith("- "));
+  const reports = bullets.find((line) => line.startsWith("- A result reports what it excluded"));
+  const overFiltering = bullets.find((line) => line.startsWith("- **Over-filtering.**"));
+  for (const bullet of [reports, overFiltering]) {
+    expect(bullet).toBeDefined();
+    expect(bullet).toContain("records the reader loaded and examined");
+    expect(bullet).toContain("does not name");
+    expect(bullet).toContain("other than those of a withheld run");
+  }
+});
+
+test("§9 says its related-work reading is under correction", () => {
+  const note = quotes(SPEC_9).join("\n");
+  expect(note).toContain("under correction");
+  expect(note).toContain("flyingrobots/parley-vous#560");
 });
 
 test("§10 questions 3 and 4 are closed, each pointing at a heading that exists", () => {
