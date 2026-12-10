@@ -2,7 +2,7 @@
 
 Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). W1 and X1 were ruled on 2026-12-09 ([closure rulings](#closure-rulings-of-2026-12-09)). A [final design review](#final-design-review-2026-12-09) of 2026-12-09 approved the design with targeted amendments, which are applied. Two reads and two verifications of the resulting revisions followed, the owner confirmed every returned choice, and the owner [ratified](#ratification-of-2026-12-09) RFC 0001 and ADR 0010 on 2026-12-09 at commit `d21920cf`.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
-ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-of-2026-12-09)). Each ruling below records what the owner chose among the options asked. No ruling here, and not the ratification, freezes a schema or authorizes filing the gated tasks, changing an existing issue, or implementation.
+ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-of-2026-12-09)). Each ruling below records what the owner chose among the options asked. No ruling here, and not the ratification, freezes a schema or authorizes implementation. Two edits to an existing issue were authorized, both to #537, and both are applied ([Table 12](#rulings-on-the-task-drafts-2026-12-09), [Table 13](#execution-gate-rulings-2026-12-09)). Filing the tasks and the rest of the reconciliation of existing issues were authorized on 2026-12-10, on conditions that must hold before the first write ([final filing authorization](#final-filing-authorization-2026-12-10)).
 
 ## Contents
 
@@ -23,6 +23,7 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Rulings on the pull request's review, 2026-12-09](#rulings-on-the-pull-requests-review-2026-12-09)
 - [Rulings on the task drafts, 2026-12-09](#rulings-on-the-task-drafts-2026-12-09)
 - [Execution gate rulings, 2026-12-09](#execution-gate-rulings-2026-12-09)
+- [Final filing authorization, 2026-12-10](#final-filing-authorization-2026-12-10)
 
 ## Ruled
 
@@ -613,3 +614,27 @@ The redraft of the task set (branch `rfc-0001-task-drafts`, commit `b752bd29`) a
 _Table 13. The owner's execution gate rulings._
 
 What stays as it was: "Gated task filing and existing-issue reconciliation beyond the specifically approved #537 amendment require the final filing authorization. Implementation, schema freezing and publication remain unauthorized." And of the evidence so far: "A preview with edges stripped is not evidence of DAG conformance. Recheck existing issue state and the complete proposed graph before filing."
+
+## Final filing authorization, 2026-12-10
+
+The amended drafts (branch `rfc-0001-task-drafts`, commit `56a352d1`), the task plan and T1 proposal as synchronized (`526755a6`) and the 54-row filing manifest were returned to the owner, who wrote: "The amended 54-row filing manifest is authorized." ADR 0010 remains Accepted and F1 to F16 remain binding.
+
+| Matter | Ruling, in the owner's words |
+| --- | --- |
+| T8d and T18 | "Add T8d → T18. Move T8d's filing row before T18. Preserve existing compatibility obligations and the installed-package verification at T17. Do not fabricate historical invocation derivations." |
+| Table 3d's pairs | "Approve Table 3d's fixture placement: rows 1–4, 6 and 7 under reduced OG-38; row 5 under OG-60. Preserve T8c2's responsibility and the existing directory owners." |
+| T16 | "T16 requires a complete applicable conformance run against the actual final pre-freeze candidate. Selective testing during development is permitted but does not substitute for final-candidate evidence. The post-freeze verification remains #224's mandatory publication obligation." The evidence report stays bound to the tested commit and artifact digests, and is not committed into the revision it identifies |
+| Deferred capability cases | "Approve capability deferral reasons and activation conditions as planning metadata. Inferred conditions are not new normative requirements." |
+| The contract amendments of `1ace7ee6` | "Approve the three contract amendments at `1ace7ee6`. Preserve the distinction between amendment approval, independent review and implementation verification." |
+| Estimates | "Approve the estimate of 210 hours excluding T0, and 68 hours on the logical critical path. Keep T11c at nine hours. These are estimates, not deadlines." |
+| References in prose | Forward references in an issue's prose use the stable RFC 0001 task identifiers; actual issue numbers are substituted where they already exist; `.blocked_by` and `.children` use assigned numbers only; and the complete mapping from task identifier to issue is published with T1's settlement evidence. "Never fabricate an issue number." |
+
+_Table 14. The owner's final filing authorization._
+
+**Before filing**, in the owner's words: "Apply the T8d → T18 edge consistently to the drafts, plan, diagrams and manifest. Obtain focused independent confirmation of the three previously unverified contract amendments. Ensure PR #538 has passed its ordinary exact-head merge gate and has been merged through the authorized process. No bypass of CHANGES_REQUESTED. Recheck the affected live issues and the proposed graph against current state. If a material discrepancy appears, stop and return it rather than silently modifying the approved scope."
+
+**During filing**: the manifest is followed in prerequisite order; `.id` placeholders are stripped for `taskalisk create` and the assigned identity verified; the T11 container is created with `gh`; `taskalisk doctor` runs after each graph mutation, and filing stops on a new material validation failure; a write ledger is kept "so interrupted filing can resume without creating duplicate issues or repeating completed mutations"; only the existing-issue edits and comments of the manifest are applied; the filed tasks stay unstarted. Afterwards `taskalisk doctor` and `taskalisk plan` run against the complete live graph, and a settlement report returns the mapping, the container and workstreams, the evidence of each edit and comment, the run identifiers, the frontier and critical path, and any row incomplete or refused. "Close T1 only when its acceptance criteria are verified."
+
+One correction to the contracts was made on 2026-12-10 under this record, as a reconciliation and not a ruling: the pull request's review found that the sentence added for a sidecar with no usable `path` said its defect keeps a loss entry, where Table 3d row 3, which governs, gives a unit of a withheld run none. The sentence now states that exception. It is put to the same focused verification as the three amendments.
+
+Not authorized by this record: implementation of the remaining tasks, a schema freeze and publication.
