@@ -663,7 +663,7 @@ What changed, by ruling of [Table 13](../0001-decisions.md#execution-gate-ruling
 | Capability cases | Table D-11: OG-07, 22, 26, 27, 34, 39 to 42, 52 and OG-54 read `unassigned (deferred)` with reason and activation condition; OG-43's first-release portion is T8b2's, in OG-23; the deferred halves of OG-15, OG-20, OG-38 and OG-48 are marked. T2's index criterion and T17's wholeness criterion: a missing gate fixture is refused, a deferred capability fixture is not |
 | OG-33 | T10b owns the writer's portion and the directory and index row and does not wait. T8c3 owns the reader's portion, over independently authored receipts |
 | The invocation pair | T18 owns the line-level rule, both directions, on the five carriers, with ten negative fixtures and one implementation per reader. T8d points to it for emission, T8c3 for fail-closed fold and lookup. T4c's line now says it holds no copy |
-| Output completeness with no claim | T10b: the four-row table, with no claim giving `complete: "unknown"`. T8d is unchanged: optional input members stay omitted |
+| Output completeness with no claim | T10b: the four-row table, with no claim giving `complete: "unknown"`, superseded on 2026-12-10: no claim leaves the member out (see the amendments of 2026-12-10). T8d is unchanged: optional input members stay omitted |
 | A withholding policy for tests | T8c2: a test-only policy through an internal testing boundary, exercising the real reader, with an Acceptance line that shows it refused at every released entry point by every selection mechanism |
 | Table 3d's pairs | T8c2 is retitled "The reader preserves noninterference for policy-withheld runs", with its Outcome. Rows 1 to 4, 6 and 7 are named portions of the reduced OG-38 (directory T8b2's); row 5 is a named portion of OG-60, over T8a2's two stores, built once |
 | Readings confirmed | T15a, T15c and T8a2 state that the TypeScript and Python constructions are corpus oracles and the production encoder is the Rust core's alone. T8b1: an unusable host context is returned to the owner at once, before the dependent reader tasks proceed |
@@ -683,6 +683,8 @@ On the owner's [final filing authorization](../0001-decisions.md#final-filing-au
 - **T16.** The final pre-freeze candidate gets the complete applicable conformance run, not a selection, and the report is kept outside the revision it identifies.
 - **Deferral reasons** are labelled proposed planning context (section 4).
 - **References in prose and the write ledger** (Filing mechanics and section 11).
+
+- **A2, outputs completeness** ([decisions, Table 16](../0001-decisions.md#a2-superseding-ruling-2026-12-10)). `complete` on `parley-vous.receipt.outputs` is optional: T10a declares it so and refuses `null`; T10b leaves it out when the caller makes no claim, records known outputs without a claim, and keeps a claim at the scope it was given; T8c3 tells explicit `unknown` from absence and reports absence as its own reading. No edge, task or hour changes.
 
 ### Still unresolved
 
