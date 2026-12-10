@@ -47,8 +47,8 @@ One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row 
 
 | Plan id | Proposed title | `.type` | `.blocked_by` | `.size_hours` | Container |
 | --- | --- | --- | --- | --- | --- |
-| T0 | Ratify ADR 0010 | decision | none | 2 | None. Settled: see [Limits](#limits) |
-| T1 | Reconcile the live issues with the RFC 0001 task plan | task | T0 | 3 | None |
+| T0 | Ratify ADR 0010 | decision | none | 2 | None. Settled and proposed as not filed: see [Limits](#limits) |
+| T1 | Reconcile the live issues with the RFC 0001 task plan | task | none, since T0 is settled and proposed as not filed; T0 if the owner has it filed closed | 3 | None |
 | T2 | The conformance corpus has a layout, a runner and a case index | feature | T1 | 4 | None |
 | T3 | The specification states the Law and the RFC 0001 rules of §1.2a, §1.3, §9 and §10 | task | T1 | 8 | #437 |
 | T15 | Receipt, artifact and evidence-set identities have a reference encoder and vectors | feature | T1 | 12 | None |
@@ -75,7 +75,7 @@ One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row 
 | T14 | The gate set runs against every implementation | task | T17, #226, #313 | 8 | None |
 | T16 | The release gate refuses without the release evidence report | feature | T14 | 8 | None |
 
-_Table T1-2. The identity of each task to be filed: 26 tasks and one container. The full body of each, from the canonical template of its type, is not drafted here; see [Limits](#limits)._
+_Table T1-2. The identity of each task: 26 tasks and one container, of which T0 is proposed as not filed, leaving 25 tasks and the container to file. The full body of each, from the canonical template of its type, is not drafted here; see [Limits](#limits)._
 
 The edges this table adds are exactly the "Blocked by" column of the plan's Table 2, which Figure 1 of the plan draws. Five of them reach existing issues: #436 → T9, #243 → T17, #218 → T17, #226 → T14 and #313 → T14. Two more go from a new task into an existing issue, and are in the next section: T16 → #224 and T11d → #435.
 
@@ -225,3 +225,17 @@ When, and only when, the owner authorizes it:
 - **Titles are proposals.** Each was written to name one outcome. None has been run through `taskalisk create`'s preview, which is where a title that joins two outcomes is reported.
 - **The live state was read once.** An issue edited after the reading is not reflected.
 - **The edges were checked for cycles by reading**, not by compiling: #224's prerequisites, #243's and #218's, and the new tasks' were followed by hand, and no path returns to its start. `taskalisk edit` checks each edge again before it writes.
+
+## The pull request's review
+
+CodeRabbit reviewed this pull request at `ef3257c5` and requested changes in six threads. One concerned this file and is applied: T1 no longer names T0 as a blocker when T0 is not filed. The other five are returned to the owner and are **not applied**, because the owner asked that no repair cycle be started and that the governing semantics not change while the ratification is recorded.
+
+| Thread | What CodeRabbit found | Its rating | Why it is returned |
+| --- | --- | --- | --- |
+| Contracts, Table 3b, row 9 | An `end` with a tool-owned status and an unread `parley-vous.error` gives `not_established` with `tool_defined_status` and names the unread error nowhere; reading the error would turn row 9 into row 8. It asks for a new row, and for row 9 in the paragraph on unread records | Minor | It adds a row to a governing table of a ratified contract |
+| Contracts, the failed sidecar's entry | Two receipts in one directory that each name the same missing sidecar path give equal `defect` entries, and rule 6 then refuses the manifest. It asks for the receipt in the entry's coordinates | Minor | It changes the manifest's entry shape, which the owner approved on 2026-12-09 |
+| Task plan, the legacy writers | An approved scope reduction for a slipped adapter does not unblock T17, #226, #313 or #224, whose edges to the adapter remain | Minor | It changes the approved planning baseline |
+| Task plan, T1's criterion on #513 | "Closed as completed by T3" makes T1 wait for T3, which T1 blocks | Major | The same. The smallest correction: T1 records the owner's disposition of #513, and the closure is T3's |
+| The fixture-signing draft | `-c tag.gpgsign=false` does not stop Git reading the contributor's global configuration, so it cannot alone meet the isolation line of the Definition of Done | Minor | The draft is filed as #537 and is to be deleted by #555; the point belongs on #537 |
+
+_Table T1-4. The five review threads returned to the owner._
