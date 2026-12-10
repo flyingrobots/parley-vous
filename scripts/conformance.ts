@@ -19,8 +19,11 @@
 //
 // The Rust reader is run through the built `parley-vous` command named by `PARLEY_VOUS_CLI`
 // (`cargo build -p parley-vous --bin parley-vous`); without it the Rust results are `unavailable`.
+// A reader that cannot be started is `unavailable`; one that starts and does not answer cleanly
+// (a nonzero status, a signal, a refusal or a decline) makes the fixture `failing`, and nothing it
+// printed is scored. Each read's temporary store and state directories are removed after it.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { queryReceipts } from "../packages/parley-vous/src/read/index.ts";
@@ -77,7 +80,9 @@ export interface Fixture {
 
 export type Observation =
   | { readonly status: "observed"; readonly lens: Record<string, unknown>; readonly warnings: readonly string[] }
-  | { readonly status: "unavailable"; readonly detail: string };
+  | { readonly status: "unavailable"; readonly detail: string }
+  /** The artifact ran and did not answer cleanly; nothing it printed is scored. */
+  | { readonly status: "failed"; readonly detail: string };
 /** Gives one fixture, held in `dir`, to one artifact. */
 export type Adapter = (fixture: Fixture, dir: string, env: Record<string, string | undefined>) => Promise<Observation>;
 /** The adapters by fixture kind, then by artifact. */
@@ -101,9 +106,27 @@ const ROW_KEYS = new Set(["case", "set", "rows", "owner", "issue", "deferral", "
 const PORTION_KEYS = new Set(["name", "owner", "issue", "set", "path", "deferral", "note"]);
 export const CORPUS = "conformance/og";
 
-/** Reads the index: one JSON object per line. */
+/** Reads the index, one JSON object per line, with a problem for each line that is not one. */
+export function readIndex(path: string, label = path): { rows: IndexRow[]; problems: string[] } {
+  const rows: IndexRow[] = [];
+  const problems: string[] = [];
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch (e) { return { rows, problems: [`${label}: cannot be read: ${(e as Error).message}`] }; }
+  text.split("\n").forEach((l, i) => {
+    if (l.trim() === "") return;
+    let v: unknown;
+    try { v = JSON.parse(l); } catch (e) { problems.push(`${label}, line ${i + 1}: not JSON: ${(e as Error).message}`); return; }
+    if (v === null || typeof v !== "object" || Array.isArray(v)) { problems.push(`${label}, line ${i + 1}: not a JSON object`); return; }
+    rows.push(v as IndexRow);
+  });
+  return { rows, problems };
+}
+
+/** Reads the index, and throws on the first line that is not a JSON object. */
 export function loadIndex(path: string): IndexRow[] {
-  return readFileSync(path, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as IndexRow);
+  const { rows, problems } = readIndex(path);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  return rows;
 }
 
 /** The owner rules every case and portion keeps; one problem per broken rule. */
@@ -217,35 +240,48 @@ function matches(e: Expectation, observed: unknown): boolean {
 
 const ASKER = "parley-conformance";
 
-/**
- * Builds the fixture's store in a fresh directory: its receipts under `.parley-vous/receipts`,
- * each one the fixture says refuses to open made unreadable. Returns the working directory and
- * the state directory, or why the store cannot be built here.
- */
-function materialize(fixture: Fixture, dir: string): { cwd: string; state: string; locked: string[] } | { unavailable: string } {
-  const cwd = mkdtempSync(join(tmpdir(), "og-store-"));
-  const state = mkdtempSync(join(tmpdir(), "og-state-"));
-  const receipts = join(cwd, ".parley-vous", "receipts");
-  mkdirSync(receipts, { recursive: true });
-  const locked: string[] = [];
-  for (const r of fixture.store?.receipts ?? []) {
-    const to = join(receipts, r.file.split("/").pop()!);
-    writeFileSync(to, readFileSync(join(dir, r.file)));
-    if (r.access === "refuses_open") {
-      chmodSync(to, 0o000);
-      locked.push(to);
-      try {
-        closeSync(openSync(to, "r"));
-        unlock(locked);
-        return { unavailable: "the operating system opened a file made unreadable (the run has privileges that ignore file modes), so the fault the fixture needs cannot be made here" };
-      } catch { /* refused, as the fixture needs */ }
-    }
-  }
-  return { cwd, state, locked };
-}
+/** A fixture's store on disk; `dispose` restores the file modes and removes both directories. */
+interface Store { readonly cwd: string; readonly state: string; dispose(): void }
 
-function unlock(paths: readonly string[]): void {
-  for (const p of paths) chmodSync(p, 0o644);
+/**
+ * Builds the fixture's store in fresh directories: its receipts under `.parley-vous/receipts`,
+ * each one the fixture says refuses to open made unreadable, and a state directory. Returns the
+ * store, or why it cannot be built here. Nothing it made is left behind once the store is
+ * disposed, and nothing at all when it cannot be built.
+ */
+function materialize(fixture: Fixture, dir: string): Store | { unavailable: string } {
+  const made: string[] = [];
+  const locked: string[] = [];
+  const dispose = () => {
+    for (const p of locked) { try { chmodSync(p, 0o644); } catch { /* already gone */ } }
+    for (const d of made) rmSync(d, { recursive: true, force: true });
+  };
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), "og-store-"));
+    made.push(cwd);
+    const state = mkdtempSync(join(tmpdir(), "og-state-"));
+    made.push(state);
+    const receipts = join(cwd, ".parley-vous", "receipts");
+    mkdirSync(receipts, { recursive: true });
+    for (const r of fixture.store?.receipts ?? []) {
+      const to = join(receipts, r.file.split("/").pop()!);
+      writeFileSync(to, readFileSync(join(dir, r.file)));
+      if (r.access === "refuses_open") {
+        chmodSync(to, 0o000);
+        locked.push(to);
+        let opened = false;
+        try { closeSync(openSync(to, "r")); opened = true; } catch { /* refused, as the fixture needs */ }
+        if (opened) {
+          dispose();
+          return { unavailable: "the operating system opened a file made unreadable (the run has privileges that ignore file modes), so the fault the fixture needs cannot be made here" };
+        }
+      }
+    }
+    return { cwd, state, dispose };
+  } catch (e) {
+    dispose();
+    throw e;
+  }
 }
 
 const parseLines = (text: string) => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
@@ -275,11 +311,11 @@ const tsReader: Adapter = async (fixture, dir) => {
       { asker: { tool: ASKER }, view: read.view, window: { from: read.window.from, to: read.window.to }, budget: { records: read.budget.records } },
       { cwd: store.cwd, env: { XDG_STATE_HOME: store.state }, stdout: { write: (l) => { stdout.push(l); } }, stderr: { write: (l) => { stderr.push(l); } } },
     );
-    if (outcome.refused) return { status: "unavailable", detail: `the reader refused the read: ${outcome.refusals.map((r) => r.code).join(", ")}` };
-    if (outcome.declined) return { status: "unavailable", detail: `the reader declined the read: ${outcome.decline.problem}` };
+    if (outcome.refused) return { status: "failed", detail: `the reader refused the read: ${outcome.refusals.map((r) => r.code).join(", ")}` };
+    if (outcome.declined) return { status: "failed", detail: `the reader declined the read: ${outcome.decline.problem}` };
     return observe(parseLines(stdout.join("\n")), parseLines(stderr.join("\n")), store.cwd, "the read wrote no lens line");
   } finally {
-    unlock(store.locked);
+    store.dispose();
   }
 };
 
@@ -293,9 +329,16 @@ const rustReader: Adapter = async (fixture, dir, env) => {
     const read = fixture.read!;
     const args = ["query", "--asker", ASKER, "--view", read.view, "--from", String(read.window.from), "--to", String(read.window.to), "--records", String(read.budget.records)];
     const child = spawnSync(resolve(cli), args, { cwd: store.cwd, env: { PATH: process.env.PATH ?? "", HOME: store.state, XDG_STATE_HOME: store.state }, encoding: "utf8" });
-    return observe(parseLines(child.stdout ?? ""), parseLines(child.stderr ?? ""), store.cwd, `the command wrote no lens line (status ${String(child.status)})`);
+    // A command that could not be started was not run: the artifact is unavailable here. One that
+    // started and did not finish cleanly (killed by a signal, or any status but 0) failed the read,
+    // so whatever lens it printed first is not scored: the fixture fails. A read the fixture expects
+    // to answer exits 0 (docs/topics/parley-read/core-cli.md, Table 3).
+    if (child.error) return { status: "unavailable", detail: `the command could not be run: ${child.error.message}` };
+    if (child.signal) return { status: "failed", detail: `the command was killed by ${child.signal}` };
+    if (child.status !== 0) return { status: "failed", detail: `the command exited with status ${String(child.status)}` };
+    return observe(parseLines(child.stdout ?? ""), parseLines(child.stderr ?? ""), store.cwd, "the command wrote no lens line (status 0)");
   } finally {
-    unlock(store.locked);
+    store.dispose();
   }
 };
 
@@ -323,7 +366,13 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   let problems = 0;
   const problem = (p: string) => { problems++; out.push({ event: "index.problem", problem: p }); };
 
-  const rows = opts.rows ?? loadIndex(join(root, CORPUS, "index.jsonl"));
+  let rows: readonly IndexRow[];
+  if (opts.rows) rows = opts.rows;
+  else {
+    const read = readIndex(join(root, CORPUS, "index.jsonl"), `${CORPUS}/index.jsonl`);
+    for (const p of read.problems) problem(p);
+    rows = read.rows;
+  }
   for (const p of validateIndex(rows, { complete: opts.rows === undefined })) problem(p);
   for (const r of rows) if (!existsSync(join(root, r.path))) problem(`${r.case}: its directory ${r.path} does not exist`);
 
@@ -331,6 +380,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   type Held = { file: string; fixture: Fixture; unit: Unit };
   const byUnit = new Map<string, Held[]>();
   const key = (u: Unit) => `${u.case}\u0000${u.portion ?? ""}`;
+  const invalid = new Set<string>();
   for (const file of fixtureFiles(root, CORPUS)) {
     let fixture: Fixture;
     try { fixture = JSON.parse(readFileSync(join(root, file), "utf8")) as Fixture; } catch (e) { problem(`${file}: not JSON: ${(e as Error).message}`); continue; }
@@ -345,10 +395,14 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
       const under = (r.portions ?? []).find((p) => within(file, p.path));
       if (under) { problem(`${file}: is under ${under.path}, the path of ${r.case}'s portion ${under.name}, and names no portion`); continue; }
     }
-    if (!Array.isArray(fixture.artifacts) || fixture.artifacts.some((a) => !(ARTIFACTS as readonly string[]).includes(a))) { problem(`${file}: artifacts must be among ${ARTIFACTS.join(", ")}`); continue; }
-    if (!adapters[fixture.kind]) { problem(`${file}: no adapter runs fixtures of kind ${String(fixture.kind)}`); continue; }
-    if (!Array.isArray(fixture.expected?.lens) || fixture.expected.lens.length === 0) { problem(`${file}: states no expected result`); continue; }
     const unit: Unit = fixture.portion === undefined ? { case: r.case } : { case: r.case, portion: fixture.portion };
+    // A fixture placed in a case that cannot be run is a problem, and it keeps its case or portion
+    // from passing: a fixture that gives no verdict must not leave another one's verdict to speak alone.
+    const refuse = (why: string) => { problem(`${file}: ${why}`); invalid.add(key(unit)); };
+    if (!Array.isArray(fixture.artifacts) || fixture.artifacts.length === 0) { refuse(`names no artifact; it must name at least one of ${ARTIFACTS.join(", ")}`); continue; }
+    if (fixture.artifacts.some((a) => !(ARTIFACTS as readonly string[]).includes(a))) { refuse(`artifacts must be among ${ARTIFACTS.join(", ")}`); continue; }
+    if (!adapters[fixture.kind]) { refuse(`no adapter runs fixtures of kind ${String(fixture.kind)}`); continue; }
+    if (!Array.isArray(fixture.expected?.lens) || fixture.expected.lens.length === 0) { refuse("states no expected result"); continue; }
     const list = byUnit.get(key(unit)) ?? [];
     list.push({ file, fixture, unit });
     byUnit.set(key(unit), list);
@@ -375,6 +429,9 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
           if (observation.status === "unavailable") {
             verdict = "unavailable";
             out.push({ ...h.unit, event: "fixture", fixture: h.file, artifact, verdict, detail: observation.detail });
+          } else if (observation.status === "failed") {
+            verdict = "failing";
+            out.push({ ...h.unit, event: "fixture", fixture: h.file, artifact, verdict, detail: observation.detail });
           } else {
             out.push({ ...h.unit, event: "observed", fixture: h.file, artifact, lens: observation.lens, warnings: [...observation.warnings] });
             let all = true;
@@ -392,7 +449,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
       }
       for (const artifact of ARTIFACTS) {
         const vs = verdicts.get(artifact);
-        const result: Result = held.length === 0 ? "absent"
+        const result: Result = held.length === 0 ? (invalid.has(key(u.unit)) ? "failing" : "absent")
           : !vs ? "not_applicable"
           : vs.includes("failing") ? "failing"
           : vs.includes("unavailable") ? "unavailable"
@@ -400,7 +457,10 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
         out.push({ ...u.unit, event: "result", artifact, result });
       }
       const flat = [...verdicts.values()].flat();
-      const state: State = held.length === 0 ? "absent" : flat.length > 0 && flat.every((v) => v === "passing") ? "passing" : "failing";
+      const state: State = invalid.has(key(u.unit)) ? "failing"
+        : held.length === 0 ? "absent"
+        : flat.length > 0 && flat.every((v) => v === "passing") ? "passing"
+        : "failing";
       if (state === "absent") absent++; else if (state === "failing") failing++; else passing++;
       if (u.set === "gate" && state !== "passing") gateShort++;
       out.push({ ...u.unit, event: "case", set: u.set, owner: u.owner, ...(u.issue ? { issue: u.issue } : {}), path: u.path, state });
@@ -419,7 +479,7 @@ function human(lines: readonly Line[]): string {
     if (l.event === "index.problem") out.push(`problem: ${l.problem}`);
     else if (l.event === "case") out.push(`${l.case}${l.portion ? ` (${l.portion})` : ""}\t${l.set}\t${l.owner}${l.issue ? ` ${l.issue}` : ""}\t${l.state}`);
     else if (l.event === "member" && l.verdict !== "match") out.push(`  ${l.artifact} ${l.fixture} ${l.member}: ${l.verdict}, expected ${JSON.stringify(l.expected)}${l.observed === undefined ? "" : `, observed ${JSON.stringify(l.observed)}`}`);
-    else if (l.event === "fixture" && l.verdict === "unavailable") out.push(`  ${l.artifact} ${l.fixture}: unavailable: ${l.detail ?? ""}`);
+    else if (l.event === "fixture" && l.detail !== undefined) out.push(`  ${l.artifact} ${l.fixture}: ${l.verdict}: ${l.detail}`);
     else if (l.event === "summary") out.push(`${l.phase}: ${l.cases} cases, ${l.units} units: ${l.passing} passing, ${l.failing} failing, ${l.absent} absent; ${l.problems} problems; ${l.passed ? "passed" : "FAILED"}`);
   }
   return out.join("\n") + "\n";
