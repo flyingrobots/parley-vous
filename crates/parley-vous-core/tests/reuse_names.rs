@@ -35,34 +35,44 @@ fn retired_name(line: &str) -> bool {
         "replay_of",
         "replay_unavailable",
     ];
-    let bytes = line.as_bytes();
-    let is_ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-    let mut i = 0;
-    while i < bytes.len() {
-        if !is_ident(bytes[i]) {
-            i += 1;
-            continue;
-        }
-        // Both ends are next to ASCII bytes, so both are character boundaries.
-        let start = i;
-        while i < bytes.len() && is_ident(bytes[i]) {
-            i += 1;
-        }
-        let token = &line[start..i];
+    tokens(line).into_iter().any(|(start, token)| {
         if NAMES.contains(&token) {
             return true;
         }
-        if token == "replay" {
-            let prev = start.checked_sub(1).map(|j| bytes[j]);
-            let quoted = prev == Some(b'"') && bytes.get(i) == Some(&b'"');
-            let declared = line[i..].trim_start().starts_with(':');
-            let module = line[..start].split_whitespace().last() == Some("mod");
-            if quoted || declared || module || matches!(prev, Some(b'.' | b'/')) {
-                return true;
+        if token != "replay" {
+            return false;
+        }
+        let before = line.get(..start).unwrap_or_default();
+        let after = line
+            .get(start..)
+            .and_then(|s| s.strip_prefix(token))
+            .unwrap_or_default();
+        let prev = before.chars().next_back();
+        let quoted = prev == Some('"') && after.starts_with('"');
+        let declared = after.trim_start().starts_with(':');
+        let module = before.split_whitespace().next_back() == Some("mod");
+        quoted || declared || module || matches!(prev, Some('.' | '/'))
+    })
+}
+
+/// The identifier-shaped tokens of a line, each with its byte offset.
+fn tokens(line: &str) -> Vec<(usize, &str)> {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in line.char_indices().chain([(line.len(), ' ')]) {
+        match (is_ident(c), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                if let Some(token) = line.get(s..i) {
+                    out.push((s, token));
+                }
+                start = None;
             }
+            _ => {}
         }
     }
-    false
+    out
 }
 
 #[test]
