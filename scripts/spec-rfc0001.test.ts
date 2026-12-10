@@ -157,7 +157,8 @@ test("the specification calls the cached-answer operation reuse, and says replay
     expect(plain(section(SPEC, name, ["### ", "## "])).toLowerCase()).toContain("reuse");
   }
   const lowered = SPEC.toLowerCase();
-  const remainder = lowered.replaceAll("it is not replay", "");
+  // The sentence that says reuse is not replay, and the anchor of RFC 0001 C6's heading, which says the same.
+  const remainder = lowered.replaceAll("it is not replay", "").replaceAll("reuse-is-not-replay", "");
   expect(remainder).not.toContain("replay");
 });
 
