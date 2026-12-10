@@ -433,7 +433,7 @@ _Table 7. The closure rulings of 2026-12-09, as applied._
 
 ## Final design review, 2026-12-09
 
-A final review of the RFC, the contracts file and the task plan, as they stand at commit `32f9f06f`, was given to the owner, who forwarded it for application without amendment. Its verdict: the architecture is approved, the execution plan is approved in principle, and a small contract correction is required before ratification. C1 to C12, F1 to F16, W1, X1 and the earlier rulings stand and are not reopened. The review did not include the latest reviewer reports or the ADR, and it ran no generator, corpus or `taskalisk plan`.
+A final review of the RFC, the contracts file and the task plan was given to the owner. The review was supplied their text and named no commit; that text is what commit `32f9f06f` holds, committed unchanged afterwards. The owner forwarded it for application without amendment. Its verdict: the architecture is approved, the execution plan is approved in principle, and a small contract correction is required before ratification. C1 to C12, F1 to F16, W1, X1 and the earlier rulings stand and are not reopened. The review did not include the latest reviewer reports or the ADR, and it ran no generator, corpus or `taskalisk plan`.
 
 | Point | Class | What the review requires | Where it is applied |
 | --- | --- | --- | --- |
@@ -459,7 +459,7 @@ Three choices were made in applying it and are the owner's to confirm, because t
 
 The review authorizes nothing: ADR 0010 stays Proposed, and no gated task is filed, implemented, frozen, merged or released on it. The task plan is not approved for filing until the amended plan and the live-issue reconciliation are returned.
 
-Both reviewers of commit `c9b1c21b` found the grammar and the manifest rule still open at their edges ([reconciliation](0001-reconciliation.md#the-two-reads-of-c9b1c21b)). Closing them took four more choices, which are also the owner's to confirm:
+Both reviewers of commit `c9b1c21b` found the grammar still open at its edges, and the adversarial reviewer found the manifest rule open too ([reconciliation](0001-reconciliation.md#the-two-reads-of-c9b1c21b)). Closing them took four more choices, which are also the owner's to confirm:
 
 - **An escaped unpaired surrogate is JSON for the grammar.** RFC 8259's grammar admits it, and the grammar here asks nothing a parser adds. Bytes that are not UTF-8 are not.
 - **An implementation that cannot decide a line reports that, and never "not framed".** So two implementations never disagree, though one may abstain. This is the one way a reader's limits still show, and it shows as no answer.

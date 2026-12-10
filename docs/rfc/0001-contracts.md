@@ -10,7 +10,7 @@ Status: **proposal for review**, 2026-12-07. Nothing here is applied. No SDL, sc
 
 **Closure rulings and the deduplication pass, 2026-12-09.** The owner ruled W1 (the selection mechanisms of V1 are exhaustive) and X1 (normative ownership, [Which text governs](#which-text-governs)), and required that each rule be stated once. In this file the rule for a withheld run, which had been stated in five places, is now Table 3d, and the other four refer to it. No rule changed in that move. The RFC, its cases and the task plan now refer to the tables, shapes and invariants here in place of restating them ([decisions](0001-decisions.md#closure-rulings-of-2026-12-09)).
 
-**Final design review, 2026-12-09.** A final review read this file at `32f9f06f`, approved its design, and required three corrections to governing contracts ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The framing test contradicted itself on a blank or non-object line, and it made a receipt's identity depend on the schemas a reader holds; it is now one fixed grammar with Table 7a (M1, M2). The manifest's membership was stated three ways; it is now one rule, and Table 8 refers to it (M3). No field, capability or gate row was added, and the canonical JSON encoding is unchanged.
+**Final design review, 2026-12-09.** A final review read the text of this file that is now at `32f9f06f` (it was given the text, and named no commit), approved its design, and required three corrections to governing contracts ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The framing test contradicted itself on a blank or non-object line, and it made a receipt's identity depend on the schemas a reader holds; it is now one fixed grammar with Table 7a (M1, M2). The manifest's membership was stated three ways; it is now one rule, and Table 8 refers to it (M3). No field, capability or gate row was added, and the canonical JSON encoding is unchanged.
 
 ## Contents
 
@@ -788,7 +788,7 @@ The grammar reads four member names: `run` and `_schema` in a line's own object,
 
 - A line is a JSON object when its bytes are valid UTF-8 and are, whole, the `object` production of RFC 8259 with optional `ws` before and after it. Nothing else is asked: no numeric range, no nesting depth and no length. A member `"x":1e400` and a value nested 200 deep are JSON here.
 - Bytes that are not valid UTF-8 are not a line of JSON, and they are never replaced before the test. An escape that names an unpaired surrogate (`\ud800`) is grammatical, and the line is a JSON object.
-- The four member names, and the values of `run`, are compared as sequences of code points after their escapes are read. A pair of surrogate escapes is one code point, and an unpaired one is itself. So `"run":"A"` and `"run":"A"` are equal.
+- The four member names, and the values of `run`, are compared as sequences of code points after their escapes are read. A pair of surrogate escapes is one code point, and an unpaired one is itself. So `"run":"A"` and `"run":"\u0041"` are equal.
 - An implementation that cannot decide a line within its own limits (spec §1.5 lets a reader have them; Table 3's `line.beyond_reader_limit` and `line.number_unrepresentable` are such states) assigns the file no `receipt-bytes/1` identity and reports that it did not decide. It never reports the file as not framed. Two implementations therefore never give different answers for one file, though one of them may give none.
 
 | The file | `receipt-bytes/1` | `artifact-bytes/1` |
@@ -911,7 +911,7 @@ What does not enter the manifest: a sidecar file that resolved (the receipt's `s
 
 The manifest binds what was held, not what was asked. The query, the policy, the reader's version, the budget and the fold are the plan, and they are on the lens. Two lenses with one `evidence.id` and different plans are different observations (OG-31).
 
-A basic reader need not build a manifest: under a policy that discloses identity it then writes `identity: unidentified`, and under one that withholds it, `withheld`. Building the manifest means hashing every unit of the inventory. The shipped reader's window read already reads each of them whole; a drill-down that opens only the receipts it names does not, and by the membership rule it states no identity.
+A basic reader need not build a manifest: under a policy that discloses identity it then writes `identity: unidentified`, and under one that withholds it, `withheld`. Building the manifest means attempting to acquire every unit of the inventory, and hashing the bytes acquired for its `receipt` and `artifact` entries; a unit that was attempted and could not be acquired has its `defect` entry and no bytes to hash. The shipped reader's window read already attempts each of them and reads whole what it acquires; a drill-down that opens only the receipts it names does not, and by the membership rule it states no identity.
 
 ## Test vectors
 

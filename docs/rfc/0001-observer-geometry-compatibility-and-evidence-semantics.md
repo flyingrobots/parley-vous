@@ -916,7 +916,7 @@ Nothing in this round adds a gate row or reopens a ruling. F1 to F16 stand as th
 
 ### Final design review, 2026-12-09
 
-A final review read this RFC, the contracts file and the task plan at commit `32f9f06f`. It approved the architecture, C1 to C12, F1 to F16 and X1, and returned targeted amendments ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The ones made in this file:
+A final review read the text of this RFC, the contracts file and the task plan that is now at commit `32f9f06f`; it was given the text and named no commit. It approved the architecture, C1 to C12, F1 to F16 and X1, and returned targeted amendments ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The ones made in this file:
 
 | Where | Change | From |
 | --- | --- | --- |

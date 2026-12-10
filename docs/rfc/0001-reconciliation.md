@@ -539,7 +539,7 @@ That is a property of how these documents are written, not something another rou
 
 ## The final design review
 
-On 2026-12-09 the owner ruled W1 and X1 ([decisions](0001-decisions.md#closure-rulings-of-2026-12-09)), and the documents were brought under X1 in commit `32f9f06f`. A final design review then read the RFC, the contracts file and the task plan at that commit. Its verdict was to approve the architecture, approve the execution plan in principle, and require a small contract correction before ratification. It asked for no further open-ended review cycle: apply the corrections, and return the focused review evidence for the exact resulting revision.
+On 2026-12-09 the owner ruled W1 and X1 ([decisions](0001-decisions.md#closure-rulings-of-2026-12-09)), and the documents were brought under X1 in commit `32f9f06f`. A final design review then read the RFC, the contracts file and the task plan. It was given their text and named no commit. The text is what `32f9f06f` holds: the working tree it was taken from was committed unchanged afterwards. Nothing in the repository binds the review to those blobs. Its verdict was to approve the architecture, approve the execution plan in principle, and require a small contract correction before ratification. It asked for no further open-ended review cycle: apply the corrections, and return the focused review evidence for the exact resulting revision.
 
 What it found, and what was done:
 
@@ -605,3 +605,34 @@ What the two reads established, in the reviewers' words and not this report's: T
 One outcome did change inside M2, and the adversarial reviewer named it: a head or `end` that breaks a rule of spec §1.5 (an integer written `1.0`, for one) was not framed under the old "valid by the line rules", and is now framed and invalid. That is what M2 asks for, since rule 1 of §1.5 cannot be applied without a schema.
 
 What neither reviewer checked: the live GitHub state behind Table 2b; the "about 25 hours" of Table 2a's reasoning; and anything that needs a generator, a parser, the corpus or `taskalisk plan` to run.
+
+### The verification of `a3fd0397`
+
+The amendments above were committed as `a3fd0397`. A focused verification of that commit was then made by Codex (`codex exec`, read-only sandbox), told to decide each of the eighteen findings from the text and to check only the governing contracts and execution criteria the commit changed. **Its verdict was NOT VERIFIED.** It found the framing grammar sound, the manifest's five cases determinate, Figure 1 equal to Table 2 in both directions, the hours unchanged at 193 and 77, and nothing added to the protocol. It did not verify everything.
+
+| Finding | State at `a3fd0397`, by the verifier |
+| --- | --- |
+| Codex 1, 2, 4, 5, 7 | **Verified closed** |
+| Adversarial 1, 6, 7, 8, 9 | **Verified closed** |
+| Codex 3, Adversarial 3 | Closed, with a new defect: F13 could not record a package that emits no `inv` under the approved exception |
+| Codex 8, Adversarial 10 | Closed, with a new defect: the ADR credited both reviewers with the manifest findings, which were the adversarial reviewer's alone |
+| Adversarial 2a, 2b | Closed, with a new defect: a sentence said building the manifest means hashing every unit, and an unreadable unit has no bytes to hash |
+| Codex 6, Adversarial 5 | **Not closed:** the cases split between tasks had part owners and no one owner of the directory and the index row |
+| Adversarial 4 | **Not closed:** T11f's evidence still asked for a table of each writer, which needs the adapters the task does not wait for |
+
+_Table R6-4. The verification of `a3fd0397`. "Verified closed" is the verifier's statement about that commit, on the text it quotes._
+
+It raised six defects, two of them blocking by its classing. Each is amended in the commit that carries this section, and each is **amendment applied, verification pending** until the next table says otherwise:
+
+| Defect | Class, by the verifier | Amendment |
+| --- | --- | --- |
+| "Building the manifest means hashing every unit of the inventory" contradicts Table 9's entry for a unit that could not be acquired | Blocking: contradictory contracts | Building means attempting every unit, and hashing what was acquired; an attempted unit that failed has its `defect` entry |
+| T11f's evidence needs package runs before the adapters | Blocking: unverifiable acceptance obligation | T11f's table is the core's, per custody; the per-package table is T17's evidence |
+| T17's unconditional "run the core" beside the approved exception; F13 with no way to record a package that emits no `inv` | Execution | T17's line names the exception; F13 takes T17's per-package table, with either outcome |
+| OG-50, OG-56 and OG-64 had part owners and no one owner of the directory and index row | Execution | Table 2c names one owner of each, and the other tasks write their part there |
+| The ADR and the decisions file credited both reviewers with the manifest findings | Editorial | Attributed to the adversarial reviewer |
+| The documents said the final design review read commit `32f9f06f`; it was given text and named no commit | Editorial: unsupported provenance | Each mention now says so. The text it was given is what `32f9f06f` holds, and nothing in the repository binds the review to those blobs |
+
+_Table R6-5. The verifier's six defects._
+
+The verifier also noticed that the grammar's example of equal `run` values showed `"A"` on both sides. The escape had been lost in editing; it is restored.
