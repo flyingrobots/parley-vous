@@ -3,6 +3,7 @@
 //! holds the core's public surface to it: the reader's modules, the bridge (its generated payload
 //! types included) and the crate root, with the documentation on them, say "replay" nowhere, so a
 //! renamed export, a re-export or a doc comment on the surface cannot keep the old word.
+#![allow(clippy::expect_used, reason = "test code fails loudly")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
