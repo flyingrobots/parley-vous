@@ -56,10 +56,7 @@ the run its name names — because a load over a repository's history should not
 bundles to one unreadable file. `readReceiptFile`, which is given one path by name, throws
 instead.
 
-A `Bundle` is one run: the `sources` it was read from, its `records` (one per `(run, seq)`,
-ascending), its resolved `sidecars`, the `projections` among its copies, its `quarantined` lines,
-every `defect` found, how many extra copies were folded in, whether it `terminated`, its `status`,
-whether it is `redacted`, and `reuse`.
+A `Bundle` is one run: the `sources` it was read from, its `records` (one per `(run, seq)`, ascending), its resolved `sidecars`, the `projections` among its copies, its `quarantined` lines, every `defect` found, how many extra copies were folded in, whether it `terminated`, its `status`, whether it is `redacted`, and `reuse`.
 
 A `LoadedRecord` carries the `run` and `seq` that identify the event, its `event` and `t`, the
 `file` and `line` the preferred copy was read from, how many `copies` carried it, whether it came
@@ -238,15 +235,7 @@ integer field at 2^53-1. The reader cannot date the record either way, and `Load
 
 ### How deep a line may nest: this reader's limit
 
-How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it.
-It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and
-arrays, counting the line's own object as the first, which is above the 64 the spec asks of every
-reader. It finds the depth by walking the line's text without recursion, so no depth can take it
-down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line
-beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is
-unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or
-`record.invalid`, and its run is named, from the text when the line cannot be walked, so the run
-is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`.
+How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or `record.invalid`, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`.
 
 ### What the scan costs
 
@@ -426,8 +415,7 @@ the bundle moves as one and a path out of it is not part of the bundle at all.
 
 ## Reuse eligibility
 
-`reuse.unavailable` is `true` when something about the bundle rules reuse out, with a reason per
-rule:
+`reuse.unavailable` is `true` when something about the bundle rules reuse out, with a reason per rule:
 
 | Reason | Rule |
 | --- | --- |
@@ -445,9 +433,7 @@ so it can be true in a run that closed with status 4 although the receipt holds 
 other two (§3.3, §5.3). Any one of them makes the receipt redacted, whether or not the receipt
 has an `end`: the head's field or a `redaction` event is enough on its own.
 
-`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility
-under §2.3 and §5.3 for the invocation at hand — whether it supplied a declared secret, whether
-its `inv` matches — is the caller's to decide, and this reader does not know it.
+`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility under §2.3 and §5.3 for the invocation at hand — whether it supplied a declared secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
 
 ## Schema resolution
 
@@ -900,12 +886,7 @@ The sidecar's stored bytes are checked by the loader against the `bytes` and `sh
 declared before the record is restored (§5); the drill-down reports that resolution rather than
 reading the file a second time.
 
-**Every id whose run resolved carries its bundle's ruling** — `terminated`, `status`, `redacted`
-and `reuse` — exactly as [the loader](#reuse-eligibility) established it. A record whose bundle
-is unavailable for reuse still opens: the `error` of a failed run is often the record a reader
-most needs, and refusing to show it because the run cannot be reused would confuse two different
-questions. The ruling travels with it instead, so the reader cannot mistake a record from a run
-that never terminated for one from a run that ended well.
+**Every id whose run resolved carries its bundle's ruling** — `terminated`, `status`, `redacted` and `reuse` — exactly as [the loader](#reuse-eligibility) established it. A record whose bundle is unavailable for reuse still opens: the `error` of a failed run is often the record a reader most needs, and refusing to show it because the run cannot be reused would confuse two different questions. The ruling travels with it instead, so the reader cannot mistake a record from a run that never terminated for one from a run that ended well.
 
 ### A deadline
 

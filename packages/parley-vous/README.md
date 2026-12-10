@@ -1576,10 +1576,7 @@ for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle
 | `sidecar_unavailable` | The sidecar's stored bytes are missing, mismatched, unreadable or unchecked: the pointer is returned and the contents are not claimed |
 | `run_not_found`, `seq_not_found` | Which half of the id did not resolve, with a remedy |
 
-Every id whose run resolved carries the loader's reuse ruling, so the `error` of a failed run
-opens and says its bundle is unavailable for reuse. A drill-down is recorded as a `parley-vous.query`
-carrying `records`, so the next reader can see what was opened; it is refused without an asker, a
-view, a window and at least one id, and then writes nothing.
+Every id whose run resolved carries the loader's reuse ruling, so the `error` of a failed run opens and says its bundle is unavailable for reuse. A drill-down is recorded as a `parley-vous.query` carrying `records`, so the next reader can see what was opened; it is refused without an asker, a view, a window and at least one id, and then writes nothing.
 
 A drill-down may state `budget: { bytes }`. Records open whole, in the order asked, while their
 summed size (UTF-8 bytes of each record's JSON as returned, sidecar contents included) stays within
@@ -1636,9 +1633,7 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | A sidecar's bytes checked against `bytes` and `sha256`, and the record restored | §5: a sidecar stands in a record's place, and its path must not leave the bundle |
 | `reuse.unavailable` with its reasons | §5, §5.3, §5.4: a broken sidecar, a line or sidecar holding a number the reader cannot hold, no terminated `end`, a non-zero status or a redacted receipt each rule reuse out |
 
-`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility
-under §2.3 and §5.3 for the invocation at hand — whether that invocation supplied a declared
-secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
+`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility under §2.3 and §5.3 for the invocation at hand — whether that invocation supplied a declared secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
 
 ### Integers beyond the safe range are `bigint`
 
@@ -1684,14 +1679,7 @@ schema's maximum), `validated` when every constraint that applies was decided, a
 range is rejected; a `t` beyond it leaves the record undated; an `end.status` beyond it is a
 failed run.
 
-A non-integral number is a `number` only when writing it back states the decimal it stated: `0.1`,
-`0.10` and `1e-1` are one value. A number the reader cannot hold at all is a non-integral decimal
-a double does not give back, such as `0.10000000000000001` or `0.1000000000000000055`, or an
-integer of more than 4096 digits, such as `1e1000000000` (an implementation limit). Its line is
-not returned as a record. It is kept verbatim as a `line.number_unrepresentable` defect,
-`counts.unrepresentable` counts it, its run never folds and is unavailable for reuse, and the read reports a
-`read.number_unrepresentable` warning on its own run. The whole contract, and the measured cost of
-the scan, are in the [living reference](../../docs/topics/parley-read/README.md#numbers).
+A non-integral number is a `number` only when writing it back states the decimal it stated: `0.1`, `0.10` and `1e-1` are one value. A number the reader cannot hold at all is a non-integral decimal a double does not give back, such as `0.10000000000000001` or `0.1000000000000000055`, or an integer of more than 4096 digits, such as `1e1000000000` (an implementation limit). Its line is not returned as a record. It is kept verbatim as a `line.number_unrepresentable` defect, `counts.unrepresentable` counts it, its run never folds and is unavailable for reuse, and the read reports a `read.number_unrepresentable` warning on its own run. The whole contract, and the measured cost of the scan, are in the [living reference](../../docs/topics/parley-read/README.md#numbers).
 
 ### What it does not do
 
