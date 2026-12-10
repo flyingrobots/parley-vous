@@ -451,7 +451,7 @@ A final review of the RFC, the contracts file and the task plan was given to the
 
 _Table 8. The final design review's points. The names E1 and P1 to P7 are this file's; the review numbers only M1 to M3._
 
-Three choices were made in applying it and are the owner's to confirm, because the review did not make them:
+Three choices were made in applying it, because the review did not make them. The owner has since confirmed each ([confirmations](#owner-confirmations-of-2026-12-09)):
 
 - **The grammar reads four member names and refuses a repeat of any of them, on every line.** M2 asks for a deterministic grammar. A line that repeats `run` or `_schema` in its own object, or `id` or `version` in its `_schema` object, has no single value to compare, so the grammar fails it at step 2, whether or not a later step needs the value. Spec §1.5 already makes such a line invalid; the grammar states the part it depends on and no more.
 - **A file of one line is not framed.** The head and the `end` are different records, so the grammar needs two lines.
@@ -459,9 +459,37 @@ Three choices were made in applying it and are the owner's to confirm, because t
 
 The review authorizes nothing: ADR 0010 stays Proposed, and no gated task is filed, implemented, frozen, merged or released on it. The task plan is not approved for filing until the amended plan and the live-issue reconciliation are returned.
 
-Both reviewers of commit `c9b1c21b` found the grammar still open at its edges, and the adversarial reviewer found the manifest rule open too ([reconciliation](0001-reconciliation.md#the-two-reads-of-c9b1c21b)). Closing them took four more choices, which are also the owner's to confirm:
+Both reviewers of commit `c9b1c21b` found the grammar still open at its edges, and the adversarial reviewer found the manifest rule open too ([reconciliation](0001-reconciliation.md#the-two-reads-of-c9b1c21b)). Closing them took four more choices, which the owner has also confirmed ([confirmations](#owner-confirmations-of-2026-12-09)):
 
 - **An escaped unpaired surrogate is JSON for the grammar.** RFC 8259's grammar admits it, and the grammar here asks nothing a parser adds. Bytes that are not UTF-8 are not.
 - **An implementation that cannot decide a line reports that, and never "not framed".** So two implementations never disagree, though one may abstain. This is the one way a reader's limits still show, and it shows as no answer.
 - **A failed sidecar's manifest entry takes the receipt's `source` and the sidecar record's `path` as its `unit`.** A path that leaves the directory is a locator, and the manifest is then not built.
 - **No manifest is built over part of its inventory.** A read that did not attempt every listed unit states no evidence identity. This is the weaker claim; the alternative, an identity that varies with the budget, would let two reads of one store differ in identity for a reason the manifest does not record.
+
+## Owner confirmations of 2026-12-09
+
+The owner confirmed every choice returned by the final design review and by the two reads of `c9b1c21b`, having inspected this file, the contracts file and the task plan at commit `a3fd0397`. The owner's words are quoted; nothing here adds to them.
+
+| Choice | Ruling, in the owner's words |
+| --- | --- |
+| An escaped unpaired surrogate is JSON for the grammar | "Escaped unpaired surrogates satisfy JSON framing grammar; invalid UTF-8 does not. Preserve the distinct canonical manifest encoding contract." And: "Do not normalize or substitute characters during framing comparisons." |
+| An implementation that cannot decide abstains | "An implementation unable to decide framing abstains. It does not report the receipt as unframed." And: "An implementation limitation is not a property of the evidence." |
+| A failed sidecar's manifest entry | "Approve the failed-sidecar manifest coordinates and the refusal to construct a manifest when the path is absolute or escapes its directory." And: "Preserve the distinction between the sidecar acquisition defect and the receipt's own identity. Neither invalidates the other automatically." |
+| No manifest over part of the inventory | "Approve requiring an acquisition attempt for every listed inventory unit before constructing the manifest. Recorded acquisition failures remain distinct from unattempted units." |
+| A repeat of a member the grammar reads fails framing | "The duplicate framing-member rule." Confirmed |
+| A framed receipt has at least two lines | "The two-line minimum." Confirmed |
+| A head or `end` that breaks spec §1.5 outside the grammar is framed and invalid | "A receipt can be framed and invalid. That follows directly from M2." |
+| T11 divided into six tasks | "The T11 decomposition." Confirmed |
+| T2 as a scaffold, with fixtures owned by the tasks | "The T2 scaffold and distributed fixture ownership." Confirmed |
+| #243 and #218 as prerequisites | "#243 and #218 as adapter prerequisites." Confirmed |
+| #435 waits on T11d | "#435 blocked by T11d, without bypassing the T11f and T17 safety gates." And: "satisfying the #435 dependency does not independently authorize enabling destructive retention before its applicable safety obligations are verified." |
+
+_Table 9. The owner's confirmations of 2026-12-09._
+
+What the owner also said, which bounds everything above:
+
+- "No further architectural amendments are requested."
+- "The estimated 193 hours and 77-hour critical path remain planning figures. The latter excludes outstanding work on existing prerequisite issues, reviews and resource contention."
+- "ADR 0010 remains Proposed until I explicitly ratify it. No gated task filing, implementation, merge, schema freeze or release is authorized yet."
+
+**What the confirmations did not see.** The owner read commit `a3fd0397`. Commit `f4f5e1e5` came after it and made six amendments ([reconciliation, Table R6-5](0001-reconciliation.md#the-verification-of-a3fd0397)). None of them changes a choice in Table 9. One of them touches the wording of the fourth: the sentence that said building the manifest means hashing every unit now says every unit is attempted and what was acquired is hashed, which is the distinction the owner's ruling draws between a recorded failure and an unattempted unit. The owner has not read `f4f5e1e5`.

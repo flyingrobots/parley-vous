@@ -152,7 +152,7 @@ The plan therefore takes #243 and #218 as prerequisites of T17, and the integrat
 - The conform-or-disable provision (A2) stays. T11f still decides, per writer and custody, whether destructive retention is enabled, and still accepts "disabled" with a test that asserts no destructive call.
 - If an adapter slips, the alternative is a scope reduction: that package ships with the affected feature disabled or does not ship. It needs the owner's explicit approval and its own verified conformance, and T16 records it as one. It is not taken by default.
 
-Whether to keep the adapters as prerequisites is the owner's to confirm, since it follows from edges the owner set on #224 and #226 and not from this RFC.
+Keeping the adapters as prerequisites follows from edges the owner set on #224 and #226 and not from this RFC. The owner confirmed it on 2026-12-09 ([confirmations](0001-decisions.md#owner-confirmations-of-2026-12-09)).
 
 ## Tasks
 
