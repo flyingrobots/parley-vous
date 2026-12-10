@@ -339,10 +339,12 @@ impl Gen {
 fn check(bytes: &[u8]) {
     match decode_anchor(bytes) {
         // An anchor that decodes is a valid one, and its encoding decodes to itself.
-        // Its input is one line, ended by its only newline.
         DecodedAnchor::Anchor(anchor) => {
-            assert_eq!(bytes.iter().filter(|b| **b == b'\n').count(), 1);
-            assert_eq!(bytes.last(), Some(&b'\n'));
+            // Its first newline is its last byte, so it has one, at its end.
+            assert_eq!(
+                bytes.iter().position(|b| *b == b'\n'),
+                bytes.len().checked_sub(1)
+            );
             assert_eq!(
                 decode_anchor(&anchor.encode()),
                 DecodedAnchor::Anchor(anchor)
