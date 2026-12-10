@@ -1,5 +1,5 @@
 //! Translates a drill-down between the bridge contract and the core reader (spec §9).
-//! The core owns selection, byte budgets, sidecar verification and replay rulings.
+//! The core owns selection, byte budgets, sidecar verification and reuse rulings.
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::{answer, failure, field, members, optional_string};
 use crate::bridge::generated::{
-    OpenedBundle, OpenedId, OpenedKind, OpenedRecord, OpenedReplay, OpenedSidecar,
+    OpenedBundle, OpenedId, OpenedKind, OpenedRecord, OpenedReuseEligibility, OpenedSidecar,
     OpenedSidecarState, ReadAnswer,
 };
 use crate::bridge::outcome;
@@ -193,10 +193,10 @@ fn bundle(found: Ruling) -> OpenedBundle {
         terminated: found.terminated,
         status: found.status.map(integer),
         redacted: found.redacted,
-        replay: OpenedReplay {
-            unavailable: found.replay.unavailable,
+        reuse: OpenedReuseEligibility {
+            unavailable: found.reuse.unavailable,
             reasons: found
-                .replay
+                .reuse
                 .reasons
                 .into_iter()
                 .map(|r| r.as_str().to_owned())

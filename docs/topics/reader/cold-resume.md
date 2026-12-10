@@ -48,11 +48,11 @@ more views over the same window, `what-ran` over two narrower windows, and `how-
 one run. Each drill-down named the ids a digest had given it. **All 53 ids it opened came back
 `opened`.** None was `run_not_found`, `seq_not_found` or `sidecar_unavailable`. On real history,
 every id a digest named resolved. One drill-down outcome, captured. It opens the failing run's
-`error` and carries its bundle's replay ruling. The first line is the instrument's own summary of
+`error` and carries its bundle's reuse ruling. The first line is the instrument's own summary of
 the outcome, which no parley schema covers:
 
 ```text
-{"id":"01M82Q0M72VXTQ5RHMVVC2XYHX:4","outcome":"opened","bundle":{"terminated":true,"status":2,"replay":{"unavailable":true,"reasons":["end.status_nonzero"]}}}
+{"id":"01M82Q0M72VXTQ5RHMVVC2XYHX:4","outcome":"opened","bundle":{"terminated":true,"status":2,"reuse":{"unavailable":true,"reasons":["end.status_nonzero"]}}}
 ```
 
 The second is the record it opened, stamped with the pre-rename `parley.error` 2.0.0, which `bun run check`
@@ -197,7 +197,7 @@ What the summary did not settle, by the second reader's account:
   and the three failures had to be opened before the reader could see that they were the same
   `git.diff_failed` case.
 - **Why an outcome is `undetermined`.** The digest does not say that the run has no `end`; the
-  drill-down's replay ruling does. The reader called this the place where "the most interesting
+  drill-down's reuse ruling does. The reader called this the place where "the most interesting
   failure", the hung runs, was hidden. This and the item above are
   [flyingrobots/parley#83](https://github.com/flyingrobots/parley/issues/83). Fixed since: a third
   reader opened 4 heads, none of them to learn a run's arguments

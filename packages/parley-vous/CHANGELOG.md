@@ -18,6 +18,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- **The reader's eligibility ruling is named for reuse, not replay** (flyingrobots/parley-vous#568, RFC 0001 C6). The type `Replay` is `ReuseEligibility`; `Bundle.replay` and `BundleRuling.replay` are `reuse`; the drill-down step's detail member `replay_unavailable` is `reuse_unavailable`; the generated bridge type `OpenedReplay` is `OpenedReuseEligibility`, with its `OpenedBundle` member `reuse`. The ruling, its reasons and their strings are unchanged, and the sidecar defect messages say "unavailable for reuse". Breaking for a caller of this unreleased package; no alias is kept.
+
 - **The package's message-shaped types are built from the generated ones** (flyingrobots/parley-vous#120). `InputDescriptor`, `SchemaRef` (both), the writer's `Effects` and `EmittedType`, the bookkeeping entry, and the reader's `Asker`, `Budget`, `QueryWindow`, `View`, `Outcome`, `UndeterminedReason`, `Droppable`, `LossBound`, `RecordRef`, `LensEntry`, `Loss`, `RunFold`, `RunSection` and `Digest` are now aliases of, or derived from, the generated types instead of declared by hand. The names and shapes are unchanged, with the reader's `readonly` kept; where the package's type is deliberately narrower than the message (a digest's `loss.folded`, `runs` and a fold's `stands_for` are always present), it says so. No behaviour changes.
 
 - Source the reviewed credential shapes and matching from the shared detector package. Existing writer exports and refusal behavior are preserved (flyingrobots/parley-vous#253).

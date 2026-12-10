@@ -16,7 +16,7 @@ The Rust core groups the lines of every receipt file it finds into bundles, one 
 | `terminated` | A newline-terminated `end` was read (§5.4) |
 | `fold_refusals`, `foldable()` | The lines of the run that are missing from its sequence (below); `foldable()` is false when there is one |
 
-_Table 1. What a bundle holds. A record's validation state is `core-validate.md`'s, and the replay ruling, `status` and `redacted` are `core-replay.md`'s._
+_Table 1. What a bundle holds. A record's validation state is `core-validate.md`'s, and the reuse ruling, `status` and `redacted` are `core-replay.md`'s._
 
 A run has a bundle when at least one record of it was read. A line that names a run with no record anywhere is in `Load::quarantined` and is no bundle's.
 
@@ -63,7 +63,7 @@ Table 3 lists every difference found, with whose it is, and, where it is a defec
 
 | Case | TypeScript reader | Core | Whose |
 | --- | --- | --- | --- |
-| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and replay is unavailable | Quarantined (§1.5) and a defect of its run, so a fold refuses the run; the run is not held back whole and its records stay readable | The owner's ruling of 2026-12-02 |
+| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and reuse is unavailable | Quarantined (§1.5) and a defect of its run, so a fold refuses the run; the run is not held back whole and its records stay readable | The owner's ruling of 2026-12-02 |
 | Copies of a number a double cannot hold | The line is held back | Compared by exact value, of any size and exponent | The core's design: it holds numbers as text |
 | Copies whose nested object members are in another order | `copies.disagree` (`fold` compared text) | Agree | The TypeScript reader's (§1.3, §4.5 rule (A)). Repaired here |
 | A sidecar holding a repeated member name | The last value is kept | `sidecar.unparseable` | The TypeScript reader's: §1.5, a reader never picks a value. Not repaired: its sidecar is read by `parseExact`, which has no repeated-name check, and the core replaces it |
@@ -80,8 +80,8 @@ Table 3 lists every difference found, with whose it is, and, where it is a defec
 | A restored record and a history projection of it | The projection becomes the record and the restored fields disagree | The restored record is the receipt's and wins; the projection is superseded | The core's order: sidecars before projections |
 | A receipt-location file that carries a `history.transform` line | Treated as a projection | Not: only a history file can be a projection | The core's reading of §8 (the stream) |
 | Which copy is the record | The order files were read and named | Receipts then history, each in path order | The core's: not an accident of reading |
-| A receipt that could not be read, or a sidecar that cannot be used | Replay unavailable | The run is also not foldable, and the defect is in the run's bundle | Owner's ruling C applied |
-| `status`, `redacted` and `replay` on a bundle | Present | Not in this slice | Slices 5 and 4 |
+| A receipt that could not be read, or a sidecar that cannot be used | Reuse unavailable | The run is also not foldable, and the defect is in the run's bundle | Owner's ruling C applied |
+| `status`, `redacted` and `reuse` on a bundle | Present | Not in this slice | Slices 5 and 4 |
 
 _Table 3. Where the core differs from the TypeScript reader's bundles._
 
@@ -92,7 +92,7 @@ Table 4 maps each row of this rule area to its test, in `crates/parley-vous-core
 | Rows | Core test |
 | --- | --- |
 | RD-2b | `rd_2b_…` |
-| RD-5a, RD-5b, RD-11a (bundle halves) | `rd_5a_…`, `rd_5b_…`, `rd_11a_…`: terminated or not, and the quarantined `end` is a defect of the bundle. The replay ruling is slice 5's |
+| RD-5a, RD-5b, RD-11a (bundle halves) | `rd_5a_…`, `rd_5b_…`, `rd_11a_…`: terminated or not, and the quarantined `end` is a defect of the bundle. The reuse ruling is slice 5's |
 | RD-6a, RD-6b, RD-6c, RD-6d | `rd_6a_…` to `rd_6d_…`, and `copies_agree_when_they_state_one_value_however_it_is_written` |
 | RD-8a, RD-31c, d, e (resolution) | `rd_8a_…`, `rd_31c_…`, `rd_31d_…`, `rd_31e_…` and the escape, containment, wrong-record, unreadable and unparseable tests. RD-31a and RD-31b are opening a record by `seq` (the record, and the `sidecar` event as a pointer): the data is here (`rd_8a_…` shows both records), and the drill-down's tests are in `read_open.rs` (`core-drilldown.md`) |
 | RD-13a | `rd_13a_…`: a thousand receipts, 6,000 records |

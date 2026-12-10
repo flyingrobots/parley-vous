@@ -26,7 +26,7 @@
 //!
 //! [`read`] holds the reader's rules, one rule area at a time (flyingrobots/parley-vous#223): the
 //! lines of a receipt file and quarantine, locating receipts in both places a writer may have put
-//! them, bundles, validation of each record (a recognised protocol pair in full, an unknown protocol pair in part, a tool's own record not against a schema, though its `t` and `seq` are still bounded), the replay ruling, the folding of runs, and a read's query and ranking. Not
+//! them, bundles, validation of each record (a recognised protocol pair in full, an unknown protocol pair in part, a tool's own record not against a schema, though its `t` and `seq` are still bounded), the reuse ruling, the folding of runs, and a read's query and ranking. Not
 //! built: the digest and drill-down.
 //!
 //! [`schema`] is the schema evaluator the reader and the writer share.

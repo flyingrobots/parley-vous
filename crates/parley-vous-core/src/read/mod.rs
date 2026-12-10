@@ -7,8 +7,8 @@
 //! is not a record is quarantined with a [`Defect`]. [`locate_receipt_files`] and
 //! [`read_located`] find a working directory's receipts, in both locations the writer may have
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
-//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on replay
-//! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
+//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on reuse
+//! (`Bundle::reuse`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
 //! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
 //! accepted read as a run of its own through the core's writer and answers it, and
 //! [`rank_records`] orders a window by the read's view (spec §9; reference
@@ -64,9 +64,9 @@ mod path;
 mod query;
 mod rank;
 mod recorded;
-mod replay;
 mod reply;
 mod respond;
+mod reuse;
 mod scan;
 mod shipped;
 mod validate;
@@ -119,8 +119,8 @@ pub use rank::{
     Ranked, Ranking, Tier, TierCounts, on_failure_surface, on_view_surface, rank_records,
     run_outcomes, tool_owned,
 };
-pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use respond::{BEYOND_LIMIT_WARNING, SOURCE_UNREADABLE_WARNING};
+pub use reuse::{Lookup, ReuseEligibility, ReuseReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
 pub(crate) use scan::{RESERVED_KEYS, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
