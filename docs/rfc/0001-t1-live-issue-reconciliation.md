@@ -110,22 +110,20 @@ Ruled 2026-12-09. #513 is not edited by T1, and no edge is added. T3's issue lis
 
 ### #537: the regression test's isolation
 
-The owner ruled that the review's finding on the fixture-signing draft belongs to #537: "Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion." This is the one change to an existing issue the rulings authorize. The exact text is shown here before it is made, and it is **not yet made**.
+The owner ruled twice on 2026-12-09, and both edits are **applied**. First, the review's finding on the fixture-signing draft was moved to #537, and the regression criterion was amended to require isolated configuration. Then CodeRabbit showed that an inherited `GIT_DIR` could still send a fixture tag into another repository, and the owner approved "the narrow additional fixture-safety amendment": a controlled subprocess environment and a sentinel repository. Nothing else in #537 changed: the fix stays the one `-c` override in the fixture helper, and no production Git behavior changes.
 
-In section 4, Scope, the bullet that begins "A regression test that runs a fixture tag with `tag.gpgsign` forced **on**" becomes:
-
-```markdown
-- A regression test that runs a fixture tag inside an isolated Git configuration. The test process sets `GIT_CONFIG_GLOBAL` to a temporary file it wrote and `GIT_CONFIG_NOSYSTEM=1`, and clears any inherited `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG_PARAMETERS`, so that no setting of the contributor's reaches the fixture. Inside that configuration it runs once with `tag.gpgsign` on and once with it off. With it on, the test fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
-```
-
-In section 7, Definition of Done, the bullet that begins "The signing settings are set in the test process's own environment" becomes:
+Section 4, Scope, now holds these two bullets in place of the regression-test bullet:
 
 ```markdown
-- The test process's Git configuration is isolated and not only overridden: `GIT_CONFIG_GLOBAL` names a temporary file, `GIT_CONFIG_NOSYSTEM=1` is set, and inherited configuration variables are cleared. The helper's `-c tag.gpgsign=false` is the fix for the fixtures; it is not that isolation. Nothing is read from or written to the contributor's global or repository Git configuration.
+- A regression test that runs a fixture tag in a controlled subprocess environment. The fixture-only `git` helper builds the environment it gives `git` from a short list of permitted variables, and inherits nothing else. So no inherited variable that selects a repository, a worktree, an index or an object directory reaches it (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR` and `GIT_NAMESPACE` among them), and no inherited configuration override does either (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`). `GIT_CONFIG_GLOBAL` names a temporary file the test wrote, and `GIT_CONFIG_NOSYSTEM=1` is set. Inside that environment the test runs once with `tag.gpgsign` on and once with it off. With it on, the test fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
+- A sentinel regression for the repository itself. The test makes a second disposable repository and names it in its own process environment through `GIT_DIR` before the fixture helper runs. The fixture tag is then found in the fixture repository and nowhere else, and the sentinel's refs are the same before and after.
 ```
 
-Nothing else in #537 changes: the fix stays the one `-c` override in the fixture helper, and no production signing behavior changes.
+Section 7, Definition of Done, now holds this bullet in place of the one on configuration:
 
+```markdown
+- The fixture helper's `git` subprocess runs in an environment the helper constructs from permitted variables, and not in the inherited one: no inherited repository-selection, worktree, index, object-directory or configuration variable reaches it, `GIT_CONFIG_GLOBAL` names a temporary file and `GIT_CONFIG_NOSYSTEM=1` is set. The helper's `-c tag.gpgsign=false` is the fix for the fixtures; it is not that isolation. Nothing is read from or written to the contributor's global or repository Git configuration, and no repository but the fixture's is written: a sentinel repository named through an inherited `GIT_DIR` is unchanged by the test.
+```
 
 ### #222 and #223: new children
 
@@ -236,7 +234,7 @@ When, and only when, the owner authorizes it:
 ## Limits
 
 - **T0 is settled without an issue (ruled 2026-12-09).** "Do not file an issue. The accepted ADR and ratification commit establish settlement." The evidence is ADR 0010's status line and ratification section, and the decisions file's Table 10, in commit `7967ff35`, with the ratified revision `d21920cf` named in each.
-- **The task bodies are drafted, and none is approved.** The 25 task bodies and the T11 container body are on the branch `rfc-0001-task-drafts`, under `docs/rfc/0001-task-drafts/`, at commit `a6309b2f`, each from the canonical template of its type, with a README that lists the drafter's concerns for the owner. They are kept off this pull request so that it stays the record of the accepted design. They total 195 hours, the plan's 197 less T0's 2. Nothing is filed.
+- **The task bodies are drafted, and the owner did not approve them as written** ([decisions, Table 12](0001-decisions.md#rulings-on-the-task-drafts-2026-12-09)). Nine tasks are to be split and seven corrections made, in one bounded redraft on the same branch. Table T1-2 above is the identity of the tasks before that redraft. The 25 task bodies and the T11 container body are on the branch `rfc-0001-task-drafts`, under `docs/rfc/0001-task-drafts/`, at commit `a6309b2f`, each from the canonical template of its type, with a README that lists the drafter's concerns for the owner. They are kept off this pull request so that it stays the record of the accepted design. They total 195 hours, the plan's 197 less T0's 2. Nothing is filed.
 - **Titles are proposals.** Each was written to name one outcome. None has been run through `taskalisk create`'s preview, which is where a title that joins two outcomes is reported.
 - **The live state was read once.** An issue edited after the reading is not reflected.
 - **The edges were checked for cycles by reading**, not by compiling: #224's prerequisites, #243's and #218's, and the new tasks' were followed by hand, and no path returns to its start. `taskalisk edit` checks each edge again before it writes.
@@ -251,6 +249,6 @@ CodeRabbit reviewed this pull request at `ef3257c5` and requested changes in six
 | Contracts, the failed sidecar's entry | Approved, with `receipt_unit` specified | The member added to the manifest entry type, the membership rule, the member order and Table 9; T15's vectors extended |
 | Task plan, the legacy writers | Approved | A reduction needs its scope, edge, matrix and graph changes each approved, and T16 records them. No adapter edge is removed |
 | Task plan, T1's criterion on #513 | Approved | T1 records the disposition; T3 absorbs the five checks and closes #513 |
-| The fixture-signing draft | Approved, moved to #537 | The draft is deleted and its links point to #537 (#555). The edit to #537 is [prepared above](#537-the-regression-tests-isolation) and not yet made |
+| The fixture-signing draft | Approved, moved to #537 | The draft is deleted and its links point to #537 (#555). The edit to #537 is [above](#537-the-regression-tests-isolation), approved and applied on 2026-12-09 |
 
 _Table T1-4. The five review threads and their dispositions._

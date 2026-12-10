@@ -21,6 +21,8 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Owner confirmations of 2026-12-09](#owner-confirmations-of-2026-12-09)
 - [Ratification of 2026-12-09](#ratification-of-2026-12-09)
 - [Rulings on the pull request's review, 2026-12-09](#rulings-on-the-pull-requests-review-2026-12-09)
+- [Rulings on the task drafts, 2026-12-09](#rulings-on-the-task-drafts-2026-12-09)
+- [Execution gate rulings, 2026-12-09](#execution-gate-rulings-2026-12-09)
 
 ## Ruled
 
@@ -546,7 +548,7 @@ CodeRabbit reviewed pull request #538 at `ef3257c5`, after the ratification, and
 | A failed sidecar's coordinates in the manifest | "Add `receipt_unit` to the internal canonical manifest entry type, required for sidecar defects and forbidden for ordinary inventory defects. It names the originating receipt's source-relative inventory coordinate. Preserve the sidecar-relative `unit`. Distinct receipt-qualified coordinates remain distinct. Repeated identical references within one receipt contribute one logical defect per receipt, path and failure code." And: "This is an authorized amendment to the unreleased manifest contract, not a new stream message or capability." | Contracts: the `ManifestEntry` type, the membership rule, the member order, Table 9. Task plan: T15's vectors |
 | A scope reduction for a slipped adapter | "An approved scope reduction requires separately approved corresponding issue-scope and dependency-edge changes, a revised applicability matrix, a validated Taskalisk graph and verified reduced-scope conformance. T16 records that evidence. Do not remove adapter dependencies now." | Task plan: the legacy writers |
 | #513 | "Choose the recommended absorption into T3. Incorporate all five existing acceptance checks and their source-review obligations. T1 records the approved disposition; T3 executes the work and its PR closes #513 only after verification. Re-estimate T3 if needed." | Task plan: T1, T3 (8 hours to 12), Table 2b. The estimate is about 197 hours |
-| The fixture-signing regression | "The finding belongs to #537. Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion. The fixture-only signing override is not itself configuration isolation. No production signing changes." | An exact edit to #537 is prepared for the owner's approval and is not yet made |
+| The fixture-signing regression | "The finding belongs to #537. Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion. The fixture-only signing override is not itself configuration isolation. No production signing changes." | An exact edit to #537 was prepared for the owner's approval. The owner approved it later the same day and it was applied ([Table 12](#rulings-on-the-task-drafts-2026-12-09)) |
 | The stale draft (#555) | "Incorporate #555's documentation-only cleanup into #538 if no competing PR is already doing it: remove the stale draft, redirect its links to #537 and verify the cleanup." | The draft file is deleted and its two links point to #537 |
 | OG-06 after #534 | "Run the fixture against a named baseline commit after #534 and record its actual result. Do not require a predetermined failure. Preserve #534's original regression coverage and distinguish its correction from the full F1, F2 and F12 obligations." | Task plan: T2. RFC: OG-06 |
 | T0 | "Do not file an issue. The accepted ADR and ratification commit establish settlement. T1 does not name an unfiled T0 as a blocker." | Task plan: issue topology. T1's proposal |
@@ -555,4 +557,59 @@ _Table 11. The owner's rulings on the review of pull request #538._
 
 One choice was made in applying the second ruling, and is the owner's to confirm: T3's estimate becomes 12 hours, the 8 it had and the 4 that #513 carried. The longest path is unchanged at about 77 hours, since T3 now equals T15 on a parallel branch.
 
-Still not authorized: filing the gated tasks, implementation, changes to issues other than the one prepared for #537, merging automatically, a schema freeze and publication.
+Still not authorized at that point: filing the gated tasks, implementation, any change to an existing issue (the edit prepared for #537 included, until its exact text was approved, which Table 12 records), merging automatically, a schema freeze and publication.
+
+## Rulings on the task drafts, 2026-12-09
+
+The 26 task drafts (branch `rfc-0001-task-drafts`, commit `a6309b2f`) were returned to the owner with the drafter's concerns. The owner read the index, the outcomes and acceptance sections, and several bodies whole, and ruled. "The 26 drafts are not approved for filing as written." ADR 0010 remains Accepted, and nothing here changes a governing contract.
+
+| Matter | Ruling, in the owner's words |
+| --- | --- |
+| #537 | "Approved. Apply the exact proposed replacement text in the T1 reconciliation document to sections 4 and 7 of #537. This specific issue mutation is authorized." Applied on 2026-12-09; the live body differs from the earlier one in those two bullets only |
+| T3's estimate | "Approved at 12 hours. The revised total of 197 hours, or 195 hours excluding settled T0, is accepted as a planning estimate." |
+| The one-outcome test | "Do not mechanically split every task containing multiple artifacts, acceptance checks or an 'and'. Apply the actual one-outcome test: independently useful, reviewable and verifiable outcomes." |
+| Kept whole | T1, T2, T6, T11b, T11e, T11f and T9; T17 and T16 with their acceptance corrected |
+| Split | T3, T15, T4, T5, T10, T7, T8a, T8b and T8c, along the boundaries the owner named. "These are proposed decomposition boundaries, not new protocol requirements." |
+| T16 | "T16 must close before the schema freeze. Move the actual post-freeze corpus and gate run to #224's publication acceptance obligations. The obligation remains mandatory; eliminate the circular dependency." |
+| OG-28 | "Assign OG-28's behavioral conformance to a bounded implementation task under the extension workstream. T13 can remain a specification task. If behavior already conforms, verify it without unnecessary changes. T17 waits for that evidence." |
+| F13 completeness | "Restore explicit F13 completeness acceptance criteria. T8d owns input completeness; T10's writer portion owns output completeness; the schema tasks own their vocabulary. Preserve testimony versus verified completeness." |
+| Regeneration | "Require regeneration, generate:check and package synchronization evidence for every SDL-changing task." |
+| Retention in intermediate states | "Keep destructive retention disabled in intermediate states wherever safety has not been verified. T11f decides core eligibility per custody; T17 verifies installed-package behavior. No invariant or conform-or-disable provision is weakened." |
+| T17 and T14 | "T17 establishes the integrated candidate, complete corpus, applicability matrix and integration evidence. T14 owns the complete installed-artifact conformance run. Do not maintain competing full result sets." |
+| Smaller defects | T0's stale blocker; invariant 1's test ownership; the legacy lock's recognition and handling; ownership of the §3.3 text; the edge from T2 to T11b; the count of oversized tasks; and the escaped-string example lost from T15's draft |
+
+_Table 12. The owner's rulings on the task drafts._
+
+"Make one bounded drafting pass." The redraft is made on the drafts branch and returned for approval with its graph, resources, fixture ownership, traceability, estimates and a map of which obligation moved where. Two consequences for this file's companions are stated so that nothing is read as settled that is not:
+
+- **The task plan's Table 2, Figure 1 and acceptance criteria are not yet amended for these rulings.** They describe the tasks as the owner approved the baseline, before the nine splits and the corrections. They are amended in one change once the owner approves the redraft, so that the plan is not rewritten twice. Until then the rulings above govern where the plan differs.
+- **One change to an existing issue follows from the T16 ruling and is not authorized yet:** an acceptance line on #224 for the run after the freeze. Its exact text is proposed with the redraft.
+
+Still not authorized: filing the gated tasks, changes to existing issues other than #537, implementation, merging automatically, a schema freeze and publication.
+
+## Execution gate rulings, 2026-12-09
+
+The redraft of the task set (branch `rfc-0001-task-drafts`, commit `b752bd29`) and three further findings of the pull request's review were returned to the owner, who ruled: "Approve the decomposition into 39 tasks. Accept the revised estimates. Resolve the remaining concerns with targeted amendments, not another wholesale redraft." ADR 0010 remains Accepted and F1 to F16 remain binding.
+
+| Matter | Ruling, in the owner's words or a close paraphrase where marked |
+| --- | --- |
+| The decomposition | "The 39-task decomposition, T11 container and T18 are approved. T18 is a child of #223. Keep T11c intact at nine hours. Approve the 204-hour estimate excluding T0, subject to honest re-estimation of the changes below." |
+| #224 | The acceptance line is approved "exactly as written": "The corpus and the gate run again after the commit that freezes the schemas and before publication, on the artifacts to be published, and publication does not proceed unless both pass; each command is recorded with the exit status of the checker itself." It joins T1's proposed edit of #224 |
+| T16's candidate | "T16 must establish evidence for the actual final pre-freeze candidate; changes invalidating T17/T14 evidence require re-verification." |
+| Retention between T11c and T11f | "At T11c, disable the old destructive managed-retention path. The new pass remains unavailable for destructive production operation until T11f establishes eligibility per custody. No fallback to the old pass." The default-build tests are kept and strengthened: "no destructive managed-retention filesystem calls through any applicable production entry point while eligibility is unestablished" |
+| Capability cases | "Capability-only cases may have an explicitly unassigned owner, with their deferral reason and activation condition. Every gate case and reduced gate portion requires an owner. Do not create speculative capability tasks. OG-54 stays deferred." |
+| OG-33 | "T10b owns the writer portion and directory/index row; T8c3 owns the reader portion. T10b does not wait for the reader." |
+| `inv_derivation` without `inv` | "T18 owns the line-level invocation-pair validity rule across all relevant carriers, with negative fixtures. T8d owns correct emission; T8c3 owns fail-closed fold and lookup behavior. Do not duplicate the validity rule in T4c." |
+| Output completeness with no claim | "When the caller makes no output-footprint completeness claim, write required `complete: unknown`. Optional input-completeness members remain omitted where unstated." Applied in the contracts file |
+| A withholding policy for tests | "A test-only withholding policy is permitted through an internal testing boundary. It must exercise the real reader implementation and must not be selectable through any released production entry point." |
+| Table 3d's pairs | "Register Table 3d's pairs as named gate fixture portions in the existing noninterference cases. Share the overlapping OG-60 identity fixture. T8c2 owns the withheld-run behavior and evidence." T8c2 is retitled "The reader preserves noninterference for policy-withheld runs" |
+| Readings confirmed | The TypeScript and Python identity constructions are corpus oracles and the production encoder is the Rust core's; the split of T8b stands; T8c2 follows the components it exercises. "If T8b1 cannot establish a usable host authority context, return that result immediately." |
+| Edges | The redraft's edge changes are approved, "including T5b and T11b waiting on T1 alone". Added: T2 to T15a, T7a to T18, T5a to T18, T18 to T8c3. T7b's reader-side fold test moves to T8c3 |
+| A sidecar record with no usable path | "Missing or unusable sidecar path: no manifest is built. Preserve the applicable typed defect and existing disclosure posture. Do not fabricate a unit coordinate or invalidate the receipt's framing identity. Add the fixture to T15a." Applied in the contracts file |
+| OG-59 and Table 1d | "Table 1d governs. Accept unchanged carriage or lawful omission with the limitation preserved. Where a required member cannot be carried, withhold the dependent record. Never rewrite producer testimony as unknown." Applied in the RFC's case row. "This is an X1 reconciliation, not a new semantic decision." |
+| #537 and an inherited `GIT_DIR` | "Approve the narrow additional fixture-safety amendment. Isolate repository-selection as well as configuration variables through a controlled subprocess environment. Use a second disposable repository as a sentinel in the regression. No production behavior changes. This specific #537 amendment is authorized." Applied to #537 on 2026-12-09 |
+| Filing mechanics | The `.id` placeholder is stripped for `taskalisk create` and the assigned identity verified afterwards; the T11 container may be created through `gh` and is then validated through Taskalisk. "These are legitimate administrative adaptations, not permission to bypass graph validation." |
+
+_Table 13. The owner's execution gate rulings._
+
+What stays as it was: "Gated task filing and existing-issue reconciliation beyond the specifically approved #537 amendment require the final filing authorization. Implementation, schema freezing and publication remain unauthorized." And of the evidence so far: "A preview with edges stripped is not evidence of DAG conformance. Recheck existing issue state and the complete proposed graph before filing."
