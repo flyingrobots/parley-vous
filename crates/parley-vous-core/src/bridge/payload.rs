@@ -79,6 +79,26 @@ pub(super) const INPUT_REQUEST: Shape = Shape {
     name: "InputRequest",
     schema: include_str!("../../schema-data/generated/bridge/InputRequest.schema.json"),
 };
+pub(super) const DIRECT_RUN_REQUEST: Shape = Shape {
+    name: "DirectRunRequest",
+    schema: include_str!("../../schema-data/generated/bridge/DirectRunRequest.schema.json"),
+};
+pub(super) const WRITER_OPERATION_REQUEST: Shape = Shape {
+    name: "WriterOperationRequest",
+    schema: include_str!("../../schema-data/generated/bridge/WriterOperationRequest.schema.json"),
+};
+pub(super) const STANDALONE_RANK_REQUEST: Shape = Shape {
+    name: "StandaloneRankRequest",
+    schema: include_str!("../../schema-data/generated/bridge/StandaloneRankRequest.schema.json"),
+};
+pub(super) const DIGEST_TREE_REQUEST: Shape = Shape {
+    name: "DigestTreeRequest",
+    schema: include_str!("../../schema-data/generated/bridge/DigestTreeRequest.schema.json"),
+};
+pub(super) const RETAIN_HISTORY_REQUEST: Shape = Shape {
+    name: "RetainHistoryRequest",
+    schema: include_str!("../../schema-data/generated/bridge/RetainHistoryRequest.schema.json"),
+};
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),

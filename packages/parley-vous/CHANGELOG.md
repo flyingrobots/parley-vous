@@ -15,7 +15,7 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 - Added a Node-API binding for the Rust adapter’s directory operations and
   installation checks for Node and Bun (flyingrobots/parley-vous#619).
 
-- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node filesystem host also lacks the held directory handles required for shared history (flyingrobots/parley-vous#243).
+- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node and Bun hosts use the native directory binding for shared history (flyingrobots/parley-vous#243).
 
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
 
@@ -23,7 +23,9 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
-- `loadReceipts`, `readReceiptFile` and `readHistorySegment` now use the shared core. If a receipt contains malformed JSON followed by a valid zero-status `end`, the run reports termination and `replay.unavailable` is true with the reason `line.quarantined`. Earlier package versions reported replay available in this case.
+- Directly constructed writers and handlers now share the Rust writer. Standalone ranking and folding use the same event identities as recorded reads. Tree digests refuse symbolic links, and history cleanup preserves recent and active segments (flyingrobots/parley-vous#243).
+
+- `loadReceipts`, `readReceiptFile` and `readHistorySegment` now use the shared core. If a receipt contains malformed JSON followed by a valid zero-status `end`, the run reports termination and `reuse.unavailable` is true with the reason `line.quarantined`. Earlier package versions reported reuse available in this case.
 
 - Receipt heads and command discovery declare the repository and state-fallback bookkeeping scopes, plus an explicit `append` for the selected receipt directory. Both outputs use the same scopes when a run relocates.
 

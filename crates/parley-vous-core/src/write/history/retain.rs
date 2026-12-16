@@ -217,6 +217,7 @@ pub(crate) fn retain_directory(
     outcome
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Window<'a> {
     pub(crate) now: UnixMillis,
     pub(crate) keep: Option<&'a str>,
@@ -298,7 +299,7 @@ impl Pass {
         fs: &mut F,
         randomness: &mut R,
         dir: DirHandle,
-        (keep, today, days): (&str, Day),
+        (keep, today, days): (&str, Day, u32),
         own: UnixNanos,
     ) -> Option<HistoryStop> {
         let stop = |at: Option<&str>, kind| {

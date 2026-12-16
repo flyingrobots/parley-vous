@@ -12,6 +12,7 @@ export type OpenedKind = "opened" | "over_budget" | "sidecar_unavailable" | "run
 export type OpenedSidecarState = "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch" | "escapes_bundle" | "unparseable" | "number_unrepresentable" | "wrong_record" | "unchecked";
 export type ReaderValidationContract = "integer_places_v1" | "validate_v1";
 export type Route = "stdout" | "stderr" | "receipt";
+export type WriterOperation = "bootstrap" | "head" | "declare_projection" | "note_projection" | "flush_deferred_failures" | "describe" | "writer_step" | "writer_warning" | "writer_error";
 /** What giving a run up came to: the run is taken back without an end, and its handle is closed. */
 export interface AbortOutcome {
     /** What happened: the run was given up (run.aborted), or why not. */
@@ -142,6 +143,43 @@ export interface DeclaredType {
     inexactNumbers?: string[];
     /** The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema. */
     schemaUnreadable?: boolean;
+}
+/** The standalone tree digest result. */
+export interface DigestTreeOutcome {
+    outcome: Outcome;
+    digest?: string;
+}
+/** Digest an explicit directory through the filesystem port. */
+export interface DigestTreeRequest {
+    root: string;
+    exclude: string[];
+}
+/** Attach the shared core to a caller-owned, already-open receipt. Construction emits nothing. */
+export interface DirectRunRequest {
+    tool: string;
+    version: string;
+    runId: string;
+    session?: string;
+    dryRun: boolean;
+    cwd: string;
+    receiptPath: string;
+    receiptDir: string;
+    command: string;
+    /** Exact JSON of the supplied resolved value, which may be any JSON value; absent when the caller supplied undefined. */
+    resolvedJson?: string;
+    inputs: DeclaredRunInput[];
+    secretValues: string[];
+    headRedacted: boolean;
+    schemas: DirectRunSchema[];
+    humanRenderer?: HumanRenderer;
+    historyProjection?: HistoryProjection;
+    historySink?: HistorySinkSelection;
+}
+export interface DirectRunSchema {
+    id: string;
+    version: string;
+    /** The schema supplied for this message identity. */
+    document: Record<string, unknown>;
 }
 /** What an emit came to. */
 export interface EmitOutcome {
@@ -511,6 +549,21 @@ export interface ReaderValidationRequest {
     /** For validate_v1, the merged record, including exact integer values. */
     record?: Record<string, unknown>;
 }
+/** The names of removed or planned history segments. */
+export interface RetainHistoryOutcome {
+    outcome: Outcome;
+    names?: string[];
+}
+/** Apply the history retention policy to a directory using the given clock. */
+export interface RetainHistoryRequest {
+    dir: string;
+    /** Retention window in days, as a decimal string. */
+    days: string;
+    /** UTC epoch milliseconds, as a decimal string. */
+    now: string;
+    dryRun: boolean;
+    keep?: string;
+}
 /** An observation of a run's stream failures and history projection. Reading it changes no state. */
 export interface RunState {
     /** run.state for a known run, or bridge.unknown_handle. */
@@ -527,6 +580,37 @@ export interface SchemaPair {
     id: string;
     /** The schema's version, as given. */
     version: string;
+}
+/** Pure reader results refer to positions in the input so the caller can return its original records. */
+export interface StandaloneRankOutcome {
+    outcome: Outcome;
+    /** Complete ranking with an input index for each ranked record. */
+    ranking?: Record<string, unknown>;
+    /** Observed outcomes keyed by run id. */
+    outcomes?: Record<string, unknown>;
+    /** Surviving input indices, folds keyed by run id, and the number of records folded. */
+    folding?: Record<string, unknown>;
+    matches?: boolean;
+}
+export interface StandaloneRankRecord {
+    run: string;
+    seq: number | bigint;
+    event?: string;
+    t?: number | bigint;
+    /** The exact record retained by the reader. */
+    record: Record<string, unknown>;
+    runHeldBack?: boolean;
+    restoredBy?: (number | bigint)[];
+}
+/** Invoke a pure reader rule without opening or recording a read. */
+export interface StandaloneRankRequest {
+    /** rank, outcomes, fold, tool-owned, failure-surface, view-surface, or implies-change. */
+    operation: string;
+    records: StandaloneRankRecord[];
+    view?: string;
+    /** Run outcomes supplied by the caller for folding, keyed by run id. */
+    outcomes?: Record<string, unknown>;
+    heldBack?: string[];
 }
 /** How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them. */
 export interface StartConfiguration {
@@ -626,4 +710,14 @@ export interface WithheldDiagnostic {
     redacted: string[];
     /** The schema construct the writer could not evaluate, when safe to disclose. */
     construct?: string;
+}
+/** One operation on the writer that owns the open receipt. */
+export interface WriterOperationRequest {
+    operation: WriterOperation;
+    /** The writer record with its schema pair. */
+    record?: Record<string, unknown>;
+    /** Additional fields for the receipt copy alone. */
+    receiptExtra?: Record<string, unknown>;
+    inv?: string;
+    verbatim?: string;
 }

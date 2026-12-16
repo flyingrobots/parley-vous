@@ -48,8 +48,8 @@ impl Bridge {
         host: &mut Host<'_, F, E, C, R, S>,
         request: &[u8],
     ) -> Result<StartOutcome, alloc::boxed::Box<Outcome>> {
-        fn invalid(field: &str) -> alloc::boxed::Box<Outcome> {
-            outcome::pointing(outcome::PAYLOAD_INVALID, alloc::vec![field.into()]).into()
+        fn invalid(field: &str) -> Outcome {
+            outcome::pointing(outcome::PAYLOAD_INVALID, alloc::vec![field.into()])
         }
 
         let request: DirectRunRequest =
@@ -60,7 +60,10 @@ impl Bridge {
             .ok_or_else(|| alloc::boxed::Box::new(outcome::code(outcome::HANDLES_EXHAUSTED)))?;
         let fields = request.resolved_json.as_ref().map_or_else(
             || Ok(Map::<alloc::string::String, Value>::new()),
-            |json| crate::messages::from_ordered_line(json).map_err(|_| invalid("/resolvedJson")),
+            |json| {
+                crate::messages::from_ordered_line(json)
+                    .map_err(|_| alloc::boxed::Box::new(invalid("/resolvedJson")))
+            },
         )?;
         let inputs = request
             .inputs

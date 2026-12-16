@@ -3565,7 +3565,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
   });
 
   test("the core-owned reporter writes the handler failure independently of the directly constructed Run", async () => {
-    // The legacy constructor remains available. Its private method is separate from the core-owned run.
+    // The handler failure reporter must work even if a caller overrides the public writer method.
     const { dir, env } = scratchAnywhere();
     const proto = RunClass.prototype as unknown as { writerError: unknown };
     const saved = proto.writerError;

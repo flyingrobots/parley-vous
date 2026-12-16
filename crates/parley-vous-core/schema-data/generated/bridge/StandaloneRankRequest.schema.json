@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StandaloneRankRequest",
+  "description": "Invoke a pure reader rule without opening or recording a read.",
+  "type": "object",
+  "required": [
+    "operation",
+    "records"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "type": "string",
+      "description": "rank, outcomes, fold, tool-owned, failure-surface, view-surface, or implies-change."
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "run",
+          "seq",
+          "record"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "t": {
+            "type": "integer"
+          },
+          "record": {
+            "type": "object",
+            "description": "The exact record retained by the reader."
+          },
+          "runHeldBack": {
+            "type": "boolean"
+          },
+          "restoredBy": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "view": {
+      "type": "string"
+    },
+    "outcomes": {
+      "type": "object",
+      "description": "Run outcomes supplied by the caller for folding, keyed by run id."
+    },
+    "heldBack": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

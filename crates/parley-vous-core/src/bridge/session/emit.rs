@@ -294,7 +294,7 @@ fn refused(mut refusal: Refusal, record: &Record, extra: &Map<String, Value>) ->
     outcome
 }
 
-fn emit_outcome(outcome: Outcome, written: Option<&Emitted>) -> Vec<u8> {
+pub(super) fn emit_outcome(outcome: Outcome, written: Option<&Emitted>) -> Vec<u8> {
     encode_emit(outcome, written, None)
 }
 

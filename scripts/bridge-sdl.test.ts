@@ -38,7 +38,7 @@ describe("the bridge SDL is apart from the protocol", () => {
   test("it declares the payloads of ADR 0001 and the bridge's exports, and no message", () => {
     // Oracle: ADR 0001 Decision 1's seven, and what the exports of wit/parley-vous.wit's `bridge`
     // interface return besides them: the start, abort and close outcomes and `identity`.
-    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "QueryPlanOutcome", "QueryPlanRequest", "ReadAnswer", "ReadLoadOutcome", "ReadLoadRequest", "ReadRequest", "ReaderValidationReply", "ReaderValidationRequest", "RunState", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest"]);
+    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "DigestTreeOutcome", "DigestTreeRequest", "DirectRunRequest", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "QueryPlanOutcome", "QueryPlanRequest", "ReadAnswer", "ReadLoadOutcome", "ReadLoadRequest", "ReadRequest", "ReaderValidationReply", "ReaderValidationRequest", "RetainHistoryOutcome", "RetainHistoryRequest", "RunState", "StandaloneRankOutcome", "StandaloneRankRequest", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest", "WriterOperationRequest"]);
     expect(schemaOf("InputOutcome").properties.inputs.items).toEqual({ type: "object" });
     expect(sdl).not.toContain("@parley_vous_message(");
     expect(sdl).not.toContain("@parley_vous_message_ref");
@@ -85,7 +85,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
     // query record and the reader's answer are protocol messages carried by a payload; so is the
     // first line a start wrote, the bootstrap or startup.failed line.
-    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "CompleteRankedRead.counts", "CompleteRankedRead.decline", "CompleteRankedRead.load", "CompleteRankedRead.question", "CompleteRankedRead.ranking", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "QueryPlanOutcome.query", "QueryPlanRequest.request", "ReadAnswer.answer", "ReadLoadOutcome.load", "ReadRequest.query", "ReaderValidationReply.validation", "ReaderValidationRequest.record", "StartConfiguration.resolved", "StartOutcome.line", "StartupResolution.resolved"]);
+    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "CompleteRankedRead.counts", "CompleteRankedRead.decline", "CompleteRankedRead.load", "CompleteRankedRead.question", "CompleteRankedRead.ranking", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "QueryPlanOutcome.query", "QueryPlanRequest.request", "ReadAnswer.answer", "ReadLoadOutcome.load", "ReadRequest.query", "ReaderValidationReply.validation", "ReaderValidationRequest.record", "StandaloneRankOutcome.folding", "StandaloneRankOutcome.outcomes", "StandaloneRankOutcome.ranking", "StandaloneRankRecord.record", "StandaloneRankRequest.outcomes", "StartConfiguration.resolved", "StartOutcome.line", "StartupResolution.resolved", "WriterOperationRequest.receiptExtra", "WriterOperationRequest.record"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
@@ -107,12 +107,12 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       for (const v of Object.values(o)) walk(v, payload);
     };
     for (const p of payloads) walk(schemaOf(p), p);
-    // The tool's declared schema document is the one other bare object, typed SchemaDocument: once
-    // in a command's emits and once in its errors.
-    expect(bare.sort()).toEqual([...embedded.map(e => e.replace(/^(OpenedRecord|CompleteOpenRead|CompleteRankedRead)\./, "ReadAnswer.")), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
+    // The tool's declared schema document is the one other bare object, typed SchemaDocument: in a
+    // command's emits and errors and in the list held by a directly constructed writer.
+    expect(bare.sort()).toEqual([...embedded.map(e => e.replace(/^StandaloneRankRecord\./, "StandaloneRankRequest.").replace(/^(OpenedRecord|CompleteOpenRead|CompleteRankedRead)\./, "ReadAnswer.")), "ToolDeclaration.schema", "ToolDeclaration.schema", "DirectRunRequest.document"].sort());
     for (const e of embedded) {
       const [p, f] = e.split(".") as [string, string];
-      const fields = p === "OpenedRecord" ? schemaOf("ReadAnswer").properties.opened.items.properties : p === "CompleteOpenRead" ? schemaOf("ReadAnswer").properties.complete.properties : p === "CompleteRankedRead" ? schemaOf("ReadAnswer").properties.ranked.properties : schemaOf(p).properties;
+      const fields = p === "StandaloneRankRecord" ? schemaOf("StandaloneRankRequest").properties.records.items.properties : p === "OpenedRecord" ? schemaOf("ReadAnswer").properties.opened.items.properties : p === "CompleteOpenRead" ? schemaOf("ReadAnswer").properties.complete.properties : p === "CompleteRankedRead" ? schemaOf("ReadAnswer").properties.ranked.properties : schemaOf(p).properties;
       const s = fields[f];
       expect(Object.keys(s).sort(), e).toEqual(["description", "type"]);
       expect(s.type, e).toBe("object");
@@ -156,11 +156,18 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "ReaderValidationRequest.record": { contract: "validate_v1", record: lens },
       "ReaderValidationReply.validation": { contract: "validate_v1", validation: lens },
       "ReadAnswer.answer": { outcome, answer: lens },
+      "StandaloneRankRecord.record": { operation: "rank", records: [{ run: "a", seq: 1, record: lens }] },
+      "StandaloneRankRequest.outcomes": { operation: "fold", records: [], outcomes: lens },
+      "StandaloneRankOutcome.outcomes": { outcome, outcomes: lens },
+      "StandaloneRankOutcome.ranking": { outcome, ranking: lens },
+      "StandaloneRankOutcome.folding": { outcome, folding: lens },
+      "WriterOperationRequest.record": { operation: "describe", record: lens },
+      "WriterOperationRequest.receiptExtra": { operation: "writer_error", receiptExtra: lens },
       "StartOutcome.line": { outcome, line: lens },
     };
     expect(Object.keys(cases).sort()).toEqual([...embedded].sort());
     for (const [e, payload] of Object.entries(cases)) {
-      const validate = a.compile(schemaOf(/^(OpenedRecord|CompleteOpenRead|CompleteRankedRead)\./.test(e) ? "ReadAnswer" : e.split(".")[0]!));
+      const validate = a.compile(schemaOf(e.startsWith("StandaloneRankRecord.") ? "StandaloneRankRequest" : /^(OpenedRecord|CompleteOpenRead|CompleteRankedRead)\./.test(e) ? "ReadAnswer" : e.split(".")[0]!));
       expect(validate(payload), `${e}: ${JSON.stringify(validate.errors)}`).toBe(true);
     }
   });

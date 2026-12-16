@@ -41,11 +41,8 @@ fn empty(outcome: BridgeOutcome) -> StandaloneRankOutcome {
     }
 }
 
-fn invalid(path: impl Into<String>) -> Box<BridgeOutcome> {
-    Box::new(outcome::pointing(
-        outcome::PAYLOAD_INVALID,
-        vec![path.into()],
-    ))
+fn invalid(path: impl Into<String>) -> BridgeOutcome {
+    outcome::pointing(outcome::PAYLOAD_INVALID, vec![path.into()])
 }
 
 fn object(value: Value) -> Map<String, Value> {
@@ -59,17 +56,21 @@ fn record_at(
     index: usize,
     input: StandaloneRankRecord,
 ) -> Result<LoadedRecord, Box<BridgeOutcome>> {
-    let seq = u64::try_from(input.seq).map_err(|_| invalid(format!("/records/{index}/seq")))?;
+    let seq =
+        u64::try_from(input.seq).map_err(|_| Box::new(invalid(format!("/records/{index}/seq"))))?;
     let t = input
         .t
         .map(u64::try_from)
         .transpose()
-        .map_err(|_| invalid(format!("/records/{index}/t")))?;
+        .map_err(|_| Box::new(invalid(format!("/records/{index}/t"))))?;
     let restored_by = input
         .restored_by
         .unwrap_or_default()
         .into_iter()
-        .map(|seq| u64::try_from(seq).map_err(|_| invalid(format!("/records/{index}/restoredBy"))))
+        .map(|seq| {
+            u64::try_from(seq)
+                .map_err(|_| Box::new(invalid(format!("/records/{index}/restoredBy"))))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     // No rule in this operation uses physical file metadata. These synthetic source lines
     // retain the input position through ranking's clones without changing record identity.
@@ -113,7 +114,7 @@ fn input_outcomes(
                 Some("failed") => Outcome::Failed,
                 Some("succeeded") => Outcome::Succeeded,
                 Some("undetermined") => Outcome::Undetermined,
-                _ => return Err(invalid("/outcomes")),
+                _ => return Err(Box::new(invalid("/outcomes"))),
             };
             Ok((run, outcome))
         })
@@ -125,9 +126,9 @@ fn decide(request: StandaloneRankRequest) -> Result<StandaloneRankOutcome, Box<B
     let view = request
         .view
         .as_deref()
-        .map(|token| View::parse(token).ok_or_else(|| invalid("/view")))
+        .map(|token| View::parse(token).ok_or_else(|| Box::new(invalid("/view"))))
         .transpose()?;
-    let require_view = || view.ok_or_else(|| invalid("/view"));
+    let require_view = || view.ok_or_else(|| Box::new(invalid("/view")));
     let records = request
         .records
         .into_iter()
@@ -137,7 +138,7 @@ fn decide(request: StandaloneRankRequest) -> Result<StandaloneRankOutcome, Box<B
     let refs: Vec<_> = records.iter().collect();
     let one = || match records.as_slice() {
         [record] => Ok(record),
-        _ => Err(invalid("/records")),
+        _ => Err(Box::new(invalid("/records"))),
     };
 
     match request.operation.as_str() {
@@ -153,7 +154,7 @@ fn decide(request: StandaloneRankRequest) -> Result<StandaloneRankOutcome, Box<B
         "failure-surface" => result.matches = Some(on_failure_surface(one()?)),
         "view-surface" => result.matches = Some(on_view_surface(require_view()?, one()?)),
         "implies-change" => result.matches = Some(require_view()?.implies_change()),
-        _ => return Err(invalid("/operation")),
+        _ => return Err(Box::new(invalid("/operation"))),
     }
     Ok(result)
 }

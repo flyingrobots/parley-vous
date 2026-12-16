@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WriterOperationRequest",
+  "description": "One operation on the writer that owns the open receipt.",
+  "type": "object",
+  "required": [
+    "operation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "enum": [
+        "bootstrap",
+        "head",
+        "declare_projection",
+        "note_projection",
+        "flush_deferred_failures",
+        "describe",
+        "writer_step",
+        "writer_warning",
+        "writer_error"
+      ]
+    },
+    "record": {
+      "type": "object",
+      "description": "The writer record with its schema pair."
+    },
+    "receiptExtra": {
+      "type": "object",
+      "description": "Additional fields for the receipt copy alone."
+    },
+    "inv": {
+      "type": "string"
+    },
+    "verbatim": {
+      "type": "string"
+    }
+  }
+}

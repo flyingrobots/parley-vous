@@ -216,6 +216,11 @@ Table 1e lists the exports: three interfaces. `bridge` is the core's API, which 
 | `parley-vous:core/conformance#known-entry-metadata` | `(kind, kind_len) -> ret` | `cabi_post_parley-vous:core/conformance#known-entry-metadata` |
 | `parley-vous:core/conformance#known-var` | `(name, name_len) -> ret` | `cabi_post_parley-vous:core/conformance#known-var` |
 | `parley-vous:core/conformance#known-stream-error` | `(stream, stream_len) -> ret` | `cabi_post_parley-vous:core/conformance#known-stream-error` |
+| `parley-vous:core/bridge#direct-run` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#direct-run` |
+| `parley-vous:core/bridge#writer-operation` | `(run, request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#writer-operation` |
+| `parley-vous:core/bridge#rank-standalone` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#rank-standalone` |
+| `parley-vous:core/bridge#digest-tree` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#digest-tree` |
+| `parley-vous:core/bridge#retain-history` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#retain-history` |
 | `parley-vous:core/bridge#identity` | `() -> ret` | `cabi_post_parley-vous:core/bridge#identity` |
 | `parley-vous:core/bridge#plan-invocation` | `(declaration, declaration_len, configuration, configuration_len) -> ret` | `cabi_post_parley-vous:core/bridge#plan-invocation` |
 | `parley-vous:core/bridge#identify-start` | `(declaration, declaration_len, configuration, configuration_len) -> ret` | `cabi_post_parley-vous:core/bridge#identify-start` |
@@ -351,6 +356,11 @@ The `bridge` interface is the core's API for a package ([ADR 0001](adr/0001-the-
 | Function | Takes | Returns | What it does |
 | --- | --- | --- | --- |
 | `identity` | nothing | `Identity` | The core's package version and the `schemaSetDigest` and `bridgeSetDigest` of `generated/manifest.json` it was built with. A package checks them, and the SHA-256 of the module's bytes it pins, before any other call. It touches no port |
+| `direct-run` | `DirectRunRequest` | `StartOutcome` | Attach a writer to a receipt the caller has already opened. |
+| `writer-operation` | run, `WriterOperationRequest` | `EmitOutcome` | Apply a writer operation to the open run and return its delivery status. |
+| `rank-standalone` | `StandaloneRankRequest` | `StandaloneRankOutcome` | Rank or fold loaded records without opening a new read. |
+| `digest-tree` | `DigestTreeRequest` | `DigestTreeOutcome` | Digest the included tree entries relative to a held directory. |
+| `retain-history` | `RetainHistoryRequest` | `RetainHistoryOutcome` | Apply the history retention policy to an explicit directory. |
 | `plan-invocation` | `ToolDeclaration`, `StartConfiguration` | `InvocationPlan` | Selects the command, arguments, credential source names and writer flags using the same parser as start. It touches no port and issues no handle. The package runs its callbacks and passes the resulting data or argument failure to start. |
 | `identify-start` | `ToolDeclaration`, `StartConfiguration` | `StartOutcome` | Checks the run identity and early startup failures before credentials are resolved. Success issues a pending handle. |
 | `reserve-start` | pending handle | `StartOutcome` | Places the receipt and opens history before the host resolves arguments and inputs. |
@@ -389,6 +399,13 @@ The calling rules are ADR 0001's:
 | Code | From | Meaning |
 | --- | --- | --- |
 | `invocation.planned` | `plan-invocation` | The selection is ready for argument and credential resolvers. A startup refusal is reported by calling start with the original arguments. |
+| `run.started` | `direct-run` | The core attached to the open receipt. The caller writes the bootstrap explicitly. |
+| `read.rule_applied` | `rank-standalone` | The reader applied the requested rule to the supplied records. |
+| `tree.digested` | `digest-tree` | The digest covers the included entries. |
+| `input.unreadable` | `digest-tree` | The core could not complete the tree walk. No digest is available. |
+| `history.retained` | `retain-history` | The names identify the segments removed. |
+| `history.planned` | `retain-history` | The names identify the segments selected by a dry run. |
+| `history.not_performed` | `retain-history` | The core declined to run retention. |
 | `run.started` | `start` | The run started and is open: `run` is its handle and `line` its bootstrap line. `left` lists every path placement may have left, or is empty. Keep these paths even after `abort`: their owner may be unknown and callers must never delete them. |
 | `run.discovered` | `start` | `--schema` or `--help`: the bootstrap, `command` and `schema` lines and `end` were written; `status` is 0, or 4 when a sink failed. `left` reports placement paths as for `run.started`. |
 | a `startup.` code | `start` | The run could not start (spec §3.2): `status` 3, and the `startup.failed` line once stderr took it; when stderr refused it, no line and `stderrRefused` true. Nothing on stdout and no receipt. `start` refuses this way a declaration with two documents for one tool-owned pair (`startup.declaration_invalid`, as discovery does) and a declared variable that is not text (`startup.arguments_invalid`); every secret value already known stays secret in that line. One start reads each environment variable, the working directory and the home directory once, so the declared secrets and placement agree on every value |

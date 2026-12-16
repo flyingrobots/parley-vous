@@ -20,7 +20,7 @@ test("standalone tree digest refuses to follow a link to a file", () => {
 
 test("standalone history retention spares yesterday and recently modified segments", () => {
   const root = mkdtempSync(join(tmpdir(), "parley-history-"));
-  const names = ["2026-01-01.jsonl", "2026-01-02.jsonl", "2026-01-03.jsonl", "2026-01-04.jsonl"];
+  const names = ["2026-01-01.jsonl", "2026-01-02.jsonl", "2026-01-03.jsonl", "2026-01-04.jsonl"] as const;
   for (const name of names) writeFileSync(join(root, name), "");
   const old = new Date("2026-01-01T00:00:00Z");
   const now = new Date("2026-01-04T12:00:00Z");
@@ -29,7 +29,7 @@ test("standalone history retention spares yesterday and recently modified segmen
     utimesSync(join(root, name), modified, modified);
   }
   expect(retainHistory(root, 1, now.getTime(), true)).toEqual([names[0]]);
-  expect(readdirSync(root).sort()).toEqual(names);
+  expect(readdirSync(root).sort()).toEqual([...names]);
   expect(retainHistory(root, 1, now.getTime())).toEqual([names[0]]);
   expect(readdirSync(root).sort()).toEqual(names.slice(1));
 });

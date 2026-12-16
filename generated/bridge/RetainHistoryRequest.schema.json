@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RetainHistoryRequest",
+  "description": "Apply the history retention policy to a directory using the given clock.",
+  "type": "object",
+  "required": [
+    "dir",
+    "days",
+    "now",
+    "dryRun"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "dir": {
+      "type": "string"
+    },
+    "days": {
+      "type": "string",
+      "description": "Retention window in days, as a decimal string."
+    },
+    "now": {
+      "type": "string",
+      "description": "UTC epoch milliseconds, as a decimal string."
+    },
+    "dryRun": {
+      "type": "boolean"
+    },
+    "keep": {
+      "type": "string"
+    }
+  }
+}

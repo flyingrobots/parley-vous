@@ -4,8 +4,10 @@
 //! is `read` and the core's identity is `identity`, each in a module of its own.
 
 mod acquire;
+mod direct;
 mod emit;
 mod inputs;
+mod writer;
 
 pub(super) use inputs::OpenRun;
 

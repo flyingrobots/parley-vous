@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import type { InputDescriptor } from "../messages.generated.ts";
 // JavaScript tool calls on a handle issued by the core's start operation.
-import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, RunState, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
+import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, WriterOperationRequest, RunState, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
   checkPageCursor, checkRequestedStatus, diagnosticMembers, ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
@@ -151,6 +151,65 @@ export class OpenedRun {
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
     if (typeof line?.seq !== "number" || !Number.isSafeInteger(line.seq)) throw new TypeError("core emit returned no sequence");
     return line.seq;
+  }
+
+  private writerOperation(request: WriterOperationRequest): EmitOutcome {
+    this.requireOpen();
+    const invalid = unwritablePlain(request.record, false) ?? unwritablePlain(request.receiptExtra, false);
+    if (invalid) throw new TypeError(unwritableClause(invalid));
+    const answer = response<EmitOutcome>(this.bridge.writerOperation(this.handle, utf8.encode(exactText(request))));
+    this.delivery = this.observeDelivery();
+    this.flushCapture?.();
+    if (answer.outcome.code !== "write.written" && answer.outcome.code !== "write.unconfirmed") {
+      throw refusal(answer.outcome);
+    }
+    return answer;
+  }
+
+  private writerLine(request: WriterOperationRequest): number {
+    const seq = this.writerOperation(request).line?.seq;
+    if (typeof seq !== "number" || !Number.isSafeInteger(seq)) throw new TypeError("core writer returned no sequence");
+    return seq;
+  }
+
+  bootstrap(inv: string | undefined): void {
+    this.writerOperation({ operation: "bootstrap", inv });
+  }
+
+  head(fields: Record_): void {
+    this.writerOperation({ operation: "head", record: requireObject(plain({
+      ...fields, event: "receipt.head", _schema: SCHEMA_IDS.head,
+    })) });
+  }
+
+  declareProjection(): void { this.writerOperation({ operation: "declare_projection" }); }
+  noteProjection(): void { this.writerOperation({ operation: "note_projection" }); }
+  flushDeferredFailures(): void { this.writerOperation({ operation: "flush_deferred_failures" }); }
+
+  describe(record: Record_, schema: SchemaRef, verbatim?: string): number {
+    const body = requireObject(plain(record));
+    if (Object.hasOwn(body, "_schema")) throw new TypeError("a record must not supply its own _schema");
+    return this.writerLine({ operation: "describe", record: { ...body, _schema: schema }, verbatim });
+  }
+
+  writerStep(decision: string, because: string, detail?: unknown): number {
+    return this.writerLine({ operation: "writer_step", record: requireObject(plain({
+      event: "receipt.step", decision, because, detail, _schema: SCHEMA_IDS.step,
+    })) });
+  }
+
+  writerWarning(diagnostic: Diagnostic): number {
+    return this.writerLine({ operation: "writer_warning", record: {
+      event: "warning", ...diagnosticMembers(diagnostic), _schema: SCHEMA_IDS.warning,
+    } });
+  }
+
+  writerError(diagnostic: Diagnostic, receiptExtra?: Record_): number {
+    return this.writerLine({
+      operation: "writer_error",
+      record: { event: "error", ...diagnosticMembers(diagnostic), _schema: SCHEMA_IDS.error },
+      receiptExtra: receiptExtra === undefined ? undefined : requireObject(plain(receiptExtra)),
+    });
   }
 
   result(record: Record_, schema: SchemaRef, receiptExtra?: Record_): number {

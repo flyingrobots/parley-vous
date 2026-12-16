@@ -37,6 +37,26 @@ fn hosted(
 }
 
 impl Guest for Exports {
+    fn direct_run(request: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.direct_run(host, &request))
+    }
+
+    fn writer_operation(run: u32, request: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.writer_operation(host, run, &request))
+    }
+
+    fn rank_standalone(request: Vec<u8>) -> Vec<u8> {
+        with_bridge(|bridge| bridge.rank_standalone(&request))
+    }
+
+    fn digest_tree(request: Vec<u8>) -> Vec<u8> {
+        hosted(|_, host| Bridge::digest_tree(host, &request))
+    }
+
+    fn retain_history(request: Vec<u8>) -> Vec<u8> {
+        hosted(|_, host| Bridge::retain_history(host, &request))
+    }
+
     fn identity() -> Vec<u8> {
         Bridge::identity()
     }

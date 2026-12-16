@@ -13,6 +13,7 @@ OpenedKind = Literal['opened', 'over_budget', 'sidecar_unavailable', 'run_not_fo
 OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'number_unrepresentable', 'wrong_record', 'unchecked']
 ReaderValidationContract = Literal['integer_places_v1', 'validate_v1']
 Route = Literal['stdout', 'stderr', 'receipt']
+WriterOperation = Literal['bootstrap', 'head', 'declare_projection', 'note_projection', 'flush_deferred_failures', 'describe', 'writer_step', 'writer_warning', 'writer_error']
 _AbortOutcomeRequired = TypedDict('_AbortOutcomeRequired', {'outcome': 'Outcome', 'left': List[str]})
 
 class AbortOutcome(_AbortOutcomeRequired):
@@ -122,6 +123,27 @@ class DeclaredType(_DeclaredTypeRequired, _DeclaredTypeOptional):
     inexactNumbers: RFC 6901 pointers into schema to integer-valued numeric literals whose host representation lost source precision. Omit for an exact document.
     schemaUnreadable: The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema.
     """
+_DigestTreeOutcomeRequired = TypedDict('_DigestTreeOutcomeRequired', {'outcome': 'Outcome'})
+_DigestTreeOutcomeOptional = TypedDict('_DigestTreeOutcomeOptional', {'digest': str}, total=False)
+
+class DigestTreeOutcome(_DigestTreeOutcomeRequired, _DigestTreeOutcomeOptional):
+    """The standalone tree digest result."""
+_DigestTreeRequestRequired = TypedDict('_DigestTreeRequestRequired', {'root': str, 'exclude': List[str]})
+
+class DigestTreeRequest(_DigestTreeRequestRequired):
+    """Digest an explicit directory through the filesystem port."""
+_DirectRunRequestRequired = TypedDict('_DirectRunRequestRequired', {'tool': str, 'version': str, 'runId': str, 'dryRun': bool, 'cwd': str, 'receiptPath': str, 'receiptDir': str, 'command': str, 'inputs': List[DeclaredRunInput], 'secretValues': List[str], 'headRedacted': bool, 'schemas': List['DirectRunSchema']})
+_DirectRunRequestOptional = TypedDict('_DirectRunRequestOptional', {'session': str, 'resolvedJson': str, 'humanRenderer': 'HumanRenderer', 'historyProjection': 'HistoryProjection', 'historySink': 'HistorySinkSelection'}, total=False)
+
+class DirectRunRequest(_DirectRunRequestRequired, _DirectRunRequestOptional):
+    """Attach the shared core to a caller-owned, already-open receipt. Construction emits nothing.
+
+    resolvedJson: Exact JSON of the supplied resolved value, which may be any JSON value; absent when the caller supplied undefined.
+    """
+_DirectRunSchemaRequired = TypedDict('_DirectRunSchemaRequired', {'id': str, 'version': str, 'document': Dict[str, Any]})
+
+class DirectRunSchema(_DirectRunSchemaRequired):
+    """document: The schema supplied for this message identity."""
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
 _EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
 
@@ -461,6 +483,20 @@ class ReaderValidationRequest(_ReaderValidationRequestRequired, _ReaderValidatio
     sidecarSha256: For a base restored from a verified sidecar, the digest identifying that source's member order.
     record: For validate_v1, the merged record, including exact integer values.
     """
+_RetainHistoryOutcomeRequired = TypedDict('_RetainHistoryOutcomeRequired', {'outcome': Outcome})
+_RetainHistoryOutcomeOptional = TypedDict('_RetainHistoryOutcomeOptional', {'names': List[str]}, total=False)
+
+class RetainHistoryOutcome(_RetainHistoryOutcomeRequired, _RetainHistoryOutcomeOptional):
+    """The names of removed or planned history segments."""
+_RetainHistoryRequestRequired = TypedDict('_RetainHistoryRequestRequired', {'dir': str, 'days': str, 'now': str, 'dryRun': bool})
+_RetainHistoryRequestOptional = TypedDict('_RetainHistoryRequestOptional', {'keep': str}, total=False)
+
+class RetainHistoryRequest(_RetainHistoryRequestRequired, _RetainHistoryRequestOptional):
+    """Apply the history retention policy to a directory using the given clock.
+
+    days: Retention window in days, as a decimal string.
+    now: UTC epoch milliseconds, as a decimal string.
+    """
 _RunStateRequired = TypedDict('_RunStateRequired', {'outcome': Outcome})
 _RunStateOptional = TypedDict('_RunStateOptional', {'sinkFailed': bool, 'redactionRefused': bool, 'withheldFromHistory': int}, total=False)
 
@@ -477,6 +513,30 @@ _SchemaPairRequired = TypedDict('_SchemaPairRequired', {'id': str, 'version': st
 class SchemaPair(_SchemaPairRequired):
     """id: The schema's id, as given.
     version: The schema's version, as given.
+    """
+_StandaloneRankOutcomeRequired = TypedDict('_StandaloneRankOutcomeRequired', {'outcome': Outcome})
+_StandaloneRankOutcomeOptional = TypedDict('_StandaloneRankOutcomeOptional', {'ranking': Dict[str, Any], 'outcomes': Dict[str, Any], 'folding': Dict[str, Any], 'matches': bool}, total=False)
+
+class StandaloneRankOutcome(_StandaloneRankOutcomeRequired, _StandaloneRankOutcomeOptional):
+    """Pure reader results refer to positions in the input so the caller can return its original records.
+
+    ranking: Complete ranking with an input index for each ranked record.
+    outcomes: Observed outcomes keyed by run id.
+    folding: Surviving input indices, folds keyed by run id, and the number of records folded.
+    """
+_StandaloneRankRecordRequired = TypedDict('_StandaloneRankRecordRequired', {'run': str, 'seq': int, 'record': Dict[str, Any]})
+_StandaloneRankRecordOptional = TypedDict('_StandaloneRankRecordOptional', {'event': str, 't': int, 'runHeldBack': bool, 'restoredBy': List[int]}, total=False)
+
+class StandaloneRankRecord(_StandaloneRankRecordRequired, _StandaloneRankRecordOptional):
+    """record: The exact record retained by the reader."""
+_StandaloneRankRequestRequired = TypedDict('_StandaloneRankRequestRequired', {'operation': str, 'records': List[StandaloneRankRecord]})
+_StandaloneRankRequestOptional = TypedDict('_StandaloneRankRequestOptional', {'view': str, 'outcomes': Dict[str, Any], 'heldBack': List[str]}, total=False)
+
+class StandaloneRankRequest(_StandaloneRankRequestRequired, _StandaloneRankRequestOptional):
+    """Invoke a pure reader rule without opening or recording a read.
+
+    operation: rank, outcomes, fold, tool-owned, failure-surface, view-surface, or implies-change.
+    outcomes: Run outcomes supplied by the caller for folding, keyed by run id.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
 _StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'sourceMemberOrder': bool, 'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
@@ -557,4 +617,13 @@ class WithheldDiagnostic(_WithheldDiagnosticRequired, _WithheldDiagnosticOptiona
     at: The invalid fields, in the same form as the emitted diagnostic.
     redacted: The fields the writer scrubbed.
     construct: The schema construct the writer could not evaluate, when safe to disclose.
+    """
+_WriterOperationRequestRequired = TypedDict('_WriterOperationRequestRequired', {'operation': WriterOperation})
+_WriterOperationRequestOptional = TypedDict('_WriterOperationRequestOptional', {'record': Dict[str, Any], 'receiptExtra': Dict[str, Any], 'inv': str, 'verbatim': str}, total=False)
+
+class WriterOperationRequest(_WriterOperationRequestRequired, _WriterOperationRequestOptional):
+    """One operation on the writer that owns the open receipt.
+
+    record: The writer record with its schema pair.
+    receiptExtra: Additional fields for the receipt copy alone.
     """

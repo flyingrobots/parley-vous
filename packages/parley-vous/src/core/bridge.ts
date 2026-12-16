@@ -9,6 +9,11 @@ export type { Ports } from "./ports.ts";
  * that keeps every number exact, never a lossy one. A run handle is a `u32` the core issued.
  */
 export interface Bridge {
+  directRun(request: Uint8Array): Uint8Array;
+  writerOperation(run: number, request: Uint8Array): Uint8Array;
+  rankStandalone(request: Uint8Array): Uint8Array;
+  digestTree(request: Uint8Array): Uint8Array;
+  retainHistory(request: Uint8Array): Uint8Array;
   identity(): Uint8Array;
   planInvocation(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
   identifyStart(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
@@ -89,6 +94,11 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
   const run = (handle: number): number => unsignedBits(handle, 32, "run handle");
   return {
     identity: () => invoke("identity", () => []),
+    directRun: (request) => invoke("direct-run", () => mem.putBytes(request)),
+    writerOperation: (handle, request) => invoke("writer-operation", () => [run(handle), ...mem.putBytes(request)]),
+    rankStandalone: (request) => invoke("rank-standalone", () => mem.putBytes(request)),
+    digestTree: (request) => invoke("digest-tree", () => mem.putBytes(request)),
+    retainHistory: (request) => invoke("retain-history", () => mem.putBytes(request)),
     planInvocation: (declaration, configuration) => invoke("plan-invocation", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     identifyStart: (declaration, configuration) => invoke("identify-start", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     reserveStart: handle => invoke("reserve-start", () => [run(handle)]),

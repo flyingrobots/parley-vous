@@ -62,13 +62,16 @@ fn retain(
     randomness: &mut impl Randomness,
     request: &RetainHistoryRequest,
 ) -> RetainHistoryOutcome {
-    let (days, now) = (request.days.parse::<u32>(), request.now.parse::<i64>());
-    let (Ok(days), Ok(now)) = (days, now) else {
+    let (days, now) = (
+        request.days.parse::<u32>().ok(),
+        request.now.parse::<i64>().ok(),
+    );
+    let (Some(days), Some(now)) = (days, now) else {
         let mut pointers = Vec::new();
-        if days.is_err() {
+        if days.is_none() {
             pointers.push(String::from("/days"));
         }
-        if now.is_err() {
+        if now.is_none() {
             pointers.push(String::from("/now"));
         }
         return RetainHistoryOutcome {
