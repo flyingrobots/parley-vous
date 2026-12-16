@@ -484,6 +484,7 @@ fn rd_50c_an_undated_record_is_named_with_no_t_rather_than_a_made_up_one() {
         answers: &answers,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     let ranked = ranking.records();
     let digested = digest_for(
@@ -554,6 +555,7 @@ fn a_digest_measured_at_an_envelope_the_writer_refuses_is_refused_too() {
         answers: &answers,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     let refused = digest_for(
         &spec,

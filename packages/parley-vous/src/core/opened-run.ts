@@ -22,7 +22,7 @@ export function response<T extends { outcome: Outcome }>(bytes: Uint8Array): T {
 
 function refusal(outcome: Outcome): TypeError {
   const reason = outcome.code === "write.copies_disagree"
-    ? "a field in receiptExtra differs from the record's value"
+    ? "write.copies_disagree: a field in receiptExtra differs from the record's value"
     : outcome.code;
   return Object.assign(new TypeError([reason, ...(outcome.pointers ?? [])].join(" ")), { outcome });
 }

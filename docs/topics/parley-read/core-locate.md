@@ -17,6 +17,8 @@ A writer puts a receipt at `<cwd>/.parley-vous/receipts/<run>.jsonl`, or, when h
 
 _Table 1. How the core locates and reads receipts. It holds only the ports' read operations, so it cannot create or change anything, and the tests compare the in-memory filesystem before and after._
 
+A drill-down lists each location the same way, but inspects and reads only the entries named `<run>.jsonl` for the runs it names, matched against the listing and never joined from a run id ([core-drilldown.md](core-drilldown.md), "Resolving the runs named").
+
 The repo location is under the *initial working directory*, as spec §5 says, not under the git root: a read made from a subdirectory of a repository looks in that subdirectory's `.parley-vous`, and in the state directory of the repository's root. Every function that takes a working directory takes an optional one (`None` is the environment's).
 
 A location is `Present` when it is a directory, `Absent` when nothing is there or any component of its path is not a directory (the core asks the port about each component in turn, so a file named `.parley-vous` means nothing is there, as it does for the writer), and `Unknown` when the port could not say. An `Unknown` location also has an entry in the problems, so `Located::problems` is never empty when a location could not be read.

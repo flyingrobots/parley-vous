@@ -1,6 +1,7 @@
 //! This module owns the lines a read writes after its load besides its steps: the warning for the
-//! lines it held back (flyingrobots/parley-vous#198), its decline (`query.over_budget`), and its
-//! digest's `parley-vous.lens` line, written at exactly the envelope it was measured with.
+//! lines it held back (flyingrobots/parley-vous#198), the warning for the sources it could not read
+//! (flyingrobots/parley-vous#532), its decline (`query.over_budget`), and its digest's
+//! `parley-vous.lens` line, written at exactly the envelope it was measured with.
 
 use alloc::collections::BTreeSet;
 use alloc::format;
@@ -25,7 +26,12 @@ use crate::write::{ERROR_STATUS, Emitted, Record, Route, Run, Scrub};
 /// limits (spec §1.5).
 pub const BEYOND_LIMIT_WARNING: &str = "read.beyond_reader_limit";
 
-/// How many run ids the warning names; `runs_total` counts them all.
+/// The code of the warning a read gives when its load could not read a source: a receipt, a
+/// history segment, a receipt location, or the state base it could not work out
+/// (flyingrobots/parley-vous#532).
+pub const SOURCE_UNREADABLE_WARNING: &str = "read.source_unreadable";
+
+/// How many run ids a warning names; `runs_total` counts them all.
 const NAMED_RUNS: usize = 20;
 
 /// The lines the load held back as beyond this reader's limits, and the runs they hold back: every
@@ -149,6 +155,34 @@ pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
         "detail":{"lines":lines,"runs":runs.iter().take(NAMED_RUNS).collect::<Vec<_>>(),"runs_total":runs.len()},
         "_schema":{"id":"parley-vous.warning","version":"1.0.0"}
     }))).map_err(QueryError::Write)?;
+    ports.emit(run, Route::Stderr, &record).map(|_| ())
+}
+
+/// Warns of the sources the load could not read, when there are any (`Load::defects`): how many,
+/// their codes, and the runs their files are named for, the first [`NAMED_RUNS`] of them by id in
+/// `runs`; `runs_total` counts them all. Their records may be in the window, so the answer may be
+/// missing evidence, and the lens says `count-only` whatever the budget cut.
+pub(super) fn warn_unread<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    load: &Load,
+) -> Result<(), QueryError> {
+    let sources = load.defects.len();
+    if sources == 0 {
+        return Ok(());
+    }
+    let codes: BTreeSet<&str> = load.defects.iter().map(|d| d.code.as_str()).collect();
+    let runs: BTreeSet<&String> = load.defects.iter().filter_map(|d| d.run.as_ref()).collect();
+    let named: Vec<&&String> = runs.iter().take(NAMED_RUNS).collect();
+    let record = Record::from_map(object(json!({
+        "event": "warning",
+        "code": SOURCE_UNREADABLE_WARNING,
+        "problem": format!("{sources} source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read"),
+        "remedy": "make each source readable and read again: a load names each one, its file and why, as a defect",
+        "detail": {"sources": sources, "codes": codes, "runs": named, "runs_total": runs.len()},
+        "_schema": {"id": "parley-vous.warning", "version": "1.0.0"},
+    })))
+    .map_err(QueryError::Write)?;
     ports.emit(run, Route::Stderr, &record).map(|_| ())
 }
 

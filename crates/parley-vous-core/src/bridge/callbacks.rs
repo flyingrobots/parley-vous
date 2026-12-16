@@ -110,11 +110,18 @@ impl CallbackSink {
 }
 
 impl ExternalHistory for CallbackSink {
-    fn append(&mut self, line: &str) -> Result<(), crate::port::FsErrorKind> {
-        self.deliver(
-            HookContract::HistoryAppendV1,
-            &serde_json::json!({"line": line}),
-        )
+    fn append(
+        &mut self,
+        line: &str,
+        segment: Option<(&str, bool)>,
+    ) -> Result<(), crate::port::FsErrorKind> {
+        let record = match segment {
+            Some((path, create)) => {
+                serde_json::json!({"line": line, "path": path, "create": create})
+            }
+            None => serde_json::json!({"line": line}),
+        };
+        self.deliver(HookContract::HistoryAppendV1, &record)
     }
     fn close(&mut self) {
         let _ = self.deliver(HookContract::HistoryCloseV1, &serde_json::json!({}));
@@ -129,13 +136,15 @@ fn history_sink(
         return Ok(HistorySelection::Environment);
     };
     let host = selection.kind == HistorySinkKind::Host;
+    // A slot without paths delegates byte delivery while keeping environment placement in the core.
+    let fixed = host && (selection.dir.is_some() || selection.path.is_some());
     let mut errors = Vec::new();
-    for (field, present) in [
-        ("dir", selection.dir.is_some()),
-        ("path", selection.path.is_some()),
-        ("slot", selection.slot.is_some()),
+    for (field, required, present) in [
+        ("dir", fixed, selection.dir.is_some()),
+        ("path", fixed, selection.path.is_some()),
+        ("slot", host, selection.slot.is_some()),
     ] {
-        if host != present {
+        if required != present {
             errors.push(alloc::format!("/historySink/{field}"));
         }
     }
@@ -153,6 +162,13 @@ fn history_sink(
                 path: path.clone(),
                 sink: Box::new(CallbackSink { slot, dispatch }),
             })
+        }
+        (None, None, Some(id)) => {
+            let (slot, dispatch) = slot(id, "/historySink/slot", dispatch)?;
+            Ok(HistorySelection::ManagedHost(Box::new(CallbackSink {
+                slot,
+                dispatch,
+            })))
         }
         _ => Ok(HistorySelection::Off),
     }

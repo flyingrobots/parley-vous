@@ -25,8 +25,8 @@ suite and `bun run typecheck` checks it strictly, over `src`, `scripts` and `tes
 | `planQuery(request)` | The refusal rules and the budget default, as a pure function: it reads nothing, writes nothing and records nothing |
 | `queryRecord(query)` | The `parley-vous.query` payload for an accepted read, without the envelope the writer owns |
 | `rankRecords(query, records)` | The ranking, as a pure function from an accepted query and records to the same records in one stated order |
-| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley-vous.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds |
-| `sufficientBytes(query, answers, total, envelope, folded?)` | The smallest `budget.bytes` that holds a digest naming no records (and so no run sections) over a ranking of `total` of which the fold left `folded` out, which is what a byte decline names |
+| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?, unread?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley-vous.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds; with `unread`, the load could not read a source, the loss is never `none` |
+| `sufficientBytes(query, answers, total, envelope, folded?, unread?)` | The smallest `budget.bytes` that holds a digest naming no records (and so no run sections) over a ranking of `total` of which the fold left `folded` out, which is what a byte decline names |
 | `foldRuns(ranked, outcomes?, view?, heldBack?)` | The fold, as a pure function: the ranked records with every folded-away run's removed, each representative's `{others, records, stands_for}`, and the count left out. `view` decides whether decision records are compared; without it only results are; `heldBack` names runs that never fold — see [runs of one invocation](#runs-of-one-invocation-are-named-once) |
 | `Deadline`, `MONOTONIC`, `OVER_BUDGET`, `declineOnRun` | The deadline `budget.ms` is checked against, the default clock it is measured on, the one code a read declines with, and the step and error a decline reports on its run |
 | `lensEntry(record)` | The entry a digest names one record by: its `(run, seq)` and its summary |
@@ -814,6 +814,13 @@ that put the end of the load 3 ms after the call.
   pairing, so a digest that left something out says so **structurally** rather than in prose.
   `count-only` is the other value, and it says the count is all that is known: one withheld record
   can matter more than fifty, so a cardinality cannot bound what a view loses even in principle.
+- **A source the load could not read rules out `none`** (flyingrobots/parley-vous#532). A
+  receipt or history segment in `load.defects` (`receipt.unreadable`, `history.unreadable`) has
+  no readable `t`, so nothing shows its records fall outside the window, and the ranking never
+  held them. Such a digest says `count-only` even when it names every record the reader saw, and
+  `excluded` counts only those. The read also writes one `warning` on its own run, code
+  `read.source_unreadable`, whose `detail` gives `sources`, their `codes`, the `runs` their files
+  are named for (the first twenty) and `runs_total`. The exit status is unchanged.
 - The answer's `records`, and the ranking it carries, **stop at the bound**. What the budget cut
   is not returned by another route and is named nowhere, so a drill-down cannot open it: a caller
   reaches it by reading again under a wider budget, which the count tells them to do. What a fold

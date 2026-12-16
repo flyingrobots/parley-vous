@@ -8,11 +8,12 @@ import { isHistorySink, type HistorySink, type HistoryTransform } from "../write
 import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";
-import { nodePorts } from "./node-host.ts";
+import { appendHistorySegment, nodePorts } from "./node-host.ts";
 import { Run, response } from "./opened-run.ts";
 
 interface Hooks {
   sink?: HistorySink;
+  managedHistory?: boolean;
   human?: (line: Record<string, unknown>) => string | null;
   verbatim?: boolean;
   history?: { transform: HistoryTransform; name?: string };
@@ -29,8 +30,12 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
     if (slot === 3 && hooks.sink && contract === "history_append_v1" && typeof record.line === "string") {
       hooks.sink.append(record.line);
       reply = { contract, action: "accepted" };
-    } else if (slot === 3 && hooks.sink && contract === "history_close_v1") {
-      hooks.sink.close();
+    } else if (slot === 3 && hooks.managedHistory && contract === "history_append_v1"
+      && typeof record.line === "string" && typeof record.path === "string" && typeof record.create === "boolean") {
+      appendHistorySegment(record.path, record.line, record.create);
+      reply = { contract, action: "accepted" };
+    } else if (slot === 3 && (hooks.sink || hooks.managedHistory) && contract === "history_close_v1") {
+      hooks.sink?.close();
       reply = { contract, action: "accepted" };
     } else if (slot === 1 && contract === "human_v1" && hooks.human) {
       const text = hooks.human(record);
@@ -153,7 +158,7 @@ export async function conductCoreWriter(
       ...(spec.human ? { human: spec.human } : {}),
       ...(spec.humanVerbatim === undefined ? {} : { verbatim: spec.humanVerbatim }),
       ...(projection === undefined ? {} : { history: projection }),
-      ...(settings?.sink ? { sink: settings.sink } : {}),
+      ...(settings?.sink ? { sink: settings.sink } : { managedHistory: settings?.sink !== null }),
     };
     // A callback executes inside the guest call. Its console output must wait until that call returns.
     let inCallback = false;
@@ -171,6 +176,7 @@ export async function conductCoreWriter(
     const config: StartConfiguration = { ...configuration, sourceMemberOrder: true, argv: [...configuration.argv] };
     if (settings?.sink === null) config.historySink = { kind: "off" };
     else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
+    else config.historySink = { kind: "host", slot: 3 };
     if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
     if (hooks.history) {
       const { transform, name } = hooks.history;

@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "rule": "R8.redacted_aggregate",
+      "section": "§3.3",
+      "stream": "receipt",
+      "line": 6
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 1,
+    "lines": {
+      "stdout": 0,
+      "stderr": 0,
+      "receipt": 6
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 1
+  }
+}

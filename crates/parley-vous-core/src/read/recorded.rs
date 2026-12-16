@@ -18,8 +18,8 @@ use crate::messages::{HeadEffects, ReadQuery, ReadQueryView, ReceiptStep, Schema
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     DeclaredSecrets, ERROR_STATUS, HeadInput, Place, Question, Record, Route, Run,
-    SINK_FAILED_STATUS, Scrub, SecretSet, StartConfig, build_head, collect_secret_values,
-    reserve_run,
+    SINK_FAILED_STATUS, Scrub, SecretSet, StartConfig, StartError, StartupCode, StartupFailure,
+    build_head, collect_secret_values, reserve_run,
 };
 
 /// The three ports a run writes through.
@@ -124,6 +124,62 @@ where
         cwd,
         opts,
     )
+}
+
+/// A read whose working directory cannot be read cannot be placed, and its run says so as any
+/// run does (spec §3.2, flyingrobots/parley-vous#427): placement, given the environment as it is,
+/// writes the one `startup.failed` line, and nothing else is written. Should the directory be
+/// readable by then, the reserved run is abandoned with the same failure, so the read never runs
+/// against a directory other than the one it could not read.
+pub(super) fn unplaceable<F, E, C, R, S>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    randomness: &mut R,
+    opts: &QueryOptions,
+) -> QueryError
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
+    let reader = &opts.reader;
+    let config = StartConfig {
+        tool: &reader.name,
+        version: &reader.version,
+        session: opts.session.as_deref(),
+        inv: None,
+        dry_run: false,
+        secrets: SecretSet::new(core::iter::empty::<&str>()),
+        early_failure: None,
+    };
+    match reserve_run(
+        ports.fs,
+        env,
+        ports.clock,
+        randomness,
+        ports.streams,
+        &config,
+    ) {
+        Err(start) => QueryError::Start(start),
+        Ok(reserved) => {
+            let failure = StartupFailure {
+                code: StartupCode::ReceiptUnwritable,
+                problem: String::from(
+                    "No writable receipt location: the working directory could not be read",
+                ),
+                remedy: String::from("run from a directory that exists"),
+            };
+            QueryError::Start(StartError::Failed(Box::new(reserved.abandon(
+                ports.fs,
+                ports.clock,
+                ports.streams,
+                &config,
+                failure,
+            ))))
+        }
+    }
 }
 
 /// Starts the run a read is recorded as, under `command`, with `resolved` as the head's `resolved`

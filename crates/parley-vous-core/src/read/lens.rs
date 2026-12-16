@@ -5,6 +5,12 @@
 //! - **What it names.** The head of the ranking ([`rank_records`](super::rank_records)) after the
 //!   fold ([`fold_runs`]), which reorders and never filters, so what the digest does not name is
 //!   exactly what the fold left out and the tail the bound cut: two numbers `loss` states.
+//! - **What it cannot see.** A source the load could not read (a receipt, a history segment, a
+//!   receipt location, or the state base) has no readable `t`, so nothing shows its records fall
+//!   outside the window, and the ranking never held them.
+//!   When the load reports one ([`DigestSpec::unread`]), `loss.bound` is `count-only` even if the
+//!   digest names every record it saw: `none` would claim the window was answered whole
+//!   (flyingrobots/parley-vous#532).
 //! - **The bound.** At most `budget.records` records, and, when `budget.bytes` is stated, a line of
 //!   at most that many bytes, its newline included, measured on the text the writer writes
 //!   ([`lens_line`]). Records are dropped from the end until it fits. The envelope and the lens's
@@ -76,6 +82,9 @@ pub struct DigestSpec<'q> {
     pub session: Option<&'q str>,
     /// The envelope of the digest's line.
     pub envelope: &'q LineEnvelope,
+    /// Whether the load could not read a source (`Load::defects` is not empty): records the
+    /// digest never saw may be in the window, so its loss is never `none`.
+    pub unread: bool,
 }
 
 /// A ranking bounded to a budget, and what that cost.
@@ -353,8 +362,9 @@ fn build_lens(
         fold: query.fold(),
         // `none` claims nothing was left out, so it is only ever paired with 0, and a fold leaves
         // records out: a digest that folded anything is never `none` (flyingrobots/parley#46).
+        // Neither is one whose load could not read a source (flyingrobots/parley-vous#532).
         loss: LensLoss {
-            bound: if excluded == 0 {
+            bound: if excluded == 0 && !spec.unread {
                 LensLossBound::None
             } else {
                 LensLossBound::CountOnly

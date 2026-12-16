@@ -11,3 +11,6 @@ __pycache__/
 /target/
 
 /packages/parley-vous/core/parley-vous.wasm
+
+# Agent worktrees are local scratch, never tracked
+.claude/worktrees/

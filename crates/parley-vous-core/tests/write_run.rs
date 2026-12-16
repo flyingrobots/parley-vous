@@ -633,10 +633,11 @@ fn the_head_is_written_once_and_first() {
 
 #[test]
 fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
-    // The record is `seq` 2, so the path `<run>/2.json` would be scrubbed to `<run>[redacted]json`,
-    // which names no file; the receipt's own path (`<run>.jsonl`) does not hold the secret.
+    // The record is `seq` 3, after the head and the `secret.short` warning the short secret gets
+    // (#387), so the path `<run>/3.json` would be scrubbed to `<run>[redacted]json`, which names
+    // no file; the receipt's own path (`<run>.jsonl`) does not hold the secret.
     let mut w = world();
-    let mut run = started(&mut w, &["/2."], &Map::new());
+    let mut run = started(&mut w, &["/3."], &Map::new());
     let emitted = run
         .emit(
             &mut w.fs,
@@ -650,8 +651,8 @@ fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
     assert!(emitted.sidecar.is_none());
     assert_eq!(end(&mut w, &mut run, 0), 0);
     let r = receipt(&w, &run);
-    assert_eq!(events(&r), ["receipt.head", "result", "end"]);
-    assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
+    assert_eq!(events(&r), ["receipt.head", "warning", "result", "end"]);
+    assert_eq!(r[2]["blob"].as_str().unwrap().len(), 70_000);
     let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     assert!(w.fs.metadata(&dir).is_err(), "nothing was stored");
 }

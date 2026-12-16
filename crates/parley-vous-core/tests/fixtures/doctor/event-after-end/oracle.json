@@ -1,0 +1,34 @@
+{
+  "findings": [
+    {
+      "rule": "R7.receipt_no_end",
+      "section": "§3.3",
+      "stream": "receipt",
+      "line": 8
+    },
+    {
+      "rule": "R7.end_not_final",
+      "section": "§3.3",
+      "stream": "stdout",
+      "line": 3
+    },
+    {
+      "rule": "R7.after_end",
+      "section": "§3.3",
+      "stream": "receipt",
+      "line": 8
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 3,
+    "lines": {
+      "stdout": 3,
+      "stderr": 1,
+      "receipt": 8
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 2
+  }
+}

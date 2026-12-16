@@ -1,13 +1,13 @@
 //! Loading every bundle of a working directory.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
-use super::locate::{LocateError, LocateOptions, Located, Where};
+use super::locate::{Loaded, LocateError, LocateOptions, Located, Where};
 use super::validate::{Validation, Validator};
 use crate::port::{Environment, Filesystem};
 
@@ -114,7 +114,7 @@ pub(crate) fn load_for(
     numbers: super::NumberProfile<'_>,
 ) -> Result<Load, LocateError> {
     let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
-    Ok(merge(fs, &loaded, opts, numbers))
+    Ok(assemble(fs, &loaded, opts, None, numbers))
 }
 
 pub(crate) fn load_one_for(
@@ -143,13 +143,14 @@ pub(crate) fn load_one_for(
         reads: alloc::vec![(kind, read)],
         ..Default::default()
     };
-    Ok(merge(fs, &loaded, opts, numbers))
+    Ok(assemble(fs, &loaded, opts, None, numbers))
 }
 
-fn merge(
+pub(super) fn assemble(
     fs: &impl Filesystem,
-    loaded: &super::locate::Loaded,
+    loaded: &Loaded,
     opts: &LoadOptions,
+    only: Option<&BTreeSet<String>>,
     numbers: super::NumberProfile<'_>,
 ) -> Load {
     let mut load = Load {
@@ -223,6 +224,9 @@ fn merge(
             .is_some_and(super::ReadValidator::failed)
         {
             break;
+        }
+        if only.is_some_and(|runs| !runs.contains(&run)) {
+            continue;
         }
         let sources: Vec<Source<'_>> = indexes
             .iter()

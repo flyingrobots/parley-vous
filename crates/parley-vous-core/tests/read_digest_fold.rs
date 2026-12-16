@@ -97,6 +97,7 @@ fn sweep(records: &[LoadedRecord], view: View) -> Vec<(u64, usize, Option<Value>
             answers: &answers,
             session: None,
             envelope: &envelope,
+            unread: false,
         };
         let d = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
         let line: Value = serde_json::from_str(lens_line(&d.lens).unwrap().trim_end()).unwrap();
@@ -130,6 +131,7 @@ fn sweep(records: &[LoadedRecord], view: View) -> Vec<(u64, usize, Option<Value>
         answers: &answers,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     assert_eq!(
         sufficient_bytes(&spec, ranked.len(), folded).unwrap(),

@@ -1,0 +1,40 @@
+{
+  "findings": [
+    {
+      "rule": "R2.envelope",
+      "section": "§1.3",
+      "stream": "receipt",
+      "line": 1
+    },
+    {
+      "rule": "R3.invalid",
+      "section": "§4.5",
+      "stream": "receipt",
+      "line": 1
+    },
+    {
+      "rule": "R4.no_bootstrap",
+      "section": "§3.1",
+      "stream": "stdout",
+      "line": 0
+    },
+    {
+      "rule": "R6.duplicate",
+      "section": "§1.3",
+      "stream": "receipt",
+      "line": 5
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 4,
+    "lines": {
+      "stdout": 0,
+      "stderr": 1,
+      "receipt": 8
+    },
+    "run": null,
+    "status": 0,
+    "partial": 1
+  }
+}

@@ -237,6 +237,8 @@ export type BudgetPhase = "load" | "rank" | "digest" | "open";
 /** The code of the warning a read reports when the load held lines back for a number it cannot represent (flyingrobots/parley#159). */
 export const UNREPRESENTABLE_WARNING = "read.number_unrepresentable" as const;
 export const BEYOND_LIMIT_WARNING = "read.beyond_reader_limit" as const;
+/** The code of the warning a read gives when its load could not read a receipt or a history segment (flyingrobots/parley-vous#532). */
+export const SOURCE_UNREADABLE_WARNING = "read.source_unreadable" as const;
 
 /** The one code a read declines with. Its `measured` and `limit` are the bound that declined. */
 export const OVER_BUDGET = "query.over_budget" as const;

@@ -9,6 +9,7 @@
 import {
   closeSync,
   constants,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -24,6 +25,8 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
+import { writeWholeLine } from "../write/history.ts";
 import { readClock } from "../write/ulid.ts";
 import { fdSink } from "./fd-sink.ts";
 import type { Sink } from "../write/run.ts";
@@ -210,6 +213,32 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
 
 function checkSecurePath(path: string, followFinal: boolean): void {
   secureWalk(path, followFinal, realView());
+}
+
+/** Deliver a core-selected history line with the pathname trust checks used by the Node host. */
+export function appendHistorySegment(path: string, line: string, createDirectory: boolean): void {
+  if (!normalised(path)) throw new TypeError("invalid history segment path");
+  const parent = dirname(path);
+  if (createDirectory) {
+    for (const directory of chain(parent).slice(1)) {
+      checkSecurePath(directory, true);
+      try {
+        mkdirSync(directory, { mode: 0o700 });
+      } catch (error) {
+        if (errnoCode(error) !== "EEXIST" || !statSync(directory).isDirectory()) throw error;
+      }
+    }
+  }
+  checkSecurePath(path, false);
+  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT
+    | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(path, flags, 0o600);
+  try {
+    if (!fstatSync(fd).isFile()) throw new TypeError("history segment is not a regular file");
+    writeWholeLine(fd, line);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function writeAll(fd: number, bytes: Uint8Array): void {

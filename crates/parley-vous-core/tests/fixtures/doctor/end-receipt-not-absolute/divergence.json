@@ -1,0 +1,32 @@
+{
+  "section": "§4.7",
+  "why": "end.receipt has the format parley-vous-absolute-path, which the core decides (§4.7). The TypeScript doctor accepts any value for the parley-vous-* formats, so it validates a relative path.",
+  "expected": {
+    "findings": [
+      {
+        "line": 3,
+        "rule": "R3.invalid",
+        "section": "§4.5",
+        "stream": "stdout"
+      },
+      {
+        "line": 7,
+        "rule": "R3.invalid",
+        "section": "§4.5",
+        "stream": "receipt"
+      }
+    ],
+    "summary": {
+      "lines": {
+        "receipt": 7,
+        "stderr": 1,
+        "stdout": 3
+      },
+      "partial": 2,
+      "passed": false,
+      "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+      "status": 0,
+      "violations": 2
+    }
+  }
+}

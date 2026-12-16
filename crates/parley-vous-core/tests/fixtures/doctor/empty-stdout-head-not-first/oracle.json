@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "rule": "R4.no_bootstrap",
+      "section": "§3.1",
+      "stream": "stdout",
+      "line": 0
+    },
+    {
+      "rule": "R5.head_first",
+      "section": "§5",
+      "stream": "receipt",
+      "line": 1
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 2,
+    "lines": {
+      "stdout": 0,
+      "stderr": 1,
+      "receipt": 6
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 1
+  }
+}

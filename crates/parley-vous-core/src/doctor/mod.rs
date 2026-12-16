@@ -1,0 +1,232 @@
+//! This module owns the doctor's rules: what a captured run (its stdout, its stderr and its
+//! receipt, or the receipt alone) says about whether the program that wrote it conforms to the
+//! specification, each finding naming the rule, the section and the line (flyingrobots/parley-vous#436).
+//!
+//! It is the migration of `scripts/doctor.ts`, rule by rule, with that script's verdicts as the
+//! oracle (`tests/doctor_oracle.rs`), except where the specification says the script is wrong;
+//! `docs/topics/parley-read/core-doctor.md` lists each such divergence with its section. It
+//! performs no I/O: the caller hands it the bytes it captured.
+
+mod alone;
+mod copies;
+mod envelope;
+mod lines;
+mod start;
+mod terminal;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::Number;
+
+use lines::{Findings, Line, Stream, read_stream};
+
+/// Where a line the doctor judges came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The run's stdout.
+    Stdout,
+    /// The run's stderr.
+    Stderr,
+    /// The run's receipt.
+    Receipt,
+}
+
+impl Source {
+    /// The stream's name, as a finding names it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stdout => "stdout",
+            Self::Stderr => "stderr",
+            Self::Receipt => "receipt",
+        }
+    }
+}
+
+/// The receipt the doctor was asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Receipt<'a> {
+    /// No receipt was named: only the streams are checked.
+    NotNamed,
+    /// A receipt was named and does not exist: a finding of its own (spec §3.1).
+    Absent,
+    /// The receipt's bytes.
+    Present(&'a [u8]),
+}
+
+/// A captured run: the streams that were kept, and the receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capture<'a> {
+    /// What the run wrote to stdout, when it was kept.
+    pub stdout: Option<&'a [u8]>,
+    /// What the run wrote to stderr, when it was kept.
+    pub stderr: Option<&'a [u8]>,
+    /// The run's receipt.
+    pub receipt: Receipt<'a>,
+}
+
+/// One violation of the specification, at one line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The rule, such as `R7.no_end`.
+    pub rule: &'static str,
+    /// The section of the specification it is in, such as `§3.3`.
+    pub section: &'static str,
+    /// The stream the line is on.
+    pub source: Source,
+    /// The line's 1-based number; `0` for a finding about the whole stream.
+    pub line: usize,
+    /// What is wrong, in one sentence.
+    pub problem: String,
+}
+
+/// How many newline-terminated lines each stream held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineCounts {
+    /// Lines on stdout.
+    pub stdout: usize,
+    /// Lines on stderr.
+    pub stderr: usize,
+    /// Lines in the receipt.
+    pub receipt: usize,
+}
+
+/// What the doctor concluded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    /// Whether no violation was found.
+    pub passed: bool,
+    /// How many violations were found.
+    pub violations: usize,
+    /// The lines each stream held.
+    pub lines: LineCounts,
+    /// The run the capture is about, when one is named.
+    pub run: Option<String>,
+    /// The status the run's `end` gave, when it has one that is an integer.
+    pub status: Option<Number>,
+    /// Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no
+    /// schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
+    pub partial: usize,
+}
+
+/// Every violation, in the order the rules found them, and the summary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    /// The violations.
+    pub findings: Vec<Finding>,
+    /// The conclusion.
+    pub summary: Summary,
+}
+
+/// The protocol lines of each stream, read.
+#[derive(Debug, Default)]
+struct Captured {
+    stdout: Vec<Line>,
+    stderr: Vec<Line>,
+    receipt: Vec<Line>,
+    counts: LineCounts,
+    /// The receipt's bytes were given.
+    receipt_present: bool,
+    /// A receipt was named and does not exist.
+    receipt_absent: bool,
+    /// Lines beyond this reader's limits, on any stream.
+    held: usize,
+}
+
+impl Captured {
+    fn read(capture: &Capture<'_>, out: &mut Findings) -> Self {
+        let mut read = |source, bytes: Option<&[u8]>| {
+            bytes.map_or_else(Stream::default, |b| read_stream(source, b, out))
+        };
+        let stdout = read(Source::Stdout, capture.stdout);
+        let stderr = read(Source::Stderr, capture.stderr);
+        let receipt = read(
+            Source::Receipt,
+            match capture.receipt {
+                Receipt::Present(bytes) => Some(bytes),
+                Receipt::NotNamed | Receipt::Absent => None,
+            },
+        );
+        Self {
+            counts: LineCounts {
+                stdout: stdout.count,
+                stderr: stderr.count,
+                receipt: receipt.count,
+            },
+            held: stdout.held + stderr.held + receipt.held,
+            stdout: stdout.lines,
+            stderr: stderr.lines,
+            receipt: receipt.lines,
+            receipt_present: matches!(capture.receipt, Receipt::Present(_)),
+            receipt_absent: capture.receipt == Receipt::Absent,
+        }
+    }
+
+    /// Whether the receipt's bytes were given.
+    fn receipt_given(&self) -> bool {
+        self.receipt_present
+    }
+
+    /// Every protocol line: stdout's, then stderr's, then the receipt's.
+    fn all(&self) -> impl Iterator<Item = &Line> {
+        self.stdout.iter().chain(&self.stderr).chain(&self.receipt)
+    }
+}
+
+/// Checks a captured run against the specification.
+pub fn check(capture: &Capture<'_>) -> Report {
+    let mut out = Findings::default();
+    let c = Captured::read(capture, &mut out);
+    let all: Vec<&Line> = c.all().collect();
+    envelope::envelope(&all, &mut out);
+    let partial = envelope::exact_pairs(&all, &mut out) + c.held;
+    let receipt_only = capture.stdout.is_none()
+        && capture.stderr.is_none()
+        && capture.receipt != Receipt::NotNamed;
+    let (run, status) = if receipt_only {
+        if c.receipt_absent {
+            out.add(
+                ("R5.receipt_missing", "§3.1"),
+                Source::Receipt,
+                0,
+                "the receipt to check does not exist",
+            );
+            (None, None)
+        } else {
+            alone::receipt_alone(&c.receipt, c.counts.receipt, &mut out)
+        }
+    } else {
+        streams(&c, &all, &mut out)
+    };
+    let findings = out.0;
+    Report {
+        summary: Summary {
+            passed: findings.is_empty(),
+            violations: findings.len(),
+            lines: c.counts,
+            run,
+            status,
+            partial,
+        },
+        findings,
+    }
+}
+
+/// R4 to R10 over the streams and the receipt beside them.
+fn streams(c: &Captured, all: &[&Line], out: &mut Findings) -> (Option<String>, Option<Number>) {
+    let named = start::begin(c, out);
+    start::head(c, &named, out);
+    copies::one_run(all, &named, out);
+    let mut status = None;
+    if named.boot.is_some() {
+        status = terminal::bootstrapped(c, &named, out);
+    }
+    if named.unbootstrapped {
+        status = terminal::unbootstrapped(c, &named, out);
+    }
+    if c.receipt_given() {
+        terminal::redacted(c, &named, out);
+    }
+    terminal::discovery(c, status.as_ref(), out);
+    (named.run, status)
+}

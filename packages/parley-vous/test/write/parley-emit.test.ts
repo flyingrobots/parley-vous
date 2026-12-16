@@ -1659,9 +1659,42 @@ describe("PE-22 the shared history stream", () => {
     expect(pathsOf(r.stdout.objs[0]!).history).toBe(seg);
     expect(readFileSync(seg, "utf8")).toBe(r.receipt);
     expect(segmentObjs(hist).every((o) => o.run === r.stdout.objs[0]!.run)).toBe(true);
-    expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "append", scope: seg });
+    expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "append", scope: `${hist}/` });
     expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "delete", scope: `${hist}/` });
     expect(statSync(seg).mode & 0o777).toBe(0o600);
+  });
+
+  test("environment history places each line in its UTC day across midnight", async () => {
+    const { dir, env, hist } = historyScratch();
+    const midnight = Date.UTC(2026, 0, 2);
+    let now = midnight - 1;
+    const run = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], (run) => {
+      run.step("before midnight", "still January 1");
+      now = midnight;
+      run.step("after midnight", "now January 2");
+    }, {}, [], { now: () => now });
+    expect(run.status).toBe(0);
+    const segments = readdirSync(hist).sort();
+    expect(segments).toEqual(["2026-01-01.jsonl", "2026-01-02.jsonl"]);
+    for (const segment of segments) {
+      const lines = readFileSync(join(hist, segment), "utf8").trimEnd().split("\n");
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) expect(segmentFor(JSON.parse(line).t)).toBe(segment);
+    }
+    expect(segments.map((segment) => readFileSync(join(hist, segment), "utf8")).join("")).toBe(run.receipt);
+  });
+
+  test("environment history refuses a symlink at the selected segment", async () => {
+    const { dir, env, hist } = historyScratch();
+    const outside = join(dir, "outside.jsonl");
+    const now = Date.UTC(2026, 0, 1);
+    writeFileSync(outside, "untouched\n");
+    symlinkSync(outside, join(hist, segmentFor(now)));
+    const run = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], () => {},
+      {}, [], { now: () => now });
+    expect(run.status).toBe(0);
+    expect(readFileSync(outside, "utf8")).toBe("untouched\n");
+    expect(run.stderr.objs.filter((line) => line.code === "history.write_failed")).toHaveLength(1);
   });
 
   test("an existing state directory enables the stream and a created one is owner-only", async () => {
@@ -1738,10 +1771,11 @@ describe("PE-22 the shared history stream", () => {
       const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: join(blocked, "history") }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
       expect(r.status).toBe(0);
       expect(r.violations).toEqual([]);
-      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable").length).toBe(1);
-      expect(pathsOf(r.stdout.objs[0]!).history).toBeUndefined();
-      expect(bookkeepingOf(r.receiptLines[0]!)).toHaveLength(6);
-      expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({op: "append", scope: dirname(r.path!) + "/"});
+      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.write_failed")).toHaveLength(1);
+      expect(dirname(pathsOf(r.stdout.objs[0]!).history!)).toBe(join(blocked, "history"));
+      expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "append", scope: join(blocked, "history") + "/" });
+      expect(existsSync(join(blocked, "history"))).toBe(false);
+      expect(r.receiptLines.at(-1)).toMatchObject({ event: "end", status: 0 });
     } finally { chmodSync(blocked, 0o700); }
 
     const rel = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: "history" }, ["count"], () => {});
@@ -1780,29 +1814,28 @@ describe("PE-22 the shared history stream", () => {
     } finally { closeSync(fd); }
   });
 
-  test("stream retention keeps the configured number of daily segments and never the live one", async () => {
-    const { dir, env, hist } = historyScratch();
-    const stale = [segmentFor(Date.now() - 2 * DAY_MS), segmentFor(Date.now() - 400 * DAY_MS)];
-    // An expired segment touched today may still have a writer.
-    const keep = [segmentFor(Date.now() - DAY_MS), segmentFor(Date.now() - 401 * DAY_MS)];
-    for (const name of [...stale, ...keep]) writeFileSync(join(hist, name), "{}\n");
-    for (const name of stale) ageSegment(hist, name);
-    writeFileSync(join(hist, "notes.txt"), "not a segment");
-    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count"], () => {});
-    expect(r.violations).toEqual([]);
-    expect(readdirSync(hist).sort()).toEqual([segmentFor(Date.now()), ...keep, "notes.txt"].sort());
-    const step = r.receiptLines.find((o) => o.event === "receipt.step" && String(o.decision).startsWith("history retention")) as { decision: string; detail: { segments: string[] } };
-    expect(step.detail.segments.sort()).toEqual(stale.sort());
-
-    const dry = historyScratch();
-    for (const name of stale) {
-      writeFileSync(join(dry.hist, name), "{}\n");
-      ageSegment(dry.hist, name);
+  test("the Node history adapter reports unsupported retention and preserves stale segments", async () => {
+    const now = Date.UTC(2026, 0, 8, 12);
+    const stale = "2026-01-01.jsonl";
+    const contents = "{}\n";
+    for (const argv of [["count"], ["count", "--dry-run"]]) {
+      const { dir, env, hist } = historyScratch();
+      const stalePath = join(hist, stale);
+      writeFileSync(stalePath, contents);
+      const oldTime = new Date(now - 7 * DAY_MS);
+      utimesSync(stalePath, oldTime, oldTime);
+      const run = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" },
+        argv, () => {}, {}, [], { now: () => now });
+      expect(run.status).toBe(0);
+      expect(run.violations).toEqual([]);
+      expect(readdirSync(hist).sort()).toEqual([stale, segmentFor(now)]);
+      expect(readFileSync(stalePath, "utf8")).toBe(contents);
+      expect(run.receiptLines).toContainEqual(expect.objectContaining({
+        event: "receipt.step",
+        decision: "history retention: not performed",
+        because: expect.stringContaining("could not be bound to the segment judged"),
+      }));
     }
-    const d = await runCount(dry.dir, { ...dry.env, PARLEY_VOUS_HISTORY: dry.hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count", "--dry-run"], () => {});
-    expect(d.violations).toEqual([]);
-    expect(readdirSync(dry.hist).filter((f) => stale.includes(f)).sort()).toEqual(stale.sort());
-    expect(d.receiptLines.some((o) => o.event === "receipt.step" && String(o.decision).startsWith("history retention: would delete"))).toBe(true);
   });
 
   test("concurrent appends from separate processes never tear a line", async () => {
@@ -1853,8 +1886,8 @@ process.exit(await main(tool, ["t", "count"], (run) => {
     const objs = segmentObjs(hist);
     expect(objs[0]!.event).toBe("receipt.head");
     expect(Buffer.byteLength(JSON.stringify(objs[0]), "utf8")).toBeGreaterThan(65_536);
-    expect(objs.some((o) => o.event === "sidecar")).toBe(true);
-    expect(segmentText(hist).includes('"rows"')).toBe(false);
+    expect(objs.find((o) => o.event === "result")).toMatchObject({ value: 1, rows });
+    expect(objs.some((o) => o.event === "sidecar")).toBe(false);
   });
 
   test("the stream carries the receipt's redaction and nothing more", async () => {

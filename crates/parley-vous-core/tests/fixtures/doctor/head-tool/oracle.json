@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "rule": "R5.head_tool",
+      "section": "§5",
+      "stream": "receipt",
+      "line": 1
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 1,
+    "lines": {
+      "stdout": 3,
+      "stderr": 1,
+      "receipt": 7
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 2
+  }
+}

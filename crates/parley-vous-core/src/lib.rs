@@ -31,6 +31,10 @@
 //!
 //! [`schema`] is the schema evaluator the reader and the writer share.
 //!
+//! [`doctor`] holds the doctor's rules: what a captured run's stdout, stderr and receipt say
+//! about whether its program conforms, each violation by rule, section and line
+//! (flyingrobots/parley-vous#436; reference `docs/topics/parley-read/core-doctor.md`).
+//!
 //! [`number`] decides the exact value and order of a number, and [`digest`] is SHA-256, over the
 //! audited `sha2` crate, for the state directory's key (spec §5).
 //!
@@ -51,6 +55,7 @@ extern crate alloc;
 pub mod bridge;
 mod contain;
 pub mod digest;
+pub mod doctor;
 pub mod format;
 pub mod location;
 pub mod memory;

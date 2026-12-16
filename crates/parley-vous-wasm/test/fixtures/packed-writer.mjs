@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { canonical, computeInv, defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
@@ -49,17 +49,27 @@ assert.deepEqual(humanRun, { id: humanHead.run, path: humanReceipt, dir: dirname
 assert(readFileSync(humanReceipt, "utf8").includes("renderer diagnostic"));
 assert(stdout.join("").includes("rendered") || stderr.join("").includes("rendered"));
 const history = process.cwd() + "/history";
+const managedHistory = process.cwd() + "/managed-history";
 const projected = [];
 const statusWithHistory = await conductCoreWriter(declaration, { argv: ["go"] },
-  { ...options, env: { PARLEY_VOUS_HISTORY: history } },
+  { ...options, env: { PARLEY_VOUS_HISTORY: managedHistory } },
   run => { run.step("decision", "reason"); },
   { name: "fixture", transform(record) {
     projected.push(record.event);
     return record.event === "receipt.step" ? null : record;
   } });
 assert.equal(statusWithHistory, 0);
-assert.deepEqual(projected, []);
-assert(stderr.some(line => line.includes('"code":"history.unavailable"')));
+assert(projected.includes("receipt.head"));
+assert(projected.includes("receipt.step"));
+assert(projected.includes("end"));
+const [managedSegment, ...otherSegments] = readdirSync(managedHistory);
+assert(managedSegment);
+assert.deepEqual(otherSegments, []);
+const managedEvents = readFileSync(join(managedHistory, managedSegment), "utf8").trimEnd()
+  .split("\n").map(line => JSON.parse(line).event);
+assert(managedEvents.includes("receipt.head"));
+assert(managedEvents.includes("end"));
+assert(!managedEvents.includes("receipt.step"));
 assert.equal(existsSync(history), false);
 
 // A caller can own the destination while the writer owns every byte that reaches it.
@@ -408,11 +418,11 @@ assert.equal(failedRun.withheldFromHistory, 0);
     catch (error) { thrown = error; throw error; }
   }, {...options, env: {MY_TOKEN: "true"}, history: null, stderr: {write: text => errors.push(JSON.parse(text))}});
   assert.equal(status, 4);
-  assert.deepEqual(errors.map(e => e.code), ["redaction.schema_conflict"]);
+  assert.deepEqual(errors.map(e => e.code), ["secret.short", "redaction.schema_conflict"]);
   assert.ok(thrown instanceof ParleyRedactionConflict);
-  assert.deepEqual(thrown.schema, errors[0].detail.schema);
-  assert.deepEqual(thrown.pointers, errors[0].detail.at);
-  assert.deepEqual(errors[0].detail.redacted, ["/retryable"]);
+  assert.deepEqual(thrown.schema, errors[1].detail.schema);
+  assert.deepEqual(thrown.pointers, errors[1].detail.at);
+  assert.deepEqual(errors[1].detail.redacted, ["/retryable"]);
 }
 
 // Discovery and the receipt name the same possible effects in either placement.

@@ -1327,7 +1327,10 @@ holds by `(run, seq)` — the way back a drill-down needs — and the loss:
 
 `loss.excluded` is always there, zero included — an absent count and a count of zero are different
 claims — and `loss.bound` is `none` only beside a count of 0, which the schema refuses to pair any
-other way. So a digest that left something out says so structurally rather than in prose. What it
+other way. So a digest that left something out says so structurally rather than in prose. A read
+whose load could not read a receipt or a history segment (`load.defects`) never says `none`, because
+that source's records may be in the window, and it warns `read.source_unreadable` on its own run
+(flyingrobots/parley-vous#532). What it
 excluded is not returned by another route and is named by no id, so it is reached by reading again
 under a wider budget, not by a drill-down. `counts.inWindow` and
 the ranking's tier census still describe the whole window the digest was drawn from, so the caller
@@ -1599,9 +1602,9 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | `openRecords(request, opts)`, `planOpen(request)`, `openOne(id, bundles)` | The drill-down: records by `(run, seq)`, one outcome per id, recorded as a `parley-vous.query` carrying `records`; its refusal rules as a pure function; one id resolved against loaded bundles |
 | `planQuery(request)`, `queryRecord(query)` | The refusal rules and the recorded payload, without any reading or writing |
 | `rankRecords(query, records)` | The view's order over records, pure: the same records reordered, never a subset |
-| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound over that order, pure: the digest's payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line takes and whether it `fits` a stated byte bound at all |
+| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?, unread?)` | The bound over that order, pure: the digest's payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line takes and whether it `fits` a stated byte bound at all; with `unread` (the load could not read a source) the loss is never `none` |
 | `foldRuns(ranked, outcomes?, view?, heldBack?)` | The fold `digestFor` applies first unless the read states `fold: false`, pure: runs of one invocation with one result named by the most recent of them, which lists the others in `stands_for`; a run whose records carry `runHeldBack`, or one named in `heldBack`, never folds |
-| `sufficientBytes(query, answers, total, envelope, folded?)` | The smallest `budget.bytes` that holds a digest naming no records, which a byte decline names |
+| `sufficientBytes(query, answers, total, envelope, folded?, unread?)` | The smallest `budget.bytes` that holds a digest naming no records, which a byte decline names |
 | `Deadline`, `MONOTONIC`, `OVER_BUDGET`, `declineOnRun(run, budget, phase, last, over)` | The deadline `budget.ms` is checked against, the default clock, the decline code, and the step and error a decline reports on its run |
 | `digestLine`, `digestBytes` | The line the writer will write for a digest, and its length in UTF-8 bytes |
 | `runOutcomes`, `onViewSurface`, `onFailureSurface`, `impliesChange`, `TIERS`, `OUTCOMES`, `CHANGE_VIEWS` | The parts of that order, each answerable on its own |

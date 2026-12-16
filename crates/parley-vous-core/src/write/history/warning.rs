@@ -25,8 +25,9 @@ pub enum NoStream {
     Unreadable,
     /// The state directory's stream could not be looked at: whether it exists is not known.
     StateUnknown,
-    /// The clock's reading falls on a day whose segment has no name: after 9999-12-31
-    /// (flyingrobots/parley-vous#207 waits for the owner's choice).
+    /// The clock's reading falls on a day outside the supported calendar, which ends at
+    /// 9999-12-31 (spec §8; the owner's ruling on flyingrobots/parley-vous#369): no segment is
+    /// named for it, and none is fabricated.
     DayUnnamed,
     /// The host cannot hold a directory open, so an append would be by path, and a link at the
     /// segment's name would redirect it.
@@ -36,8 +37,8 @@ pub enum NoStream {
     /// The directory could not be held open: it fails the secure-path rule, or the host refused.
     CannotOpen,
     /// The head declares no `append` bookkeeping, or no `create` bookkeeping, whose scope covers
-    /// the segment (spec §4.3): the stream is a write the run did not declare, so nothing is
-    /// appended to it or created in it.
+    /// the segment, the run's first or a later day's (spec §4.3): the stream is a write the run
+    /// did not declare, so nothing is appended to it or created in it.
     Undeclared,
     /// A history transform is configured and the opening line that names it on the stream
     /// (`parley-vous.history.transform`) could not be written, for a reason other than the clock:
@@ -62,51 +63,23 @@ pub struct HistoryUnavailable {
 
 impl HistoryUnavailable {
     pub(crate) fn new(cause: NoStream) -> Self {
-        let (why, fix) = match cause {
-            NoStream::SecretInPath => (
-                "the shared history stream's path or field name would carry a declared secret value",
-                "point PARLEY_VOUS_HISTORY at a path that does not contain the secret, or do not pass that value as a declared secret",
-            ),
-            NoStream::NotAbsolute => (
-                "PARLEY_VOUS_HISTORY is not an absolute path",
-                "set PARLEY_VOUS_HISTORY to an absolute directory path, or unset it to use $XDG_STATE_HOME/parley-vous/history",
-            ),
-            NoStream::Unreadable => (
-                "the shared history stream's directory could not be read from the environment as a path",
-                "set PARLEY_VOUS_HISTORY to an absolute directory path in UTF-8, or set it to off",
-            ),
-            NoStream::StateUnknown => (
-                "the state directory's shared history stream could not be looked at",
-                "make $XDG_STATE_HOME/parley-vous/history readable, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::DayUnnamed => (
-                "the clock reads a day after 9999-12-31, which no segment of the shared history stream is named for",
-                "check the clock; a segment name for a year past 9999 is not defined yet",
-            ),
-            NoStream::NoHeldDirectory => (
-                "this host cannot hold the shared history stream's directory open, so a link at a segment's name could redirect its lines",
-                "run on a host that holds directories open, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::CannotCreate => (
-                "the shared history stream's directory could not be created",
-                "make the directory's parent writable, point PARLEY_VOUS_HISTORY somewhere writable, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::Undeclared => (
-                "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment, and a write is a declared effect (§4.3)",
-                "declare the stream's bookkeeping in the head's effects, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::Unannounced => (
-                "a history transform is configured and the line that would name it on the shared history stream could not be written",
-                "do not pass a value of the event name history.transform as a declared secret, remove the transform, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::CannotOpen => (
-                "the shared history stream's directory could not be held open: it is missing, not a directory, or writable by someone other than this user",
-                "make the directory this user's alone to write, point PARLEY_VOUS_HISTORY somewhere that is, or set PARLEY_VOUS_HISTORY=off",
-            ),
-        };
+        let (why, fix) = texts(cause);
         Self {
             cause,
             problem: alloc::format!("{why}, so no stream was used; the receipt is unaffected"),
+            remedy: String::from(fix),
+        }
+    }
+
+    /// The warning of a stream that ended mid-run, for `cause`: a line could not be placed, and
+    /// none after it is on the stream.
+    pub(crate) fn ended(cause: NoStream) -> Self {
+        let (why, fix) = texts(cause);
+        Self {
+            cause,
+            problem: alloc::format!(
+                "{why}, so the stream ends here and the rest of this run is not in it; the receipt is unaffected"
+            ),
             remedy: String::from(fix),
         }
     }
@@ -118,6 +91,52 @@ impl HistoryUnavailable {
     /// A [`Refusal`] only if the warning could not be built, which it always can.
     pub fn to_record(&self) -> Result<Record, Refusal> {
         warning("history.unavailable", &self.problem, &self.remedy)
+    }
+}
+
+/// What was found, and the lever to pull, for `cause`.
+fn texts(cause: NoStream) -> (&'static str, &'static str) {
+    match cause {
+        NoStream::SecretInPath => (
+            "the shared history stream's path or field name would carry a declared secret value",
+            "point PARLEY_VOUS_HISTORY at a path that does not contain the secret, or do not pass that value as a declared secret",
+        ),
+        NoStream::NotAbsolute => (
+            "PARLEY_VOUS_HISTORY is not an absolute path",
+            "set PARLEY_VOUS_HISTORY to an absolute directory path, or unset it to use $XDG_STATE_HOME/parley-vous/history",
+        ),
+        NoStream::Unreadable => (
+            "the shared history stream's directory could not be read from the environment as a path",
+            "set PARLEY_VOUS_HISTORY to an absolute directory path in UTF-8, or set it to off",
+        ),
+        NoStream::StateUnknown => (
+            "the state directory's shared history stream could not be looked at",
+            "make $XDG_STATE_HOME/parley-vous/history readable, or set PARLEY_VOUS_HISTORY=off",
+        ),
+        NoStream::DayUnnamed => (
+            "the clock reads a day after 9999-12-31, where the shared history stream's calendar ends, so no segment is named for it",
+            "check the clock; the stream names segments for UTC days up to 9999-12-31 only (spec §8)",
+        ),
+        NoStream::NoHeldDirectory => (
+            "this host cannot hold the shared history stream's directory open, so a link at a segment's name could redirect its lines",
+            "run on a host that holds directories open, or set PARLEY_VOUS_HISTORY=off",
+        ),
+        NoStream::CannotCreate => (
+            "the shared history stream's directory could not be created",
+            "make the directory's parent writable, point PARLEY_VOUS_HISTORY somewhere writable, or set PARLEY_VOUS_HISTORY=off",
+        ),
+        NoStream::Undeclared => (
+            "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment for the day a line falls on, and a write is a declared effect (§4.3)",
+            "declare the stream's bookkeeping in the head's effects, or set PARLEY_VOUS_HISTORY=off",
+        ),
+        NoStream::Unannounced => (
+            "a history transform is configured and the line that would name it on the shared history stream could not be written",
+            "do not pass a value of the event name history.transform as a declared secret, remove the transform, or set PARLEY_VOUS_HISTORY=off",
+        ),
+        NoStream::CannotOpen => (
+            "the shared history stream's directory could not be held open: it is missing, not a directory, or writable by someone other than this user",
+            "make the directory this user's alone to write, point PARLEY_VOUS_HISTORY somewhere that is, or set PARLEY_VOUS_HISTORY=off",
+        ),
     }
 }
 

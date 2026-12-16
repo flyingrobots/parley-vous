@@ -2,11 +2,13 @@
 //! on, the name of that day's segment, and how many days the stream keeps.
 //!
 //! A segment is named `YYYY-MM-DD.jsonl`, the UTC date of the reading that chose it, in the
-//! proleptic Gregorian calendar. Only a year of four digits has a name. A believed reading after
-//! 9999-12-31 has none, and the run then has no stream: the owner has not yet chosen between
-//! ending the believed range there and naming six-digit years (flyingrobots/parley-vous#207), and
-//! either choice is a change to this grammar, so until then the core names no file it could not
-//! later match, and retention deletes nothing on such a reading.
+//! proleptic Gregorian calendar. The supported calendar ends at 9999-12-31 (spec §8; the owner's
+//! ruling on flyingrobots/parley-vous#369, carried from #207): only a year of four digits has a
+//! name, and a reading after that day has none. Such a reading is never clamped, wrapped or
+//! truncated to a day that has a name, and no name is fabricated for it: the line it times is not
+//! placed on the stream, retention deletes nothing on it, and each is a structured line, while the
+//! receipt takes the run as before. Lines carry no `t` before the epoch, so in practice the
+//! segments run from 1970-01-01.
 
 use alloc::string::String;
 
@@ -24,6 +26,14 @@ pub const HISTORY_DEFAULT_DAYS: u32 = 14;
 
 /// The widest keep window: a century of daily segments.
 pub const HISTORY_MAX_DAYS: u32 = 36_500;
+
+/// The retention safety margin: the UTC day the clock reads when retention runs and the day
+/// before it. A segment of either is never deleted, whatever the keep window: a writer whose
+/// clock agrees with this one to within a day, or whose append is delayed by less than a day
+/// after it read the clock, may still be writing it (spec §8; the owner's ruling on
+/// flyingrobots/parley-vous#369). Its clock basis is the core's wall clock, read once per pass; the
+/// filesystem's own times are a second, separate guard (the `retain` module).
+pub const HISTORY_MARGIN_DAYS: u32 = 2;
 
 /// A UTC day: the days since 1970-01-01.
 ///
