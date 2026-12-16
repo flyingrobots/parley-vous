@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { nodePorts } from "../src/core/node-host.ts";
 
 test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
@@ -23,3 +26,26 @@ test("a refused sink write is returned to the core", () => {
   });
   expect(ports.write("stderr", new TextEncoder().encode("error\n"))).toEqual({ err: "closed capture" });
 });
+
+for (const winner of ["directory", "file"] as const) {
+  test(`receipt directory creation when another writer first creates a ${winner}`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "mkdir-"));
+    const target = join(cwd, "receipts");
+    const ports = nodePorts({
+      cwd,
+      beforeMkdir(path) {
+        expect(path).toBe(target);
+        if (winner === "directory") mkdirSync(path);
+        else writeFileSync(path, "occupied");
+      },
+    });
+    const result = ports.createDirAll(target, "owner-only");
+    if (winner === "directory") {
+      expect(result).toEqual({ ok: null });
+      expect(statSync(target).isDirectory()).toBe(true);
+    } else {
+      expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+      expect(statSync(target).isFile()).toBe(true);
+    }
+  });
+}

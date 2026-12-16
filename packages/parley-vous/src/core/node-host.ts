@@ -261,6 +261,8 @@ export function nodePorts(options: {
   stderr?: Sink;
   home?: string | null;
   now?: () => number;
+  /** Interleave a competing writer after an absent component was observed. */
+  beforeMkdir?: (path: string) => void;
   beforeCreate?: (path: string) => void;
   onReadError?: (path: string, error: unknown) => void;
   beforeReopen?: (path: string) => void;
@@ -312,8 +314,15 @@ export function nodePorts(options: {
               if (errnoCode(error) !== "ENOENT") throw error;
               exists = false;
             }
-            if (!exists) mkdirSync(at, DIR_MODE[access]);
-            else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
+            if (!exists) {
+              options.beforeMkdir?.(at);
+              try {
+                mkdirSync(at, DIR_MODE[access]);
+              } catch (error) {
+                // Another writer can create the same component between lstat and mkdir.
+                if (errnoCode(error) !== "EEXIST" || !lstatSync(at).isDirectory()) throw error;
+              }
+            } else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
           }
           return { ok: null };
         } catch (error) {
