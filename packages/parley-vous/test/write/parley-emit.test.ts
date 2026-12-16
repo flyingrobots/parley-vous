@@ -3642,3 +3642,28 @@ describe("PE-40 Parley-vous names", () => {
     expect(readdirSync(hist)).toEqual([]);
   });
 });
+
+test("public handler Run retains writer operations and routes their copies through one sequence", async () => {
+  const { dir, env } = scratch();
+  const required = [
+    "bootstrap", "declareProjection", "noteProjection", "flushDeferredFailures", "head",
+    "describe", "writerStep", "writerWarning", "writerError",
+  ] as const satisfies readonly (keyof Run)[];
+  const calls: number[] = [];
+  const result = await runCount(dir, env, ["count"], run => {
+    for (const method of required) expect(typeof run[method], method).toBe("function");
+    run.flushDeferredFailures();
+    calls.push(run.describe({ event: "result", value: 42 }, { id: "t.count", version: "1.0.0" }));
+    calls.push(run.writerStep("remember", "audit", { value: 7 }));
+    calls.push(run.writerWarning({ code: "test.warning", problem: "warning", remedy: "retry" }));
+    calls.push(run.writerError({ code: "test.error", problem: "error", remedy: "stop" }, { trace: "receipt only" }));
+  });
+  expect(calls).toHaveLength(4);
+  expect(result.status).toBe(2);
+  expect(result.receiptLines.filter(line => calls.includes(Number(line.seq))).map(line => line.event))
+    .toEqual(["result", "receipt.step", "warning", "error"]);
+  expect(result.receiptLines.find(line => line.seq === calls[3])?.trace).toBe("receipt only");
+  expect(result.stdout.objs.filter(line => calls.includes(Number(line.seq))).map(line => line.seq)).toEqual([calls[0]]);
+  expect(result.stderr.objs.map(line => line.seq)).toEqual(calls.slice(2));
+  expect(result.stderr.text).not.toContain("receipt only");
+});
