@@ -1,4 +1,4 @@
-//! The replay ruling (spec §2.3, §5.3, §5.4) and the opening of a record with it, through the
+//! The reuse ruling (spec §2.3, §5.3, §5.4) and the opening of a record with it, through the
 //! in-memory ports. Oracle: the spec and the TypeScript reader's rows RD-8b, RD-9a to RD-9g,
 //! RD-32b, RD-126a to RD-126c, RD-122c (the half that is not a number), and #197
 //! (`docs/topics/parley-read/test-plan.md`).
@@ -17,7 +17,7 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Filesystem, FsErrorKind};
 use parley_vous_core::read::{
-    Bundle, DefectCode, Load, LoadOptions, LocateOptions, Lookup, ReplayReason, SidecarState,
+    Bundle, DefectCode, Load, LoadOptions, LocateOptions, Lookup, ReuseReason, SidecarState,
     load_receipts,
 };
 use read_common::{RECEIPTS, RUN, RUN2, end, lines, ok_end, put, rec, world};
@@ -41,7 +41,7 @@ fn bundle<'a>(l: &'a Load, run: &str) -> &'a Bundle {
 }
 
 fn reasons(b: &Bundle) -> Vec<&'static str> {
-    b.replay.reasons.iter().map(|r| r.as_str()).collect()
+    b.reuse.reasons.iter().map(|r| r.as_str()).collect()
 }
 
 const STORED: &[u8] = b"{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"01M81NYC9E28S33150VJB00001\",\"big\":\"payload\"}\n";
@@ -87,14 +87,14 @@ fn rd_9g_an_intact_complete_successful_unredacted_bundle_is_not_ruled_out() {
     let b = bundle(&l, RUN);
     assert_eq!(b.sidecars[0].state, SidecarState::Intact);
     assert_eq!(
-        (b.terminated, b.status, b.redacted, b.replay.unavailable),
+        (b.terminated, b.status, b.redacted, b.reuse.unavailable),
         (true, Some(0), false, false)
     );
-    assert_eq!(b.replay.reasons, vec![]);
+    assert_eq!(b.reuse.reasons, vec![]);
 }
 
 #[test]
-fn rd_9a_a_sidecar_with_a_wrong_digest_marks_its_bundle_unavailable_for_replay() {
+fn rd_9a_a_sidecar_with_a_wrong_digest_marks_its_bundle_unavailable_for_reuse() {
     let (mut fs, env) = complete("r/2.json", STORED);
     fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
     put(
@@ -104,21 +104,21 @@ fn rd_9a_a_sidecar_with_a_wrong_digest_marks_its_bundle_unavailable_for_replay()
     );
     let l = load(&fs, &env);
     let b = bundle(&l, RUN);
-    assert!(b.replay.unavailable);
+    assert!(b.reuse.unavailable);
     assert_eq!(reasons(b), vec!["sidecar.digest_mismatch"]);
 }
 
 #[test]
-fn rd_9b_a_missing_sidecar_marks_its_bundle_unavailable_for_replay() {
+fn rd_9b_a_missing_sidecar_marks_its_bundle_unavailable_for_reuse() {
     let (mut fs, env) = complete("r/2.json", STORED);
     fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
     let l = load(&fs, &env);
     assert_eq!(reasons(bundle(&l, RUN)), vec!["sidecar.missing"]);
-    assert!(bundle(&l, RUN).replay.unavailable);
+    assert!(bundle(&l, RUN).reuse.unavailable);
 }
 
 #[test]
-fn rd_9c_a_sidecar_path_that_would_leave_the_bundle_is_never_read_and_rules_replay_out() {
+fn rd_9c_a_sidecar_path_that_would_leave_the_bundle_is_never_read_and_rules_reuse_out() {
     let (mut fs, env) = complete("../escape.json", STORED);
     put(&mut fs, "/work/.parley-vous/escape.json", STORED);
     let l = load(&fs, &env);
@@ -129,7 +129,7 @@ fn rd_9c_a_sidecar_path_that_would_leave_the_bundle_is_never_read_and_rules_repl
 }
 
 #[test]
-fn rd_9d_a_receipt_with_no_end_is_unavailable_for_replay() {
+fn rd_9d_a_receipt_with_no_end_is_unavailable_for_reuse() {
     let (mut fs, env) = world_with_home();
     put(
         &mut fs,
@@ -139,14 +139,14 @@ fn rd_9d_a_receipt_with_no_end_is_unavailable_for_replay() {
     let l = load(&fs, &env);
     let b = bundle(&l, RUN);
     assert_eq!(
-        (b.terminated, b.status, b.replay.unavailable),
+        (b.terminated, b.status, b.reuse.unavailable),
         (false, None, true)
     );
     assert_eq!(reasons(b), vec!["receipt.no_end"]);
 }
 
 #[test]
-fn rd_9e_a_redacted_receipt_is_unavailable_for_replay_by_each_of_the_three_ways() {
+fn rd_9e_a_redacted_receipt_is_unavailable_for_reuse_by_each_of_the_three_ways() {
     let redacted_end = ok_end(RUN, 2).replace("\"redacted\":false", "\"redacted\":true");
     let redaction = format!(
         "{{\"event\":\"redaction\",\"t\":1,\"seq\":2,\"run\":\"{RUN}\",\"in\":1,\"at\":\"/a\",\"_schema\":{{\"id\":\"parley-vous.redaction\",\"version\":\"1.0.0\"}}}}"
@@ -172,7 +172,7 @@ fn rd_9e_a_redacted_receipt_is_unavailable_for_replay_by_each_of_the_three_ways(
 }
 
 #[test]
-fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
+fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_reuse() {
     for status in ["2", "1", "255", "\"0\"", "null"] {
         let (mut fs, env) = world_with_home();
         put(
@@ -200,7 +200,7 @@ fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
         &lines(&[end(RUN, "1", "2", "0")]),
     );
     let l = load(&fs, &env);
-    assert!(!bundle(&l, RUN).replay.unavailable);
+    assert!(!bundle(&l, RUN).reuse.unavailable);
     let (mut fs, env) = world_with_home();
     put(
         &mut fs,
@@ -217,7 +217,7 @@ fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
 }
 
 #[test]
-fn rd_8b_with_sidecar_resolution_off_a_sidecar_is_unchecked_and_replay_is_ruled_out() {
+fn rd_8b_with_sidecar_resolution_off_a_sidecar_is_unchecked_and_reuse_is_ruled_out() {
     let (fs, env) = complete("r/2.json", STORED);
     let opts = LoadOptions {
         sidecars: false,
@@ -236,7 +236,7 @@ fn rd_8b_with_sidecar_resolution_off_a_sidecar_is_unchecked_and_replay_is_ruled_
         b.defects
     );
     assert_eq!(reasons(b), vec!["sidecar.unchecked"]);
-    assert!(b.replay.unavailable);
+    assert!(b.reuse.unavailable);
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn every_reason_is_named_once_and_in_the_order_found() {
 // ---- RD-32b, #197: the opened record's ruling ----------------------------------------------------
 
 #[test]
-fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_so() {
+fn rd_32b_a_record_whose_bundle_is_unavailable_for_reuse_still_opens_and_says_so() {
     let (mut fs, env) = world_with_home();
     put(
         &mut fs,
@@ -284,10 +284,10 @@ fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_s
             panic!("{run} {seq}")
         };
         assert_eq!((record.run.as_str(), record.seq), (run, seq));
-        assert!(ruling.replay.unavailable, "{run}");
+        assert!(ruling.reuse.unavailable, "{run}");
         assert_eq!(
             ruling
-                .replay
+                .reuse
                 .reasons
                 .iter()
                 .map(|r| r.as_str())
@@ -299,7 +299,7 @@ fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_s
 }
 
 #[test]
-fn an_open_record_of_a_whole_run_says_replay_is_not_ruled_out() {
+fn an_open_record_of_a_whole_run_says_reuse_is_not_ruled_out() {
     let (fs, env) = complete("r/2.json", STORED);
     let l = load(&fs, &env);
     let Lookup::Opened { record, ruling } = l.lookup(RUN, 2) else {
@@ -311,7 +311,7 @@ fn an_open_record_of_a_whole_run_says_replay_is_not_ruled_out() {
             ruling.terminated,
             ruling.status,
             ruling.redacted,
-            ruling.replay.unavailable
+            ruling.reuse.unavailable
         ),
         (true, Some(0), false, false)
     );
@@ -349,8 +349,8 @@ fn rd_122c_the_record_a_broken_sidecar_holds_answers_sidecar_unavailable_with_th
     };
     assert_eq!(sidecar.state, SidecarState::Missing);
     assert_eq!(
-        ruling.replay.reasons,
-        vec![ReplayReason::Sidecar(SidecarState::Missing)]
+        ruling.reuse.reasons,
+        vec![ReuseReason::Sidecar(SidecarState::Missing)]
     );
     // The sidecar event is a record in its own right and opens.
     assert!(matches!(l.lookup(RUN, 3), Lookup::Opened { .. }));
@@ -367,7 +367,7 @@ fn deep(prefix: &str, levels: usize) -> String {
 }
 
 #[test]
-fn rd_126a_a_held_back_run_is_unavailable_for_replay_and_a_whole_one_is_open() {
+fn rd_126a_a_held_back_run_is_unavailable_for_reuse_and_a_whole_one_is_open() {
     let (mut fs, env) = world_with_home();
     let held = deep(
         &format!("\"event\":\"x\",\"t\":1,\"seq\":9,\"run\":\"{RUN}\","),
@@ -386,9 +386,9 @@ fn rd_126a_a_held_back_run_is_unavailable_for_replay_and_a_whole_one_is_open() {
     let l = load(&fs, &env);
     let held = bundle(&l, RUN);
     assert_eq!(reasons(held), vec!["line.beyond_reader_limit"]);
-    assert!(held.replay.unavailable && held.records.iter().all(|r| r.run_held_back));
+    assert!(held.reuse.unavailable && held.records.iter().all(|r| r.run_held_back));
     let whole = bundle(&l, RUN2);
-    assert!(!whole.replay.unavailable && whole.records.iter().all(|r| !r.run_held_back));
+    assert!(!whole.reuse.unavailable && whole.records.iter().all(|r| !r.run_held_back));
 }
 
 #[test]
@@ -424,25 +424,25 @@ fn rd_126c_in_a_history_segment_each_deep_line_rules_out_the_run_its_text_names(
     let l = load_with(&fs, &env, &opts);
     for run in [RUN, RUN2] {
         let b = bundle(&l, run);
-        assert!(b.replay.unavailable, "{run}");
+        assert!(b.reuse.unavailable, "{run}");
         assert!(reasons(b).contains(&"line.beyond_reader_limit"), "{run}");
         assert!(b.records.iter().all(|r| r.run_held_back), "{run}");
     }
     // The third run has no other line there, so it has no bundle; the load still never claims
-    // it replayable, and says which line it held back.
+    // it reusable, and says which line it held back.
     assert!(l.bundles.iter().all(|b| b.run != third));
-    let replay = l.replay_of(third).expect("the line names the run");
-    assert!(replay.unavailable);
+    let reuse = l.reuse_of(third).expect("the line names the run");
+    assert!(reuse.unavailable);
     assert_eq!(
-        replay.reasons,
-        vec![ReplayReason::Defect(DefectCode::BeyondReaderLimit)]
+        reuse.reasons,
+        vec![ReuseReason::Defect(DefectCode::BeyondReaderLimit)]
     );
     let Lookup::SeqNotFound { held_back: Some(d) } = l.lookup(third, 1) else {
         panic!("{:?}", l.lookup(third, 1))
     };
     assert_eq!(d.code, DefectCode::BeyondReaderLimit);
-    assert_eq!(l.replay_of("01M81NYC9E28S33150VJB00009"), None);
-    assert_eq!(l.replay_of(RUN2).as_ref(), Some(&bundle(&l, RUN2).replay));
+    assert_eq!(l.reuse_of("01M81NYC9E28S33150VJB00009"), None);
+    assert_eq!(l.reuse_of(RUN2).as_ref(), Some(&bundle(&l, RUN2).reuse));
 }
 
 #[test]
@@ -462,7 +462,7 @@ fn flyingrobots_parley_vous_197_a_line_that_names_no_run_rules_out_every_run_of_
     let l = load(&fs, &env);
     for run in [RUN, RUN2] {
         let b = bundle(&l, run);
-        assert!(b.replay.unavailable, "{run}");
+        assert!(b.reuse.unavailable, "{run}");
         assert_eq!(reasons(b), vec!["line.beyond_reader_limit"], "{run}");
     }
 }
@@ -491,10 +491,10 @@ fn a_receipt_that_could_not_be_read_rules_the_run_out_though_a_copy_is_whole() {
     let l = load_with(&fs, &env, &opts);
     let b = bundle(&l, RUN);
     assert_eq!(reasons(b), vec!["receipt.unreadable"]);
-    assert!(b.replay.unavailable);
+    assert!(b.reuse.unavailable);
 }
 
-// ---- Codex round 1: replay clears only on positive, unambiguous evidence --------------------------
+// ---- Codex round 1: reuse clears only on positive, unambiguous evidence --------------------------
 
 /// A complete run (a record and a good end) with `extra` lines after, in one receipt.
 fn with_lines(extra: &[String]) -> (MemoryFilesystem, MemoryEnvironment) {
@@ -506,7 +506,7 @@ fn with_lines(extra: &[String]) -> (MemoryFilesystem, MemoryEnvironment) {
 }
 
 #[test]
-fn a_line_missing_from_the_run_s_sequence_blocks_replay_whatever_the_end_says() {
+fn a_line_missing_from_the_run_s_sequence_blocks_reuse_whatever_the_end_says() {
     for (name, extra, want) in [
         (
             "quarantined",
@@ -524,7 +524,7 @@ fn a_line_missing_from_the_run_s_sequence_blocks_replay_whatever_the_end_says() 
         let b = bundle(&l, RUN);
         assert!(!b.foldable(), "{name}");
         assert_eq!(reasons(b), vec![want], "{name}");
-        assert!(b.replay.unavailable, "{name}");
+        assert!(b.reuse.unavailable, "{name}");
     }
     // An unterminated fragment is a missing line too.
     let (mut fs, env) = world_with_home();
@@ -536,7 +536,7 @@ fn a_line_missing_from_the_run_s_sequence_blocks_replay_whatever_the_end_says() 
 }
 
 #[test]
-fn only_a_redacted_that_is_exactly_false_clears_replay() {
+fn only_a_redacted_that_is_exactly_false_clears_reuse() {
     let good = ok_end(RUN, 2);
     for (spelling, want) in [
         ("\"redacted\":false", None),
@@ -574,7 +574,7 @@ fn only_a_redacted_that_is_exactly_false_clears_replay() {
 }
 
 #[test]
-fn conflicting_termination_evidence_blocks_replay() {
+fn conflicting_termination_evidence_blocks_reuse() {
     // Two ends at different seqs.
     let (fs, env) = with_lines(&[ok_end(RUN, 3)]);
     let l = load(&fs, &env);
@@ -606,7 +606,7 @@ fn conflicting_termination_evidence_blocks_replay() {
             .any(|d| d.code == DefectCode::CopiesDisagree)
     );
     assert!(reasons(b).contains(&"copies.disagree"), "{:?}", reasons(b));
-    // Copies that disagree on any record the replay needs block it, not only on the end.
+    // Copies that disagree on any record the reuse needs block it, not only on the end.
     let (mut fs, env) = world_with_home();
     put(
         &mut fs,
@@ -619,7 +619,7 @@ fn conflicting_termination_evidence_blocks_replay() {
 }
 
 #[test]
-fn an_end_the_schema_refuses_blocks_replay() {
+fn an_end_the_schema_refuses_blocks_reuse() {
     // The end is a record of its own pair: one that does not hold it is not positive evidence.
     let bad = ok_end(RUN, 2).replace("\"receipt\":\"/p\",", "");
     let (mut fs, env) = world_with_home();
@@ -661,7 +661,7 @@ fn a_run_known_only_by_a_held_back_line_never_answers_run_not_found() {
 }
 
 #[test]
-fn an_end_that_was_not_verified_against_its_schema_blocks_replay() {
+fn an_end_that_was_not_verified_against_its_schema_blocks_reuse() {
     let good = ok_end(RUN, 2);
     let no_ref = good.replace(
         ",\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}",
@@ -688,7 +688,7 @@ fn an_end_that_was_not_verified_against_its_schema_blocks_replay() {
             "{name}: {:?}",
             reasons(b)
         );
-        assert!(b.replay.unavailable, "{name}");
+        assert!(b.reuse.unavailable, "{name}");
     }
     // With validation off nothing was verified, so nothing is cleared.
     let (fs, env) = with_lines(&[]);
@@ -722,7 +722,7 @@ fn the_end_must_be_the_last_record_of_the_run() {
         &lines(&[rec(RUN, 1, 1, ""), rec(RUN, 2, 1, ""), ok_end(RUN, 3)]),
     );
     let l = load(&fs, &env);
-    assert!(!bundle(&l, RUN).replay.unavailable);
+    assert!(!bundle(&l, RUN).reuse.unavailable);
 }
 
 // ---- a sidecar reference that only a projection holds, and a projection's own transform line -----
@@ -755,7 +755,7 @@ fn with_projection(
 }
 
 #[test]
-fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_blocks_replay() {
+fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_blocks_reuse() {
     // The projection carries a `sidecar` event at a seq the whole receipt does not have; the
     // loader checks the sidecars of the whole copies, so nothing says that file is intact.
     let (fs, env, opts) = with_projection(8, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
@@ -772,7 +772,7 @@ fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_
         "the projected sidecar event is a record, from the projection alone"
     );
     assert!(b.sidecars.is_empty(), "and no sidecar was resolved for it");
-    assert!(b.replay.unavailable);
+    assert!(b.reuse.unavailable);
     assert!(
         reasons(b).contains(&"sidecar.unchecked"),
         "{:?}",
@@ -783,12 +783,12 @@ fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_
 #[test]
 fn a_projections_own_transform_line_is_not_a_record_after_the_end() {
     // The transform line names the projection, not the run's sequence: a whole, successful
-    // receipt with a history projection beside it is still replayable.
+    // receipt with a history projection beside it is still reusable.
     let (fs, env, opts) = with_projection(9, vec![]);
     let l = load_with(&fs, &env, &opts);
     let b = bundle(&l, RUN);
     assert_eq!(reasons(b), Vec::<&str>::new());
-    assert!(!b.replay.unavailable);
+    assert!(!b.reuse.unavailable);
 }
 
 #[test]
@@ -861,7 +861,7 @@ fn a_second_identical_transform_line_in_the_same_file_is_not_the_opener() {
     assert_eq!(reasons(b), vec!["end.not_last"]);
 }
 
-// ---- #295: replay clears only on protocol evidence --------------------------------------------
+// ---- #295: reuse clears only on protocol evidence --------------------------------------------
 
 #[test]
 fn a_tool_owned_end_is_not_a_termination() {

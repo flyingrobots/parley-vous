@@ -1,9 +1,10 @@
 # ADR 0010: Adopt Observer Geometry compatibility as foundational evidence semantics
 
-- **Status:** **Proposed.** Not accepted. The owner has stated an intent to accept (P4, 2026-12-07) after the second review round is resolved and the exact revision is ratified
+- **Status:** **Accepted.** The owner ratified this record and RFC 0001 on 2026-12-09, as presented at commit `d21920cf` ([ratification](#ratification-2026-12-09)). The commit that records the ratification changes status lines and records only, and no governing semantics. Acceptance is of the architecture: no schema is frozen, nothing is implemented, and the release gate F1 to F16 is unmet.
+- **Ratified:** 2026-12-09, at commit `d21920cf03686dccdbe4cf2acf53be39b0ef67ff`
 - **Date:** 2026-12-07
 - **Decision owner:** James Ross
-- **Would accept:** [RFC 0001, Editor's edition as reconciled](../rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md)
+- **Accepts:** [RFC 0001, Editor's edition as reconciled](../rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md)
 - **Companions:** [reconciliation report](../rfc/0001-reconciliation.md), [contracts](../rfc/0001-contracts.md), [task plan and traceability](../rfc/0001-task-plan.md), [decisions](../rfc/0001-decisions.md)
 - **Release gate:** flyingrobots/parley-vous#224; schema-freezing and release portion of PR #363
 - **Amends:** Previous #378 timing ruling recorded in #437; ADR 0006 implementation timing; ADR 0005 and ADR 0008 no-protocol-change premise to the limited extent identified below.
@@ -31,14 +32,14 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 | Option | Disposition | Rationale |
 | --- | --- | --- |
-| A. Adopt core semantics and land freeze-critical contracts before first release | **Accepted as amended** (proposed: this record is not accepted until the owner ratifies it) | Establishes the semantics and minimal vocabulary before freezing, while deferring advanced capabilities. The amended gate is F1–F16. |
+| A. Adopt core semantics and land freeze-critical contracts before first release | **Accepted as amended** (ratified 2026-12-09) | Establishes the semantics and minimal vocabulary before freezing, while deferring advanced capabilities. The amended gate is F1–F16. |
 | B. Adopt spec prose but freeze existing schemas | Rejected | Known schema and behavioral incompatibilities would contradict the adopted law; planned major versions are avoidable. |
 | C. Release writer without reader | Rejected as the current plan | Avoids some reader schema freezes but does not resolve invocation, effect, identity, retention and extension semantics, and fragments the coordinated release. Could be reconsidered only by a new explicit scope decision. |
 | D. Decline compatibility | Rejected | Contradicts the architectural purpose of Parley-vous. |
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it, The owner ruled on the choices returned inside it on 2026-12-07 ([round 2](../rfc/0001-decisions.md#round-2-rulings)); three questions that applying them raised are open (U1 to U3).
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** The owner made this decision on 2026-12-09 ([ratification](#ratification-2026-12-09)). The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). The last two points returned (V1, V2) were ruled in the [contract closure rulings](../rfc/0001-decisions.md#contract-closure-rulings) of 2026-12-08. The reading of V1 then returned (W1) was ruled on 2026-12-09, with X1.
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 
@@ -141,4 +142,71 @@ Nothing else differs from the Editor's edition. In particular the decision, the 
 - Both reviews read the round 2 revision at commit `3c154ff5`: Codex 21 findings, adversarial 17. Findings and dispositions are in the [reconciliation report](../rfc/0001-reconciliation.md#round-2-reviews). No reviewer has read the text as changed after that round.
 - The options table, A2's wording under the decision, and D5 carry notes from that round.
 - A5, as it bears on this record: the first release includes the manifest's declaration in the protocol SDL as a type that is not a message, and a reference encoder in the Rust core checked against the independently built vectors and the hand-built oracle. Adopting a generated encoder is a separate, later gate. If the pinned generator refuses the declaration itself, the owner decides what follows.
-- Two further questions are returned (U4, U5), so five are open in all. P2's fixture issue is still a draft awaiting the owner's approval of its exact text.
+- Two further questions were returned (U4, U5), making five; all were ruled in round 3, below, and the fixture issue was approved and filed.
+
+### Round 3, 2026-12-08
+
+The owner ruled on the five questions and three approvals then open: approve with targeted amendments. This record stays **Proposed**. The rulings are in the [decisions file](../rfc/0001-decisions.md#round-3-rulings); as they bear on this decision:
+
+- **Two earlier rulings are changed, and the change is recorded as one.** A2's "durable intent" is narrowed to process-crash consistency for the first release: operating-system crash, power loss and storage failure are explicitly outside what is established, and `synced` is deferred to a capability specified on its own (U1). B7(iii)'s allowance of a default `local-user` in a trusted local context is withdrawn: every read selects its authority policy explicitly, and an absent policy is a typed refusal before any evidence is acquired (U2).
+- **One sentence of the Editor's edition is amended by the owner.** An unestablished snapshot prevents a snapshot-relative completeness claim; listing-relative completeness may be established independently, provided the listing basis and the snapshot limitation accompany the claim (U4).
+- **The Law of Non-Overstatement is read as three obligations**: non-amplification, non-substitution, and conservation of material limitations. "Unknown" is a claim, written only when its rule yields it (R1).
+- **The retention lock becomes a recovery anchor** kept until settlement, with recovery specified as a state machine and outcomes observed part by part (U5).
+- **An error with no terminal record is failure reported, not termination shown.** The reported terminal is `none_in_window` and the assessment `failed`, with the error record named as its support. The error is evidence that the run reported an unrecovered failure, and not that the process terminated or which effects occurred (U3).
+- **Review has an exit criterion.** A finding blocks ratification when it is a contradiction between normative requirements, an unspecified legal wire state, an unsupported guarantee, an authority or privacy violation, or a missing release-critical verification mechanism. Implementation detail with established semantics goes to its execution task; editorial preference does not block; an optional future capability is deferred (R3).
+- The fixture-signing defect is filed on its own as #537 and is no part of this decision.
+
+Nothing in round 3 removes the release gate, and nothing in it authorizes the gated implementation, a schema freeze, a release, or filing the gated tasks.
+
+### Round 3.5 and the third review round, 2026-12-08
+
+Two independent reviews of the round 3 text (commit `22732d5b`) found it not ready for ratification, and the owner, reading the same commit, ruled on the eight shapes round 3 had added: approve the direction, six sound with qualifications, two to reconcile. This record stays **Proposed**. The rulings are in the [decisions file](../rfc/0001-decisions.md#round-35-rulings) and every finding's disposition is in the [reconciliation report](../rfc/0001-reconciliation.md#third-review-round). As they bear on this decision:
+
+- **Retention's contract is a set of invariants.** The recovery procedure of round 3 could settle one intent twice. The contract is now eleven invariants, each to be decided by an interruption-injected test; the procedure is a reference design. Not finding an intent is distinct from being unable to look: an anchor or receipt that cannot be read authorizes neither retirement nor deletion. No exact outcome is recovered from a count.
+- **Outcome is decided by two total tables.** Unsupported evidence erases neither an established conflict nor a recognized invalid status, and an established failure does not degrade because an accompanying record is at a version the reader lacks.
+- **A policy block is a known gap only where it is established.** Narrowing, a unit outside the authorized scope, an established examination that policy blocked, and a block that cannot be established are four cases with four answers, and no entry depends on a fact the policy forbids disclosing.
+- **The three authority refusals precede acquisition** at every released entry point that lists, opens or probes a source.
+- **The sentence for spec §3.3 is approved**, to be applied with the gated specification revision.
+- **F1 to F16 are unchanged.** No obligation and no case was added.
+
+One point about authority came from the review after the owner's message and was returned, not decided: what establishes that `local-user` applies (V1). It is ruled below.
+
+Nothing in round 3.5 authorizes the gated implementation, filing the gated tasks, a schema freeze, a release, or accepting this record.
+
+A focused re-review of the five contracts that changed then read commit `39899847` and again returned not ready, on eighteen clause-level defects, all since applied ([reconciliation](../rfc/0001-reconciliation.md#the-focused-re-review)). No reviewer has read the text with those fixes.
+
+### Contract closure rulings, 2026-12-08
+
+The owner read the contracts at `0d9aac2b` and ruled the two points returned, approved a correction to spec §3.3 for the gated revision, and authorized a closure review. This record stays **Proposed**.
+
+- **Source selection is not authorization (V1).** `local-user` applies only where the host establishes the authority context independently of the request. A caller's argument, a configuration the host trusts, and an environment variable that configuration enables select sources within that context; an inherited environment variable alone is refused, and a path from an untrusted caller establishes nothing. `local-user` is not a multi-tenant authorization mechanism.
+- **An outcome whose references may not be disclosed is withheld (V2).** No `runs[]` entry is written, by the policy and the permitted query context and independently of whether the evidence exists. Omission does not establish that no run occurred. No wire state is added.
+- **Absence of `end` does not establish that a run did not finalize (§3.3).** The specification's present sentence is replaced with the gated revision.
+- **F1 to F16 are unchanged**, and the estimate of the gated work is neither a deadline nor a grant.
+
+A closure review read the commit that applied these rulings (`45a6551e`) and returned not ready. That commit had also corrupted the RFC by a mechanical editing error, repaired in `c175374c`. The findings are applied and recorded in the [reconciliation report](../rfc/0001-reconciliation.md#the-closure-review); no reviewer has read the repaired text, and one reading of V1 is returned to the owner for confirmation (W1). This record is not yet a ratification candidate.
+
+Two further reads followed, of `e1e245b3` and of `6bac9ff9`, each by both reviewers on one commit, and each returned not ready, on seven findings apiece. Every one was a sentence restating a corrected rule and still giving the old answer; none was a defect in a table, shape or invariant that survived its fix. The contracts file proposed which text governs when a restatement and its table differ, returned to the owner as X1 with W1.
+
+The owner ruled both on 2026-12-09 ([decisions](../rfc/0001-decisions.md#closure-rulings-of-2026-12-09)): the selection mechanisms of V1 are exhaustive (W1), and each rule has one normative home (X1). A final design review then read the RFC, the contracts file and the task plan. It was given their text and named no commit; the text it was given is what `32f9f06f` holds, committed unchanged afterwards, and nothing in the repository binds the review to those blobs. It approved the architecture, C1 to C12, F1 to F16 and X1; required three corrections to governing contracts (the receipt framing grammar, its independence from a reader's schemas, and the manifest's membership rule); asked that superseded sentences leave the RFC's operative sections; and returned seven amendments to the task plan ([decisions](../rfc/0001-decisions.md#final-design-review-2026-12-09)). Those are applied. F1 to F16 are unchanged, and no field, capability or gate row was added. Those were applied in commit `c9b1c21b`. Two independent reviewers then read that one commit, and each returned not ready on narrow points. Both found an ambiguity left in the framing grammar and defects in the task plan; the adversarial reviewer alone found two cases the manifest rule did not decide. Their findings and what was done with each are in the [reconciliation report](../rfc/0001-reconciliation.md#the-final-design-review). An amendment applied is not a finding verified closed: that report says, finding by finding, which state each is in, and this record claims no more than it does. As that report stands, one independent verifier has verified all eighteen findings closed, ten at `a3fd0397` and eight at `f4f5e1e5`, and the adversarial reviewer has not read the commits after `c9b1c21b`. The owner confirmed the choices returned by this review on 2026-12-09, having read `a3fd0397` ([decisions](../rfc/0001-decisions.md#owner-confirmations-of-2026-12-09)); the six amendments made after that commit are returned for the owner's disposition. This ADR stayed Proposed until the ratification recorded below.
+
+### Ratification, 2026-12-09
+
+The owner ratified RFC 0001 and this record on 2026-12-09, as presented at commit `d21920cf`: "I hereby ratify RFC 0001 and ADR 0010, as presented at commit `d21920cf`. Option A, as amended, is accepted. C1–C12, F1–F16 and all recorded owner rulings are binding architectural commitments for Parley-vous." The owner also approved the six amendments of `f4f5e1e5` and the restored example of equal `run` values ([decisions](../rfc/0001-decisions.md#ratification-of-2026-12-09)).
+
+The owner accepted the closure evidence as it is, and as a narrow amendment to the review procedure for this RFC, "not a claim that both independent reviewers approved the final revision". The facts the owner asked to be preserved:
+
+- Both reviewers examined `c9b1c21b` and returned not ready.
+- Codex then verified all eighteen findings closed, and the six defects its own first verification raised.
+- The adversarial reviewer did not examine any later revision.
+- The final verification was focused, and was not a complete fresh review.
+- The RFC and the contracts file at `d21920cf` are unchanged from `f4f5e1e5`.
+- Conformance of an implementation has not been established.
+
+The review-and-repair cycle that produced `f4f5e1e5` ran without the owner's authorization. The owner approved its amendments, and said that doing so "does not retroactively authorize that cycle".
+
+What acceptance authorizes is the next steps the owner named: recording it, settling T0, preparing PR #538 for its ordinary review and merge gate, and preparing T1's reconciliation of the live issues as a proposal. The task plan is the planning baseline, and its 193 hours and 77-hour path are estimates. What it does not authorize: merging PR #538, filing the gated tasks, changing an existing issue, implementation, a schema freeze or a publication. The hold on PR #363's freeze and release stays. Conform-or-disable stays. "The design is accepted. Its implementation has yet to earn its guarantees."
+
+### Amendments after ratification, 2026-12-09
+
+The repository's ordinary review of pull request #538 found defects after the ratification, two of them in the contracts. The owner ruled a targeted amendment for each ([decisions](../rfc/0001-decisions.md#rulings-on-the-pull-requests-review-2026-12-09)): a row 8a in the outcome table for a tool-owned status beside an unread error, and `receipt_unit` on a sidecar's defect entry in the manifest. The owner also ruled on the plan: #513's work goes into T3, the OG-06 fixture's result on today's `main` is recorded as observed, an adapter scope reduction needs its graph changes approved, and T0 is not filed. This record remains Accepted, and the revision ratified is still `d21920cf`. The amendments follow it and are recorded as amendments; they add no message, capability or gate row.

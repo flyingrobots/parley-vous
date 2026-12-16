@@ -200,7 +200,7 @@ The reader rebuilds runs from receipts and answers a query shaped by who is aski
 | Locating receipts, parsing lines as a stream, and quarantining malformed lines | Rust core |
 | Rebuilding bundles: copies deduplicated by `(run, seq)`, sidecars restored and checked | Rust core |
 | Validating each recognised protocol record against its exact schema version; a tool's own record skips schema validation and is reported unvalidated when its envelope's `t` and `seq` are within bounds, and invalid when they are not (Listing 1's `theme-book.count` is one), and a `parley-vous.*` version the core ships no schema for is checked only in part | Rust core |
-| Ruling a run in or out for replay | Rust core |
+| Ruling a run in or out for reuse | Rust core |
 | Folding runs with one `inv` and one result; runs that diverge stay apart | Rust core |
 | A query that names its asker and purpose, is refused with structured reasons or recorded as evidence, and ranks records by one of five views | Rust core ([#289](https://github.com/flyingrobots/parley-vous/issues/289)) |
 | A digest bounded by a budget, which accounts for what it left out or declines | Rust core ([#290](https://github.com/flyingrobots/parley-vous/issues/290)) |

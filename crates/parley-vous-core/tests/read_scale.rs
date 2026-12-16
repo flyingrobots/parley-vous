@@ -8,9 +8,10 @@
 //!
 //! `measures_one_thousand_records` runs in every `cargo test` (the smallest size, as a smoke
 //! test). The larger sizes are opt-in, and their numbers are only meaningful in a release build.
-//! `measures_the_direct_drill_down` sets the drill-down's direct path (`load_runs`, which reads
-//! only the receipts the ids name) beside the full load it replaced, counting the files and bytes
-//! each reads (flyingrobots/parley-vous#432):
+//! `measures_the_direct_drill_down` sets the drill-down's direct path (`load_runs`, which parses
+//! only the receipts the ids name, and searches every other receipt's bytes for their ids) beside
+//! the full load it replaced, counting the files and bytes each reads (flyingrobots/parley-vous#432,
+//! #529):
 //!
 //! ```sh
 //! cargo test --release -p parley-vous-core --test read_scale -- --ignored --nocapture
@@ -274,10 +275,15 @@ fn direct_row(label: &str, shape: Shape, records: u32, w: &mut World) {
     let direct_read = direct_fs.tally();
     assert_eq!(direct.resolution, Resolution::Direct, "{label}");
     assert_eq!(direct.load.bundles.len(), runs.len(), "{label}");
+    let direct_parsed = direct.load.files.len();
     assert_eq!(
-        direct_read.files.len(),
+        direct_parsed,
         runs.len(),
-        "{label}: one receipt read per run named"
+        "{label}: one receipt parsed per run named"
+    );
+    assert_eq!(
+        direct_read.files, full_read.files,
+        "{label}: every other receipt's bytes are searched for the ids"
     );
     drop(direct);
     let ask = request("everything", WIDE);
@@ -312,13 +318,14 @@ fn direct_row(label: &str, shape: Shape, records: u32, w: &mut World) {
         "{label}: every id opens"
     );
     println!(
-        "| {label} | {records} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+        "| {label} | {records} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
         full_time.as_millis(),
         full_peak / 1024,
         full_read.files.len(),
         full_read.bytes / 1024,
         direct_time.as_micros(),
         direct_peak / 1024,
+        direct_parsed,
         direct_read.files.len(),
         direct_read.bytes / 1024,
         open_time.as_micros(),
@@ -331,10 +338,10 @@ fn direct_row(label: &str, shape: Shape, records: u32, w: &mut World) {
 fn measures_the_direct_drill_down() {
     let _alone = alone();
     println!(
-        "| shape | records | full load ms | full load peak KiB | full load files read | full load KiB read | direct µs | direct peak KiB | direct files read | direct KiB read | drill-down µs | drill-down peak KiB |"
+        "| shape | records | full load ms | full load peak KiB | full load files read | full load KiB read | direct µs | direct peak KiB | direct files parsed | direct files read | direct KiB read | drill-down µs | drill-down peak KiB |"
     );
     println!(
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     for records in [1_000, 10_000, 100_000] {
         direct_row(

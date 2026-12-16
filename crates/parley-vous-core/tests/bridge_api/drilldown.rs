@@ -103,7 +103,7 @@ fn opens_in_order_and_returns_exact_values_sidecar_and_bundle_evidence() {
 }
 
 #[test]
-fn missing_sidecars_return_the_pointer_and_the_replay_reason() {
+fn missing_sidecars_return_the_pointer_and_the_reuse_reason() {
     let mut world = World::new();
     let (pointer, _) = seed(&mut world, false);
     let answer = read(&mut world, &request(json!([{"run":RUN,"seq":2}])));
@@ -112,9 +112,9 @@ fn missing_sidecars_return_the_pointer_and_the_replay_reason() {
     assert_eq!(opened["outcome"], "sidecar_unavailable");
     assert_eq!(opened["record"], pointer);
     assert!(opened.get("held").is_none());
-    assert_eq!(opened["bundle"]["replay"]["unavailable"], true);
+    assert_eq!(opened["bundle"]["reuse"]["unavailable"], true);
     assert!(
-        opened["bundle"]["replay"]["reasons"]
+        opened["bundle"]["reuse"]["reasons"]
             .as_array()
             .unwrap()
             .contains(&json!("sidecar.missing"))

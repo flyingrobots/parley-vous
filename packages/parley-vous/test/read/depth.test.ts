@@ -57,7 +57,7 @@ test("a held-back line that names no run holds back every run of its file, a fil
     const file = join(dir, `${name}.jsonl`);
     writeFileSync(file, [own(RUN, 1), own(RUN2, 1), nameless].join("\n") + "\n");
     const r = readReceiptFile(file);
-    expect({ name, held: r.bundles.map((b) => [b.run, b.replay.reasons.includes(BEYOND_READER_LIMIT)]) }).toEqual({ name, held: [[RUN, true], [RUN2, true]] });
+    expect({ name, held: r.bundles.map((b) => [b.run, b.reuse.reasons.includes(BEYOND_READER_LIMIT)]) }).toEqual({ name, held: [[RUN, true], [RUN2, true]] });
   }
 });
 

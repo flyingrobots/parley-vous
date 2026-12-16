@@ -15,6 +15,13 @@ Bun 1.2 or later supports all three exports. Node 22 supports `parley-vous/write
 installed npm package. Its JavaScript entry bundles the credential matcher. The reader validates
 with `ajv` and `ajv-formats`, which install with the package.
 
+The TypeScript cutover also needs a matching Node-API 6 filesystem binding
+on Linux x64 (glibc) and macOS arm64. The package carries the binary under
+`native/`. No install script compiles it. A missing or incompatible binary
+leaves directory-relative operations unavailable. See
+[held directories](../../docs/adr/0011-held-directories.md) for source builds
+and the test matrix.
+
 ```bash
 bun add parley-vous
 ```
@@ -1189,7 +1196,7 @@ it came from a sidecar, and the record itself:
   "terminated": true,
   "status": 0,
   "redacted": false,
-  "replay": { "unavailable": false, "reasons": [] }
+  "reuse": { "unavailable": false, "reasons": [] }
 }
 ```
 
@@ -1327,7 +1334,10 @@ holds by `(run, seq)` — the way back a drill-down needs — and the loss:
 
 `loss.excluded` is always there, zero included — an absent count and a count of zero are different
 claims — and `loss.bound` is `none` only beside a count of 0, which the schema refuses to pair any
-other way. So a digest that left something out says so structurally rather than in prose. What it
+other way. So a digest that left something out says so structurally rather than in prose. A read
+whose load could not read a receipt or a history segment (`load.defects`) never says `none`, because
+that source's records may be in the window, and it warns `read.source_unreadable` on its own run
+(flyingrobots/parley-vous#532). What it
 excluded is not returned by another route and is named by no id, so it is reached by reading again
 under a wider budget, not by a drill-down. `counts.inWindow` and
 the ranking's tier census still describe the whole window the digest was drawn from, so the caller
@@ -1563,7 +1573,7 @@ const opened = await openRecords(
   { cwd },
 );
 if (opened.refused) throw new Error(opened.refusals.map((r) => r.code).join(", "));
-for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle?.replay);
+for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle?.reuse);
 ```
 
 | Outcome | Means |
@@ -1573,10 +1583,7 @@ for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle
 | `sidecar_unavailable` | The sidecar's stored bytes are missing, mismatched, unreadable or unchecked: the pointer is returned and the contents are not claimed |
 | `run_not_found`, `seq_not_found` | Which half of the id did not resolve, with a remedy |
 
-Every id whose run resolved carries the loader's replay ruling, so the `error` of a failed run
-opens and says its bundle is unavailable for replay. A drill-down is recorded as a `parley-vous.query`
-carrying `records`, so the next reader can see what was opened; it is refused without an asker, a
-view, a window and at least one id, and then writes nothing.
+Every id whose run resolved carries the loader's reuse ruling, so the `error` of a failed run opens and says its bundle is unavailable for reuse. A drill-down is recorded as a `parley-vous.query` carrying `records`, so the next reader can see what was opened; it is refused without an asker, a view, a window and at least one id, and then writes nothing.
 
 A drill-down may state `budget: { bytes }`. Records open whole, in the order asked, while their
 summed size (UTF-8 bytes of each record's JSON as returned, sidecar contents included) stays within
@@ -1599,9 +1606,9 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | `openRecords(request, opts)`, `planOpen(request)`, `openOne(id, bundles)` | The drill-down: records by `(run, seq)`, one outcome per id, recorded as a `parley-vous.query` carrying `records`; its refusal rules as a pure function; one id resolved against loaded bundles |
 | `planQuery(request)`, `queryRecord(query)` | The refusal rules and the recorded payload, without any reading or writing |
 | `rankRecords(query, records)` | The view's order over records, pure: the same records reordered, never a subset |
-| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound over that order, pure: the digest's payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line takes and whether it `fits` a stated byte bound at all |
+| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?, unread?)` | The bound over that order, pure: the digest's payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line takes and whether it `fits` a stated byte bound at all; with `unread` (the load could not read a source) the loss is never `none` |
 | `foldRuns(ranked, outcomes?, view?, heldBack?)` | The fold `digestFor` applies first unless the read states `fold: false`, pure: runs of one invocation with one result named by the most recent of them, which lists the others in `stands_for`; a run whose records carry `runHeldBack`, or one named in `heldBack`, never folds |
-| `sufficientBytes(query, answers, total, envelope, folded?)` | The smallest `budget.bytes` that holds a digest naming no records, which a byte decline names |
+| `sufficientBytes(query, answers, total, envelope, folded?, unread?)` | The smallest `budget.bytes` that holds a digest naming no records, which a byte decline names |
 | `Deadline`, `MONOTONIC`, `OVER_BUDGET`, `declineOnRun(run, budget, phase, last, over)` | The deadline `budget.ms` is checked against, the default clock, the decline code, and the step and error a decline reports on its run |
 | `digestLine`, `digestBytes` | The line the writer will write for a digest, and its length in UTF-8 bytes |
 | `runOutcomes`, `onViewSurface`, `onFailureSurface`, `impliesChange`, `TIERS`, `OUTCOMES`, `CHANGE_VIEWS` | The parts of that order, each answerable on its own |
@@ -1631,11 +1638,9 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | An unterminated final line ignored, including a parseable `end` | §5.4: it is not a line, so it cannot establish termination |
 | `validated`, `invalid`, `partial`, `unvalidated` per record | §4.5: full validation is against the exact pair, and "the part I recognise passed" is never "the contract passed" |
 | A sidecar's bytes checked against `bytes` and `sha256`, and the record restored | §5: a sidecar stands in a record's place, and its path must not leave the bundle |
-| `replay.unavailable` with its reasons | §5, §5.3, §5.4: a broken sidecar, a line or sidecar holding a number the reader cannot hold, no terminated `end`, a non-zero status or a redacted receipt each rule replay out |
+| `reuse.unavailable` with its reasons | §5, §5.3, §5.4: a broken sidecar, a line or sidecar holding a number the reader cannot hold, no terminated `end`, a non-zero status or a redacted receipt each rule reuse out |
 
-`replay.unavailable: false` means only that nothing in the bundle rules replay out. Eligibility
-under §2.3 and §5.3 for the invocation at hand — whether that invocation supplied a declared
-secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
+`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility under §2.3 and §5.3 for the invocation at hand — whether that invocation supplied a declared secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
 
 ### Integers beyond the safe range are `bigint`
 
@@ -1681,14 +1686,7 @@ schema's maximum), `validated` when every constraint that applies was decided, a
 range is rejected; a `t` beyond it leaves the record undated; an `end.status` beyond it is a
 failed run.
 
-A non-integral number is a `number` only when writing it back states the decimal it stated: `0.1`,
-`0.10` and `1e-1` are one value. A number the reader cannot hold at all is a non-integral decimal
-a double does not give back, such as `0.10000000000000001` or `0.1000000000000000055`, or an
-integer of more than 4096 digits, such as `1e1000000000` (an implementation limit). Its line is
-not returned as a record. It is kept verbatim as a `line.number_unrepresentable` defect,
-`counts.unrepresentable` counts it, its run never folds and is unavailable for replay, and the read reports a
-`read.number_unrepresentable` warning on its own run. The whole contract, and the measured cost of
-the scan, are in the [living reference](../../docs/topics/parley-read/README.md#numbers).
+A non-integral number is a `number` only when writing it back states the decimal it stated: `0.1`, `0.10` and `1e-1` are one value. A number the reader cannot hold at all is a non-integral decimal a double does not give back, such as `0.10000000000000001` or `0.1000000000000000055`, or an integer of more than 4096 digits, such as `1e1000000000` (an implementation limit). Its line is not returned as a record. It is kept verbatim as a `line.number_unrepresentable` defect, `counts.unrepresentable` counts it, its run never folds and is unavailable for reuse, and the read reports a `read.number_unrepresentable` warning on its own run. The whole contract, and the measured cost of the scan, are in the [living reference](../../docs/topics/parley-read/README.md#numbers).
 
 ### What it does not do
 

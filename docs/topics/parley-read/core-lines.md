@@ -91,6 +91,6 @@ Table 4 maps each row of this rule area to the core test that gives it its resul
 | flyingrobots/parley-vous#198, #201, #202 | `read_quarantine.rs`: the tests named for them, #202 with a file named for one run that holds two; `depth.test.ts` for the TypeScript reader's repair |
 | `read/lines.ts:66`, `read/load.ts:811`, `readFileLines` and path normalisation (#246 review) | `read_paths.rs` |
 
-_Table 4. The rows this slice covers and the core tests behind them. For RD-5a, RD-5b, RD-11a, RD-2e and RD-6a this is the reader-level half (a fragment is no line, a file that fails is an error, the runs of one file); the bundle half (terminated, unavailable for replay, one bundle per run) is slice 3's and slice 5's. Rows not listed are in a later slice of #223._
+_Table 4. The rows this slice covers and the core tests behind them. For RD-5a, RD-5b, RD-11a, RD-2e and RD-6a this is the reader-level half (a fragment is no line, a file that fails is an error, the runs of one file); the bundle half (terminated, unavailable for reuse, one bundle per run) is slice 3's and slice 5's. Rows not listed are in a later slice of #223._
 
 The line vectors are run through the reader alone (the scan and the validation against the shipped schemas, `core-validate.md`) and through the generated types. Every case is given the file's verdict by the reader alone, with no pin: the four `null` cases are refused by the schema validation, and by the generated types.
