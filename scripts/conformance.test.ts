@@ -4,7 +4,7 @@
 // row that names the wrong owner or set fails here.
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -432,6 +432,52 @@ describe("the runner", () => {
       expect(of(lines, "result").filter((r) => r.case === "OG-01").length).toBe(ARTIFACTS.length);
       expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
     }
+  });
+
+  test("a dangling fixture symlink is diagnosed and the other cases still run", async () => {
+    const index = [gateRow("OG-01"), gateRow("OG-02")];
+    const missing = `${ROOT}/OG-01/fixture.json`;
+    const root = scratchCorpus(index, { [`${ROOT}/OG-02/fixture.json`]: fakeFixture("OG-02") });
+    symlinkSync("missing.json", join(root, missing));
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "index.problem").map((problem) => problem.problem)).toContain(`${missing}: symbolic links are not followed`);
+    expect(of(lines, "case").map((r) => [r.case, r.state])).toEqual([["OG-01", "failing"], ["OG-02", "passing"]]);
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
+  test("fixture discovery does not enter symlinked directories", async () => {
+    const index = [gateRow("OG-01")];
+    const file = `${ROOT}/OG-01/real/fixture.json`;
+    const linked = `${ROOT}/OG-01/linked`;
+    const root = scratchCorpus(index, { [file]: fakeFixture("OG-01") });
+    symlinkSync("real", join(root, linked), "dir");
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "observed").map((r) => r.fixture)).toEqual(ARTIFACTS.map(() => file));
+    expect(of(lines, "index.problem").map((problem) => problem.problem)).toContain(`${linked}: symbolic links are not followed`);
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
+  test("a store with colliding receipt basenames is rejected before a reader runs", async () => {
+    const index = [gateRow("OG-01")];
+    const dir = `${ROOT}/OG-01`;
+    const fixture = {
+      case: "OG-01", name: "duplicate receipts", kind: "read.lens", artifacts: ["ts-reader"],
+      store: { receipts: [
+        { file: "first/receipt.jsonl", access: "readable" },
+        { file: "second/receipt.jsonl", access: "readable" },
+      ] },
+      read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
+      expected: { lens: [{ member: "view", equals: "everything", because: "by hand" }] },
+    };
+    const root = scratchCorpus(index, { [`${dir}/fixture.json`]: fixture });
+    for (const folder of ["first", "second"]) {
+      mkdirSync(join(root, dir, folder));
+      writeFileSync(join(root, dir, folder, "receipt.jsonl"), JSON.stringify(folder));
+    }
+    const lines = await run({ root, rows: index, env: {} });
+    expect(of(lines, "index.problem").map((problem) => problem.problem)).toContain(`${dir}/fixture.json: duplicate receipt basename receipt.jsonl`);
+    expect(of(lines, "fixture")).toEqual([]);
+    expect(of(lines, "result").map((result) => result.result)).toEqual(["failing", "not_applicable"]);
   });
 
   test("a malformed index line is a problem line, not a crash", async () => {
