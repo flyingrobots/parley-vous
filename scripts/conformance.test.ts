@@ -377,6 +377,22 @@ describe("the runner", () => {
     }
   });
 
+  test("a misplaced fixture fails its containing case without failing its claimed case", async () => {
+    const index = [gateRow("OG-01"), gateRow("OG-02")];
+    const root = scratchCorpus(index, {
+      [`${ROOT}/OG-01/valid/fixture.json`]: fakeFixture("OG-01"),
+      [`${ROOT}/OG-02/valid/fixture.json`]: fakeFixture("OG-02"),
+      [`${ROOT}/OG-01/misplaced/fixture.json`]: fakeFixture("OG-02", { artifacts: ["ts-reader"] }),
+    });
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "index.problem")[0]?.problem).toContain("names case OG-02 but is not under");
+    expect(of(lines, "result").filter((r) => r.artifact === "ts-reader").map((r) => [r.case, r.result])).toEqual([
+      ["OG-01", "failing"], ["OG-02", "passing"],
+    ]);
+    expect(of(lines, "case").map((c) => [c.case, c.state])).toEqual([["OG-01", "failing"], ["OG-02", "passing"]]);
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
   test("a fixture that names the wrong case, or a portion it is not under, is a problem", async () => {
     const index = [gateRow("OG-01")];
     const wrong = await run({ root: scratchCorpus(index, { [`${ROOT}/OG-01/x/fixture.json`]: fakeFixture("OG-02") }), rows: index, adapters: FAKE("match"), env: {} });
