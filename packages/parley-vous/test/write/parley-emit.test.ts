@@ -81,6 +81,7 @@ function expectShortSecretWarning(run: {
   readonly receiptLines: readonly Record<string, unknown>[];
 }) {
   const warning = run.stderr.objs[0];
+  if (!warning) throw new Error("the run wrote no short-secret warning to stderr");
   expect(warning).toEqual({
     event: "warning", code: "secret.short",
     problem: "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text",
@@ -2718,8 +2719,9 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
       run.result({ event: "result", ref: "abc-123", mode: "fast", note: "kept" }, TYPED_PAIR);
     }, typed(schema));
     expect(r.status).toBe(4);
-    expectShortSecretWarning(r);
-    const [e] = r.stderr.objs as {code: string; problem: string; remedy: string; detail: unknown}[];
+    const diagnostics = expectShortSecretWarning(r);
+    expect(diagnostics).toHaveLength(1);
+    const [e] = diagnostics as {code: string; problem: string; remedy: string; detail: unknown}[];
     expect(e!.code).toBe(unchecked ? "redaction.schema_unchecked" : "redaction.schema_conflict");
     expect(e!.detail).toEqual({schema: TYPED_PAIR, ...(unchecked ? {} : {at: ["/mode", "/ref"]}), redacted: ["/ref", "/mode"]});
     expect(e!.problem).toContain("t.typed@1.0.0");
@@ -2760,7 +2762,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(everyLine(r).filter((o) => o.event === "result")).toEqual([]);
     const code = unchecked ? "redaction.schema_unchecked" : "redaction.schema_conflict";
     const detail = {schema: TYPED_PAIR, ...(unchecked ? {} : {at: ["/count"]}), redacted: ["/count"]};
-    expect(r.stderr.objs).toMatchObject([{code, detail}]);
+    expect(expectShortSecretWarning(r)).toMatchObject([{code, detail}]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
     // And the other way round: the receipt-only field is fine and the shared record is not.
@@ -2768,7 +2770,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     const r2 = await runCount(s.dir, s.env, ["count", "--token", "42"], (run) => { run.result({ event: "result", count: 42 }, TYPED_PAIR, { note: "fine" }); }, typed(schema));
     expect(r2.status).toBe(4);
     expect(everyLine(r2).filter((o) => o.event === "result")).toEqual([]);
-    expect(r2.stderr.objs).toMatchObject([{code, detail}]);
+    expect(expectShortSecretWarning(r2)).toMatchObject([{code, detail}]);
     expectGapless(r2);
   });
 
@@ -2783,7 +2785,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(r.status).toBe(4);
     expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 4 });
     expect(r.stdout.objs.filter((o) => o.event === "result").map((o) => o.value)).toEqual([7]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+    expect(expectShortSecretWarning(r).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });
@@ -2798,7 +2800,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(cs.map((c) => c.detail)).toEqual([
       { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/retryable"], redacted: ["/retryable"] },
     ]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+    expect(expectShortSecretWarning(r).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });
@@ -3445,13 +3447,20 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
   // throw: status 4, one redaction.schema_conflict, no uncaught.exception.
   const TOOL_STEP_WITHHELD = new Set(["decision", "because"]);
 
+  // These are the short fixtures whose values do not occur in the warning's fixed text.
+  const warnsOfShortSecret = new Set(["code", "event", "boom", "stack"]);
+  const writerDiagnostics = (r: R, secret: string) => warnsOfShortSecret.has(secret)
+    ? expectShortSecretWarning(r)
+    : r.stderr.objs;
+
   for (const secret of SECRETS) {
     test(`the secret ${secret}: a handler that only throws ends with uncaught.exception, its field names intact, and status 2`, async () => {
       const { dir, env } = scratch(secret);
       const r = await runCount(dir, env, ["count", "--token", secret], () => { throw new Error("boom"); });
       settled(r, secret, 2);
-      expect(r.stderr.objs.map((o) => o.code)).toEqual(["uncaught.exception"]);
-      const line = r.stderr.objs[0] as { problem: string; remedy: string };
+      const diagnostics = writerDiagnostics(r, secret);
+      expect(diagnostics.map((o) => o.code)).toEqual(["uncaught.exception"]);
+      const line = diagnostics[0] as { problem: string; remedy: string };
       expect(line.problem).toBe(secret === "boom" ? "uncaught Error: [redacted]" : "uncaught Error: boom");
       expect(typeof line.remedy).toBe("string");
       const kept = r.receiptLines.find((o) => o.event === "error") as { code: string; problem: string; detail: { stack: string } };
@@ -3466,11 +3475,11 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step");
       if (TOOL_STEP_WITHHELD.has(secret)) {
         settled(r, secret, 4);
-        expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+        expect(writerDiagnostics(r, secret).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
         expect(steps).toEqual([]);
       } else {
         settled(r, secret, 2);
-        expect(r.stderr.objs.map((o) => o.code)).toEqual(["uncaught.exception"]);
+        expect(writerDiagnostics(r, secret).map((o) => o.code)).toEqual(["uncaught.exception"]);
         expect(steps.map((o) => [o.decision, o.because])).toEqual([["d", "b"]]);
       }
     });
@@ -3480,7 +3489,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       await runCount(dir, env, ["count"], () => {}, { retention: { count: 1 } });
       const r = await runCount(dir, env, ["count", "--token", secret], () => {}, { retention: { count: 1 } });
       settled(r, secret, 0);
-      expect(r.stderr.objs).toEqual([]);
+      expect(writerDiagnostics(r, secret)).toEqual([]);
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step") as unknown as { decision: string; because: string; detail: { receipts: string[] } }[];
       expect(steps.length).toBe(1);
       expect(steps[0]!.decision).toBe("retention: deleted 1 receipt bundle(s)");
@@ -3492,7 +3501,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const { dir, env } = scratch(secret);
       const r = await runCount(dir, env, ["count", "--token", secret], () => { console.log(`a library says ${secret}`); });
       settled(r, secret, 0);
-      expect(r.stderr.objs).toEqual([]);
+      expect(writerDiagnostics(r, secret)).toEqual([]);
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step") as unknown as { decision: string; because: string; detail: { method: string; text: string } }[];
       expect(steps.length).toBe(1);
       expect(steps[0]!.decision).toBe("captured console output");
@@ -3529,7 +3538,9 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
     class CodeError extends Error { override name = "code"; }
     const r = await runCount(dir, env, ["count", "--token", "code"], () => { throw new CodeError("the code is code"); });
     settled(r, "code", 2);
-    const line = r.stderr.objs[0] as { code: string; problem: string };
+    const diagnostics = expectShortSecretWarning(r);
+    expect(diagnostics).toHaveLength(1);
+    const line = diagnostics[0] as { code: string; problem: string };
     expect(line.code).toBe("uncaught.exception");
     expect(line.problem).toBe("uncaught [redacted]: the [redacted] is [redacted]");
   });
