@@ -87,7 +87,10 @@ test("the illustrative lens says count_only and states the premises of contracts
     blocks.push(JSON.parse(body.join("\n")));
     i = j;
   }
-  expect(blocks.length).toBe(1);
+  expect(blocks).toHaveLength(2);
+  // Table 3a-iii, row 1. An exact count for a known cut cannot establish the inventory.
+  expect(blocks[1]).toEqual({ loss: { excluded: 184, bound: "unknown" } });
+  expect(lineWith("The second example")).toContain("inventory was not established");
   const lens = blocks[0] as { surface?: unknown; loss?: { excluded?: unknown; bound?: unknown } };
   // `count_only` follows from contracts Table 3a-iii only on its premises: the inventory was
   // established (else row 1 gives `unknown`), and every loss entry's count is exact (else row 2
