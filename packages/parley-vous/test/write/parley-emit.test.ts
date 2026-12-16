@@ -869,20 +869,21 @@ describe("PE-10 discovery", () => {
 });
 
 describe("PE-11 sidecars", () => {
-  test("a large record is stored as a sidecar", async () => {
+  test("a large receipt-only body stays inline with the stream envelope intact", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
-    const r = await runCount(dir, env, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows }); });
-    const stdoutResult = r.stdout.objs.find((o) => o.event === "result")!;
-    expect("rows" in stdoutResult).toBe(false);
-    const side = r.receiptLines.find((o) => o.event === "sidecar") as { source: number; path: string; bytes: number; sha256: string };
-    expect(side.source).toBe(stdoutResult.seq as number);
-    const stored = readFileSync(join(r.path!, "..", side.path));
-    expect(stored.length).toBe(side.bytes); expect(side.bytes).toBeGreaterThan(65536);
-    expect(createHash("sha256").update(stored).digest("hex")).toBe(side.sha256);
-    expect((JSON.parse(stored.toString("utf8")) as { rows: unknown[] }).rows.length).toBe(3000);
-    expect(r.receiptLines.some((o) => o.event === "result")).toBe(false);
-    expect(r.violations).toEqual([]);
+    const run = await runCount(dir, env, ["count"], (run) => {
+      run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
+    });
+    expect(run.status).toBe(0);
+    const stdout = run.stdout.objs.filter((line) => line.event === "result");
+    expect(stdout).toHaveLength(1);
+    expect(stdout[0]).not.toHaveProperty("rows");
+    const receipt = run.receiptLines.filter((line) => line.event === "result");
+    expect(receipt).toEqual([{ ...stdout[0], rows }]);
+    expect(Buffer.byteLength(JSON.stringify(receipt[0]), "utf8")).toBeGreaterThan(65_536);
+    expect(run.receiptLines.some((line) => line.event === "sidecar")).toBe(false);
+    expect(run.violations).toEqual([]);
   });
 });
 
@@ -1295,22 +1296,25 @@ describe("PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8)", ()
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
   });
 
-  test("a sidecar write failure is an error line and the receipt still ends", async () => {
+  test("a failed stream write leaves the large record and the error in a complete receipt", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const s = streams();
-    let runId = "";
-    const status = await main(tool(), ["t", "count"], async (run) => {
-      runId = run.id;
-      writeFileSync(join(run.receiptDir, run.id), "a file where the sidecar directory should go");
+    s.stdout.onWrite = (line) => {
+      if (line.includes('"event":"result"')) throw new Error("stdout refused the result");
+    };
+    const status = await main(tool(), ["t", "count"], (run) => {
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
     }, { cwd: dir, env, ...s });
     expect(status).toBe(4);
-    expect(runId).not.toBe("");
     const { receiptLines } = check(dir, s);
+    expect(receiptLines.filter((line) => line.event === "result")).toEqual([
+      expect.objectContaining({ value: 1, rows }),
+    ]);
+    const reported = s.stderr.objs.filter((line) => line.event === "error");
+    expect(reported).toEqual([expect.objectContaining({ code: "sink.stdout_failed" })]);
+    expect(receiptLines.filter((line) => line.event === "error")).toEqual(reported);
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
-    expect(receiptLines.some((o) => o.event === "error" && String(o.code).startsWith("sink."))).toBe(true);
-    expect(s.stderr.objs.some((o) => o.event === "error")).toBe(true);
   });
 
   // flyingrobots/parley#130: the copies of one event agree on every field they share (spec §1.3),
@@ -1576,17 +1580,26 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch cons
     expect(violations).toEqual([]);
   });
 
-  test("when a sidecar cannot be written the record is kept inline and the bundle is complete", async () => {
+  test("inline delivery leaves an occupied sidecar path untouched and completes the bundle", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const s = streams();
-    const status = await main(tool(), ["t", "count"], async (run) => {
-      writeFileSync(join(run.receiptDir, run.id), "a file where the sidecar directory should go");
+    const sentinel = "a file where the sidecar directory should go";
+    let occupied = "";
+    const status = await main(tool(), ["t", "count"], (run) => {
+      occupied = join(run.receiptDir, run.id);
+      writeFileSync(occupied, sentinel);
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
     }, { cwd: dir, env, ...s });
-    expect(status).toBe(4);
+    expect(status).toBe(0);
+    expect(s.stderr.objs).toEqual([]);
+    expect(readFileSync(occupied, "utf8")).toBe(sentinel);
     const { receiptLines, violations } = check(dir, s);
-    expect((receiptLines.find((o) => o.event === "result") as { rows: unknown[] }).rows.length).toBe(3000);
+    expect(receiptLines.filter((line) => line.event === "result")).toEqual([
+      expect.objectContaining({ value: 1, rows }),
+    ]);
+    expect(receiptLines.some((line) => line.event === "sidecar")).toBe(false);
+    expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 0 });
     expect(violations).toEqual([]);
   });
 

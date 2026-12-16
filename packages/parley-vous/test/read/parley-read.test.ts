@@ -716,21 +716,22 @@ describe("RD-12 writer-produced receipts", () => {
     expect(load.bundles.find((b) => b.run === threw.run)!.replay.reasons).toContain("end.status_nonzero");
   });
 
-  test("a writer run whose result went to a sidecar loads with the record restored", async () => {
+  test("a writer run with a large inline result loads with the complete record", async () => {
     const { dir, env } = scratch();
+    const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const big = await writerRun(dir, env, ["count"], (run) => {
-      run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }, { rows: Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) })) });
+      run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }, { rows });
     });
     const file = readReceiptFile(big.receipt!);
     expect(file.quarantined).toEqual([]);
+    expect(file.bundles).toHaveLength(1);
     const [bundle] = file.bundles;
-    expect(bundle!.sidecars.length).toBe(1);
-    expect(bundle!.sidecars[0]!.state).toBe("intact");
-    expect(bundle!.sidecars[0]!.declared.bytes).toBeGreaterThan(65536);
-    const restored = bundle!.records.find((r) => r.fromSidecar)!;
-    expect(restored.event).toBe("result");
-    expect((restored.record as { rows: unknown[] }).rows.length).toBe(3000);
-    expect(restored.seq).toBe(bundle!.sidecars[0]!.source);
+    expect(bundle!.sidecars).toEqual([]);
+    const results = bundle!.records.filter((record) => record.event === "result");
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ fromSidecar: false, record: { value: 2, rows } });
+    expect(Buffer.byteLength(JSON.stringify(results[0]!.record), "utf8")).toBeGreaterThan(65_536);
+    expect(bundle!.terminated).toBe(true);
     expect(bundle!.replay.unavailable).toBe(false);
   });
 

@@ -545,23 +545,6 @@ for (const fault of ["describe", "uncaught", "end"]) {
   } finally { WebAssembly.Instance = originalInstance; }
 }
 
-let entered = false;
-assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
-assert.equal(entered, false);
-const before = [stdout.length, stderr.length];
-writeFileSync("./package/core/parley-vous.wasm", Buffer.from("changed"));
-await assert.rejects(conductCoreWriter(declaration, { argv: ["go"] }, options, () => { entered = true; }),
-  { code: "bridge.core_digest_mismatch" });
-assert.equal(entered, false);
-assert.deepEqual([stdout.length, stderr.length], before);
-
-// The public Node bundle also has to use the verified planner. Tampering must fail before
-// any resolver, handler or output, even after another invocation has succeeded.
-await assert.rejects(main(declaration, ["demo", "go"], () => { entered = true; }, options),
-  { code: "bridge.core_digest_mismatch" });
-assert.equal(entered, false);
-assert.deepEqual([stdout.length, stderr.length], before);
-
 // Round-trip the installed writer's large inline record through the installed reader.
 {
   const cwd = mkdtempSync(join(process.cwd(), "large-record-"));
@@ -598,3 +581,20 @@ assert.deepEqual([stdout.length, stderr.length], before);
   assert.equal(restored.seq, streamed.seq);
   assert.deepEqual(restored.record.ids, ids);
 }
+
+let entered = false;
+assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
+assert.equal(entered, false);
+const before = [stdout.length, stderr.length];
+writeFileSync("./package/core/parley-vous.wasm", Buffer.from("changed"));
+await assert.rejects(conductCoreWriter(declaration, { argv: ["go"] }, options, () => { entered = true; }),
+  { code: "bridge.core_digest_mismatch" });
+assert.equal(entered, false);
+assert.deepEqual([stdout.length, stderr.length], before);
+
+// The public Node bundle also has to use the verified planner. Tampering must fail before
+// any resolver, handler or output, even after another invocation has succeeded.
+await assert.rejects(main(declaration, ["demo", "go"], () => { entered = true; }, options),
+  { code: "bridge.core_digest_mismatch" });
+assert.equal(entered, false);
+assert.deepEqual([stdout.length, stderr.length], before);
