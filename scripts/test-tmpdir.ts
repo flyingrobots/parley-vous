@@ -11,6 +11,7 @@
 // A process started with `Bun.spawn` and no `env` gets the environment Bun started with, not this
 // one; such a process must be given `env: { ...process.env, ... }` if it makes temporary files.
 import { afterAll } from "bun:test";
+import { PROCESS_TEST_TIMEOUT } from "./test-timeout.ts";
 import { randomInt } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,9 +41,11 @@ const run = ((): string => {
 
 for (const name of ["TMPDIR", "TMP", "TEMP"]) process.env[name] = run;
 
+// The last hook removes scratch from every test and child process in this run.
+// Its budget is independent of the default timeout in the last test file.
 afterAll(() => {
   // Only the directory this module made: never a path from the environment.
   if (dirname(run) === given && basename(run).startsWith(PREFIX)) {
     rmSync(run, { recursive: true, force: true, maxRetries: 3 });
   }
-});
+}, PROCESS_TEST_TIMEOUT);
