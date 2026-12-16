@@ -457,6 +457,50 @@ describe("the runner", () => {
     expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
   });
 
+  test.each([
+    { file: "linked.jsonl", name: "linked.jsonl", target: "real/receipt.jsonl" },
+    { file: "linked/receipt.jsonl", name: "linked", target: "real" },
+  ])("linked receipt path $file is rejected before dispatch", async ({ file, name, target }) => {
+    const index = [gateRow("OG-01")];
+    const dir = `${ROOT}/OG-01`;
+    const fixture = {
+      case: "OG-01", name: "linked receipt", kind: "read.lens", artifacts: ["ts-reader"],
+      store: { receipts: [{ file, access: "readable" }] },
+      read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
+      expected: { lens: [{ member: "view", equals: "everything", because: "by hand" }] },
+    };
+    const root = scratchCorpus(index, { [`${dir}/fixture.json`]: fixture });
+    mkdirSync(join(root, dir, "real"));
+    writeFileSync(join(root, dir, "real", "receipt.jsonl"), "{}\n");
+    symlinkSync(target, join(root, dir, name));
+    const lines = await run({ root, rows: index, env: {} });
+    expect(of(lines, "fixture")).toEqual([]);
+    expect(of(lines, "result").find((entry) => entry.artifact === "ts-reader")?.result).toBe("failing");
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
+  test("a linked corpus root is diagnosed before reading its default index", async () => {
+    const root = mkdtempSync(join(tmpdir(), "og-linked-corpus-"));
+    mkdirSync(join(root, "conformance", "actual", "OG-01"), { recursive: true });
+    writeFileSync(join(root, "conformance", "actual", "index.jsonl"), JSON.stringify(gateRow("OG-01")));
+    symlinkSync("actual", join(root, ROOT), "dir");
+    const lines = await run({ root, env: {} });
+    expect(of(lines, "index.problem").map((entry) => entry.problem)).toContain(`${ROOT}: symbolic links are not followed`);
+    expect(of(lines, "case")).toEqual([]);
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
+  test("a linked default index is diagnosed before reading its rows", async () => {
+    const row = gateRow("OG-01");
+    const root = scratchCorpus([row]);
+    writeFileSync(join(root, ROOT, "actual.jsonl"), JSON.stringify(row));
+    symlinkSync("actual.jsonl", join(root, ROOT, "index.jsonl"));
+    const lines = await run({ root, env: {} });
+    expect(of(lines, "index.problem").map((entry) => entry.problem)).toContain(`${ROOT}/index.jsonl: symbolic links are not followed`);
+    expect(of(lines, "case")).toEqual([]);
+    expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
+  });
+
   test("a store with colliding receipt basenames is rejected before a reader runs", async () => {
     const index = [gateRow("OG-01")];
     const dir = `${ROOT}/OG-01`;
