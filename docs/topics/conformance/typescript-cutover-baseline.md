@@ -36,7 +36,7 @@ The repair assignments use the [protocol specification](../../../spec/parley-vou
 - #606 and #607 cover §5.3 redaction and §3.3 terminal evidence. For the warning itself, see the short-secret entry in the [changelog](../../../CHANGELOG.md).
 - #609 covers §5.1 receipt retention. #610 covers §8 shared history and the custody decision in [#579](https://github.com/flyingrobots/parley-vous/issues/579).
 - #611 covers §1.3 receipt copies and §5 sidecars.
-- #612 covers §2.2 invocation identity and §7 inputs and digests.
+- #612 covers §2.2 declared input content digests and invocation identity.
 - #613 covers §9 history queries, ranking, and lenses.
 
 ## Candidate failure matrix
