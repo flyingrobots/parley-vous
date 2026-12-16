@@ -165,18 +165,15 @@ fn old_run(n: u32) -> String {
 fn reads_keep_the_newest_n_of_their_own_receipts_and_record_each_deletion() {
     let mut w = World::new();
     let opts = keep(3);
-    let receipts: Vec<String> = (1..=6).map(|i| ask(&mut w, i, &opts).receipt).collect();
-    for (i, receipt) in receipts.iter().enumerate() {
-        assert_eq!(w.exists(receipt), i >= 3, "read {} at {receipt}", i + 1);
-    }
-    for (i, receipt) in receipts.iter().enumerate() {
-        let steps = retention_steps(&w.fs, receipt);
+    let mut receipts = Vec::new();
+    for (i, tick) in (1..=6).enumerate() {
+        let receipt = ask(&mut w, tick, &opts).receipt;
+        // Inspect the retention trace while this read's receipt still exists.
+        let steps = retention_steps(&w.fs, &receipt);
+        receipts.push(receipt);
         if i < 3 {
             // Within the count: nothing to record.
             assert!(steps.is_empty(), "read {}: {steps:?}", i + 1);
-            continue;
-        }
-        if !w.exists(receipt) {
             continue;
         }
         assert_eq!(steps.len(), 1, "read {}: {steps:?}", i + 1);
@@ -190,6 +187,9 @@ fn reads_keep_the_newest_n_of_their_own_receipts_and_record_each_deletion() {
             "read {} deletes the oldest read receipt",
             i + 1
         );
+    }
+    for (i, receipt) in receipts.iter().enumerate() {
+        assert_eq!(w.exists(receipt), i >= 3, "read {} at {receipt}", i + 1);
     }
 }
 
