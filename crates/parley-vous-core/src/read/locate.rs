@@ -391,8 +391,9 @@ pub(super) fn read_located_for(
 /// What each file read, and the files that could not be read, each with where it was found.
 pub(super) type Reads = (Vec<(Where, FileRead)>, Vec<(Where, ReadError)>);
 
-/// Reads each file through [`read_receipt_file`], in order: a receipt as a receipt, a history
-/// segment as one. One file that cannot be read does not lose the others.
+/// Reads files in order through [`super::file::read_file_for`] with the selected number profile.
+/// The source distinguishes receipts from history segments. An unreadable file does not
+/// prevent the remaining files from being read.
 pub(super) fn read_files_for(
     fs: &impl Filesystem,
     env: &impl Environment,
