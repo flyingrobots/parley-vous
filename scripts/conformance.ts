@@ -23,7 +23,7 @@
 // (a nonzero status, a signal, a refusal or a decline) makes the fixture `failing`, and nothing it
 // printed is scored. Each read's temporary store and state directories are removed after it.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, type Dirent, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { queryReceipts } from "../packages/parley-vous/src/read/index.ts";
@@ -210,10 +210,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function safeRelative(path: string): boolean {
-  return !isAbsolute(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+  return !isAbsolute(path) && !path.includes("\\") && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 const within = (path: string, dir: string) => path === dir || path.startsWith(dir + "/");
+
+/** Inspect each relative path component without following a symbolic link. */
+function inspectPath(root: string, path: string): { entry?: Stats; problem?: string } {
+  let at = "";
+  let entry: Stats | undefined;
+  const segments = path.split("/");
+  for (const [index, segment] of segments.entries()) {
+    at = at ? `${at}/${segment}` : segment;
+    try { entry = lstatSync(join(root, at), { throwIfNoEntry: false }); }
+    catch { return { problem: `${at}: cannot inspect the path` }; }
+    if (!entry) return {};
+    if (entry.isSymbolicLink()) return { problem: `${at}: symbolic links are not followed` };
+    if (index < segments.length - 1 && !entry.isDirectory()) return { problem: `${at}: expected a directory` };
+  }
+  return entry ? { entry } : {};
+}
 
 type FixtureEntry =
   | { readonly file: string; readonly problem?: undefined }
@@ -229,6 +245,7 @@ function fixtureEntries(root: string, dir: string): FixtureEntry[] {
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       const file = `${directory}/${entry.name}`;
+      if (file === `${dir}/index.jsonl`) continue;
       if (entry.isSymbolicLink()) out.push({ file, problem: "symbolic links are not followed" });
       else if (entry.isDirectory()) walk(file);
       else if (entry.name === "fixture.json") {
@@ -236,17 +253,6 @@ function fixtureEntries(root: string, dir: string): FixtureEntry[] {
       }
     }
   };
-  // Check the root and its parents within the checkout before descending.
-  let directory = "";
-  for (const segment of dir.split("/")) {
-    directory = directory ? `${directory}/${segment}` : segment;
-    try {
-      const entry = lstatSync(join(root, directory), { throwIfNoEntry: false });
-      if (!entry) return out;
-      if (entry.isSymbolicLink()) return [{ file: directory, problem: "symbolic links are not followed" }];
-      if (!entry.isDirectory()) return [{ file: directory, problem: "the fixture directory must be a directory" }];
-    } catch { return [{ file: directory, problem: "cannot inspect the fixture directory" }]; }
-  }
   walk(dir);
   return out;
 }
@@ -440,10 +446,9 @@ function validateFixture(value: Record<string, unknown>, dir: string, adapters: 
     const name = basename(receipt.file);
     if (basenames.has(name)) return `duplicate receipt basename ${name}`;
     basenames.add(name);
-    try {
-      if (within(realpathSync(join(dir, receipt.file)), realpathSync(dir)) && statSync(join(dir, receipt.file)).isFile()) continue;
-    } catch { /* A missing receipt is diagnosed below. */ }
-    return `receipt ${receipt.file} must be an existing file within the fixture directory`;
+    const source = inspectPath(dir, receipt.file);
+    if (source.problem) return source.problem;
+    if (!source.entry?.isFile()) return `receipt ${receipt.file} must be an existing file within the fixture directory`;
   }
   return value as unknown as Fixture;
 }
@@ -468,17 +473,29 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   let problems = 0;
   const problem = (p: string) => { problems++; out.push({ event: "index.problem", problem: p }); };
 
-  let rows: readonly IndexRow[];
-  if (opts.rows) rows = opts.rows;
-  else {
-    const read = readIndex(join(root, CORPUS, "index.jsonl"), `${CORPUS}/index.jsonl`);
-    for (const p of read.problems) problem(p);
-    rows = read.rows;
+  const corpus = inspectPath(root, CORPUS);
+  const canScan = corpus.entry?.isDirectory() === true;
+  if (corpus.problem) problem(corpus.problem);
+  else if (corpus.entry && !canScan) problem(`${CORPUS}: the fixture directory must be a directory`);
+
+  let rows: readonly IndexRow[] = opts.rows ?? [];
+  if (!opts.rows && !corpus.problem) {
+    const path = `${CORPUS}/index.jsonl`;
+    const source = inspectPath(root, path);
+    if (source.problem) problem(source.problem);
+    else if (!source.entry?.isFile()) problem(`${path}: the index must be a regular file`);
+    else {
+      const read = readIndex(join(root, path), path);
+      for (const p of read.problems) problem(p);
+      rows = read.rows;
+    }
   }
   const index = inspectIndex(rows, { complete: opts.rows === undefined });
   for (const p of index.problems) problem(p);
   rows = index.usable;
-  for (const r of rows) if (!existsSync(join(root, r.path))) problem(`${r.case}: its directory ${r.path} does not exist`);
+  if (canScan) {
+    for (const r of rows) if (!existsSync(join(root, r.path))) problem(`${r.case}: its directory ${r.path} does not exist`);
+  }
 
   // Every fixture, attributed to its case and portion by what it declares, and checked to lie there.
   type Held = { file: string; fixture: Fixture; unit: Unit };
@@ -486,7 +503,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   const key = (u: Unit) => `${u.case}\u0000${u.portion ?? ""}`;
   const invalid = new Map<string, Set<Artifact>>();
   const portions = rows.flatMap((r) => (r.portions ?? []).map((p) => ({ case: r.case, portion: p.name, path: p.path })));
-  for (const { file, problem: discoveryProblem } of fixtureEntries(root, CORPUS)) {
+  for (const { file, problem: discoveryProblem } of canScan ? fixtureEntries(root, CORPUS) : []) {
     const physicalRow = rows.find((r) => within(file, r.path));
     const physicalPortion = portions.filter((p) => within(file, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
     let unit: Unit | undefined = physicalPortion ?? physicalRow;
