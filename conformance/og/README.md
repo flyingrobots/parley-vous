@@ -47,7 +47,7 @@ Only T2 and T17 change the index's form and the runner (task plan, Table 2a). An
 | `kind` | Which adapter runs it. Known: `read.lens`, a read whose lens is compared with the expected members |
 | `artifacts` | The implementations it is run in. Known: `ts-reader`, `rust-reader`. T17's applicability matrix adds the others |
 | `about`, `author` | What it tests, and who wrote it from what, by hand |
-| `store`, `read` | For `read.lens`: the receipts to place under `.parley-vous/receipts` (each `readable` or `refuses_open`, made unreadable by its file mode) and the read to ask (`view`, `window`, `budget`) |
+| `store`, `read` | For `read.lens`: the receipts to place under `.parley-vous/receipts` (each `readable` or `refuses_open`, made unreadable by its file mode) and the read to ask (`view`, `window`, `budget`). Each fixture receipt needs a distinct basename |
 | `expected.lens` | The expected result, member by member: `member` (a dotted path into the lens line), `equals`, `order: "any"` for a list compared as a multiset, and `because`, the rule of the contracts that gives the value |
 
 ## The runner
@@ -56,7 +56,7 @@ Only T2 and T17 change the index's form and the runner (task plan, Table 2a). An
 
 | Line | One for |
 | --- | --- |
-| `index.problem` | Each problem with the index or a fixture's placement |
+| `index.problem` | Each problem with the index or with discovering, placing or validating a fixture |
 | `observed` | Each fixture and artifact that ran: the lens line it wrote and the codes of the warnings on the read's own run, with the store's temporary path written `<store>` |
 | `member` | Each expected member: `match`, `differ` or `absent`, with the expected and the observed value |
 | `fixture` | Each fixture and artifact: `passing`, `failing`, or `unavailable` with the reason it could not run |
@@ -64,7 +64,7 @@ Only T2 and T17 change the index's form and the runner (task plan, Table 2a). An
 | `case` | Each case and each portion: its set, owner, issue, path and state |
 | `summary` | The run: its phase, the counts, and whether it passed |
 
-A case's state, and a portion's, is `absent` when it has no fixture, `passing` when every fixture passed in every artifact it names, and `failing` otherwise, a reader that could not run included. A fixture that names no artifact, an unknown artifact or kind, or no expected result is an `index.problem`, which fails the run in either phase, and it keeps its case or portion `failing`: a fixture that gives no verdict never leaves another fixture's verdict to speak for the case. A malformed index line is an `index.problem` too, with its line number.
+A case's state, and a portion's, is `absent` when it has no fixture, `passing` when every fixture passed in every artifact it names, and `failing` otherwise, a reader that could not run included. A fixture that names no artifact, an unknown artifact or kind, or no expected result is an `index.problem`, which fails the run in either phase, and it keeps its case or portion `failing`: a fixture that gives no verdict never leaves another fixture's verdict to speak for the case. A malformed index line is an `index.problem` too, with its line number. Fixture discovery reports symbolic links and unreadable directories as problems and continues where it can.
 
 The TypeScript reader runs in process. The Rust reader runs as the built `parley-vous` command, named by `PARLEY_VOUS_CLI` (`cargo build -p parley-vous --bin parley-vous`); without it, its results are `unavailable`. A fixture whose store needs a file the operating system refuses to open is `unavailable` where file modes are not enforced (a privileged user). A reader is `unavailable` only when it cannot be started. One that starts and does not answer cleanly makes the fixture `failing`, and nothing it printed is scored: for the Rust command, a status other than 0 or death by a signal (a read the fixture expects to answer exits 0; [core-cli.md](../../docs/topics/parley-read/core-cli.md), Table 3); for the TypeScript reader, a refused or declined read. Each read's store and state directories are temporary and are removed after it.
 

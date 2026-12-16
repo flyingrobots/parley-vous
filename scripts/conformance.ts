@@ -23,9 +23,9 @@
 // (a nonzero status, a signal, a refusal or a decline) makes the fixture `failing`, and nothing it
 // printed is scored. Each read's temporary store and state directories are removed after it.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { queryReceipts } from "../packages/parley-vous/src/read/index.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.conformance", version: "1.0.0" } as const;
@@ -215,19 +215,39 @@ function safeRelative(path: string): boolean {
 
 const within = (path: string, dir: string) => path === dir || path.startsWith(dir + "/");
 
-/** Every `fixture.json` under `dir`, as paths relative to `root`, in sorted order. */
-function fixtureFiles(root: string, dir: string): string[] {
-  const abs = join(root, dir);
-  if (!existsSync(abs)) return [];
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const name of readdirSync(d).sort()) {
-      const p = join(d, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (name === "fixture.json") out.push(relative(root, p).split(sep).join("/"));
+type FixtureEntry =
+  | { readonly file: string; readonly problem?: undefined }
+  | { readonly file: string; readonly problem: string };
+
+/** Discover regular fixture files without following links. Keep traversal problems in run order. */
+function fixtureEntries(root: string, dir: string): FixtureEntry[] {
+  const out: FixtureEntry[] = [];
+  const walk = (directory: string) => {
+    let entries: Dirent[];
+    try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
+    catch { out.push({ file: directory, problem: "cannot list the fixture directory" }); return; }
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      const file = `${directory}/${entry.name}`;
+      if (entry.isSymbolicLink()) out.push({ file, problem: "symbolic links are not followed" });
+      else if (entry.isDirectory()) walk(file);
+      else if (entry.name === "fixture.json") {
+        out.push(entry.isFile() ? { file } : { file, problem: "a fixture must be a regular file" });
+      }
     }
   };
-  walk(abs);
+  // Check the root and its parents within the checkout before descending.
+  let directory = "";
+  for (const segment of dir.split("/")) {
+    directory = directory ? `${directory}/${segment}` : segment;
+    try {
+      const entry = lstatSync(join(root, directory), { throwIfNoEntry: false });
+      if (!entry) return out;
+      if (entry.isSymbolicLink()) return [{ file: directory, problem: "symbolic links are not followed" }];
+      if (!entry.isDirectory()) return [{ file: directory, problem: "the fixture directory must be a directory" }];
+    } catch { return [{ file: directory, problem: "cannot inspect the fixture directory" }]; }
+  }
+  walk(dir);
   return out;
 }
 
@@ -287,8 +307,8 @@ function materialize(fixture: Fixture, dir: string): Store | { unavailable: stri
     const receipts = join(cwd, ".parley-vous", "receipts");
     mkdirSync(receipts, { recursive: true });
     for (const r of fixture.store?.receipts ?? []) {
-      const to = join(receipts, r.file.split("/").pop()!);
-      writeFileSync(to, readFileSync(join(dir, r.file)));
+      const to = join(receipts, basename(r.file));
+      writeFileSync(to, readFileSync(join(dir, r.file)), { flag: "wx" });
       if (r.access === "refuses_open") {
         chmodSync(to, 0o000);
         locked.push(to);
@@ -411,11 +431,15 @@ function validateFixture(value: Record<string, unknown>, dir: string, adapters: 
   }
   if (value.store === undefined) return value as unknown as Fixture;
   if (!isRecord(value.store) || !Array.isArray(value.store.receipts)) return "a fixture store must list its receipts";
+  const basenames = new Set<string>();
   for (const receipt of value.store.receipts) {
     if (!isRecord(receipt) || typeof receipt.file !== "string" || !safeRelative(receipt.file) ||
         (receipt.access !== "readable" && receipt.access !== "refuses_open")) {
       return "each fixture receipt must name a relative file and its access mode";
     }
+    const name = basename(receipt.file);
+    if (basenames.has(name)) return `duplicate receipt basename ${name}`;
+    basenames.add(name);
     try {
       if (within(realpathSync(join(dir, receipt.file)), realpathSync(dir)) && statSync(join(dir, receipt.file)).isFile()) continue;
     } catch { /* A missing receipt is diagnosed below. */ }
@@ -462,7 +486,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   const key = (u: Unit) => `${u.case}\u0000${u.portion ?? ""}`;
   const invalid = new Map<string, Set<Artifact>>();
   const portions = rows.flatMap((r) => (r.portions ?? []).map((p) => ({ case: r.case, portion: p.name, path: p.path })));
-  for (const file of fixtureFiles(root, CORPUS)) {
+  for (const { file, problem: discoveryProblem } of fixtureEntries(root, CORPUS)) {
     const physicalRow = rows.find((r) => within(file, r.path));
     const physicalPortion = portions.filter((p) => within(file, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
     let unit: Unit | undefined = physicalPortion ?? physicalRow;
@@ -476,6 +500,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
       for (const artifact of named.length > 0 ? named : ARTIFACTS) failed.add(artifact);
       invalid.set(key(unit), failed);
     };
+    if (discoveryProblem) { refuse(discoveryProblem); continue; }
     try { value = JSON.parse(readFileSync(join(root, file), "utf8")); }
     catch { refuse("cannot read the fixture as JSON"); continue; }
     if (!isRecord(value)) { refuse("the fixture must be an object"); continue; }
