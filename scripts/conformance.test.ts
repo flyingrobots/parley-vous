@@ -2,7 +2,8 @@
 // (flyingrobots/parley-vous#558, task T2). The owners below are copied from the task plan's Table 2c
 // and the sets from its Table 3 (`docs/rfc/0001-task-plan.md`), not from the index, so an index
 // row that names the wrong owner or set fails here.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as reader from "../packages/parley-vous/src/read/index.ts";
 import Ajv2020 from "ajv/dist/2020.js";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -334,6 +335,46 @@ describe("the runner", () => {
     const root = scratchCorpus(index, { [`${ROOT}/OG-33/reader/one/fixture.json`]: fakeFixture("OG-33", { portion: "reader's portion" }) });
     const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
     expect(of(lines, "case").map((c) => [c.portion ?? "", c.state])).toEqual([["", "absent"], ["reader's portion", "passing"]]);
+  });
+
+  test("an unknown portion fails its declared case in a shared case directory", async () => {
+    const index = [row("OG-23"), row("OG-43")];
+    const path = `${ROOT}/OG-23`;
+    const root = scratchCorpus(index, {
+      [`${path}/direct/fixture.json`]: fakeFixture("OG-23"),
+      [`${path}/portion/fixture.json`]: fakeFixture("OG-43", { portion: "first-release portion" }),
+      [`${path}/bad/fixture.json`]: fakeFixture("OG-23", { portion: "typo", artifacts: ["ts-reader"] }),
+    });
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "index.problem")[0]?.problem).toContain("names portion typo, which OG-23 does not have");
+    expect(of(lines, "result").filter((r) => r.artifact === "ts-reader")).toEqual([
+      { event: "result", case: "OG-23", artifact: "ts-reader", result: "failing" },
+      { event: "result", case: "OG-43", artifact: "ts-reader", result: "absent" },
+      { event: "result", case: "OG-43", portion: "first-release portion", artifact: "ts-reader", result: "passing" },
+    ]);
+  });
+
+  test("a TypeScript read with status 4 cannot pass with a matching lens", async () => {
+    const index = [gateRow("OG-01")];
+    const root = scratchCorpus(index, { [`${ROOT}/OG-01/fixture.json`]: {
+      case: "OG-01", name: "nonzero TypeScript status", kind: "read.lens", artifacts: ["ts-reader"],
+      read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
+      expected: { lens: [{ member: "view", equals: "everything", because: "matches the request" }] },
+    } });
+    const query = reader.queryReceipts;
+    // Keep the real reader's answer and streams. Present the final status of a failed receipt close.
+    const read = spyOn(reader, "queryReceipts").mockImplementation(async (...args) => {
+      const result = await query(...args);
+      return result.refused ? result : { ...result, status: 4 };
+    });
+    try {
+      const lines = await run({ root, rows: index, env: {} });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(of(lines, "fixture")[0]).toMatchObject({ verdict: "failing", detail: expect.stringContaining("status 4") });
+      expect(of(lines, "observed")).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test("a fixture that names the wrong case, or a portion it is not under, is a problem", async () => {
