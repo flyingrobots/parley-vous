@@ -528,8 +528,10 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
     }
     const r = rows.find((x) => x.case === value.case);
     if (!r) { refuse(`names case ${value.case}, which the index does not list`); continue; }
-    // Shared directories can hold portions of other cases. Use the recognized case to resolve failures.
-    unit = physicalPortions.find((p) => p.case === r.case) ?? { case: r.case };
+    // A declaration disambiguates a shared directory only where the declared case has a unit.
+    const declaredPortionHere = physicalPortions.find((p) => p.case === r.case);
+    if (declaredPortionHere) unit = declaredPortionHere;
+    else if (within(file, r.path)) unit = { case: r.case };
     if (value.portion !== undefined) {
       const p = r.portions?.find((x) => x.name === value.portion);
       if (!p) { refuse(`names portion ${String(value.portion)}, which ${r.case} does not have`); continue; }
