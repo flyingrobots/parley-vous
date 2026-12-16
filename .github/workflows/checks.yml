@@ -78,6 +78,7 @@ jobs:
             "$runtime" scripts/check-native-filesystem.mjs "$installed"
             "$runtime" scripts/check-native-loading.mjs "$installed"
             "$runtime" scripts/check-installed-tree.mjs "$installed"
+            "$runtime" scripts/check-installed-retention.mjs "$installed"
           done
       - uses: oven-sh/setup-bun@v2
         with:
@@ -88,6 +89,7 @@ jobs:
           bun scripts/check-native-filesystem.mjs "$INSTALLED"
           bun scripts/check-native-loading.mjs "$INSTALLED"
           bun scripts/check-installed-tree.mjs "$INSTALLED"
+          bun scripts/check-installed-retention.mjs "$INSTALLED"
 
   checks:
     needs: [cargo, directory-build]
