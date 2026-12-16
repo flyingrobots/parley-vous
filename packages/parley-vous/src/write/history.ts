@@ -17,8 +17,12 @@
 // than content, so the directory is owner-only, segments are owner-only, a record stored as a
 // sidecar reaches the stream as its `sidecar` event and never as its stored bytes, and nothing
 // is sent anywhere.
-import { closeSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { closeSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import type { RetainHistoryOutcome, RetainHistoryRequest } from "../bridge.generated.ts";
+import { nodePorts } from "../core/node-host.ts";
+import { response } from "../core/opened-run.ts";
+import { loadWriterBridge } from "../core/writer-plan.ts";
 import { sha256 } from "./inv.ts";
 import { stateBase } from "./location.ts";
 import { carriesSecret } from "./redact.ts";
@@ -34,8 +38,6 @@ export const HISTORY_MAX_DAYS = 36_500;
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const OFF = new Set(["0", "off", "false", "no", "none"]);
-const SEGMENT = /^\d{4}-\d{2}-\d{2}\.jsonl$/;
-const DAY_MS = 86_400_000;
 
 export interface HistoryPlan {
   readonly dir: string;
@@ -202,22 +204,24 @@ export function writeWholeLine(fd: number, line: string, write: (fd: number, b: 
 }
 
 /**
- * §5.1 for the stream: keep `days` daily segments, today's included, and delete the rest whole.
- * Files that are not dated segments are left alone, and so is `keep`, the segment a run holds open:
- * it was chosen from an earlier reading of the clock than `now`, so it may look expired. Returns the
- * names deleted, or the names that would be deleted when `dryRun`.
+ * Keep the core's history window and safety margins. Returns the names deleted or planned for
+ * deletion, oldest first. The protected segment defaults to the current UTC day's segment.
  */
 export function retainHistory(dir: string, days: number, now: number, dryRun = false, keep?: string): string[] {
-  const keepFrom = segmentName(now - (Math.max(1, days) - 1) * DAY_MS);
-  let names: string[];
-  try { names = readdirSync(dir).filter((n) => SEGMENT.test(n)); } catch { return []; }
-  const stale = names.filter((n) => n < keepFrom && n !== keep).sort();
-  if (dryRun) return stale;
-  const gone: string[] = [];
-  for (const n of stale) {
-    try { unlinkSync(join(dir, n)); gone.push(n); } catch { /* another run deleted it first */ }
+  if (!Number.isFinite(days) || !Number.isSafeInteger(Math.trunc(now))) {
+    throw new RangeError("invalid history retention window");
   }
-  return gone;
+  const cwd = process.cwd();
+  const bridge = loadWriterBridge(nodePorts({ cwd }));
+  const request: RetainHistoryRequest = {
+    dir: resolve(cwd, dir),
+    days: String(Math.min(0xffff_ffff, Math.max(1, Math.trunc(days)))),
+    now: String(Math.trunc(now)),
+    dryRun,
+    ...(keep === undefined ? {} : { keep }),
+  };
+  const reply = response<RetainHistoryOutcome>(bridge.retainHistory(new TextEncoder().encode(JSON.stringify(request))));
+  return reply.names ?? [];
 }
 
 /** The bookkeeping a run with a stream declares, beside the receipt's (§4.3). */

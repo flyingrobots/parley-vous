@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,8 +10,12 @@ test("standalone tree digest refuses to follow a link to a file", () => {
   const root = mkdtempSync(join(tmpdir(), "parley-tree-"));
   const file = join(root, "data");
   writeFileSync(file, "bytes");
+  const content = createHash("sha256").update("bytes").digest("hex");
+  const expected = createHash("sha256").update(`data\0${content}\n`).digest("hex");
+  expect(digestTree(root)).toBe(expected);
   symlinkSync(file, join(root, "link"));
-  expect(() => digestTree(root)).toThrow();
+  expect(digestTree(root, ["link"])).toBe(expected);
+  expect(() => digestTree(root)).toThrow("input.unreadable");
 });
 
 test("standalone history retention spares yesterday and recently modified segments", () => {

@@ -114,10 +114,10 @@ pub use project::{
     ProjectionError, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause,
 };
-pub(crate) use retain::retain_segments;
 pub use retain::{
     HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded,
 };
+pub(crate) use retain::{Window, retain_directory, retain_segments};
 pub(crate) use warning::HistoryWarning;
 pub use warning::{HistoryUnavailable, NoStream};
 
