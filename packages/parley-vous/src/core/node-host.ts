@@ -316,9 +316,13 @@ export function nodePorts(options: {
             }
             if (!exists) {
               options.beforeMkdir?.(at);
-              mkdirSync(at, DIR_MODE[access]);
-            }
-            else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
+              try {
+                mkdirSync(at, DIR_MODE[access]);
+              } catch (error) {
+                // Another writer can create the same component between lstat and mkdir.
+                if (errnoCode(error) !== "EEXIST" || !lstatSync(at).isDirectory()) throw error;
+              }
+            } else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
           }
           return { ok: null };
         } catch (error) {
