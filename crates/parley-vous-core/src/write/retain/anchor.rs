@@ -1,5 +1,4 @@
-//! The recovery anchor: what a retention pass will write into `.retention.lock` (RFC 0001
-//! contracts, Table 5e and "The recovery anchor"; task T11b, flyingrobots/parley-vous#575).
+//! The recovery anchor is what a retention pass will write into `.retention.lock` (RFC 0001 contracts, Table 5e, flyingrobots/parley-vous#575).
 //!
 //! The anchor is an internal, versioned type of the core. It is not a Parley-vous message, has no
 //! schema id and appears on no stream. It names the acting run, that run's receipt (its custody

@@ -1,12 +1,8 @@
-//! The recovery anchor (RFC 0001 contracts, Table 5e and "The recovery anchor"; task T11b,
-//! flyingrobots/parley-vous#575): the decoder over anchor files.
+//! Decoder tests for the recovery anchor (RFC 0001 contracts, Table 5e, flyingrobots/parley-vous#575).
 //!
-//! The files are in the crate's `tests/fixtures/anchor/`: an anchor that decodes, one of an unknown version, a
-//! legacy lock (the content today's writers give `.retention.lock`, the receipt file name alone),
-//! a truncated anchor and one that does not validate. The oracle is the contract: an anchor of a
-//! version this program does not know, or one that does not decode or validate, is never an empty
-//! anchor and never read as the known version; a legacy lock is a legacy lock and not an anchor.
-//! Arbitrary bytes give one of the decoder's results and never a panic.
+//! The fixtures beside this module ship with the crate's unit tests. They cover a valid anchor, an unknown version, a legacy lock, a truncated anchor and an anchor that fails validation.
+//!
+//! An unknown version stays distinct from the known version. A malformed anchor and a legacy lock have distinct outcomes. Arbitrary bytes give one of the decoder's results without a panic.
 
 #![allow(
     clippy::unwrap_used,
@@ -27,26 +23,11 @@ use super::{
 use crate::write::RunId;
 
 const RUN: &str = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";
-const DECODES: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/anchor/decodes.anchor"
-));
-const UNKNOWN_VERSION: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/anchor/unknown-version.anchor"
-));
-const LEGACY: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/anchor/legacy.lock"
-));
-const TRUNCATED: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/anchor/truncated.anchor"
-));
-const DOES_NOT_VALIDATE: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/anchor/does-not-validate.anchor"
-));
+const DECODES: &[u8] = include_bytes!("fixtures/decodes.anchor");
+const UNKNOWN_VERSION: &[u8] = include_bytes!("fixtures/unknown-version.anchor");
+const LEGACY: &[u8] = include_bytes!("fixtures/legacy.lock");
+const TRUNCATED: &[u8] = include_bytes!("fixtures/truncated.anchor");
+const DOES_NOT_VALIDATE: &[u8] = include_bytes!("fixtures/does-not-validate.anchor");
 
 fn run() -> RunId {
     RunId::parse(RUN).unwrap()
