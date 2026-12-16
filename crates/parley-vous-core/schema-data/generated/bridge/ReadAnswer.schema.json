@@ -206,7 +206,7 @@
             "required": [
               "terminated",
               "redacted",
-              "replay"
+              "reuse"
             ],
             "additionalProperties": false,
             "properties": {
@@ -224,7 +224,7 @@
                 "type": "boolean",
                 "description": "The receipt is partial through redaction."
               },
-              "replay": {
+              "reuse": {
                 "type": "object",
                 "required": [
                   "unavailable",
@@ -234,17 +234,17 @@
                 "properties": {
                   "unavailable": {
                     "type": "boolean",
-                    "description": "Whether a finding prevents replay."
+                    "description": "Whether a finding makes the bundle ineligible for reuse."
                   },
                   "reasons": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": "The reasons preventing replay, once each in encounter order."
+                    "description": "The reasons the bundle is ineligible for reuse, once each in encounter order."
                   }
                 },
-                "description": "Whether the bundle permits replay and the reasons for its ruling."
+                "description": "Whether anything rules the bundle out of reuse, and the reasons for that ruling."
               }
             },
             "description": "The run's ruling when the run resolved."
@@ -468,7 +468,7 @@
                 "required": [
                   "terminated",
                   "redacted",
-                  "replay"
+                  "reuse"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -486,7 +486,7 @@
                     "type": "boolean",
                     "description": "The receipt is partial through redaction."
                   },
-                  "replay": {
+                  "reuse": {
                     "type": "object",
                     "required": [
                       "unavailable",
@@ -496,20 +496,20 @@
                     "properties": {
                       "unavailable": {
                         "type": "boolean",
-                        "description": "Whether a finding prevents replay."
+                        "description": "Whether a finding makes the bundle ineligible for reuse."
                       },
                       "reasons": {
                         "type": "array",
                         "items": {
                           "type": "string"
                         },
-                        "description": "The reasons preventing replay, once each in encounter order."
+                        "description": "The reasons the bundle is ineligible for reuse, once each in encounter order."
                       }
                     },
-                    "description": "Whether the bundle permits replay and the reasons for its ruling."
+                    "description": "Whether anything rules the bundle out of reuse, and the reasons for that ruling."
                   }
                 },
-                "description": "The replay and termination ruling for this result, including a run known only through a held-back line."
+                "description": "The reuse eligibility and termination ruling for this result, including a run known only through a held-back line."
               },
               "problem": {
                 "type": "string",

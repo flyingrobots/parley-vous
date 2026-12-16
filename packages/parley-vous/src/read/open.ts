@@ -18,7 +18,7 @@
 //      established, or `run_not_found` / `seq_not_found` when half of it does not resolve. One
 //      broken id does not lose the others.
 //   3. **The loader's rulings travel with the record.** Every id whose run resolved carries its
-//      bundle's replay ruling, so a record whose bundle is unavailable for replay still opens — the
+//      bundle's reuse ruling, so a record whose bundle is unavailable for reuse still opens — the
 //      failed run's `error` is usually the record a reader most needs — and says so (§2.3, §5.4).
 //   4. **The deadline is a read's.** `budget.ms` is checked as `queryReceipts` checks it, from
 //      the call, after the load and after the ids are opened (flyingrobots/parley#71). A drill-down
@@ -35,7 +35,7 @@ import { openWithCore } from "../core/reader-open.ts";
 import { planWithCore } from "../core/reader-plan.ts";
 import { exactText } from "../write/index.ts";
 import type { RecordRef } from "./digest.ts";
-import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, type Bundle, type Load, type LoadedRecord, type ReuseEligibility, type SidecarResolution } from "./load.ts";
 import {
   MONOTONIC,
   type AcceptedQuery, type Asker, type BudgetDecline, type QueryOptions, type QueryRefusal, type QueryRequest, type QueryWindow, type View,
@@ -80,7 +80,7 @@ export interface BundleRuling {
   readonly terminated: boolean;
   readonly status: number | null;
   readonly redacted: boolean;
-  readonly replay: Replay;
+  readonly reuse: ReuseEligibility;
 }
 
 /** One id's outcome. */
@@ -213,7 +213,7 @@ export function applyBudget(outcomes: readonly Opened[], bytes: number | undefin
 }
 
 function ruling(bundle: Bundle): BundleRuling {
-  return { terminated: bundle.terminated, status: bundle.status, redacted: bundle.redacted, replay: bundle.replay };
+  return { terminated: bundle.terminated, status: bundle.status, redacted: bundle.redacted, reuse: bundle.reuse };
 }
 
 function sidecarProblem(s: SidecarResolution): string {

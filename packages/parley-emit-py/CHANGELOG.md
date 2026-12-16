@@ -12,6 +12,8 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ### Changed
 
+- **The generated bridge type `OpenedReplay` is `OpenedReuseEligibility`** (flyingrobots/parley-vous#568, RFC 0001 C6), regenerated from the bridge SDL in `parley_vous_bridge.py`, and `OpenedBundle`'s member `replay` is `reuse`. The reader's eligibility ruling is named for reuse, not replay; the bridge payload is not protocol, and its shape is otherwise unchanged.
+
 - The schemas now carry named `format`s in place of `pattern`s (spec §4.7). The writer decides none of the six `parley-vous-*` names and accepts any string under them; the Rust core decides them.
 
 ### Fixed

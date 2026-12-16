@@ -1341,7 +1341,7 @@ commit and each digest); no schema version is released by this package release (
   a throw for one bad id. A record stored in a sidecar opens with its contents, checked by the
   loader against the declared `bytes` and `sha256`; opening the `sidecar` event itself brings the
   stored record as `held`; a sidecar missing, mismatched or unchecked is that id's outcome and
-  claims no contents. Every id whose run resolved carries its bundle's replay ruling, so a failed
+  claims no contents. Every id whose run resolved carries its bundle's reuse ruling, so a failed
   run's `error` opens and says its bundle is unavailable for replay.
 - A drill-down is **a recorded read**: refused without an asker, a view, a window and at least one
   well-formed id (`open.records_missing`, `open.records_invalid` beside the query's own codes),

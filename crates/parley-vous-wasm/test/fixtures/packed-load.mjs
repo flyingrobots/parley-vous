@@ -70,7 +70,7 @@ writeFileSync(receipt, "broken\n" + JSON.stringify(end) + "\n");
 const [damaged] = readReceiptFile(receipt).bundles;
 assert.equal(damaged.terminated, true);
 assert.equal(damaged.status, 0);
-assert.deepEqual(damaged.replay, { unavailable: true, reasons: ["line.quarantined"] });
+assert.deepEqual(damaged.reuse, { unavailable: true, reasons: ["line.quarantined"] });
 writeFileSync(file, '{"run":"writer","seq":1,"t":2,"event":"thing","loose":1.0}\n');
 const stoppedPlaces = {
   ...validator(),

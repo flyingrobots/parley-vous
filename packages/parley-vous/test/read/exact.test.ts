@@ -414,8 +414,8 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     // Schema validity and the run's outcome are separate findings, and both stand.
     expect(bundle.status).toBeNull();
     expect(bundle.terminated).toBe(true);
-    expect(bundle.replay.unavailable).toBe(true);
-    expect(bundle.replay.reasons).toContain("end.status_nonzero");
+    expect(bundle.reuse.unavailable).toBe(true);
+    expect(bundle.reuse.reasons).toContain("end.status_nonzero");
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW }, { cwd: dir, env }));
     expect(answer.ranking.outcomes[run]).toBe("failed");
   });
@@ -679,7 +679,7 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
     const defects = coded(bundle.defects, "sidecar.number_unrepresentable");
     expect(defects.length).toBe(1);
     expect(defects[0]!.source).toBe(2);
-    expect(bundle.replay).toEqual({ unavailable: true, reasons: ["sidecar.number_unrepresentable"] });
+    expect(bundle.reuse).toEqual({ unavailable: true, reasons: ["sidecar.number_unrepresentable"] });
     const opened = await openRecords({ asker: { tool: "t" }, view: "everything", window: WINDOW, records: [{ run, seq: 2 }] }, { cwd: dir, env }) as OpenAnswer;
     expect(opened.opened[0]!.outcome).toBe("sidecar_unavailable");
     expect(opened.opened[0]!.problem).toContain("cannot represent");
@@ -1102,14 +1102,14 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     expect(JSON.stringify(digested.digest)).not.toContain("runHeldBack");
   });
 
-  test("F-6: a line held back from a receipt rules replay out, as the same record held back in a sidecar does", async () => {
+  test("F-6: a line held back from a receipt rules reuse out, as the same record held back in a sidecar does", async () => {
     const { dir, receipts, env } = scratch();
     receipt(receipts, 1, "0.10000000000000001");
     receipt(receipts, 2, "1");
     const { bundles } = loadReceipts({ cwd: dir, env });
     const held = bundles.find((b) => b.run === runId(1))!, whole = bundles.find((b) => b.run === runId(2))!;
-    expect(held.replay).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
-    expect(whole.replay).toEqual({ unavailable: false, reasons: [] });
+    expect(held.reuse).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
+    expect(whole.reuse).toEqual({ unavailable: false, reasons: [] });
     const opened = await openRecords({ asker: { tool: "t" }, view: "everything", window: WINDOW, records: [{ run: runId(1), seq: 1 }] }, { cwd: dir, env });
     expect(exactJson(opened)).toContain(`"unavailable":true`);
   });
@@ -1137,9 +1137,9 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     const load = loadReceipts({ cwd: dir, env, history: [seg] });
     const one = load.bundles.find((b) => b.run === runId(1))!, two = load.bundles.find((b) => b.run === runId(2))!;
     expect(coded(one.defects, "line.number_unrepresentable").length).toBe(1);
-    expect(one.replay).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
+    expect(one.reuse).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
     expect(one.records.every((r) => r.runHeldBack === true)).toBe(true);
-    expect(two.replay.unavailable).toBe(false);
+    expect(two.reuse.unavailable).toBe(false);
     const plan = planQuery({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 100 } });
     if (plan.refused) throw new Error("refused");
     const ranking = rankRecords(plan.query, load.bundles.flatMap((b) => b.records));
@@ -1155,7 +1155,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       const load = loadReceipts({ cwd: dir, env });
       expect(coded(load.quarantined, "line.quarantined")).toEqual([]);
       expect(coded(load.quarantined, "line.beyond_reader_limit").length).toBe(2);
-      for (const b of load.bundles) expect(b.replay).toEqual({ unavailable: true, reasons: ["line.beyond_reader_limit"] });
+      for (const b of load.bundles) expect(b.reuse).toEqual({ unavailable: true, reasons: ["line.beyond_reader_limit"] });
       const plan = planQuery({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 100 } });
       if (plan.refused) throw new Error("refused");
       const ranking = rankRecords(plan.query, load.bundles.flatMap((b) => b.records));
@@ -1209,7 +1209,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       const held = coded(load.quarantined, "line.beyond_reader_limit");
       expect(held.map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
       for (const b of load.bundles) {
-        expect(b.replay.unavailable).toBe(true);
+        expect(b.reuse.unavailable).toBe(true);
         expect(b.records.every((r) => r.runHeldBack === true)).toBe(true);
       }
       const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 1000 } }, { cwd: dir, env, history: [seg] }));
@@ -1221,7 +1221,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       for (const file of [seg, nameless]) {
         const read = readHistorySegment(file);
         expect(read.bundles.length).toBe(2);
-        for (const b of read.bundles) { expect(b.replay.unavailable).toBe(true); expect(b.records.every((r) => r.runHeldBack === true)).toBe(true); }
+        for (const b of read.bundles) { expect(b.reuse.unavailable).toBe(true); expect(b.records.every((r) => r.runHeldBack === true)).toBe(true); }
       }
       const loose = loadReceipts({ cwd: dir, env, history: [nameless] });
       // The read above left its own receipt in this directory; it is another run, in another file, and is whole.

@@ -76,9 +76,9 @@ fn bundle(b: Bundle, named_other: bool) -> Value {
     let mut v = object(json!({
         "run": b.run, "duplicates": b.duplicates, "terminated": b.terminated, "status": b.status,
         "redacted": b.redacted, "sources": sources, "projections": projections, "quarantined": quarantined,
-        "replay": {
-            "unavailable": b.replay.unavailable,
-            "reasons": b.replay.reasons.iter().map(|r| r.as_str()).collect::<Vec<_>>()
+        "reuse": {
+            "unavailable": b.reuse.unavailable,
+            "reasons": b.reuse.reasons.iter().map(|r| r.as_str()).collect::<Vec<_>>()
         },
         "defects": b.defects.iter().map(defect).collect::<Vec<_>>()
     }));

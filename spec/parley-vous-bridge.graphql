@@ -567,10 +567,10 @@ type OpenedSidecar @parley_vous_closed {
   disagrees: Boolean!
 }
 
-type OpenedReplay @parley_vous_closed {
-  "Whether a finding prevents replay."
+type OpenedReuseEligibility @parley_vous_closed {
+  "Whether a finding makes the bundle ineligible for reuse."
   unavailable: Boolean!
-  "The reasons preventing replay, once each in encounter order."
+  "The reasons the bundle is ineligible for reuse, once each in encounter order."
   reasons: [String!]!
 }
 
@@ -581,8 +581,8 @@ type OpenedBundle @parley_vous_closed {
   status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
   "The receipt is partial through redaction."
   redacted: Boolean!
-  "Whether the bundle permits replay and the reasons for its ruling."
-  replay: OpenedReplay!
+  "Whether anything rules the bundle out of reuse, and the reasons for that ruling."
+  reuse: OpenedReuseEligibility!
 }
 
 type OpenedRecord @parley_vous_closed {
@@ -752,7 +752,7 @@ type CompleteOpenedRecord @parley_vous_closed {
   sidecar: OpenedSidecar @parley_vous_optional
   "The size the record would have occupied, when over budget."
   bytes: Int @parley_vous_optional
-  "The replay and termination ruling for this result, including a run known only through a held-back line."
+  "The reuse eligibility and termination ruling for this result, including a run known only through a held-back line."
   bundle: OpenedBundle @parley_vous_optional
   "Why the record could not be opened."
   problem: String @parley_vous_optional

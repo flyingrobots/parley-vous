@@ -66,7 +66,7 @@ export interface CompleteOpenedRecord {
     sidecar?: OpenedSidecar;
     /** The size the record would have occupied, when over budget. */
     bytes?: number | bigint;
-    /** The replay and termination ruling for this result, including a run known only through a held-back line. */
+    /** The reuse eligibility and termination ruling for this result, including a run known only through a held-back line. */
     bundle?: OpenedBundle;
     /** Why the record could not be opened. */
     problem?: string;
@@ -306,8 +306,8 @@ export interface OpenedBundle {
     status?: number;
     /** The receipt is partial through redaction. */
     redacted: boolean;
-    /** Whether the bundle permits replay and the reasons for its ruling. */
-    replay: OpenedReplay;
+    /** Whether anything rules the bundle out of reuse, and the reasons for that ruling. */
+    reuse: OpenedReuseEligibility;
 }
 export interface OpenedId {
     /** The requested run. */
@@ -335,10 +335,10 @@ export interface OpenedRecord {
     /** How the caller can address the problem. */
     remedy?: string;
 }
-export interface OpenedReplay {
-    /** Whether a finding prevents replay. */
+export interface OpenedReuseEligibility {
+    /** Whether a finding makes the bundle ineligible for reuse. */
     unavailable: boolean;
-    /** The reasons preventing replay, once each in encounter order. */
+    /** The reasons the bundle is ineligible for reuse, once each in encounter order. */
     reasons: string[];
 }
 export interface OpenedSidecar {

@@ -581,7 +581,7 @@ for (const fault of ["describe", "uncaught", "end"]) {
   const [bundle] = evidence.bundles;
   assert.equal(bundle.terminated, true);
   assert.equal(bundle.sidecars.length, 1);
-  assert.equal(bundle.replay.unavailable, false);
+  assert.equal(bundle.reuse.unavailable, false);
   const restored = bundle.records.find(record => record.event === "result");
   assert.equal(restored.seq, streamed.seq);
   assert.deepEqual(restored.record.ids, ids);

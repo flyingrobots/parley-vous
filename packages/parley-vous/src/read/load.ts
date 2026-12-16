@@ -13,7 +13,7 @@
 //   §4.6  a line whose id this reader ships no schema for is passed through, not validated.
 //   §5    a sidecar stands in a record's place; its path is relative to the receipt's directory and
 //         must not leave it; `bytes` and `sha256` describe the stored bytes; a sidecar found missing
-//         or mismatched makes the bundle unavailable for replay.
+//         or mismatched makes the bundle unavailable for reuse.
 //   §1.1  a line is JSON, and a JSON number is a decimal of any size. A number is loaded with the
 //         value its text states (the writer's `parseExact`, flyingrobots/parley#159): a `bigint` where it is an
 //         integer outside the safe-integer range, a number otherwise, and where the reader cannot
@@ -182,9 +182,9 @@ export interface BundleSource {
   readonly receipt: string;
 }
 
-export interface Replay {
+export interface ReuseEligibility {
   /**
-   * True when something about this bundle rules replay out. False means only that nothing in the
+   * True when something about this bundle rules reuse out. False means only that nothing in the
    * bundle rules it out: eligibility under §2.3 and §5.3 for the invocation at hand is the
    * caller's to decide, and this reader does not know it.
    */
@@ -213,7 +213,7 @@ export interface Bundle {
   readonly status: number | null;
   /** The receipt is partial: the head carries `redacted`, a `redaction` event was emitted, or `end.redacted` is true (§3.3, §5.3). */
   readonly redacted: boolean;
-  readonly replay: Replay;
+  readonly reuse: ReuseEligibility;
 }
 
 export interface FileSummary {

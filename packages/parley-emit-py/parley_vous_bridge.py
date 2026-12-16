@@ -62,7 +62,7 @@ class CompleteOpenedRecord(_CompleteOpenedRecordRequired, _CompleteOpenedRecordO
     heldSeq: Sequence of the record held by an intact sidecar pointer, in the same bundle.
     sidecar: Evidence about the sidecar whenever one was involved.
     bytes: The size the record would have occupied, when over budget.
-    bundle: The replay and termination ruling for this result, including a run known only through a held-back line.
+    bundle: The reuse eligibility and termination ruling for this result, including a run known only through a held-back line.
     problem: Why the record could not be opened.
     remedy: What the caller can do about that outcome.
     """
@@ -277,14 +277,14 @@ class OpenPlanRequest(_OpenPlanRequestRequired):
 
     request: The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing.
     """
-_OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'replay': 'OpenedReplay'})
+_OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'reuse': 'OpenedReuseEligibility'})
 _OpenedBundleOptional = TypedDict('_OpenedBundleOptional', {'status': int}, total=False)
 
 class OpenedBundle(_OpenedBundleRequired, _OpenedBundleOptional):
     """terminated: A newline-terminated end was read.
     status: The end status, when an integer in range.
     redacted: The receipt is partial through redaction.
-    replay: Whether the bundle permits replay and the reasons for its ruling.
+    reuse: Whether anything rules the bundle out of reuse, and the reasons for that ruling.
     """
 _OpenedIdRequired = TypedDict('_OpenedIdRequired', {'run': str, 'seq': int})
 
@@ -306,11 +306,11 @@ class OpenedRecord(_OpenedRecordRequired, _OpenedRecordOptional):
     problem: What prevented opening the id.
     remedy: How the caller can address the problem.
     """
-_OpenedReplayRequired = TypedDict('_OpenedReplayRequired', {'unavailable': bool, 'reasons': List[str]})
+_OpenedReuseEligibilityRequired = TypedDict('_OpenedReuseEligibilityRequired', {'unavailable': bool, 'reasons': List[str]})
 
-class OpenedReplay(_OpenedReplayRequired):
-    """unavailable: Whether a finding prevents replay.
-    reasons: The reasons preventing replay, once each in encounter order.
+class OpenedReuseEligibility(_OpenedReuseEligibilityRequired):
+    """unavailable: Whether a finding makes the bundle ineligible for reuse.
+    reasons: The reasons the bundle is ineligible for reuse, once each in encounter order.
     """
 _OpenedSidecarRequired = TypedDict('_OpenedSidecarRequired', {'seq': int, 'path': str, 'state': OpenedSidecarState, 'matchesRecord': bool, 'disagrees': bool})
 _OpenedSidecarOptional = TypedDict('_OpenedSidecarOptional', {'source': int, 'resolved': str, 'declaredBytes': int, 'declaredSha256': str, 'actualBytes': int, 'actualSha256': str}, total=False)
