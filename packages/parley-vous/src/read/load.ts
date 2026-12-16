@@ -13,7 +13,7 @@
 //   §4.6  a line whose id this reader ships no schema for is passed through, not validated.
 //   §5    a sidecar stands in a record's place; its path is relative to the receipt's directory and
 //         must not leave it; `bytes` and `sha256` describe the stored bytes; a sidecar found missing
-//         or mismatched makes the bundle unavailable for replay.
+//         or mismatched makes the bundle unavailable for reuse.
 //   §1.1  a line is JSON, and a JSON number is a decimal of any size. A number is loaded with the
 //         value its text states (the writer's `parseExact`, flyingrobots/parley#159): a `bigint` where it is an
 //         integer outside the safe-integer range, a number otherwise, and where the reader cannot
@@ -185,9 +185,9 @@ export interface BundleSource {
   readonly receipt: string;
 }
 
-export interface Replay {
+export interface ReuseEligibility {
   /**
-   * True when something about this bundle rules replay out. False means only that nothing in the
+   * True when something about this bundle rules reuse out. False means only that nothing in the
    * bundle rules it out: eligibility under §2.3 and §5.3 for the invocation at hand is the
    * caller's to decide, and this reader does not know it.
    */
@@ -216,7 +216,7 @@ export interface Bundle {
   readonly status: number | null;
   /** The receipt is partial: the head carries `redacted`, a `redaction` event was emitted, or `end.redacted` is true (§3.3, §5.3). */
   readonly redacted: boolean;
-  readonly replay: Replay;
+  readonly reuse: ReuseEligibility;
 }
 
 export interface FileSummary {
@@ -699,7 +699,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
   }
 
   // A line of this run was held back: every record of the run carries that, so the fold knows it
-  // from the records alone, and replay is ruled out below.
+  // from the records alone, and reuse is ruled out below.
   const heldBack = quarantined.some((q) => isHeldBack(q.code));
   const records: LoadedRecord[] = [...held.entries()]
     .sort((a, b) => a[0] - b[0])
@@ -740,7 +740,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
   if ((status !== null && status !== 0) || beyond) reasons.add("end.status_nonzero");
   if (redacted) reasons.add("receipt.redacted");
   // The reader could not return one of this run's lines without changing a number in it, so the
-  // records replay would need are not all here: the same reasoning as a sidecar it could not restore.
+  // records reuse would need are not all here: the same reasoning as a sidecar it could not restore.
   for (const q of quarantined) if (isHeldBack(q.code)) reasons.add(q.code);
 
   const duplicates = raw.length + sidecars.filter((s) => s.state === "intact" && opts.sidecars).length - records.length;
@@ -751,14 +751,14 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
     defects,
     duplicates: duplicates < 0 ? 0 : duplicates,
     terminated, status, redacted,
-    replay: { unavailable: reasons.size > 0, reasons: [...reasons] },
+    reuse: { unavailable: reasons.size > 0, reasons: [...reasons] },
   };
 }
 
 function sidecarProblem(s: SidecarResolution): string {
   switch (s.state) {
-    case "missing": return `the sidecar holding seq ${s.source} is not at ${s.path}; the bundle is unavailable for replay`;
-    case "digest_mismatch": return `the sidecar at ${s.path} does not match its declared sha256; the bundle is unavailable for replay`;
+    case "missing": return `the sidecar holding seq ${s.source} is not at ${s.path}; the bundle is unavailable for reuse`;
+    case "digest_mismatch": return `the sidecar at ${s.path} does not match its declared sha256; the bundle is unavailable for reuse`;
     case "bytes_mismatch": return `the sidecar at ${s.path} is ${String(s.actual?.bytes)} bytes, not the declared ${String(s.declared.bytes)}`;
     case "escapes_bundle": return `the sidecar path ${s.path} is absolute or leaves the receipt's directory and was not read`;
     case "wrong_record": return `the sidecar at ${s.path} holds a record that is not the one its event expects (another run, another seq, or a sidecar event)`;

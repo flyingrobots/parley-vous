@@ -73,14 +73,29 @@ fn effects() -> HeadEffects {
 
 /// A started run, its head written, ready for lines.
 fn started(w: &mut World, secrets: &[&str], resolved: &Map<String, Value>) -> Run {
+    started_with_output(
+        w,
+        secrets,
+        resolved,
+        parley_vous_core::write::OutputMode::default(),
+    )
+}
+
+fn started_with_output(
+    w: &mut World,
+    secrets: &[&str],
+    resolved: &Map<String, Value>,
+    output: parley_vous_core::write::OutputMode,
+) -> Run {
     let cfg = config(secrets);
-    let reserved = reserve_run(
+    let reserved = parley_vous_core::write::reserve_run_with_output(
         &mut w.fs,
         &w.env,
         &mut w.clock,
         &mut MemoryRandomness::from_seed(11),
         &mut w.streams,
         &cfg,
+        output,
     )
     .unwrap();
     let began = reserved
@@ -382,11 +397,7 @@ fn a_large_record_is_stored_beside_the_receipt_and_the_receipt_describes_the_sto
     assert_eq!(event.sha256, sha256_hex(&stored));
     assert!(!event.path.starts_with('/') && !event.path.contains(".."));
     // The directory the core made for the run, and the sidecar in it, are the owner's alone.
-    let run_dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let run_dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     assert_eq!(w.fs.access(&run_dir), Some(Access::OwnerOnly));
     assert_eq!(
         w.fs.access(&format!("{}/{}", run.started().place.dir, event.path)),
@@ -399,11 +410,7 @@ fn a_sidecar_that_cannot_be_written_leaves_the_record_inline_and_the_run_ends_fo
     // PE-17c and PE-21e: a file where the sidecar directory should go.
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let blocked = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let blocked = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_new(&blocked, b"in the way", Access::Default)
         .unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -626,10 +633,11 @@ fn the_head_is_written_once_and_first() {
 
 #[test]
 fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
-    // The record is `seq` 2, so the path `<run>/2.json` would be scrubbed to `<run>[redacted]json`,
-    // which names no file; the receipt's own path (`<run>.jsonl`) does not hold the secret.
+    // The record is `seq` 3, after the head and the `secret.short` warning the short secret gets
+    // (#387), so the path `<run>/3.json` would be scrubbed to `<run>[redacted]json`, which names
+    // no file; the receipt's own path (`<run>.jsonl`) does not hold the secret.
     let mut w = world();
-    let mut run = started(&mut w, &["/2."], &Map::new());
+    let mut run = started(&mut w, &["/3."], &Map::new());
     let emitted = run
         .emit(
             &mut w.fs,
@@ -643,13 +651,9 @@ fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
     assert!(emitted.sidecar.is_none());
     assert_eq!(end(&mut w, &mut run, 0), 0);
     let r = receipt(&w, &run);
-    assert_eq!(events(&r), ["receipt.head", "result", "end"]);
-    assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    assert_eq!(events(&r), ["receipt.head", "warning", "result", "end"]);
+    assert_eq!(r[2]["blob"].as_str().unwrap().len(), 70_000);
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     assert!(w.fs.metadata(&dir).is_err(), "nothing was stored");
 }
 
@@ -1054,11 +1058,7 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
     w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
-    let link = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let link = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.symlink(&link, "/elsewhere").unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert_eq!(end(&mut w, &mut run, 0), 4);
@@ -1174,6 +1174,11 @@ impl Filesystem for Swapping {
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
         self.inner.remove_in(dir, relative)
     }
+    // Placement lists the held directory once the receipt is created (flyingrobots/parley-vous#362),
+    // and a host that holds directories open must answer it.
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir_in(dir, relative)
+    }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)
     }
@@ -1229,11 +1234,7 @@ fn run_through(fs: &mut Swapping) -> (Run, MemoryClock, MemoryStreams, String) {
     .unwrap();
     run.write_head(fs, &mut clock, &mut streams, &head, &supplied)
         .unwrap();
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     (run, clock, streams, dir)
 }
 
@@ -1564,7 +1565,7 @@ fn an_ancestor_above_the_root_swapped_after_placement_redirects_nothing() {
         0,
         "nothing landed outside"
     );
-    let run_id = run.started().writer.run().as_str().to_owned();
+    let run_id = run.started().writer.id().to_owned();
     let moved = "/hidden/pv/receipts";
     let stored = w.fs.read(&format!("{moved}/{run_id}/2.json")).unwrap();
     assert!(
@@ -1603,7 +1604,7 @@ fn a_symlinked_receipts_directory_accepted_at_placement_gets_its_sidecar_where_i
     );
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert_eq!(end(&mut w, &mut run, 0), 0);
-    let run_id = run.started().writer.run().as_str().to_owned();
+    let run_id = run.started().writer.id().to_owned();
     assert!(
         w.fs.read(&format!("/work/real-receipts/{run_id}/2.json"))
             .unwrap()
@@ -1695,7 +1696,7 @@ fn abandoning_after_the_directory_moved_removes_the_reservation_from_that_direct
             remedy: "y".into(),
         },
     );
-    assert_eq!(failed.receipt_left, None);
+    assert_eq!(failed.receipt_left, Vec::<String>::new());
     assert!(
         w.fs.metadata(&format!("/hidden/pv/receipts/{name}"))
             .is_err(),
@@ -1768,7 +1769,7 @@ fn a_sidecar_whose_write_fails_partway_leaves_no_partial_file_and_the_record_inl
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.inject(
         parley_vous_core::memory::Op::CreateNew,
@@ -1836,11 +1837,7 @@ fn a_receipt_whose_create_fails_partway_leaves_no_partial_file_and_placement_fal
 fn a_run_directory_another_user_could_write_gets_no_sidecar_and_the_record_stays_inline() {
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_dir_all(&dir, Access::Default).unwrap();
     w.fs.make_untrusted(&dir).unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -2064,7 +2061,7 @@ fn a_sidecar_file_whose_reference_could_not_be_built_is_removed_and_the_record_s
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     // One good reading: the record's line; the sidecar event's reading is refused.
     run.emit(
@@ -2164,7 +2161,7 @@ fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.remove_file(&run.started().place.path).unwrap();
     let emitted = run
@@ -2188,7 +2185,7 @@ fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     let path = run.started().place.path.clone();
     w.fs.inject(
@@ -2422,7 +2419,7 @@ fn abort_after_a_sidecar_landed_removes_the_sidecar_with_the_receipt() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert!(w.fs.metadata(&sidecar).is_ok());
@@ -2459,11 +2456,7 @@ fn a_result_is_not_routed_to_standard_error() {
 fn a_failed_sidecar_sink_is_reported_once_and_later_records_go_inline() {
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let blocked = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let blocked = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_new(&blocked, b"in the way", Access::Default)
         .unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -2526,7 +2519,7 @@ fn abandoning_when_the_held_directory_is_gone_reports_no_leftover() {
             remedy: "y".into(),
         },
     );
-    assert_eq!(failed.receipt_left, None);
+    assert_eq!(failed.receipt_left, Vec::<String>::new());
 }
 
 #[test]
@@ -2535,7 +2528,7 @@ fn a_placement_with_no_run_releases_its_directory_when_asked() {
     let mut place = parley_vous_core::write::place_receipt(
         &mut w.fs,
         &w.env,
-        "01M8TBWYSDXG03X4NG1KBTJWA3",
+        &parley_vous_core::write::RunId::parse("01M8TBWYSDXG03X4NG1KBTJWA3").unwrap(),
         &SecretSet::none(),
     )
     .unwrap();
@@ -2611,7 +2604,7 @@ fn blocked_sidecar_removal(w: &mut World, run: &Run) -> String {
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.inject(
         parley_vous_core::memory::Op::RemoveFile,
@@ -2649,7 +2642,7 @@ fn abort_reports_every_part_of_the_bundle_that_remains() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     let left = run.abort(&mut w.fs);
     assert_eq!(left, [receipt_path.clone(), sidecar.clone()]);
@@ -2661,11 +2654,7 @@ fn abort_reports_every_part_of_the_bundle_that_remains() {
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     emit(&mut w, &mut run, Route::Stdout, &big(2));
     let receipt_path = run.started().place.path.clone();
-    let run_dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let run_dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     let gone = format!("{run_dir}/2.json");
     let stays = format!("{run_dir}/4.json");
     w.fs.remove_file(&gone).unwrap();
@@ -2777,7 +2766,7 @@ fn a_link_where_a_sidecar_was_is_reported_as_surviving_not_as_gone() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     // The file is replaced by a link that points nowhere; the name still exists.
     w.fs.remove_file(&sidecar).unwrap();
@@ -3083,6 +3072,7 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
         path: "red.txt".into(),
         role: Some("red".into()),
         exclude: vec![],
+        digest_at_end: false,
     }];
     let mut inputs = Inputs::new("/work", declared, SecretSet::new(["red"])).unwrap();
     let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
@@ -3127,4 +3117,421 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
         assert_eq!(event["in"].as_i64(), r[1]["seq"].as_i64());
     }
     assert_eq!(r[4]["redacted"], true);
+}
+
+#[path = "write_run/human.rs"]
+mod human;
+
+// --- flyingrobots/parley-vous#328 (ADR 0002, option E): a tool record whose pair has a document
+// is validated as written; an invalid one is written unchanged and warned about. ---
+
+fn count_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["event", "n"],
+        "properties": {"n": {"type": "integer"}}
+    })
+}
+
+fn count(n: &str) -> Record {
+    record(&format!(
+        r#"{{"event":"result","n":{n},"_schema":{{"id":"x.count","version":"1.0.0"}}}}"#
+    ))
+}
+
+fn warnings(w: &World, run: &Run, code: &str) -> (usize, usize) {
+    let in_receipt = receipt(w, run).iter().filter(|l| l["code"] == code).count();
+    let on_stderr = lines(w, StreamName::Stderr)
+        .iter()
+        .filter(|l| l["code"] == code)
+        .count();
+    (in_receipt, on_stderr)
+}
+
+#[test]
+fn a_valid_tool_record_is_written_with_no_warning() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (0, 0));
+}
+
+#[test]
+fn an_invalid_tool_record_is_written_unchanged_with_one_warning_and_the_status_unchanged() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(
+        end(&mut w, &mut run, 0),
+        0,
+        "a warning alone changes no status"
+    );
+    let out = lines(&w, StreamName::Stdout);
+    let written = out
+        .iter()
+        .find(|l| l["event"] == "result")
+        .expect("written");
+    assert_eq!(written["n"], "many", "written as it was");
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let warning = receipt(&w, &run)
+        .into_iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap();
+    assert_eq!(warning["event"], "warning");
+    let problem = warning["problem"].as_str().unwrap();
+    assert!(problem.contains("x.count@1.0.0"), "{problem}");
+    assert!(problem.contains("/n"), "{problem}");
+    assert!(!problem.contains("many"), "no value: {problem}");
+}
+
+#[test]
+fn a_document_that_cannot_be_evaluated_is_one_unchecked_warning_per_pair_per_run() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "properties": {"n": {"type": "integer"}}, "patternProperties": {"^a": {}}}),
+    );
+    for n in ["1", "2", "3"] {
+        emit(&mut w, &mut run, Route::Stdout, &count(n));
+    }
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (1, 1));
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+}
+
+#[test]
+fn a_tool_record_whose_pair_has_no_document_is_written_with_no_warning() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (0, 0));
+}
+
+#[test]
+fn a_redacted_record_that_failed_before_redaction_is_written_and_warned_as_merged() {
+    // Redaction replaced `s3cret` in `note`, which the schema leaves free, and `n` was already
+    // invalid: the merged rule does not withhold it, so it is written and warned about.
+    let mut w = world();
+    let mut run = started(&mut w, &["s3cret"], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    let r = record(
+        r#"{"event":"result","n":"many","note":"s3cret","_schema":{"id":"x.count","version":"1.0.0"}}"#,
+    );
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+}
+
+#[test]
+fn a_declared_secret_that_is_a_field_name_appears_in_no_warning() {
+    // The schema requires a member named by the secret, which the record lacks: the pointer to it
+    // is scrubbed, decoded or encoded.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "required": ["event", "hunter2"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let everywhere = format!(
+        "{}{}",
+        String::from_utf8(w.streams.written(StreamName::Stderr).to_vec()).unwrap(),
+        String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap()
+    );
+    assert!(!everywhere.contains("hunter2"), "{everywhere}");
+}
+
+#[test]
+fn a_writer_warning_never_raises_a_validation_warning() {
+    // The run holds a document its own warnings fail: they are writer-built, so not evaluated,
+    // and the one validation warning raises no other.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    run.hold_schema(
+        "parley-vous.warning",
+        "1.0.0",
+        json!({"type": "object", "required": ["never-present"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let warning_lines = receipt(&w, &run)
+        .iter()
+        .filter(|l| l["event"] == "warning")
+        .count();
+    assert_eq!(warning_lines, 1, "no warning about the warning");
+}
+
+#[test]
+fn a_secret_in_the_schema_pair_is_scrubbed_in_the_warning_and_its_redaction_recorded() {
+    // Codex on #400: the pair is scrubbed by the line writer, so the replacement in the warning's
+    // `problem` is recorded in a `redaction` event (§5.3).
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema("x.hunter2", "1.0.0", count_schema());
+    let r =
+        record(r#"{"event":"result","n":"many","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let lines_ = receipt(&w, &run);
+    let warning = lines_
+        .iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap();
+    let seq = warning["seq"].clone();
+    assert!(!warning["problem"].as_str().unwrap().contains("hunter2"));
+    assert!(
+        lines_.iter().any(|l| l["event"] == "redaction"
+            && l["seq"] != seq
+            && l.to_string().contains("/problem")),
+        "the replacement in the warning's problem is recorded"
+    );
+}
+
+#[test]
+fn a_copy_no_sink_took_is_not_evaluated() {
+    // Codex on #400: with standard output refused, only the receipt's copy is published; a
+    // receipt-only member the schema requires makes that copy valid, so there is no warning.
+    let schema = json!({"type": "object", "required": ["event", "n", "extra"]});
+    let extra: Map<String, Value> = json!({"extra": 1}).as_object().unwrap().clone();
+    let r = count("1");
+    // Both sinks alive: the stream copy lacks `extra`, so it is invalid and warned about.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", schema.clone());
+    run.emit_with_receipt_extra(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stdout,
+        &r,
+        &extra,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    end(&mut w, &mut run, 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid").0, 1);
+    // Standard output refused: the only copy published is the receipt's, which is valid.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", schema);
+    w.streams.refuse(StreamName::Stdout);
+    run.emit_with_receipt_extra(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stdout,
+        &r,
+        &extra,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    end(&mut w, &mut run, 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid").0, 0);
+}
+
+#[test]
+fn a_secret_that_is_part_of_the_marker_leaves_the_warnings_pointer_intact() {
+    // Codex and CodeRabbit on #400: a pointer already written `/[redacted]` is not scrubbed again
+    // into `/[[redacted]acted]` when the warning is written.
+    let mut w = world();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "required": ["event", "red"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let problem = receipt(&w, &run)
+        .into_iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap()["problem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(problem.contains("/[redacted]"), "{problem}");
+    assert!(!problem.contains("[[redacted]"), "{problem}");
+}
+
+#[test]
+fn a_runs_debug_never_prints_an_unchecked_schema_pair() {
+    // CodeRabbit on #400: the run remembers the pairs it warned as unchecked; its Debug shows how
+    // many, never a pair, which can hold a declared secret.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema(
+        "x.hunter2",
+        "1.0.0",
+        json!({"type": "object", "patternProperties": {"^a": {}}}),
+    );
+    let r = record(r#"{"event":"result","n":1,"_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert!(!format!("{run:?}").contains("hunter2"));
+}
+
+#[test]
+fn a_receipt_warning_goes_to_the_receipt_and_not_to_standard_error() {
+    // flyingrobots/parley-vous#333: the warning for an input the program opted out at run time
+    // stays in the receipt only (spec §1.2's exception).
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let warning = record(
+        r#"{"event":"warning","code":"input.digested_at_end","problem":"p","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}"#,
+    );
+    run.emit_receipt_warning(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &warning,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert!(
+        run.emit_receipt_warning(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            &result(1),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .is_err(),
+        "only a warning"
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(
+        receipt(&w, &run)
+            .iter()
+            .filter(|l| l["code"] == "input.digested_at_end")
+            .count(),
+        1
+    );
+    assert!(
+        lines(&w, StreamName::Stderr)
+            .iter()
+            .all(|l| l["code"] != "input.digested_at_end")
+    );
+}
+
+#[test]
+fn an_input_warning_whose_path_was_redacted_has_its_redaction_recorded() {
+    // Codex on #401: the settlement warning carries the already-redacted path; the replacement in
+    // its `problem` is recorded in a `redaction` event naming that warning (§5.3).
+    let mut w = world();
+    w.fs.create_new("/work/hunter2.txt", b"a", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let resolved = Map::new();
+    let question = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    };
+    let declared = vec![DeclaredInput {
+        path: "hunter2.txt".into(),
+        role: None,
+        exclude: vec![],
+        digest_at_end: false,
+    }];
+    let mut inputs = Inputs::new("/work", declared, SecretSet::new(["hunter2"])).unwrap();
+    let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
+    let warning = settled.warnings().first().unwrap();
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stderr,
+            warning.record(),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let seq = emitted.line.seq();
+    let r = receipt(&w, &run);
+    assert!(
+        r.iter()
+            .any(|l| l["event"] == "redaction" && l["in"] == json!(seq) && l["at"] == "/problem"),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn an_input_warning_keeps_the_marker_settlement_wrote() {
+    // Codex on #401: a secret that is part of the marker (`red`) is not scrubbed again into
+    // `[[redacted]acted]`; the warning names the path as the descriptor does.
+    let mut w = world();
+    w.fs.create_new("/work/red.txt", b"a", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    let resolved = Map::new();
+    let question = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    };
+    let declared = vec![DeclaredInput {
+        path: "red.txt".into(),
+        role: None,
+        exclude: vec![],
+        digest_at_end: false,
+    }];
+    let mut inputs = Inputs::new("/work", declared, SecretSet::new(["red"])).unwrap();
+    let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
+    run.emit(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stderr,
+        settled.warnings().first().unwrap().record(),
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    let problem = r
+        .iter()
+        .find(|l| l["code"] == "input.digested_at_end")
+        .unwrap()["problem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(problem.contains("[redacted].txt"), "{problem}");
+    assert!(!problem.contains("[[redacted]"), "{problem}");
+}
+
+#[test]
+fn a_secret_spanning_a_marker_in_the_schema_pair_never_reaches_the_warning() {
+    // Codex on #400: the pair is raw when the warning is built; a secret that itself contains a
+    // literal marker is still replaced in it.
+    let secret = "token[redacted]suffix";
+    let mut w = world();
+    let mut run = started(&mut w, &[secret], &Map::new());
+    let id = format!("x.{secret}");
+    run.hold_schema(&id, "1.0.0", count_schema());
+    let r = record(&format!(
+        r#"{{"event":"result","n":"many","_schema":{{"id":"{id}","version":"1.0.0"}}}}"#
+    ));
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    end(&mut w, &mut run, 0);
+    let stderr = String::from_utf8(w.streams.written(StreamName::Stderr).to_vec()).unwrap();
+    let warning = stderr
+        .lines()
+        .find(|l| l.contains("output.record_invalid"))
+        .expect("the warning is written");
+    assert!(!warning.contains(secret), "{warning}");
 }

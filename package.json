@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "check": "bun run scripts/check-examples.ts",
+    "conformance": "bun run scripts/conformance.ts",
     "generate": "bun run scripts/generate.ts",
     "generate:check": "bun run scripts/generate.ts --check",
     "generate:versions-cases": "bun run scripts/generate-versions-cases.ts",

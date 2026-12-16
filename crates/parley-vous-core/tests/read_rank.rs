@@ -12,21 +12,15 @@
 
 mod read_query_common;
 
-use parley_vous_core::memory::MemoryRandomness;
-use parley_vous_core::messages::HeadEffects;
 use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
     LoadedRecord, Outcome, QueryAnswer, Tier, View, on_failure_surface, rank_records,
 };
-use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, Question, Record, Route, Run, Scrub, SecretSet, StartConfig,
-    build_head, collect_secret_values, reserve_run,
-};
 use read_query_common::{
-    DAY, Kind, T0, WIDE, World, at, dated, end, error, events, head, ids, placed, request, result,
-    rich, run_id, silent, time_order, warning,
+    DAY, Kind, T0, WIDE, World, at, dated, end, error, events, head, ids, millis, placed, request,
+    result, rich, run_id, silent, time_order, warning, writer_run,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 fn read(w: &mut World, view: &str) -> QueryAnswer {
     w.answer(&request(view, WIDE))
@@ -384,11 +378,17 @@ fn rd_40a_a_history_of_runs_that_warned_and_went_on_still_names_the_change_surfa
     let answer = w.answer(&request("what-changed", (0, T0 + 1000)));
     assert_eq!(answer.counts.in_window, 100);
     let records = answer.ranking.records();
-    // The issue's reproduction was a bound of 20 whose every record was a warning: the first 25
-    // places are the 25 results, so any bound of 25 or fewer names results only. The digest's
-    // bound and its loss are slice 7a.
-    assert_eq!(events(&records[..25]), vec!["result"; 25]);
-    assert!(!events(&records[..25]).contains(&"warning".to_owned()));
+    // The issue's reproduction was a bound of 20 whose every record was a warning: the digest of 20
+    // names 20 tool results and no warning, and counts the other 80 as excluded.
+    assert_eq!(events(&records), vec!["result"; 20]);
+    let named: Vec<&str> = answer
+        .digest
+        .records
+        .iter()
+        .map(|e| e.event.as_deref().unwrap())
+        .collect();
+    assert_eq!(named, vec!["result"; 20]);
+    assert_eq!(answer.digest.loss.excluded, 80);
     assert_eq!(answer.ranking.counts.failure, 0);
 }
 
@@ -488,119 +488,6 @@ fn rd_19a_all_five_views_answer_with_the_same_records_and_only_the_order_differs
     assert!(orders.iter().any(|o| *o != orders[0]));
 }
 
-fn millis(t: u64) -> i64 {
-    i64::try_from(t).unwrap()
-}
-
-/// One run of a `count` tool written by the core's writer: a head, a step, then its result, or an
-/// error and status 2, then `end`. Returns the run id.
-fn writer_run(w: &mut World, at: u64, fails: bool) -> String {
-    w.clock.set_wall(UnixMillis::new(millis(at)));
-    let mut resolved = Map::new();
-    resolved.insert("path".to_owned(), json!("/work"));
-    let secrets = SecretSet::new(std::iter::empty::<&str>());
-    let question = Question {
-        tool: "count",
-        version: "0.1.0",
-        command: "count",
-        resolved: &resolved,
-    };
-    let inv = question.inv(&secrets, &[]).unwrap().unwrap();
-    let cfg = StartConfig {
-        tool: "count",
-        version: "0.1.0",
-        session: None,
-        inv: Some(&inv),
-        dry_run: false,
-        secrets,
-        early_failure: None,
-    };
-    let mut random = MemoryRandomness::from_seed(at);
-    let reserved = reserve_run(
-        &mut w.fs,
-        &w.env,
-        &mut w.clock,
-        &mut random,
-        &mut w.streams,
-        &cfg,
-    )
-    .unwrap();
-    let began = reserved
-        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &cfg)
-        .unwrap();
-    let mut run = Run::new(began);
-    let argv = vec!["count".to_owned()];
-    let declared = DeclaredSecrets::classify(std::iter::empty::<&str>());
-    let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
-    let effects = HeadEffects {
-        reads: Some(vec!["<cwd>/**".into()]),
-        writes: Some(vec![]),
-        network: Some(false),
-        idempotent: Some(true),
-        extra: Map::new(),
-    };
-    let head = build_head(
-        &HeadInput {
-            tool: "count",
-            version: "0.1.0",
-            inv: Some(&inv),
-            session: None,
-            argv: &argv,
-            resolved: &resolved,
-            inputs: &[],
-            effects,
-            dry_run: false,
-        },
-        &declared,
-        &supplied,
-    )
-    .unwrap();
-    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
-        .unwrap();
-    let mut emit = |w: &mut World, route: Route, text: &str| {
-        w.clock.set_wall(UnixMillis::new(millis(at + 1)));
-        run.emit(
-            &mut w.fs,
-            &mut w.clock,
-            &mut w.streams,
-            route,
-            &Record::parse(text).unwrap(),
-            &Scrub::Tool,
-        )
-        .unwrap();
-    };
-    emit(
-        w,
-        Route::Receipt,
-        r#"{"event":"receipt.step","decision":"walked the tree","because":"counting needs every file","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}"#,
-    );
-    if fails {
-        emit(
-            w,
-            Route::Stderr,
-            r#"{"event":"error","code":"count.unreadable","problem":"a dangling symlink","_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#,
-        );
-    } else {
-        emit(
-            w,
-            Route::Stdout,
-            r#"{"event":"result","files":1,"_schema":{"id":"count.result","version":"1.0.0"}}"#,
-        );
-    }
-    let id = run.started().writer.run().as_str().to_owned();
-    w.clock.set_wall(UnixMillis::new(millis(at + 2)));
-    let ended = run
-        .end(
-            &mut w.fs,
-            &mut w.clock,
-            &mut w.streams,
-            if fails { 2 } else { 0 },
-        )
-        .unwrap();
-    assert_eq!(ended.status, if fails { 2 } else { 0 });
-    id
-}
-
 #[test]
 fn rd_19b_the_golden_case_on_receipts_the_cores_writer_wrote() {
     let mut w = World::new();
@@ -612,13 +499,19 @@ fn rd_19b_the_golden_case_on_receipts_the_cores_writer_wrote() {
     let all = w.answer(&request("everything", window));
     let records = all.ranking.records();
     assert_eq!(ids(&records), time_order(&records));
-    assert_eq!(records.len(), 12);
+    // Twelve records in the window; the two successful runs are one invocation with one result,
+    // so both answers name the second for both: 8 of the 12, with 4 folded (RD-90).
+    assert_eq!(all.counts.in_window, 12);
+    assert_eq!(records.len(), 8);
+    assert_eq!(all.counts.folded, 4);
     let answer = w.answer(&request("what-changed", window));
+    assert_eq!(answer.counts.folded, 4);
     let mut held = ids(&answer.ranking.records());
     let mut held_all = ids(&records);
     held.sort();
     held_all.sort();
     assert_eq!(held, held_all);
+    assert!(!held.iter().any(|id| id.starts_with(&first)));
     let outcomes = &answer.ranking.outcomes;
     assert_eq!(
         (outcomes[&broke], outcomes[&first], outcomes[&third]),
@@ -641,7 +534,7 @@ fn rd_19b_the_golden_case_on_receipts_the_cores_writer_wrote() {
         .iter()
         .filter(|r| r.record.event.as_deref() == Some("result"))
         .collect();
-    assert_eq!(results.len(), 2);
+    assert_eq!(results.len(), 1);
     for r in results {
         assert_eq!(r.tier, Tier::Surface);
         let own = answer.ranking.ranked.iter().filter(|o| {

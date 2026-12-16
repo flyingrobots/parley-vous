@@ -1,0 +1,26 @@
+{
+  "section": "§1.5",
+  "why": "An integer field written with a fraction is not an integer on a line, and t is one on every line (§1.5 rule 1): the line is quarantined. The TypeScript doctor reads 1795326412370.0 as the integer 1795326412370.",
+  "expected": {
+    "findings": [
+      {
+        "line": 1,
+        "rule": "R1.invalid_line",
+        "section": "§1.5",
+        "stream": "stderr"
+      }
+    ],
+    "summary": {
+      "lines": {
+        "receipt": 7,
+        "stderr": 1,
+        "stdout": 3
+      },
+      "partial": 2,
+      "passed": false,
+      "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+      "status": 0,
+      "violations": 1
+    }
+  }
+}

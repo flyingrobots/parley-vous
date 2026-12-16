@@ -7,13 +7,16 @@
 //! is not a record is quarantined with a [`Defect`]. [`locate_receipt_files`] and
 //! [`read_located`] find a working directory's receipts, in both locations the writer may have
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
-//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on replay
-//! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
+//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on reuse
+//! (`Bundle::reuse`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
 //! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
 //! accepted read as a run of its own through the core's writer and answers it, and
 //! [`rank_records`] orders a window by the read's view (spec §9; reference
-//! `docs/topics/parley-read/core-query.md`). Not built: the digest and drill-down
-//! (flyingrobots/parley-vous#290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! `docs/topics/parley-read/core-query.md`); the read answers with a digest ([`digest_for`]) or
+//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). [`open_records`]
+//! is the drill-down: it records a read that names records by `(run, seq)` and answers with each in
+//! full, loading only the runs it names when their receipts' names locate them ([`load_runs`];
+//! reference `docs/topics/parley-read/core-drilldown.md`). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes
@@ -44,20 +47,26 @@
 
 mod answer;
 mod bounds;
+mod budget;
 mod bundle;
 mod defect;
+mod direct;
 mod file;
 mod fold;
-mod identity;
+pub(crate) mod identity;
+mod lens;
 mod lines;
 mod load;
 mod locate;
 mod number;
+mod open;
 mod path;
 mod query;
 mod rank;
 mod recorded;
-mod replay;
+mod reply;
+mod respond;
+mod reuse;
 mod scan;
 mod shipped;
 mod validate;
@@ -66,19 +75,26 @@ pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
 };
 pub use answer::{
-    AnswerCounts, QueryAnswer, QueryError, QueryId, QueryOptions, QueryOutcome, ReaderIdentity,
-    query_receipts,
+    AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
+    ReaderIdentity, query_receipts,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
+pub(crate) use bounds::{binds, keeps_integer_rules};
+pub use budget::{BudgetBound, BudgetDecline, BudgetFigures, BudgetPhase, OVER_BUDGET};
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
 pub use defect::{Defect, DefectCode};
+pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy, load_runs};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,
 };
 pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
+pub use lens::{
+    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, digest_for, lens_entry, lens_line,
+    run_section, sufficient_bytes,
+};
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
@@ -89,6 +105,11 @@ pub use locate::{
     resolve_named, state_receipt_dir,
 };
 pub use number::values_agree;
+pub use open::{
+    AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenDeclined, OpenOutcome,
+    OpenOutcomeKind, OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened,
+    RecordKey, RecordRequest, open_in_order, open_one, open_records, plan_open, record_bytes,
+};
 pub use path::{PathError, normalise};
 pub use query::{
     AcceptedQuery, AskerRequest, BudgetRequest, DEFAULT_RECORDS, QueryRefusal, QueryRequest,
@@ -98,6 +119,8 @@ pub use rank::{
     Ranked, Ranking, Tier, TierCounts, on_failure_surface, on_view_surface, rank_records,
     run_outcomes, tool_owned,
 };
-pub use replay::{Lookup, Replay, ReplayReason, Ruling};
+pub use respond::{BEYOND_LIMIT_WARNING, SOURCE_UNREADABLE_WARNING};
+pub use reuse::{Lookup, ReuseEligibility, ReuseReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
+pub(crate) use scan::{RESERVED_KEYS, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};

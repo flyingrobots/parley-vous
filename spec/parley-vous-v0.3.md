@@ -78,6 +78,13 @@ schema, or any plain text on any stream, is a **bug** — not a cosmetic one.
 should not have to pay context to re-read the program's own reasoning in order to use its answer,
 and should always be able to go find that reasoning later.
 
+**A receipt-only warning.** A warning goes to stderr and the receipt, with one exception: a writer
+**MAY** write a warning to the receipt alone when the tool has opted out of its console copy and
+the receipt must still say so. The one such warning this version defines is
+`input.digested_at_end` for a declared input the tool opted out at run time (§2.2): the opt-out is
+not in the tool's declaration, so the receipt keeps the warning that the console does not show.
+A reader looking for a run's warnings reads the receipt, which has every one.
+
 ### 1.2a What a record establishes
 
 A receipt is written by the program it describes. It is a record, not a proof. Each kind of
@@ -91,9 +98,53 @@ another:
 | A receipt | What the producer reports it did |
 | An independent check of a receipt against its inputs | Whatever that check's stated procedure covers, and no more |
 
-The same boundary holds for the agent-facing fields. A `remedy` (§6) is advice. An `effects`
-declaration (§4.3) is a claim the program makes about itself. `observer` and `purpose` (§9) are
-query context. None of them grants permission, and none of them is enforced by this protocol.
+The same boundary holds for the agent-facing fields. A `remedy` (§6) is advice. An `effects` declaration (§4.3) is a claim the program makes about itself. The asker and the view a read states (§9) are query context. None of them grants permission, and none of them is enforced by this protocol.
+
+**The Law of Non-Overstatement.** The boundary above is one case of a rule that binds every component of this protocol, writers, readers, doctors, projectors, caches and optional capabilities alike ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c10-the-law-of-non-overstatement), C10, ratified by [ADR 0010](../docs/adr/0010-observer-geometry-compatibility.md)):
+
+> A Parley-vous component **MUST NOT** assert a conclusion, guarantee, coverage claim or verification status stronger than its admitted evidence, its declared observation scope and its applicable authority justify. Material limitations **MUST** accompany any report whose interpretation depends on them, subject to lawful disclosure. Where the necessary limitation cannot be lawfully disclosed, the dependent claim **MUST** be weakened or withheld.
+>
+> A component **MUST NOT** substitute a different claim, claim target, scope, or epistemic status unless that substitution is justified by the admitted evidence and applicable interpretation rules.
+
+"Admitted" means accepted as support; evidence a policy lets a reader use is "authorized". The Law is read as three obligations:
+
+- **Non-amplification.** Do not manufacture guarantees the evidence does not support.
+- **Non-substitution.** Do not replace one established claim with a different, unjustified claim.
+- **Conservation of material limitations.** Do not silently erase limitations necessary to interpret the claims you retain.
+
+Unknown is a claim, too. It is not a value a component may write whenever reporting what it established is inconvenient: a reader that establishes conflicting evidence reports the conflict, and a verifier that establishes failure does not report that verification was never performed, each subject to lawful disclosure.
+
+There is no universal order of epistemic statuses, and this specification creates none. A strength relation exists only inside one vocabulary, about the one claim that vocabulary's values are about, and only where this specification declares it. The substitutions of Table 0b are forbidden whatever a reader's intuition about "weaker" says, because the two statuses are about different things:
+
+| Available evidence | Unsupported substitution |
+| --- | --- |
+| Unverifiable | Refuted |
+| Underdetermined | Supported |
+| Authority-blocked | Nonexistent |
+| Stale | False |
+| Structurally valid | Correct |
+
+_Table 0b. Forbidden substitutions. This version defines no vocabulary of support statuses, so these bind any component that states one: a doctor, an attester, a tool._
+
+For each vocabulary RFC 0001 defines, Table 0a states what its values are about, which of them never stand in for one another, and the value written when the rule cannot decide, with the only condition under which it is written. No value is a weakening that may be written without its rule: every value, the last column's included, is written only when its rule yields it, and no relation holds between two rows. A vocabulary is not a single line ordered strongest first: `partial` is not a weaker `whole` (it asserts a known gap), and `count_only` is not a weaker `none_in_scope` (it is the posture of a non-empty ledger). What this table owns is its second and third columns. When each value is written is owned by the contract the row names: "contracts Table N" is a table of [RFC 0001's contracts file](../docs/rfc/0001-contracts.md), and C4 is RFC 0001's rule of that name. The vocabularies are those the contracts specify; the message schemas at `1.0.0` do not yet carry all of them, or carry some under earlier spellings, and the table describes a schema only once that schema carries the vocabulary.
+
+| Vocabulary | The claim its values are about | Values, none of which stands in for another | The value for "the rule cannot decide", and the only condition under which it is written |
+| --- | --- | --- | --- |
+| `loss.bound` | What this answer lost, within `coverage.scope`, on `coverage.basis` | `none_in_scope`, `count_only` | `unknown`. When each of the three is written: contracts Table 3a-iii, which is total |
+| `coverage.inventory` | Whether every authorized source was enumerated, relative to the named acquisition basis and to nothing beyond it | `established` | `unknown`. Contracts Table 2 |
+| `coverage.examined` | Whether every unit in the stated scope, on the stated basis, was obtained and could be read as a record. Whether a record that was read was also validated is `validation`, a separate member, so acquisition and interpretation stay apart | `whole`, `partial`. `partial` asserts a known gap; it is not a weaker `whole` | `unknown`. When each of the three is written: contracts Tables 3a-i and 3a-ii. `whole` is listing-relative and never a snapshot claim |
+| `validation.unvalidated` | How many protocol records the reader read and left partially validated. What is counted, and what is not: contracts Table 2 | Every count. `0` says none was left unvalidated; it does not say the evidence conforms | None. It is always exact, because it counts what the reader did |
+| `evidence.stable` | Whether a named mechanism established a stable snapshot | `stable`, `unstable` | `unknown`, always in the first release, which defines no mechanism |
+| `complete`, `inputs_complete` | The run's own claim about its footprint | `claimed_complete`, `known_partial` | `unknown`, written only by the producer. A reader never replaces a producer's statement with it. A reader reads an absent member as `unknown`, and that is the reader's reading: it is never reported as something the producer stated, and a value the reader does not know is not an absent one |
+| `runs[].reported.terminal` | What terminal records the window holds, transcribed | Every value. No value stands for an interpretation limit that another value would hide: contracts Tables 3b-i and 3b-ii | None |
+| `runs[].assessment.status` | What the outcome rule establishes from the run's protocol records in the window | `succeeded`, `failed`, `not_assessed`. `not_assessed` is a status: the reader did not apply the rule. It is never a reason for `not_established` | `not_established`, only when the rule was applied and with a reason the rule yields: contracts Table 3b-iii |
+| Retention `outcome`, for a subject and for each of its parts | What was observed in the named custody when the pass looked | `observed_absent`, `observed_present` | `unknown`. Never a choice, and never written over an earlier observation; absence observed is not removal attributed. When each is written: contracts Tables 5b and 5b-i |
+| `losses.known` on a transform | Whether the transform's author declared its losses | `declared`, `withheld` | `unknown`, when the transform declares nothing. Fixed by the transform's contract. A declaration in a vocabulary the reader does not know is a declaration the reader could not interpret, never "declared nothing" |
+| Resolution of `from` and `triggered_by` (contracts Tables 1b, 1c) | What the held evidence shows about the named occurrence or record | Every value, `unresolved` included: it says no binding is held | None. A reader that did not examine the reference writes nothing, and never `unresolved`; a binding record it held and could not interpret gives `binding_not_interpreted`, never `unresolved` |
+| `evidence.identity` | Two things kept apart: whether the policy permits disclosure, and whether a manifest identity was established | `identified`, `unidentified`, `withheld`. When each is written, under the two policy modes: contracts Table 2 | None. The policy decides what may be disclosed. It cannot decide that an identity was computed |
+| Other disclosure variants (`withheld` markers, an omitted locator) | Not a strength at all | Every value | None. The policy fixes which is written (C4) |
+
+_Table 0a. What each vocabulary's values are about (RFC 0001, C10, as the owner reviewed it row by row)._
 
 A program **MUST NOT** allow a third-party library to write unstructured text to either stream.
 Capture or silence it.
@@ -115,10 +166,9 @@ interpret a later one. That is why `run` is on every line and not only on the fi
 supply the context for a moment, but a line read out of a shared stream tomorrow cannot recover
 which run it belonged to, and two runs interleaved on one terminal cannot be told apart.
 
-**One sequence per run, across every stream.** A run holds a single counter. Every line it
-emits, on stdout, stderr or into the receipt, takes the next value. `seq` exists because wall
-clocks move backwards under clock adjustment. Ordering within a run **MUST** use `seq`; ordering
-across runs **MAY** use `t`.
+**One sequence per run, across every stream.** A run holds a single counter. Every line it emits, on stdout, stderr or into the receipt, takes the next value. `seq` exists because wall clocks move backwards under clock adjustment. `seq` orders the records within a run; it does not necessarily order the real-world times of the effects they describe. Ordering within a run **MUST** use `seq`.
+
+**Time is not causality.** `t` records the writer's clock. Across runs, `t` **MAY** define a named display order or a writer-reported temporal window, and it **MUST NOT** be taken to establish happens-before or data dependence between runs ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c7-causality-is-not-chronology), C7).
 
 A line written to more than one stream, for example an error that goes to stderr and is also
 recorded in the receipt, is one event and **MUST** carry the same `seq`, the same `t` and the same
@@ -235,10 +285,7 @@ and a reader or writer that cannot yet give a case its verdict says so by naming
 | `inv` | One *question* | **Content-addressed**: a digest over the tool, its version, the normalised arguments, and the **bytes of every declared input**. Tool-defined in v0.3 (§2.2) |
 | `session` | A working period spanning runs | Supplied by the caller or inherited from the environment |
 
-Two runs of the same question are still two events whose receipts must not collide, so `run` is
-required. Knowing they *were* the same question is what buys replay and change detection, so a
-program **SHOULD** supply `inv`. v0.3 does not fix its derivation; a program that supplies it
-**MUST** document how (§2.2). Collapsing the two identifiers loses one or the other.
+Two runs of the same question are still two events whose receipts must not collide, so `run` is required. A random `run` is unique only with high probability, and retention (§5.1) takes it to name one run's evidence, so a program **SHOULD NOT** start a run under a `run` that evidence in the directory its receipt would go to already holds (a receipt `<run>.jsonl`, a sidecar directory `<run>`, or anything its own retention set aside under that id) and chooses another instead. This guards against a collision and a cooperating writer, not a process of the same user that means harm. When no id can be shown free, the `startup.failed` line's id is unproven: uniqueness of a random `run` is probable, not an enforced invariant (the retention threat model, owner's ruling of 2026-12-04), and §3.2's placeholder stays reserved for an id that would carry a secret. Knowing they *were* the same question is what buys reuse and change detection, so a program **SHOULD** supply `inv`. v0.3 does not fix its derivation; a program that supplies it **MUST** document how (§2.2). Collapsing the two identifiers loses one or the other.
 
 `session` is optional. A program **MUST** carry it when the caller supplies one and **MUST NOT**
 invent one. `run`, `inv`, `session`, `tool` and `v` are never empty strings; an identity with no
@@ -272,12 +319,7 @@ derivation instead, if it documents it as above.
 session id, the storage key of §5, or any value that varies between otherwise identical
 invocations.
 
-`inv` **MUST NOT** incorporate the value of any declared secret (§5.3). It **MAY** incorporate the
-fact that the secret was supplied, by name. A receipt carries `inv` beside every other component of
-its preimage, so a secret inside the preimage would be recoverable from the receipt by anyone who
-can guess it; a four-digit PIN falls in milliseconds. Excluding it means two invocations that
-differ only in a secret share one `inv`, which is why §2.3 and §5.3 forbid replaying from a
-redacted receipt.
+`inv` **MUST NOT** incorporate the value of any declared secret (§5.3). It **MAY** incorporate the fact that the secret was supplied, by name. A receipt carries `inv` beside every other component of its preimage, so a secret inside the preimage would be recoverable from the receipt by anyone who can guess it; a four-digit PIN falls in milliseconds. Excluding it means two invocations that differ only in a secret share one `inv`, which is why §2.3 and §5.3 forbid reusing a result from a redacted receipt.
 
 The exclusion is transitive. A file whose content is a credential is a **secret source, not an
 input**: it **MUST** be declared in `secrets` (§4.3) and **MUST NOT** be a declared input, and its
@@ -326,8 +368,7 @@ applies to it.
   recorded input boundary. Hidden context, intentionally live data and a defect in the program
   are all consistent with that; the digest alone does not pick the cause, it only makes the
   divergence visible.
-- **Replay.** A prior receipt for the same `inv` **MAY** answer without recomputing, subject to
-  the eligibility rules below.
+- **Reuse.** A prior receipt for the same `inv` **MAY** answer without recomputing, subject to the eligibility rules below. Reuse returns a previously produced result. It is not re-execution, which runs the computation again, and it is not replay, which reconstructs an execution under a contract of its own that this version does not define ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c6-invocation-identity-has-a-limited-versioned-meaning-reuse-is-not-replay), C6).
 
 A program **MAY** short-circuit on a known `inv`. If it does, it **MUST** emit the hit as an
 event rather than silently serving a cached answer, and **MUST** offer a way to force recompute.
@@ -365,11 +406,7 @@ holds neither.
 
 ## 3. The run: bootstrap, startup failure, end
 
-A run opens with one line and closes with one line. Between them, every stream carries the
-events of §1.3. Four facts about a run are separate and each has its own evidence: that it
-**completed** (an `end` event exists, §3.3), that it **succeeded** (`end.status` is `0`), that its
-output **validates** (§4.5), and that it is **eligible for replay** (§2.3, §5.3). None implies
-another.
+A run opens with one line and closes with one line. Between them, every stream carries the events of §1.3. Four facts about a run are separate and each has its own evidence: that it **completed** (an `end` event exists, §3.3), that it **succeeded** (`end.status` is `0`), that its output **validates** (§4.5), and that it is **eligible for reuse** (§2.3, §5.3). None implies another.
 
 ### 3.1 The bootstrap line
 
@@ -451,12 +488,7 @@ is the run's final sequence number; there is no separate field for it.
   specification's examples reported an error (§6) and closes with `2`.
 - `receipt` repeats the receipt path, so the last line a reader sees names it as well as the
   first.
-- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is
-  known to have reached the receipt, **or** when its append may have written receipt bytes: an
-  append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every
-  redaction in the run is recorded by one of those two, so this one flag is the aggregate a replay
-  decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a
-  redaction, while a needless `true` only says the receipt is to be read as redacted.
+- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is known to have reached the receipt, **or** when its append may have written receipt bytes: an append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every redaction in the run is recorded by one of those two, so this one flag is the aggregate a reuse decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a redaction, while a needless `true` only says the receipt is to be read as redacted.
   - The flag is sticky for the run. Once set, a later write that succeeds does not clear it.
   - An outcome that guarantees no byte of the line reached the receipt (the file is not there, a
     write stopped before its first byte, no append was made) does not by itself set it.
@@ -473,9 +505,9 @@ process exits `4` (§3.4), the `end` already written keeps the status it carried
 holding both **MUST** report the disagreement rather than pick one. A sink failure **before**
 `end` is reported as an error line where a sink still works (§5.4), and `end` then carries `4`.
 
-A failed command still finishes: an `end` with a non-zero `status` closes a **complete failed
-receipt**. A receipt or stdout capture with no `end` is **incomplete lifecycle evidence**: the
-reader knows the run did not finalise, and nothing more. EOF is not success.
+A failed command still finishes: an `end` with a non-zero `status` closes a **complete failed receipt**. A receipt or stdout capture with no `end` is **incomplete lifecycle evidence**. A capture that does not contain an `end` record does not, by that absence alone, establish whether the run finalized. EOF is not success.
+
+An admitted protocol `error` record (§6) in such a capture is evidence in its own right that the run reported an unrecovered failure. It is not evidence that the process terminated, or of which effects occurred.
 
 `end` records the producer's terminal outcome. It cannot make independent file and pipe writes
 atomic; a startup failure (§3.2) and a failure of the output or receipt sinks (status `4`) are the
@@ -561,6 +593,14 @@ retention operations (§5.1), each with an operation (`create`, `append`, `delet
 so creation and deletion are distinguishable and nothing a program does to the filesystem is
 undeclared. Bookkeeping is observable behaviour, not an exemption; it cannot cover a mutation the
 command was asked to make.
+
+**Declared before performed.** A program declares a bookkeeping effect before it performs it.
+Placement is the one exception the order forces: the receipt head is the receipt's first line, so
+the receipt, its directory and the local ignore file (§5.2) exist before the head that declares
+them can be written. Any other bookkeeping, a directory for the history stream (§8) included, is
+performed only once the head that declares it is in the receipt. This paragraph is a draft under
+Unreleased in the changelog
+([flyingrobots/parley-vous#369](https://github.com/flyingrobots/parley-vous/issues/369)).
 
 `secrets` names the arguments, environment variables and credential sources whose values are secrets
 (§5.3): an argument by its flag, a variable by its name, and a file or other implicit source by a
@@ -895,8 +935,7 @@ receipt then carries a `sidecar` event in the record's place:
 - The receipt and its sidecars are one bundle: copied together, retained together (§5.1), and
   deleted together.
 - Every sidecar **MUST** be finalised before `end` reports success.
-- A reader that finds a sidecar missing or its digest mismatched **MUST** treat the bundle as
-  unavailable for replay (§2.3).
+- A reader that finds a sidecar missing or its digest mismatched **MUST** treat the bundle as unavailable for reuse (§2.3).
 - §5.3 applies to a sidecar's contents exactly as to the receipt. A sidecar is not a place to put
   what the receipt may not hold.
 
@@ -988,18 +1027,33 @@ collide unless the program redacts. Privacy wins:
   such as `object` or `2020`, was not written there by the run, and replacing it would advertise a
   pair whose document the line no longer carries. Every other field of discovery stays subject to
   this rule.
+- A value the protocol owns at an exact position is not the secret, even when its spelling is.
+  The two flags of a command's effects (§4.3), `effects.network` and `effects.idempotent`, on the
+  receipt head and on the discovery `command` record, are such values: a program **MUST** write
+  them as the booleans they are, and records no redaction for them, even when a declared secret's
+  whole value is `true` or `false`. A flag discloses one bit the protocol requires, not the
+  secret. The exemption rests on that ownership and exact position, never on a field's type or
+  name: the same spelling where the tool chose the value, such as a member of `resolved`
+  (`resolved.authenticated`), a member the tool adds to the effects, or a result, whether it holds
+  the boolean `true` or the string `"true"`, is replaced under the rules above. A tool **MUST
+  NOT** encode a secret into a protocol-owned field and rely on this exemption. A program **MUST
+  NOT** refuse a credential because its value coincides with the protocol's vocabulary. It
+  **MAY** warn that a supplied secret is unusually short or collision-prone, provided the warning
+  never carries the secret, never names which secret or which value matched, and causes no other
+  redaction. Such a warning necessarily tells a reader that some supplied secret falls under its
+  threshold; when a run supplies one secret, that is a bound on that secret's length, the cost of
+  warning at all, so the threshold is kept low and its text says only the threshold. A declared secret that occurs in any text such a warning adds, its code and event
+  name and schema id included, would be written there verbatim or, where the text is redacted,
+  spelled by the known text around the marker, so a program writes no such warning then. The Rust core
+  writes it as `secret.short` (§6.1), once, after the head, for a supplied secret of fewer than
+  six characters.
 - It **MAY** redact more than it declared, in the head or in any later line, by replacing the value
   before the record is written and recording it with a `redaction` event (below), which for the
   head names `in: 1`. Name-based redaction misses odd names and pattern-based redaction misses odd
   values; the declaration is the floor, not the ceiling. An undeclared value redacted this way is
   still in the `inv` preimage (§2.2 excludes declared secrets only), so declaring it is the real
   protection.
-- A reader **MUST NOT** replay from, or serve a cached answer for, a receipt that carries
-  `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two
-  invocations
-that differ only in a secret, for example two tokens
-  selecting two accounts, have the same `inv` (§2.2 excludes the secret) and identical receipts,
-  and their answers may differ.
+- A reader **MUST NOT** reuse a result from, or serve a cached answer for, a receipt that carries `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two invocations that differ only in the value of the same declared secret share an invocation identity when both compute an `inv` (§2.2 excludes that value). Any receipts describe separate runs, and their answers may differ.
 
 **Redaction events.** A redaction not recorded in the head's `redacted` field, under the MAY above
 or because a declared secret surfaced in a later record or a sidecar, **MUST** be discoverable
@@ -1015,18 +1069,7 @@ receipt naming where, after the record it names:
  "_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}
 ```
 
-`in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the
-stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end`
-event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any
-`redaction` event reached the receipt, or may have reached it in part, so a replay decision has
-one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when
-the write that would have carried one failed with an uncertain outcome, and the run then closed
-with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted`
-or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt
-can also hold one and no `end` at all, when a crash or a terminal write failure stops the run
-(incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the
-head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or
-without an `end`.
+`in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end` event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any `redaction` event reached the receipt, or may have reached it in part, so a reuse decision has one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when the write that would have carried one failed with an uncertain outcome, and the run then closed with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted` or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt can also hold one and no `end` at all, when a crash or a terminal write failure stops the run (incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or without an `end`.
 
 **Redaction and the declared schema.** Replacing a value can leave a record invalid under the
 schema it declares (§4.5): an integer field that held the secret now holds the string
@@ -1048,6 +1091,18 @@ it **MUST** withhold the record in the same way, with no copy on any stream or i
 `seq`, a structured error under the same limits that names the schema by its `id` and `version`,
 and status `4`.
 
+**A record that does not validate.** A program that holds a schema document for a record's pair
+**SHOULD** report a tool's record it writes that is invalid under that document: one `warning` (§6)
+naming the schema by its `id` and `version` and each affected field by JSON Pointer, under the same
+limits as the error above (no value, no validator's text, no part of the schema, and no pointer
+token that is a declared secret). This applies to every tool record it writes, redacted or not, once
+the rule above has let it through. A program that holds the document and cannot evaluate it
+**SHOULD** say so once per `(id, version)` pair per run, with one `warning`. The warning reports;
+it does not relax anything: the record is still written as it was, the run's status does not
+change because of the warning, and an invalid record remains a violation of the producer's
+contract (§4.5). A record the writer builds itself (its own warnings, errors and bookkeeping
+lines) is not evaluated this way.
+
 A schema checks the shape of `redacted`, not its truth. Whether an indexed element contains
 `[redacted]`, whether a pointer resolves, and whether a `[redacted]` marker in the head has a
 matching entry in `redacted` or a `redaction` event naming `in: 1` are a reader's checks, and a
@@ -1062,10 +1117,7 @@ not a hard crash the program **MUST** write and close the receipt and its sideca
 sink still works. After `end` has begun, nothing follows it (§3.3); the exit status carries the
 failure alone.
 
-A reader **MUST** ignore a final line that is not newline-terminated, including an otherwise
-parseable `end`. A newline-terminated `end` establishes that the run reported termination.
-Replay (§2.3) additionally requires the records it needs, intact sidecars, a successful outcome,
-and eligibility under §2.3 and §5.3; termination alone is none of those.
+A reader **MUST** ignore a final line that is not newline-terminated, including an otherwise parseable `end`. A newline-terminated `end` establishes that the run reported termination. Reuse (§2.3) additionally requires the records it needs, intact sidecars, a successful outcome, and eligibility under §2.3 and §5.3; termination alone is none of those.
 
 ---
 
@@ -1174,6 +1226,45 @@ Unlike a repository-scoped activity log, the shared stream spans tools, reposito
 people, so a session can see that one agent was working here while another worked there, on one
 timeline.
 
+**Segments, days and their limits.** The Rust core's writer (`crates/parley-vous-core`) does the
+following, and a program that writes the stream is expected to do the same. This paragraph and the
+next three are a draft under Unreleased in the changelog
+([flyingrobots/parley-vous#369](https://github.com/flyingrobots/parley-vous/issues/369), the
+owner's ruling of 2026-12-05).
+
+- **One segment per UTC day.** The stream is a directory of daily segments, each named
+  `YYYY-MM-DD.jsonl` for a UTC day of the proleptic Gregorian calendar. A line goes to the segment
+  of the UTC day of its own `t`, decided again at every append and never cached from the day the
+  run started: a run that crosses midnight UTC continues in the next day's segment.
+- **The calendar ends at 9999-12-31.** A `t` after that day has no segment. It is never clamped,
+  wrapped or truncated to a day that has one, and no name is made up for it: the line it times and
+  the rest of the run are not placed on the stream, which a `history.unavailable` warning says, and
+  retention on a clock that reads such a day deletes nothing and records why in a `receipt.step`.
+  Neither affects the receipt. Since `t` is never negative (§1.3), segments start at 1970-01-01.
+
+**Placement is declared, then performed.** The stream is bookkeeping (§4.3): the head declares
+`create`, `append` and `delete` beneath the stream's directory, and a missing directory is created
+only once that head is in the receipt. The bootstrap line's `paths.history`, which is the writer's
+own member of the open `paths`, names the segment the run means to start in: an intended
+placement, not a confirmed delivery. A stream that then cannot be created, held open or written is
+a `history.unavailable` or `history.write_failed` warning after the head, as a receipt fallback is
+said after the fact (§5), and never a failure of the run.
+
+**Retention has a safety margin and a stated clock basis.** Retention keeps a number of daily
+segments counted back from the UTC day of the clock's reading taken when retention runs, never the
+day the run started, and deletes older segments whole. Two guards stand beside that window. By the
+program's wall clock, the segment of the day it reads and of the day before are never deleted,
+whatever the window: a writer whose clock is behind by less than a day, or whose append comes less
+than a day after it read the clock, may still be writing them. By the filesystem's own modification
+times, a segment modified within 24 hours of the segment the run is writing is never deleted.
+
+**What the margin does not cover.** No lock between writers and retention is defined, and none is
+implied. A writer suspended between reading its clock and appending for longer than both guards,
+or one whose clock is wrong by more than a day, can lose a line to retention that moved its segment
+aside. Concurrent history retention is therefore not lossless, and no program should claim it is:
+the stream is a secondary copy, and the receipt is the record. A guarantee would need a
+synchronization contract between writers and retention, which this version does not define.
+
 ---
 
 ## 9. Reading history is an act (informative)
@@ -1189,30 +1280,34 @@ the records a digest names by `(run, seq)`
 ([flyingrobots/parley-vous#51](https://github.com/flyingrobots/parley-vous/issues/51)). The direction is
 kept here so the format above stays shaped for it.
 
-A read against the stream is not a passive lookup. It is itself an event, and it is
-task-oriented. The intended rules:
+A read against the stream is not a passive lookup. It is itself an event, and it is task-oriented. A read keeps seven things apart, and none of them stands in for another ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c2-an-observation-is-a-first-class-derived-evidence-artifact), C2 and C4):
 
-- A query declares its **observer** (who is asking) and its **purpose** (why).
-- The purpose **shapes the result**. "I am about to change this program's audit path" should
-  return records touching that surface, not the last fifty things in chronological order.
-  Without a declared purpose, relevance is a guess.
-- A query is recorded as an event. The store then learns which questions are actually asked,
-  which is the signal for what to index and roll up.
-- A result carries its own lens — the observer, the purpose and the window that produced it — so
-  a later reader knows what it is looking at and cannot mistake a digest for the whole.
-- A result reports what it excluded, at least as a count, so a caller can widen deliberately
-  rather than never learning what it missed.
+| Coordinate | What it is |
+| --- | --- |
+| **Asker** | The program making the read, and the context its budget is inferred from: the tool, the working directory, and the task id when the caller states it, which is never inferred. The asker identifies the calling program; it is not the view, which specifies the shape of the answer asked for |
+| **Principal** | Whom the read is made for. A principal the asker names is an assertion, recorded as asserted; it is not an authenticated delegation, and it widens neither the sources admitted nor what is disclosed. An effective principal comes only from the host's authentication |
+| **View** | The shape of the answer, one token from a closed set. It is how a read states its purpose. Free text from the asker is recorded and never parsed |
+| **Budget** | The size of answer the asker will accept. A view with no bound collapses into "return every record", so the budget applied is part of what identifies the answer |
+| **Authority** | The policy the read names and the effective authorization and disclosure the host applies. It is applied before any evidence is loaded: evidence not authorized to influence the answer does not influence it, and permission to query a scope is not permission to learn everything about that scope |
+| **Evidence** | What the reader held: the authorized sources, their inventory, the units acquired and their defects (a unit of a withheld run is disposed of by contracts Table 3d alone), and an evidence identity where one was established and may be disclosed. Evidence identity is not reproducibility, and a path or a wall-clock interval is not evidence identity |
+| **Scope** | What the answer is about: on a read that answers with a digest, the window on its stated axis; on a drill-down, the records asked for by `(run, seq)`, each a unit in scope, where the window is still recorded and selects nothing. Coverage then states, on its stated basis, what the reader examined within that scope. A scope is stated independently of what loaded, so a read never redefines its scope as only what it could read |
+
+The `parley-vous.query` and `parley-vous.lens` messages at `1.0.0` carry the asker, the view, the budget and the window. The members that state the principal, the authority, the evidence and the coverage are specified in [RFC 0001's contracts](../docs/rfc/0001-contracts.md#parley-vousquery) and are not yet in those schemas.
+
+The intended rules:
+
+- A query states its asker, its view and its budget.
+- The view **shapes the result**. For example, `how-it-decided` asks for decisions and their reasons from `receipt.step` records, within the stated scope, authority and budget. Free text may record why the asker needs the read.
+- A query is recorded as an event. The store then learns which questions are actually asked, which is the signal for what to index and roll up.
+- A result carries its own lens — the asker, the view, the budget, and the window or the records asked for that produced it — so a later reader knows what it is looking at and cannot mistake a digest for the whole.
+- A result reports what it excluded, at least as a count, so a caller can widen deliberately rather than never learning what it missed. The count is of the records the reader loaded and examined that the answer does not name, other than those of a withheld run; a unit the reader did not load is never counted as excluded. What becomes of a unit in scope that the reader did not obtain or could not read is contracts Table 3's, with the one exception contracts Table 3d makes: a unit of a withheld run has no loss entry of its own, held or missing alike, and the withholding is represented only by the fixed marker that table permits ([RFC 0001's contracts](../docs/rfc/0001-contracts.md#parley-vouslens), `loss.excluded`, Table 3 and Table 3d).
 
 Two failure modes to design against:
 
-- **Ceremony.** If declaring purpose is expensive, callers will skip it or write noise. It
-  should be mostly inferable from context — tool, working directory, current task id — with
-  free text optional.
-- **Over-filtering.** A purpose-shaped result can hide the very thing the caller needed because
-  they did not know to ask for it. This is why the excluded count is required.
+- **Ceremony.** If declaring a read is expensive, callers will skip it or write noise. The asker should be mostly inferable from context — the tool and the working directory — with the task id and free text supplied only when the caller has them.
+- **Over-filtering.** A view-shaped result can hide the very thing the caller needed because they did not know to ask for it. This is why the excluded count is required: the count of the records the reader loaded and examined that the answer does not name, other than those of a withheld run, whose records are neither counted nor ranked.
 
-> This section is deliberately thin. It rests on the observer-geometry treatment in the AIΩN
-> Foundations Series, which has not yet been read against this spec. Expect it to change.
+> This section remains informative. Its reading of the observer-geometry treatment in the AIΩN Foundations Series is [Observer geometry and spec §9](../docs/topics/related-work/observer-geometry.md). The representation of a read is decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 
 ---
 
@@ -1221,6 +1316,5 @@ Two failure modes to design against:
 1. Whether short-circuiting on a known `inv` should ever be the default, and what declares the
    boundary of "the world" that a declared input set does not capture.
 2. Where the shared stream lives, and how a record is scoped and expired.
-3. How `observer` and `purpose` are represented so they are cheap to supply and useful to filter on.
-4. Whether `--human` output should be derivable from the JSON Lines by a separate renderer rather
-   than implemented twice.
+3. **Closed.** How `observer` and `purpose` are represented so they are cheap to supply and useful to filter on. Answered by [§9](#9-reading-history-is-an-act-informative) and [RFC 0001’s query contract](../docs/rfc/0001-contracts.md#parley-vousquery). A read states an asker, inferred from context except for the task id, a view from a closed set, and a budget. The asker identifies the calling program. The principal records whom the read is for, with any caller assertion recorded separately from what the host authenticates. The original decision is [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
+4. **Closed.** Whether `--human` output should be derivable from the JSON Lines by a separate renderer rather than implemented twice. Answered by [RFC 0001, C11](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c11-a-projection-is-a-derived-artifact-not-original-history): `--human` is a renderer post-composed on the authoritative records, not a second execution path, and prose is not a reversible authoritative encoding of the wire record.

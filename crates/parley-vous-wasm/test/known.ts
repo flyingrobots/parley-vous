@@ -37,6 +37,9 @@ export const FIXTURE_METADATA_IN = {
   link: { tag: "link", modified: -7n },
 } as const;
 
+/** Table 1i, `read-at-in`'s window. */
+export const FIXTURE_READ_AT_IN = { offset: 0n, maxLen: 4 };
+
 export const FIXTURE_READ_BYTES = [0, 1, 2, 255];
 export const FIXTURE_LIST = ["a", "", "é"];
 export const FIXTURE_CANONICAL = "/canonical/é";
@@ -77,6 +80,9 @@ export const SENT: unknown[][] = [
   ["metadataIn", 0x80000005, "metadata-in"],
   ["listDirIn", 0x80000006, "list-dir-in"],
   ["readIn", 0x80000007, "read-in"],
+  ["readAtIn", 0x80000009, "read-at-in", WINDOW],
+  ["renameIn", 0x8000000a, "rename-in/from", "rename-in/to"],
+  ["removeDirAllIn", 0x8000000b, "remove-dir-all-in"],
 ];
 
 const ERR = "/known/err/";
@@ -99,16 +105,24 @@ export const EXPECTED: unknown[][] = [
   ...FS_ERROR_NAMES.map((name) => ["removeFile", `${ERR}${name}`]),
   ["createsAnchored"],
   ["createsAnchored"],
+  ["supportsRenameIn"],
+  ["supportsRemoveDirAllIn"],
   ["openDir", "/known/handle"],
   ["openDirToRead", "/known/handle"],
   ["metadataIn", FIXTURE_HELD, "file"],
   ["metadataIn", FIXTURE_HELD, "link"],
   ["listDirIn", FIXTURE_HELD, "names"],
   ["readIn", FIXTURE_HELD, "bytes"],
-  ...["createNewIn", "appendIn", "removeIn"].map((op) => [op, FIXTURE_HELD, "ok"]),
+  ["readAtIn", FIXTURE_HELD, "bytes"],
+  ...["createNewIn", "appendIn", "removeIn", "removeDirAllIn"].map((op) => [op, FIXTURE_HELD, "ok"]),
+  ["renameIn", FIXTURE_HELD, "ok"],
   ["openDir", `${ERR}short-write`],
   ["openDirToRead", `${ERR}short-write`],
-  ...["metadataIn", "listDirIn", "readIn", "createNewIn", "appendIn", "removeIn"].map((op) => [op, FIXTURE_HELD, "err/short-write"]),
+  ...["metadataIn", "listDirIn", "readIn", "createNewIn", "appendIn", "removeIn", "readAtIn", "removeDirAllIn", "renameIn"].map((op) => [
+    op,
+    FIXTURE_HELD,
+    "err/short-write",
+  ]),
   ["var", "UNSET"],
   ["var", "SET"],
   ["var", "NOT-UNICODE"],
@@ -127,7 +141,10 @@ export const EXPECTED: unknown[][] = [
   ["fill", 4],
 ];
 
-/** The part of a recorded call EXPECTED lists: two elements, three for a `-in` operation. */
+/**
+ * The part of a recorded call EXPECTED lists: two elements, three for a `-in` operation (its
+ * handle and its first name; `rename-in`'s first is its `from`).
+ */
 export function asked(call: unknown[]): unknown[] {
   return call.slice(0, String(call[0]).endsWith("In") ? 3 : 2);
 }

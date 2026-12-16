@@ -9,27 +9,31 @@
 //! It is `no_std`, so it cannot reach the operating system except through a port, and it is built
 //! for `wasm32-unknown-unknown`, with no system interface, so that the packages other than
 //! Rust's can load one WebAssembly build of it (flyingrobots/parley-vous#240). That build, in the
-//! `parley-vous-wasm` crate, exports the ports' probe and conformance checks and none of the rules
-//! below.
+//! `parley-vous-wasm` crate, exports [`bridge::Bridge`] as its `bridge` interface, beside the
+//! ports' probe and conformance checks.
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
-//! [`bridge`] holds the bridge's payload types, generated from the bridge SDL (ADR 0001): what
-//! crosses between the core and a language package and is not a protocol message. No export uses
-//! them yet (flyingrobots/parley-vous#311).
+//! [`bridge`] is the API a language package calls (ADR 0001, flyingrobots/parley-vous#311):
+//! [`Bridge`](bridge::Bridge) starts, writes, ends and gives up runs it holds by handle, and makes
+//! reads, each over bridge JSON, the payload types generated from the bridge SDL.
 //!
 //! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222): writing
 //! one line, placing the receipt and starting a run, the secrets of a run and the receipt head,
 //! redaction against the declared schema, discovery and command selection, sinks, sidecars, `end`
-//! and the exit status, and the declared inputs and `inv`. Not built: retention, the history
-//! stream and the `--human` rendering decision.
+//! and the exit status, the declared inputs and `inv`, retention, and the history stream with its transform. Not
+//! built: the built-in history transforms and the `--human` rendering decision.
 //!
 //! [`read`] holds the reader's rules, one rule area at a time (flyingrobots/parley-vous#223): the
 //! lines of a receipt file and quarantine, locating receipts in both places a writer may have put
-//! them, bundles, validation of each record (a recognised protocol pair in full, an unknown protocol pair in part, a tool's own record not against a schema, though its `t` and `seq` are still bounded), the replay ruling, the folding of runs, and a read's query and ranking. Not
+//! them, bundles, validation of each record (a recognised protocol pair in full, an unknown protocol pair in part, a tool's own record not against a schema, though its `t` and `seq` are still bounded), the reuse ruling, the folding of runs, and a read's query and ranking. Not
 //! built: the digest and drill-down.
 //!
 //! [`schema`] is the schema evaluator the reader and the writer share.
+//!
+//! [`doctor`] holds the doctor's rules: what a captured run's stdout, stderr and receipt say
+//! about whether its program conforms, each violation by rule, section and line
+//! (flyingrobots/parley-vous#436; reference `docs/topics/parley-read/core-doctor.md`).
 //!
 //! [`number`] decides the exact value and order of a number, and [`digest`] is SHA-256, over the
 //! audited `sha2` crate, for the state directory's key (spec §5).
@@ -51,6 +55,7 @@ extern crate alloc;
 pub mod bridge;
 mod contain;
 pub mod digest;
+pub mod doctor;
 pub mod format;
 pub mod location;
 pub mod memory;

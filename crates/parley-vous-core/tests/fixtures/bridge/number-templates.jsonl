@@ -1,0 +1,3 @@
+{"record":{"event":"result","value":"<value>","_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}
+{"event":"result","t":1796181228333,"seq":2,"run":"01M8TBWYSDTBC6F3THCHXHRYWJ","value":"<value>","_schema":{"id":"count.result","version":"1.0.0"}}
+{"outcome":{"code":"write.unrepresentable","tokens":"<tokens>","withheld":0}}

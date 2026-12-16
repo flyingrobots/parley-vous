@@ -6,11 +6,11 @@
 //! after its bootstrap line: the sinks, sidecars, `redaction` events, `receiptExtra`, `end` and
 //! the exit status ("A run after its bootstrap line"), redaction against the declared schema
 //! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
-//! and the declared inputs and `inv` ("Inputs and `inv`"). Not built: retention
-//! (flyingrobots/parley-vous#282), the history stream and its transforms (#283, #284, #285), the
-//! `--human` rendering decision (#287), validating a tool record the scrub left unchanged against
-//! its schema document (#328), and the warning for a declared input not read through the writer
-//! (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! the declared inputs and `inv` ("Inputs and `inv`"), retention ("Retention"), and the shared
+//! history stream and its transform ("The history stream"). Not built: the built-in history
+//! transforms (#285), the `--human` rendering decision
+//! (#287), validating a tool record the scrub left unchanged against its schema document (#328),
+//! and the warning for a declared input not read through the writer (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
@@ -81,7 +81,9 @@
 //!
 //! [`reserve_run`] chooses a run id free of a declared secret, refuses a session that carries one,
 //! and creates the receipt ([`place_receipt`]: repository location, ignore-file rule
-//! ([`ignore_verdict`]), state fallback, nothing created through a link). Then
+//! ([`ignore_verdict`]), state fallback, nothing created through a link, and no run id that a
+//! receipt, a sidecar directory or a retention quarantine name already holds: a fresh one is
+//! placed instead). Then
 //! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
 //! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
 //! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
@@ -138,6 +140,40 @@
 //! gives the `receipt.inputs` record and `inv`. [`Question::inv`] is the derivation, documented in
 //! the [`Question`] type's module; with no inputs it is known at the bootstrap line.
 //!
+//! # Retention
+//!
+//! [`Run::retain`] applies a [`Retention`] policy to the tool's receipts in the run's receipt
+//! directory once the head is written (spec §5.1), and records the decision as a `receipt.step`.
+//! It deletes only beneath the directory held since placement and never through a link, only
+//! under a `delete` bookkeeping effect the head declared, only the tool's own completed bundles
+//! or incomplete ones unmodified for more than [`INCOMPLETE_GRACE_NANOS`] by the filesystem's
+//! clock, never the run's own receipt, oldest first, and nothing on a dry run;
+//! [`RetentionOutcome`] says what it did, and what remains of a bundle it could not finish.
+//!
+//! # The history stream
+//!
+//! [`reserve_run`] resolves the shared history stream (spec §8, informative) once the receipt is
+//! placed: from [`HISTORY_ENV`], or the state directory's `parley-vous/history` when it exists,
+//! held open for the run, or, when missing, created only after the head that declares it is in the
+//! receipt. The bootstrap line names the daily segment the run means to start in, in
+//! `paths.history`, and [`Started::history_bookkeeping`] gives the `create`, `append` and `delete`
+//! entries beneath the directory that the head declares beside the receipt's. Every line the
+//! receipt takes whole is then appended to the segment of the UTC day of its `t`, so the stream is
+//! the receipt's bytes and nothing else. A stream asked for and not had
+//! is a `history.unavailable` warning after the head ([`HistoryUnavailable`]); an append that fails
+//! is one `history.write_failed` warning, and the stream ends for the run. Neither changes the exit
+//! status. [`Run::retain_history`] keeps [`history_days`] daily segments, counted from the clock's
+//! day when it runs and never fewer than [`HISTORY_MARGIN_DAYS`], and deletes older ones whole
+//! ([`HistoryRetention`]).
+//!
+//! [`Run::project_history`], before the head, configures a [`HistoryTransform`] that projects the
+//! stream's copy, never the receipt's. The copy then opens with a `parley-vous.history.transform`
+//! line naming it ([`TransformIdentity`]), stream only, and the receipt records that line's `seq`
+//! in a step. Each projected line keeps the receipt line's envelope, is withheld when it would
+//! carry a declared secret the receipt line did not carry at that place, and is re-validated
+//! against the schema for its exact pair; a withheld line is one warning naming its `seq`
+//! ([`WithholdCause`]), and never changes the exit status.
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -159,6 +195,8 @@ mod copies;
 mod declared;
 mod discovery;
 mod head;
+mod history;
+mod human;
 mod ignore;
 mod inputs;
 mod inv;
@@ -168,12 +206,15 @@ mod place;
 mod record;
 mod refusal;
 mod render;
+mod retain;
 mod run;
 mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
+mod short_secret;
 mod start;
+mod unvalidated;
 mod withhold;
 
 pub use check::check_line;
@@ -181,29 +222,47 @@ pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
+pub(crate) use discovery::human_requested;
 pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
+pub use history::{
+    ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,
+    HISTORY_MARGIN_DAYS, HISTORY_MAX_DAYS, HistoryNotRetained, HistoryRefusal, HistoryRetained,
+    HistoryRetention, HistoryStop, HistoryStranded, HistoryTransform, HistoryUnavailable,
+    NUMBER_UNREPRESENTABLE_CODE, NoStream, ProjectionContext, ProjectionError, SuspectedSecrets,
+    TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,
+};
+pub use human::{OutputMode, RenderFailed};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
-    DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, MAX_TREE_DEPTH, Settled,
-    digest_input, digest_tree,
+    DeclaredInput, INPUT_DIGESTED_AT_END, INPUT_UNREAD, INPUT_UNREADABLE, InputError, InputWarning,
+    Inputs, MAX_TREE_DEPTH, Settled, digest_input, digest_tree,
 };
 pub use inv::Question;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
+pub(crate) use line::{render_record, render_record_unchecked};
+pub(crate) use measure::within;
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
+pub use retain::{
+    EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
+    Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
+};
+pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
-    Started, reserve_run,
+    Started, reserve_run, reserve_run_with_output,
 };
+pub use unvalidated::{RECORD_INVALID_CODE, RECORD_UNCHECKED_CODE};
 pub use withhold::{
     Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
     Withheld,

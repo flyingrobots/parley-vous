@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::{MemoryFilesystem, Node, Owner, STICKY, error};
 use crate::memory::fault::{Fault, Op};
-use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve};
+use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve, resolve_noting};
 use crate::port::{
     Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
@@ -197,13 +197,16 @@ impl Filesystem for MemoryFilesystem {
 
     fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
         let key = resolve(&self.nodes, path, Last::Follow)?;
-        let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
-            return Err(error(FsErrorKind::Other, "not a directory: ", path));
+        let directory = match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => *id,
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
         };
         self.require_secure_chain(path)?;
+        self.require_links_held_securely(path)?;
         let id = self.next_handle;
         self.next_handle += 1;
-        self.handles.insert(id, *directory);
+        self.handles.insert(id, directory);
         Ok(DirHandle::new(id))
     }
 
@@ -243,6 +246,77 @@ impl Filesystem for MemoryFilesystem {
     fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
         let path = self.beneath_no_link(dir, relative)?;
         self.read(&path)
+    }
+
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        let path = self.beneath_no_link(dir, relative)?;
+        self.read_at(&path, window)
+    }
+
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        // Every component on the way is checked and none followed; `remove_dir_all` removes a
+        // link at the last name, and every link inside, without following it.
+        let (parent, last) = self.walk_beneath(dir, relative, None)?;
+        self.remove_dir_all(&alloc::format!("{parent}/{last}"))
+    }
+
+    fn supports_rename_in(&self) -> bool {
+        true
+    }
+
+    fn supports_remove_dir_all_in(&self) -> bool {
+        true
+    }
+
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let (from_dir, from_last) = self.walk_beneath(dir, from, None)?;
+        let (to_dir, to_last) = self.walk_beneath(dir, to, None)?;
+        // The entry itself moves, a link included; nothing at `to` is ever replaced.
+        let source = resolve(
+            &self.nodes,
+            &alloc::format!("{from_dir}/{from_last}"),
+            Last::NoFollow,
+        )?;
+        if !self.nodes.contains_key(&source) {
+            return Err(error(FsErrorKind::NotFound, "no such entry: ", from));
+        }
+        let target = self.vacant(&alloc::format!("{to_dir}/{to_last}"))?;
+        let prefix = child_prefix(&source);
+        // A directory cannot move beneath itself (EINVAL on a native host): the tree would lose
+        // it. Refused before anything changes.
+        if target == source || target.starts_with(&prefix) {
+            return Err(error(
+                FsErrorKind::Other,
+                "cannot move a directory beneath itself: ",
+                to,
+            ));
+        }
+        // A rename writes both directories: the one it leaves and the one it enters.
+        self.fault(Op::Rename, &source)?;
+        self.fault(Op::Rename, &target)?;
+        let moving: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|key| **key == source || key.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for key in moving {
+            let rest = key.get(source.len()..).unwrap_or("");
+            let moved = alloc::format!("{target}{rest}");
+            // A directory's name that is not UTF-8 goes with it: the marker is keyed by path.
+            if self.not_unicode.remove(&key) {
+                self.not_unicode.insert(moved.clone());
+            }
+            if let Some(node) = self.nodes.remove(&key) {
+                self.nodes.insert(moved, node);
+            }
+        }
+        Ok(())
     }
 
     fn create_new_in(
@@ -404,7 +478,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
@@ -457,7 +531,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
@@ -574,13 +648,17 @@ impl MemoryFilesystem {
     /// canonicalised at placement: neither kind of host checks them.
     fn require_path_trust(&self, path: &str, key: &str) -> Result<(), FsError> {
         self.require_dir_trusted(parent(key))?;
-        for (at, _) in path.match_indices('/').skip(1) {
-            let prefix = path.get(..at).unwrap_or("");
-            let own = resolve(&self.nodes, prefix, Last::NoFollow)?;
-            if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
-                let holder = parent(prefix);
-                self.require_dir_trusted(holder)?;
-            }
+        self.require_links_held_securely(path)
+    }
+
+    /// The directory holding every link the resolver follows on `path` is one only this user can
+    /// write: links before the last component, a final link, and links reached through another
+    /// link's target, each checked where it is held, as the resolver meets them.
+    fn require_links_held_securely(&self, path: &str) -> Result<(), FsError> {
+        let mut links = Vec::new();
+        resolve_noting(&self.nodes, path, Last::Follow, &mut links)?;
+        for link in &links {
+            self.require_dir_trusted(parent(link))?;
         }
         Ok(())
     }
@@ -622,6 +700,15 @@ impl MemoryFilesystem {
                     return refused("not a directory only this user can write: ");
                 }
             }
+        }
+        // A writable sticky directory is accepted only with this user's directory below it: one
+        // that ends the chain is a directory others can write.
+        if sticky_above {
+            return Err(error(
+                FsErrorKind::Other,
+                "a sticky directory others can write, with no directory of this user's below it: ",
+                &end,
+            ));
         }
         Ok(())
     }

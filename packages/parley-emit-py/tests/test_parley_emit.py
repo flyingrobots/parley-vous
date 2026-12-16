@@ -8,6 +8,7 @@ bounded checker (PY-17c); the doctor is the independent check.
 """
 
 import ast
+import atexit
 import hashlib
 import io
 import json
@@ -80,9 +81,62 @@ def tool(**over):
     return pe.define_tool(**spec)
 
 
+def _remove_tree(path):
+    """Removes a temporary directory a test made, after making any directory under it writable and
+    searchable again (some tests lock one). Every temporary directory here is removed after the
+    module's tests, whether they passed or failed (#245)."""
+    for at, dirs, _ in os.walk(path):
+        for name in dirs:
+            full = os.path.join(at, name)
+            if not os.path.islink(full):
+                try:
+                    os.chmod(full, 0o700)
+                except OSError:
+                    pass
+    # Not ignored: a directory that cannot be removed is an error the runner reports.
+    shutil.rmtree(path)
+
+
+_TEMP_DIRS = []
+
+
+def _drain_pending():
+    """Removes every temporary directory still pending, trying each even when an earlier one
+    fails, then raises one `OSError` naming every failure. `tearDownModule` calls it, so unittest
+    records a failure; so does the exit fallback, for a run that never reached `tearDownModule`
+    (Ctrl-C raises KeyboardInterrupt past it)."""
+    failed = []
+    while _TEMP_DIRS:
+        d = _TEMP_DIRS.pop()
+        try:
+            _remove_tree(d)
+        except OSError as e:
+            failed.append(f"{d}: {e}")
+    if failed:
+        raise OSError("temporary directories could not be removed: " + "; ".join(failed))
+
+
+atexit.register(_drain_pending)
+
+
+def temp_dir(prefix):
+    """`tempfile.mkdtemp`, with the directory removed by `tearDownModule` once this module's tests
+    have run."""
+    d = tempfile.mkdtemp(prefix=prefix)
+    _TEMP_DIRS.append(d)
+    return d
+
+
+def tearDownModule():
+    """Removes every temporary directory this module made. A directory that cannot be removed is
+    raised here, which unittest records as an error, so the run exits nonzero (#245). (A cleanup
+    registered with `unittest.addModuleCleanup` from inside a test does not run on Python 3.9.)"""
+    _drain_pending()
+
+
 def scratch():
-    d = tempfile.mkdtemp(prefix="parley-py-")
-    state = tempfile.mkdtemp(prefix="parley-py-state-")
+    d = temp_dir("parley-py-")
+    state = temp_dir("parley-py-state-")
     return d, state, {"XDG_STATE_HOME": state}
 
 
@@ -413,7 +467,7 @@ class TestInv(unittest.TestCase):
     def test_read_input_resolves_like_a_declared_input_and_refuses_what_it_cannot_record(self):
         # PY-15k (flyingrobots/parley#132).
         d, _, env = scratch()
-        elsewhere = tempfile.mkdtemp(prefix="parley-py-abs-")
+        elsewhere = temp_dir("parley-py-abs-")
         absolute = os.path.join(elsewhere, "abs.txt")
         self.put(os.path.join(d, "rel.txt"), "relative")
         self.put(absolute, "absolute")
@@ -2180,7 +2234,7 @@ class TestHygiene(unittest.TestCase):
 
     def git_would_stage(self, text):
         """Whether real git would stage a file at `.parley-vous/receipts/` under this ignore file."""
-        o = tempfile.mkdtemp(prefix="parley-py-oracle-")
+        o = temp_dir("parley-py-oracle-")
         self.git(o, "init", "-q")
         os.makedirs(os.path.join(o, ".parley-vous", "receipts"))
         with open(os.path.join(o, ".parley-vous", ".gitignore"), "w", encoding="utf-8", newline="") as f:
@@ -2725,7 +2779,7 @@ class TestParleyVousNames(unittest.TestCase):
         return pe.digest_tree(d)
 
     def test_a_tree_digest_skips_a_parley_vous_directory(self):
-        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        d = temp_dir("parley-py-tree-")
         before = self.tree(d)
         os.makedirs(os.path.join(d, ".parley-vous", "receipts"))
         with open(os.path.join(d, ".parley-vous", "receipts", "01PROBE.jsonl"), "w") as f:
@@ -2733,7 +2787,7 @@ class TestParleyVousNames(unittest.TestCase):
         self.assertEqual(pe.digest_tree(d), before)
 
     def test_a_tree_digest_counts_a_parley_directory_as_content(self):
-        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        d = temp_dir("parley-py-tree-")
         before = self.tree(d)
         os.mkdir(os.path.join(d, ".parley"))
         with open(os.path.join(d, ".parley", "note.txt"), "w") as f:
@@ -2749,6 +2803,7 @@ class TestParleyVousNames(unittest.TestCase):
         d, _, env = scratch()
         o = run_count(d, {**env, "PARLEY_SESSION": "ses_old"}, ["count"], lambda r: None)
         self.assertNotIn("session", o.stdout.objs[0])
+
 
 
 if __name__ == "__main__":

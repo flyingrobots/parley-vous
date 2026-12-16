@@ -12,7 +12,7 @@
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{FsErrorKind, UnixNanos};
 use parley_vous_core::read::Where;
-use parley_vous_core::write::{SecretSet, place_receipt};
+use parley_vous_core::write::{RunId, SecretSet, place_receipt};
 use serde_json::Value;
 
 const RUN: &str = "01M81NYC9E28S33150VJB00001";
@@ -48,7 +48,13 @@ fn the_writer_places_each_root_where_the_vectors_say() {
             None,
         )
         .unwrap();
-        let placed = place_receipt(&mut fs, &env, RUN, &SecretSet::none()).unwrap();
+        let placed = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(RUN).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap();
         assert_eq!(placed.kind, Where::State, "{}", case["name"]);
         assert_eq!(
             placed.path,

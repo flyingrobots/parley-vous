@@ -219,6 +219,13 @@ const OWN_FLAGS: [&str; 6] = [
     "-h",
 ];
 
+/// A failed command selection still uses the stream representation chosen before `--`.
+pub(crate) fn human_requested(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|arg| arg.as_str() != "--")
+        .any(|arg| matches!(arg.as_str(), "--human" | "--humanize"))
+}
+
 /// Sets the writer's own flags aside and chooses the command (spec §4.1, §4.2; the spec says
 /// nothing of how a command is chosen, so these are the writer's rules, flyingrobots/parley#101
 /// and #103).
@@ -245,7 +252,7 @@ pub fn parse_invocation(args: &[String], commands: &[&str]) -> Result<Invocation
         None => (args, &[]),
     };
     let has = |flag: &str| own.iter().any(|a| a == flag);
-    let human = has("--human") || has("--humanize");
+    let human = human_requested(own);
     let dry_run = has("--dry-run");
     let discovery = if has("--schema") {
         Some(Discovery::Schema)

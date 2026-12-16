@@ -100,7 +100,7 @@ fn the_receipt_exists_before_the_bootstrap_line_names_it_and_that_line_is_first_
     assert_eq!(line.paths.receipt, path);
     assert!(line.paths.receipt.starts_with('/'));
     assert_eq!((line.tool.as_str(), line.v.as_str()), ("count", "0.1.0"));
-    assert_eq!(line.run, started.writer.run().as_str());
+    assert_eq!(line.run, started.writer.id());
     assert_eq!(started.writer.next_seq(), 1, "the head takes seq 1");
     assert_eq!(text(&w, StreamName::Stderr), "");
     assert_eq!(started.bootstrap.seq(), 0);
@@ -301,7 +301,7 @@ fn a_secret_equal_to_the_public_version_does_not_stop_the_run_and_the_version_is
             ("run", "parley-vous.run.bootstrap"),
             "{secret}"
         );
-        assert_eq!(line.run, started.writer.run().as_str(), "{secret}");
+        assert_eq!(line.run, started.writer.id(), "{secret}");
     }
 }
 
@@ -332,7 +332,7 @@ fn a_secret_that_collides_with_the_run_id_gets_another_id_or_a_startup_failure()
     .unwrap();
     assert_eq!(
         reserved.writer().run(),
-        &second,
+        Some(&second),
         "the second id is the first without the secret"
     );
     assert!(!reserved.place().path.contains(secret));
@@ -627,7 +627,7 @@ fn a_bootstrap_that_the_clock_refuses_leaves_no_receipt_or_names_the_one_it_coul
         panic!("a refusal");
     };
     assert_eq!(refusal, Refusal::ClockOutOfRange { reading: -1 });
-    assert_eq!(receipt_left, None);
+    assert_eq!(receipt_left, Vec::<String>::new());
     assert!(
         w.fs.metadata(&path).is_err(),
         "no empty receipt is orphaned"
@@ -662,7 +662,7 @@ fn a_bootstrap_that_the_clock_refuses_leaves_no_receipt_or_names_the_one_it_coul
     else {
         panic!("a refusal");
     };
-    assert_eq!(receipt_left, Some(path));
+    assert_eq!(receipt_left, [path]);
 }
 
 #[test]
@@ -698,7 +698,7 @@ fn an_abandon_reports_a_receipt_it_could_not_remove_and_a_line_it_could_not_writ
     let failed = reserved.abandon(&mut w.fs, &mut w.clock, &mut w.streams, &c, failure());
     assert_eq!(
         failed.receipt_left,
-        Some(path),
+        [path],
         "an empty receipt is still there, and the caller is told"
     );
     assert!(failed.line.is_some() && failed.refusal.is_none());

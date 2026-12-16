@@ -55,6 +55,7 @@ PORT_NAMES = (
     "append", "hard_link", "remove_file", "remove_dir_all", "write", "wall", "monotonic", "var",
     "current_dir", "home_dir", "fill", "creates_anchored", "open_dir", "close_dir", "create_new_in",
     "remove_in", "metadata_in", "open_dir_to_read", "list_dir_in", "read_in", "append_in",
+    "read_at_in", "rename_in", "remove_dir_all_in", "supports_rename_in", "supports_remove_dir_all_in",
 )
 # Handles at the edges of a u32: the least, the first a signed read gets wrong, the greatest.
 HANDLES = (1, 0x8000_0000, 0xFFFF_FFFF)
@@ -133,6 +134,9 @@ FS_OPERATIONS: Dict[str, Callable[[Probe], Any]] = {
     "list_dir_in": lambda p: p.list_dir_in(1, "a"),
     "read_in": lambda p: p.read_in(1, "a"),
     "append_in": lambda p: p.append_in(1, "a", b"\x01"),
+    "read_at_in": lambda p: p.read_at_in(1, "a", ByteWindow(1, 2)),
+    "rename_in": lambda p: p.rename_in(1, "a", "b"),
+    "remove_dir_all_in": lambda p: p.remove_dir_all_in(1, "a"),
 }
 
 
@@ -153,10 +157,10 @@ def func_signature(func_type: Any) -> Tuple[List[str], List[str]]:
 
 
 class ImportsTest(unittest.TestCase):
-    def test_imports_exactly_the_28_documented_port_operations(self) -> None:
+    def test_imports_exactly_the_34_documented_host_operations(self) -> None:
         documented = sorted(f"{row[0]}#{row[1]}" for row in table_rows("| Import module |"))
         actual = sorted(f"{i.module}#{i.name}" for i in MODULE.imports)
-        self.assertEqual(len(documented), 28)
+        self.assertEqual(len(documented), 34)
         self.assertEqual(actual, documented)
 
     def test_each_import_has_its_documented_core_signature(self) -> None:
@@ -330,6 +334,41 @@ class FilesystemTest(unittest.TestCase):
                 self.assertEqual(probe.read_in(1, RELATIVE), Ok(data))
                 self.assertEqual(calls, [("read_in", 1, RELATIVE)])
 
+    def test_read_at_in_passes_the_handle_name_and_window_unchanged(self) -> None:
+        for window in (ByteWindow(0, 0), ByteWindow(U64_MAX, 0xFFFF_FFFF), ByteWindow(4096, 512)):
+            with self.subTest(window):
+                probe, calls = probe_of(read_at_in=lambda d, r, w: Ok("ü".encode()))
+                self.assertEqual(probe.read_at_in(0x8000_0000, RELATIVE, window), Ok("ü".encode()))
+                self.assertEqual(calls, [("read_at_in", 0x8000_0000, RELATIVE, window)])
+
+    def test_read_at_in_returns_the_hosts_bytes(self) -> None:
+        for label, data in (("empty", b""), ("16 MiB", pattern(LARGE))):
+            with self.subTest(label):
+                probe, _ = probe_of(read_at_in=lambda d, r, w, b=data: Ok(b))
+                self.assertEqual(probe.read_at_in(1, RELATIVE, ByteWindow(0, 0xFFFF_FFFF)), Ok(data))
+
+    def test_rename_in_passes_the_handle_then_from_then_to(self) -> None:
+        for handle in HANDLES:
+            with self.subTest(handle):
+                probe, calls = probe_of(rename_in=lambda d, f, t: Ok(None))
+                self.assertEqual(probe.rename_in(handle, RELATIVE, ".retention-é"), Ok(None))
+                self.assertEqual(calls, [("rename_in", handle, RELATIVE, ".retention-é")])
+
+    def test_remove_dir_all_in_passes_the_handle_and_name(self) -> None:
+        for handle in HANDLES:
+            with self.subTest(handle):
+                probe, calls = probe_of(remove_dir_all_in=lambda d, r: Ok(None))
+                self.assertEqual(probe.remove_dir_all_in(handle, RELATIVE), Ok(None))
+                self.assertEqual(calls, [("remove_dir_all_in", handle, RELATIVE)])
+
+    def test_the_capability_queries_return_the_hosts_answer(self) -> None:
+        for op in ("supports_rename_in", "supports_remove_dir_all_in"):
+            for answer in (True, False):
+                with self.subTest(op=op, answer=answer):
+                    probe, calls = probe_of(**{op: lambda a=answer: a})
+                    self.assertEqual(getattr(probe, op)(), answer)
+                    self.assertEqual(calls, [(op,)])
+
     def test_every_operation_returns_every_error_kind(self) -> None:
         for op, call in FS_OPERATIONS.items():
             for error in FS_ERRORS:
@@ -351,6 +390,13 @@ class PlaceReceiptTest(unittest.TestCase):
                 self.assertIsInstance(placed, Err)
                 self.assertIn("not a run id", placed.error)
                 self.assertEqual(calls, [])
+
+
+class RetainTest(unittest.TestCase):
+    def test_a_keep_of_0_is_refused_with_no_call_to_the_host(self) -> None:
+        probe, calls = probe_of()
+        self.assertEqual(probe.retain("tool", 0, False), Err("keep is at least 1"))
+        self.assertEqual(calls, [])
 
 
 class StreamsTest(unittest.TestCase):

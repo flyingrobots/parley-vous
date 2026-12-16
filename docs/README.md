@@ -4,6 +4,7 @@
 | --- | --- |
 | [The specification](../spec/parley-vous-v0.3.md) | Normative. What a conforming program must do. |
 | [Architecture](ARCHITECTURE.md) | The design: one core holding every protocol rule, ports it declares and an adapter per language; which parts are built on `main` and which are not |
+| [Roadmap](ROADMAP.md) | The seven milestones from the foundation to ecosystem expansion: each one's outcome, its state and the issues that own it |
 | [Glossary](../GLOSSARY.md) | The project's terms, one canonical word per concept, including core, port and adapter |
 | [Schemas](../schemas/README.md) | JSON Schema per message type, versioned independently; the table lists each schema and its current version |
 | [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that is the source of the 17 messages (spec §4.4), and that generates the schemas: its interim directives and the Wesley issue that retires each, how `bun run generate` and its freshness checks hold the schemas to it; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |
@@ -15,7 +16,7 @@
 | [A cold resume on real history](topics/reader/cold-resume.md) | What an agent with no other context reconstructed from footprint's real receipts using the digest and the drill-down, checked against `git log`, and what it missed |
 | [parley-emit](topics/parley-emit/README.md) | The writer, `parley-vous/write`: what it does for a tool, lifecycle by lifecycle; its [test plan](topics/parley-emit/test-plan.md) is the contract ledger |
 | [parley-emit-py](topics/parley-emit-py/README.md) | The Python writer, one vendorable file: its lifecycle, exit statuses, discovery, per-tool retention and what its stray-output capture cannot hold; its [test plan](topics/parley-emit-py/test-plan.md) is the contract ledger |
-| [parley-read](topics/parley-read/README.md) | The reader, `parley-vous/read`: how a repository's receipt bundles are located, parsed, deduplicated, validated and ruled in or out for replay, and how a read over them is refused, recorded, ranked by its purpose and answered; its [test plan](topics/parley-read/test-plan.md) is the contract ledger |
+| [parley-read](topics/parley-read/README.md) | The reader, `parley-vous/read`: how a repository's receipt bundles are located, parsed, deduplicated, validated and ruled in or out for reuse, and how a read over them is refused, recorded, ranked by its purpose and answered; its [test plan](topics/parley-read/test-plan.md) is the contract ledger |
 | [Conformance checking](topics/conformance/README.md) | The doctor: what it checks in a captured run, rule by rule, and what a pass does and does not establish |
 | [The numeric corpus](../conformance/numbers/README.md) | Reference data for tests: JSON texts that do not fit a double, the exact value each states and the text an exact writer emits, and the rules they pin |
 | [Releases](topics/release/README.md) | What a release is: the spec and schemas, each package and the Python file on their own tracks, and why a released schema is immutable; its [test plan](topics/release/test-plan.md) is the contract ledger |

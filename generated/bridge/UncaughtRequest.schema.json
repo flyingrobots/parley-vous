@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UncaughtRequest",
+  "description": "A captured handler exception, writer failure or intercepted exit, reported by its adapter through the core-owned error builder.",
+  "type": "object",
+  "required": [
+    "contract"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "uncaught_v1",
+        "writer_failure_v1",
+        "reporting_failure_v1",
+        "unreported_v1",
+        "exit_v1"
+      ],
+      "description": "The versioned failure kind. reporting_failure_v1 reports a writer failure after a required diagnostic was lost. unreported_v1 marks failed protocol delivery without writing a diagnostic. Both fix the terminal status at four."
+    },
+    "problem": {
+      "type": "string",
+      "description": "The scrubbed explanation, required for every diagnostic. unreported_v1 accepts only contract."
+    },
+    "remedy": {
+      "type": "string",
+      "description": "Optional remediation, scrubbed as diagnostic text."
+    },
+    "stack": {
+      "type": "string",
+      "description": "Optional receipt-only detail.stack. Mutually exclusive with traceback."
+    },
+    "traceback": {
+      "type": "string",
+      "description": "Optional receipt-only detail.traceback. Mutually exclusive with stack."
+    }
+  }
+}

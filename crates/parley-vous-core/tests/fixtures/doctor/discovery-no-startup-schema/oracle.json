@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "rule": "R10.help_startup_failed",
+      "section": "§4.2",
+      "stream": "stdout",
+      "line": 2
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 1,
+    "lines": {
+      "stdout": 8,
+      "stderr": 0,
+      "receipt": 8
+    },
+    "run": "01M93M409S6BE3FS0BM4VEXZWX",
+    "status": 0,
+    "partial": 0
+  }
+}

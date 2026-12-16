@@ -49,7 +49,7 @@
 import { resolve } from "node:path";
 import { defineTool, main, parseExact, type Run, type Sink } from "../write/index.ts";
 import { LENS_SCHEMA, digestFor, sufficientBytes, type Digest } from "./digest.ts";
-import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, heldBackRuns, loadReceipts, type Load, type LoadOptions, type LoadedRecord } from "./load.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, heldBackRuns, loadReceipts, type Defect, type Load, type LoadOptions, type LoadedRecord } from "./load.ts";
 import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import { rankRecords, type Ranking } from "./rank.ts";
 import { SCHEMAS } from "../schemas.ts";
@@ -236,6 +236,8 @@ export type BudgetPhase = "load" | "rank" | "digest" | "open";
 /** The code of the warning a read reports when the load held lines back for a number it cannot represent (flyingrobots/parley#159). */
 export const UNREPRESENTABLE_WARNING = "read.number_unrepresentable" as const;
 export const BEYOND_LIMIT_WARNING = "read.beyond_reader_limit" as const;
+/** The code of the warning a read gives when its load could not read a receipt or a history segment (flyingrobots/parley-vous#532). */
+export const SOURCE_UNREADABLE_WARNING = "read.source_unreadable" as const;
 
 /** The one code a read declines with. Its `measured` and `limit` are the bound that declined. */
 export const OVER_BUDGET = "query.over_budget" as const;
@@ -563,6 +565,24 @@ export function queryRecord(query: AcceptedQuery): Record<string, unknown> {
   };
 }
 
+/** How many run ids the unreadable-source warning names; `runs_total` counts them all. */
+const NAMED_RUNS = 20;
+
+/**
+ * Warn on the read's own run of the sources its load could not read (flyingrobots/parley-vous#532):
+ * how many, their defect codes, and the runs their file names name, the first `NAMED_RUNS` of them.
+ */
+function warnUnread(run: Run, defects: readonly Defect[]): void {
+  const codes = [...new Set(defects.map((d) => d.code))].sort();
+  const runs = [...new Set(defects.flatMap((d) => (d.run === null ? [] : [d.run])))].sort();
+  run.warning({
+    code: SOURCE_UNREADABLE_WARNING,
+    problem: `${defects.length} source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read`,
+    remedy: "make each source readable and read again: a load names each one, its file and why, as a defect",
+    detail: { sources: defects.length, codes, runs: runs.slice(0, NAMED_RUNS), runs_total: runs.length },
+  });
+}
+
 function inWindow(record: LoadedRecord, window: QueryWindow): boolean {
   return typeof record.t === "number" && record.t >= window.from && record.t <= window.to;
 }
@@ -679,6 +699,12 @@ export async function queryReceipts(request: QueryRequest, opts: QueryOptions = 
       });
     }
 
+    // A source the load could not read is in `load.defects` and nowhere else, and its records may
+    // be in the window (flyingrobots/parley-vous#532). The lens says `count-only` for it, which
+    // cannot say why, so the read warns as well.
+    const unread = load.defects.length > 0;
+    if (unread) warnUnread(run, load.defects);
+
     const all = load.bundles.flatMap((b) => b.records);
     const own = all.filter((r) => r.run === run.id);
     const others = all.filter((r) => r.run !== run.id);
@@ -724,6 +750,7 @@ export async function queryReceipts(request: QueryRequest, opts: QueryOptions = 
       // Each entry's outcome is the whole window's verdict on its run, not the prefix's.
       ranking.outcomes,
       heldBack,
+      unread,
     );
     const records = digested.records;
     const named = new Set(records);
@@ -737,7 +764,7 @@ export async function queryReceipts(request: QueryRequest, opts: QueryOptions = 
         ...recorded,
         decline: declineOnRun(run, query.budget, "digest", true, {
           ...(beforeDigest.passed ? { elapsed: beforeDigest.elapsed } : {}),
-          ...(digested.fits ? {} : { bytes: sufficientBytes(query, { run: run.id, seq }, ranking.records.length, envelope, digested.folded) }),
+          ...(digested.fits ? {} : { bytes: sufficientBytes(query, { run: run.id, seq }, ranking.records.length, envelope, digested.folded, unread) }),
         }),
       };
       return;

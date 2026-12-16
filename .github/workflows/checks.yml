@@ -25,9 +25,56 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
-      - run: bun test
+      # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
+      # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
+      # after.
+      - name: bun test, leaving TMPDIR as it found it
+        run: |
+          tmp="${TMPDIR:-/tmp}"
+          count() { find "$tmp" -mindepth 1 -maxdepth 1 \( -name 'parley-*' -o -name 'pvx-*' \) | wc -l; }
+          before=$(count)
+          bun test
+          after=$(count)
+          echo "parley-* and pvx-* entries in $tmp: $before before, $after after"
+          test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
+  installed-directories:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Build and install the target package outside the checkout
+        run: |
+          node scripts/build-native-filesystem.mjs
+          bun run --cwd packages/parley-vous build:writer
+          artifact=$(npm pack --silent --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP")
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/$artifact"
+          echo "INSTALLED=$RUNNER_TEMP/consumer/node_modules/parley-vous" >> "$GITHUB_ENV"
+      - name: Check the installed binding on Node and current Bun
+        run: |
+          for runtime in node bun; do
+            "$runtime" -p 'JSON.stringify([process.platform,process.arch,process.versions.napi,process.versions.bun ?? process.versions.node])'
+            "$runtime" scripts/check-native-filesystem.mjs "$INSTALLED"
+            "$runtime" scripts/check-native-loading.mjs "$INSTALLED"
+          done
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.0
+      - name: Check the same installation on the oldest supported Bun
+        run: |
+          bun --version
+          bun scripts/check-native-filesystem.mjs "$INSTALLED"
+          bun scripts/check-native-loading.mjs "$INSTALLED"
   packed-node-writer:
     name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
@@ -115,6 +162,25 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
+      - name: Check PE-25g timing with the optimized writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p parley-vous-core --release --locked --test write_history_builtins \
+            pe25g_ten_thousand_records_including_one_percent_matches -- --exact --nocapture \
+            | tee "$RUNNER_TEMP/pe25g.log"
+          # A misspelled filter exits successfully with zero tests. Require the two timed assertions.
+          grep -Fq 'PE-25g timing passed' "$RUNNER_TEMP/pe25g.log"
+      # Again with serde_json's `raw_value` on: Cargo unifies features, so a crate that links the
+      # core may turn it on, and the core must read and write evidence unchanged either way (its
+      # reserved-key rule covers that feature's private key, flyingrobots/parley-vous#311).
+      - run: cargo test -p parley-vous-core --features serde_json/raw_value --locked
+      # The documentation of private items is read by whoever works on the core, so a broken or
+      # redundant link there fails like one in the public documentation
+      # (flyingrobots/parley-vous#370).
+      - run: cargo doc -p parley-vous-core --no-deps --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
       - run: cargo build -p parley-vous-core --target wasm32-unknown-unknown --locked
       - run: cargo build -p parley-vous-core --target wasm32v1-none --locked
       # The loadable module (flyingrobots/parley-vous#249): crates/parley-vous-wasm, built from
@@ -155,6 +221,13 @@ jobs:
       # suites skip, and a renamed variable or an unset expression would leave this job green with
       # nothing run. CI=true is not the switch: the checks job's root `bun test` runs these files
       # with no module and skips them.
+      - run: bun install --frozen-lockfile
+      - name: Verify the packaged native crates outside the checkout
+        run: python3 scripts/check-rust-packages.py
+      - name: Check an installed native Rust tool with the doctor
+        run: python3 scripts/check-rust-adapter.py
+      - name: Refuse incompatible linked Rust cores
+        run: python3 scripts/check-native-identity.py
       - run: bun test crates/parley-vous-wasm/test
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"

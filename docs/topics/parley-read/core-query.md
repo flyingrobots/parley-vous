@@ -61,6 +61,40 @@ A record is in the `failure` tier when the view implies a change (`View::implies
 
 _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked records establish: `failed` on an `error`, a `startup.failed` or an `end` whose status is not zero; `succeeded` on an `end` of exactly zero with nothing against it; otherwise `undetermined`. So a run with no `end` in the window is undetermined only when the window holds no failure evidence for it: a protocol `error` or `startup.failed` makes it failed without an `end` (§1.2a: no `end` is not success, and an error is not to be ignored). A status is decided by its exact value (`number::value_key`), so `0.0` is zero and an integer past 2^53-1 is not.
 
+## At scale
+
+The core reader was measured on synthetic histories much larger than the fifty-receipt default retention (flyingrobots/parley-vous#140). Each phase reads the whole history first: there is no index, so a read and a drill-down by a known id cost a full load.
+
+**There is no default time budget.** A read that states no `budget.ms` has no deadline (test `rd_73a_a_read_that_states_no_ms_has_no_deadline`), so no history size exceeds a default; a caller that needs a bound states `budget.ms`, and the reader declines when the deadline passes (`core-digest.md`). The table shows how long each phase took here, as one observation to start from, not a bound.
+
+Captured 2026-12-05 at commit `ffa42063` (which contains `crates/parley-vous-core/tests/read_scale.rs`) on a Mac17,3 (Apple M5, 10 CPUs, 16 GiB), macOS 26.6, rustc 1.100.1, with:
+
+```sh
+cargo test --release -p parley-vous-core --test read_scale -- --ignored --nocapture
+```
+
+| Shape | Records | Load ms | Query ms | Drill-down ms (20 ids) | Allocated MiB (each phase) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Receipts of five records | 1,000 | 39 | 43 | 41 | 4 |
+| Receipts of five records | 10,000 | 344 | 366 | 387 | 40 |
+| Receipts of five records | 100,000 | 6,354 | 3,894 | 6,165 | 405 |
+| One receipt | 10,000 | 70 | 95 | 96 | 39 |
+| One receipt | 100,000 | 728 | 873 | 761 | 383 |
+| One record per receipt | 10,000 | 670 | 634 | 647 | 61 to 62 |
+| One record per receipt | 100,000 | 8,872 | 8,743 | 10,546 | 601 |
+
+_Table 3. The core reader on synthetic histories, release build, in the in-memory filesystem (no disk I/O)._
+
+How to read it:
+
+- **The times are observations, not bounds.** Other builds ran on the machine at the same time (one-minute load average 39 before the run and 23 after it), and a later run, loaded or not, can be faster or slower. Choose `budget.ms` with a margin and expect a decline when it is passed.
+- **The memory is what each phase allocated above what was live when it started**, counted by the test's allocator and rounded down to whole MiB. It excludes the history already held in the in-memory filesystem, so it is not the process's total. It grows with the history, about 4 KiB per record for receipts of five, since the whole history is loaded.
+- **Each history holds exactly the records shown** (the harness asserts the loaded count), written as protocol lines by the query tests' builders (head, step, a warning, a result or an error, end), not through the writer. Each drill-down opens twenty ids that exist, all opened (asserted).
+- **A load's allocations are linear in the number of receipts.** Counted, not timed: the allocator calls a load makes per receipt stay the same from 1,000 to 10,000 receipts (about 3,385 for a receipt of five records, about 1,370 for a receipt of one), in `read_scale`'s `a_loads_allocations_per_receipt_do_not_grow_with_the_number_of_receipts`, which runs in every `cargo test` and fails if the ratio reaches 1.25. The counter does not see work that allocates nothing: the load groups records by run in `BTreeMap`s (`src/read/load.rs`), whose comparisons grow as n log n by design, and a reading of `load_receipts` finds no step that rescans the receipts per receipt. So the 11 to 18 times growth the table shows for many receipts from 10,000 to 100,000 records has no counted cause beyond that n log n; the loaded machine and the memory hierarchy are the likely rest, not established (flyingrobots/parley-vous#409).
+- `read_scale`'s `measures_one_thousand_records` runs the smallest size in every `cargo test`, as a smoke test; its times are not asserted.
+
+What the numbers justify is filed as its own work: whether a drill-down by a known `(run, seq)` reads only the receipts it names instead of the whole history (flyingrobots/parley-vous#410, a decision; it took 6 to 10 seconds at 100,000 records across many receipts; since flyingrobots/parley-vous#432 it does, and `core-drilldown.md`, Table 6, measures it beside the full load, so this table's drill-down column is the full load's), and whether loading many receipts grows faster than linear (flyingrobots/parley-vous#409: no counted cause beyond the n log n grouping, as above).
+
 ## Where the core is not the TypeScript reader
 
 | Case | TypeScript reader | Core | Why |
@@ -72,17 +106,15 @@ _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked rec
 | The working directory | `QueryOptions.cwd`, else the process's | The environment's, the directory the writer places the read's receipt in | The read's own receipt must be where the next read looks |
 | The identity a read records | `parley-vous` at the npm package's version | `parley-vous-core` at the crate's version, unless the caller names itself | Each from its own manifest (RD-15g); the thin package will name itself |
 | The ranking step's `tiers` | The ranking's counts in camel case (`failedRuns`) | Snake case (`failed_runs`) | The step's `detail` is the writer's prose and no schema names it |
-| The answer's `records` | The digest's records, bounded by the budget and the fold | Every record of the window, in rank order | The digest, the budget's cut, `budget.ms` and the decline are slice 7a |
 | A receipt that refused the query record | An answer with status 4 | The same, with `recorded: false` | `query` would otherwise name a record the next read cannot find |
 | `effects.bookkeeping` on the read's head | None on the head; every command line declares `bookkeepingFor` (both locations, the ignore file, and `delete`) | On the head: `create` and `append` in the directory in use, and the ignore file's `create` when placement made it, whatever location the receipt took | The head says what this run writes; a read deletes nothing |
 | `effects.reads` on the read's head | The two receipt directories | Those and every history segment named | The head declares everything the read reads |
-| A line the reader cannot hold | A `read.beyond_reader_limit` or `read.number_unrepresentable` warning on the read's run | No warning yet; the load carries the defects (`QueryAnswer::load`) | The warning belongs with the digest (slice 7a). The core holds every number exactly, so it has no `number_unrepresentable` |
 
-_Table 4. Differences from the TypeScript reader._
+_Table 4. Differences from the TypeScript reader._ The digest's, the budget's and the warning's are in [`core-digest.md`](core-digest.md), Table 3.
 
 ## What is not in this slice
 
-The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies (it reads `AcceptedQuery::fold`) are slice 7a (flyingrobots/parley-vous#290); the drill-down is slice 8 (#292). No adapter calls `query_receipts` yet.
+The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies are slice 7a (flyingrobots/parley-vous#290), whose reference is [`core-digest.md`](core-digest.md): since it, a read answers with the digest, and `QueryAnswer::ranking` holds only the records the digest names. The drill-down is `open_records` ([`core-drilldown.md`](core-drilldown.md)). The Rust crate's `Adapter::query` calls `query_receipts` directly, and the bridge's `read` reaches it; no package over the WebAssembly module calls it yet.
 
 ## Rows
 
@@ -94,7 +126,7 @@ The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` a
 | RD-23k (the query half) | `read_query.rs`, `rd_23k_…`: the answer holds the receipt's bodies, the opening line is marked projected, and the answer's load carries the projection note |
 | RD-17a to RD-17h | `read_rank.rs`, `rd_17a_…` to `rd_17h_…`. RD-17f ranks the loaded records reversed, so the run and seq parts of the key alone restore the order: dropping either fails it |
 | RD-18a to RD-18e | `read_rank.rs`, `rd_18a_…` to `rd_18e_…` |
-| RD-40a to RD-40d | `read_rank.rs`, `rd_40a_…` to `rd_40d_…`. RD-40a asserts the ranking's first 25 places are the 25 results; the digest of 20 and its `loss.excluded` of 80 are slice 7a's |
+| RD-40a to RD-40d | `read_rank.rs`, `rd_40a_…` to `rd_40d_…`. RD-40a: the digest of 20 names 20 results and no warning, and `loss.excluded` is 80 (slice 7a) |
 | RD-19a | `read_rank.rs`, `rd_19a_…` |
 | RD-19b | `read_rank.rs`, `rd_19b_…`, on receipts the core's writer wrote: two runs that succeed and one that fails with `count.unreadable` and status 2. The fold's share of it (RD-90) is the digest's |
 | RD-19c | `read_rank.rs`, `rd_19c_…`: 6000 records, every one returned once in rank order. The order is one sort after one pass for the outcomes; the wall-clock bound is not asserted (as RD-90g) |

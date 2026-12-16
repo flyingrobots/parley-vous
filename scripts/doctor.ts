@@ -329,6 +329,19 @@ function describe(v: unknown): string {
   return Array.isArray(v) ? "an array" : "an object";
 }
 
+/** A value's kind alone, never the value itself: for a finding that must not echo what it found. */
+function kindOf(v: unknown): string {
+  if (v === undefined) return "missing";
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "an array";
+  switch (typeof v) {
+    case "string": return "a string";
+    case "number": return "a number";
+    case "boolean": return "a boolean";
+    default: return "an object";
+  }
+}
+
 /**
  * R8: whether `end.redacted` agrees with the redactions the receipt records. A recorded one always
  * needs `true`. `true` with none recorded is the fail-closed case of spec §3.3: an append of the
@@ -391,8 +404,9 @@ function receiptAlone(receipt: Line[], lineCount: number, V: (rule: string, sect
  * it may be a **projection** of the receipt copy written through a history transform, so the
  * questions are different: which runs are here, which of them are projected and by what, and
  * which `seq` of each run the copy does not carry. A gap is not a violation — withholding a line
- * is what a transform is for — so this reports and does not judge. An unparseable line is the one
- * real defect, quarantined as §1.4 asks.
+ * is what a transform is for — so this reports and does not judge. The defects are a line that
+ * does not parse, quarantined as §1.4 asks, a line no run can be attributed to, and a transform
+ * line whose `name` or `sha256` is not a string.
  */
 export function inspectSegment(text: string): SegmentVerdict[] {
   const out: SegmentVerdict[] = [];
@@ -418,7 +432,15 @@ export function inspectSegment(text: string): SegmentVerdict[] {
       const o = l.obj!;
       if (o.event !== "history.transform") continue;
       projected++;
-      out.push({ event: "doctor.projection", run, name: String(o.name ?? ""), sha256: String(o.sha256 ?? ""), line: l.n });
+      // A name or digest that is not a string is the transform line's defect (§4.5), reported by
+      // its kind alone (kindOf, not describe, which prints a scalar) and never put through
+      // String(), which walks a nested array by recursion. A projection always names its
+      // transform and digest, so such a line has none.
+      const { name, sha256 } = o;
+      for (const [field, v] of [["name", name], ["sha256", sha256]] as const) {
+        if (typeof v !== "string") out.push({ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: l.n, problem: `history.transform ${field} is not a string (${kindOf(v)})` });
+      }
+      if (typeof name === "string" && typeof sha256 === "string") out.push({ event: "doctor.projection", run, name, sha256, line: l.n });
     }
     const seqs = new Set(ls.map((l) => l.obj!.seq).filter((v): v is number => Number.isInteger(v)));
     // A record stored beside the receipt reaches the stream as its `sidecar` event, so the seq it
@@ -433,7 +455,8 @@ export function inspectSegment(text: string): SegmentVerdict[] {
     if (ls[ls.length - 1]!.obj!.event !== "end") incomplete++;
   }
   // A gap is not a defect — withholding a line is what a transform is for — so `passed` is about
-  // the violations: a line that does not parse, or one no run can be attributed to.
+  // the violations: a line that does not parse, one no run can be attributed to, or a transform
+  // line whose name or digest is not a string.
   const summary: SegmentSummary = { event: "doctor.segment", passed: out.every((v) => v.event !== "doctor.violation"), lines: lines.length, runs: order.length, projected, gaps, torn, incomplete };
   return [...out, summary];
 }

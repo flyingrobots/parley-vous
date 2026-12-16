@@ -42,8 +42,9 @@ fn is_shipped_id(event: &str, id: &str) -> bool {
     }
 }
 
-/// Whether `record` is the protocol's `event` record.
-pub(super) fn is_protocol_record(record: &Map<String, Value>, event: &str) -> bool {
+/// Whether `record` is the protocol's `event` record. The writer's retention identifies a
+/// receipt's head and its `end` by the same rule.
+pub(crate) fn is_protocol_record(record: &Map<String, Value>, event: &str) -> bool {
     record.get("event").and_then(Value::as_str) == Some(event)
         && match record.get("_schema").and_then(|s| s.get("id")) {
             Some(Value::String(id)) => is_shipped_id(event, id),

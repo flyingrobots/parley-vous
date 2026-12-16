@@ -240,7 +240,7 @@ fn the_envelope_is_never_scrubbed() {
     assert_eq!(back["event"], "result");
     assert_eq!(back["_schema"], json!({"id": "x.y", "version": "alpha"}));
     assert!(back["t"].is_number() && back["seq"].is_number());
-    assert_eq!(back["run"], w.run().as_str());
+    assert_eq!(back["run"], w.id());
     assert_eq!(back["note"], "[redacted]");
     assert_eq!(line.redacted_at(), ["/note"]);
 }

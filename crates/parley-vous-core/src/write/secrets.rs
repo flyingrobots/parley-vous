@@ -95,6 +95,12 @@ impl SecretSet {
                 .is_some_and(|key| self.number_keys.binary_search(&key).is_ok())
     }
 
+    /// Whether any value has fewer than `chars` characters (Unicode scalar values). A value's JSON
+    /// spelling is never shorter than the value, which the set also holds.
+    pub(crate) fn has_shorter_than(&self, chars: usize) -> bool {
+        self.values.iter().any(|v| v.chars().count() < chars)
+    }
+
     /// Whether `text` is exactly one of the values.
     pub(crate) fn is_value(&self, text: &str) -> bool {
         self.values.iter().any(|v| v == text)

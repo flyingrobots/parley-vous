@@ -18,7 +18,7 @@ The Rust core folds the runs of a window that are one invocation with one result
 
 _Table 1. What the fold compares._ Which of these a record is read for is decided by its role, below. A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
 
-A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record. One predicate, `identity::is_protocol_record` (for the event `sidecar`: with a string `_schema.id`, it is the protocol's only when the id is exactly `parley-vous.sidecar`, and any other string, even `parley-vous.sidecar.v2` or one with no version, makes it an ordinary record; with an absent or non-string `_schema.id` it is taken for the protocol's and goes through the ordinary resolution, so a reference whose path, size, digest, run and `seq` checks pass is marked intact and its stored record is folded in), decides it everywhere in the reader: the loader resolves only a protocol sidecar (slice 3's code, fixed here because the fold depends on it) so a tool's has no file to find and no defect; a protocol sidecar may store a tool's own `t.sidecar` record (§5), which is accepted by what it is and not by the name of its event, while a stored protocol sidecar is refused; the fold compares a protocol sidecar by its `bytes` and `sha256` and a tool's whole; and the replay ruling reads the same predicate.
+A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record. One predicate, `identity::is_protocol_record` (for the event `sidecar`: with a string `_schema.id`, it is the protocol's only when the id is exactly `parley-vous.sidecar`, and any other string, even `parley-vous.sidecar.v2` or one with no version, makes it an ordinary record; with an absent or non-string `_schema.id` it is taken for the protocol's and goes through the ordinary resolution, so a reference whose path, size, digest, run and `seq` checks pass is marked intact and its stored record is folded in), decides it everywhere in the reader: the loader resolves only a protocol sidecar (slice 3's code, fixed here because the fold depends on it) so a tool's has no file to find and no defect; a protocol sidecar may store a tool's own `t.sidecar` record (§5), which is accepted by what it is and not by the name of its event, while a stored protocol sidecar is refused; the fold compares a protocol sidecar by its `bytes` and `sha256` and a tool's whole; and the reuse ruling reads the same predicate.
 
 Evidence that supplies something comes only from a protocol record (`identity::is_protocol_record`: the event's name and a `_schema.id` of exactly `parley-vous.<event>`, or none): the `inv` from the first protocol `receipt.head` or a protocol `receipt.inputs`, the `end` statuses and the proof of no redaction from a protocol `end` or head. A tool's own `receipt.head` or `end` supplies none of them, and a record that only resembles the lens (`parley-vous.future-result`) keeps its `session` and `query`. A claim of redaction blocks by event token on every head and every end of the window, so a second head carrying `redacted` blocks the fold.
 
@@ -53,7 +53,7 @@ _Table 2. The roles._ A protocol record of a role whose comparison does not appl
 
 ## What never folds
 
-A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` calls nothing: the query records `fold` (slice 6, `AcceptedQuery::fold`) and the digest decides from it (slice 7a).
+A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` folds nothing: the query records `fold` (slice 6, `AcceptedQuery::fold`) and the digest decides from it (slice 7a, `digest_for`).
 
 ## The representative and the order
 
@@ -88,18 +88,18 @@ The digest (its sections, `loss`, the byte budget and its search, `RUN_SECTION_B
 | RD-90a | `rd_90a_…`: five identical runs, the most recent named, 4 others, 16 records, the ids most recent first |
 | RD-90b | `rd_90b_…`: a different outcome, status or error code never folds; the same code does |
 | RD-90c, RD-90d | `rd_90c_…` (no `inv`; two undetermined runs, one with no end and one with an unusable status, do not fold, and two of one reason do), `rd_90d_…` (a redacted head, a redacted end, a `redaction`, and runs with neither head nor end) |
-| RD-90e | `rd_90e_…`: the records the fold left out. The budget's loss and the schema's refusals are the digest's |
-| RD-90f | The digest's byte search: slice 7a |
+| RD-90e | `rd_90e_…`: the records the fold left out. The budget's loss and the schema's refusals: `read_digest_fold.rs`, `rd_90e_…` |
+| RD-90f | `read_digest_fold.rs`, `rd_90f_…` (slice 7a, [`core-digest.md`](core-digest.md)) |
 | RD-90g | `rd_90g_…`: a thousand identical runs of four records fold into one with 999 ids and 3996 records. The grouping is one pass with an ordered map; the 500 ms bound is a wall clock and is not asserted |
 | RD-90h | Real processes of the writer's `count` example: the writer's rows, once a run is started in the core |
-| RD-90i, RD-90j, RD-90k | `rd_90i_…` (sections plus `others` is the window's 50) and `rd_90k_…`; RD-90j is a representative cut by the budget: the digest's |
-| RD-100a to RD-100f | The digest's section: slice 7a. `resolved` as a comparison part is RD-100g |
+| RD-90i, RD-90j, RD-90k | `rd_90i_…` (sections plus `others` is the window's 50) and `rd_90k_…`; RD-90j, a representative cut by the budget, is `read_digest_fold.rs`, `rd_90j_…` |
+| RD-100a to RD-100f | The digest's section (slice 7a): `read_digest_fold.rs`, `rd_100a_…` and `rd_100c_…` to `rd_100f_…`, and `read_sections.rs`, `rd_80b_…` for RD-100b. `resolved` as a comparison part is RD-100g |
 | RD-100g | `rd_100g_…` |
 | RD-110a, RD-110b | `rd_110a_…`, `rd_110b_…` (key order, nested values, one result against two, pages, sidecars, the same number written twice) |
 | RD-110c | `rd_110c_…`: steps and cache hits under each of the five views |
-| RD-110d, RD-110e, RD-110h | `fold: false`, `query.fold_invalid` and the shipped schemas: the query's and the digest's |
+| RD-110d, RD-110e, RD-110h | `fold: false`, `query.fold_invalid` and the shipped schemas: the query's, and the digest's in `read_digest_fold.rs`, `rd_110d_…` and `rd_110h_…` |
 | RD-110f, RD-110i | `rd_110f_and_i_…`: the ids, most recent first, ties to the greater id, an undated run last. The drill-down opening them is slice 8 |
-| RD-110g, RD-110j | The ids against the section's and the budget's bounds: slice 7a |
+| RD-110g, RD-110j | The ids against the section's and the budget's bounds: `read_digest_fold.rs`, `rd_110g_…`, `rd_110j_…` (slice 7a) |
 | RD-110k | `rd_110k_…`: the second run's result and end sit at other `seq`s (asserted) and the runs fold |
 | RD-110l | `rd_110l_…`: `session` on a tool's own record is content; on a read's own `lens` it and `query` are identity; a tool's own record named `lens` is compared whole |
 | RD-112a to RD-112d | `rd_112a_…` to `rd_112d_…`: the window decides, the closing edge, the opening edge, a redaction past the edge. The section's `head: "not_in_window"` and `no_end_in_window` are the section's: `coverage` is what they are decided from |

@@ -34,7 +34,12 @@
 // **`loss.bound` is `none` only when `loss.excluded` is 0**, and the schema refuses the other
 // pairing, so a digest that left something out says so structurally rather than in prose. Since
 // ranking reorders and never filters, a digest that reached the end of its ranking lost nothing at
-// all, whichever view produced it.
+// all, whichever view produced it, **unless the load could not read a source**
+// (flyingrobots/parley-vous#532). A receipt or history segment that could not be read has no
+// readable `t`, so nothing shows that its records fall outside the window, and the ranking never
+// held them. `none` would claim the window was answered whole, so such a digest says `count-only`,
+// and its `excluded` counts only the records the reader saw. The read warns of the sources it
+// could not read (`query.ts`).
 //
 // **Each name carries a summary** (flyingrobots/parley#77). A record named by `(run, seq)` alone
 // has to be opened before a reader can tell an `error` from a `receipt.step`, so every entry also
@@ -342,7 +347,7 @@ export function digestBytes(digest: Digest, envelope: LineEnvelope): number {
  * shape and key order are written, so the smallest digest `sufficientBytes` measures is the digest
  * `digestFor` would write.
  */
-function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly LensEntry[], total: number, runs: readonly RunSection[], folded: number): Digest {
+function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly LensEntry[], total: number, runs: readonly RunSection[], folded: number, unread: boolean): Digest {
   const excluded = total - kept.length;
   return {
     event: "lens",
@@ -354,8 +359,9 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
     ...(query.fold === undefined ? {} : { fold: query.fold }),
     // `none` is a claim that nothing was left out, so it is only ever paired with 0; the schema
     // refuses `none` beside a non-zero count (flyingrobots/parley#46).
-    // A fold leaves records out, so a digest that folded anything is never `none`.
-    loss: { bound: excluded === 0 ? "none" : "count-only", excluded, folded },
+    // A fold leaves records out, so a digest that folded anything is never `none`. Neither is one
+    // whose load could not read a source: its records may be in the window (flyingrobots/parley-vous#532).
+    loss: { bound: excluded === 0 && !unread ? "none" : "count-only", excluded, folded },
     runs,
     records: kept,
   };
@@ -365,7 +371,7 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
  * The smallest `budget.bytes` under which this query's digest, over a ranking `total` records
  * long of which the fold leaves `folded` out (`Digested.folded`; 0 when nothing folds), can be
  * written at all: the line of a digest naming no records, with that very number as its stated
- * `bytes`. Pure.
+ * `bytes`. `unread` is `digestFor`'s: whether the load could not read a source. Pure.
  *
  * The digest carries the budget it was bounded by, so the size depends on the digits of the bound
  * itself. The search starts from 1 and takes the size the line would have under the current
@@ -376,10 +382,10 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
  * The answer is exact for a read of the same question over the same ranking, measured against the
  * same envelope: `digestFor` under it names no records and fits, and one byte less does not.
  */
-export function sufficientBytes(query: AcceptedQuery, answers: RecordRef, total: number, envelope: LineEnvelope, folded = 0): number {
+export function sufficientBytes(query: AcceptedQuery, answers: RecordRef, total: number, envelope: LineEnvelope, folded = 0, unread = false): number {
   const size = (bytes: number) =>
     // A digest naming no records names no runs either: its `runs` is empty, as `digestFor` writes it.
-    digestBytes(buildDigest({ ...query, budget: { ...query.budget, bytes } }, answers, [], total, [], folded), envelope);
+    digestBytes(buildDigest({ ...query, budget: { ...query.budget, bytes } }, answers, [], total, [], folded, unread), envelope);
   let bytes = 1;
   for (let next = size(bytes); next > bytes; next = size(bytes)) bytes = next;
   return bytes;
@@ -397,7 +403,9 @@ export function sufficientBytes(query: AcceptedQuery, answers: RecordRef, total:
  * `outcomes` is the ranking's verdict per run over that whole window, and each run section carries
  * its run's; without it, no section carries an outcome or a reason. Each section is read off the
  * whole window too, so a head the bound cut from the entries still identifies its run. `heldBack`
- * names the runs the loader held a line back from (`heldBackRuns`), which never fold.
+ * names the runs the loader held a line back from (`heldBackRuns`), which never fold. `unread`
+ * says the load could not read a source (`Load.defects` is not empty): the digest then never says
+ * `none`, because records it never saw may be in the window.
  *
  * The byte search is a binary search over the prefix length, which is sound because the line only
  * grows as the prefix does: one more record adds its entry, at least its `(run, seq)` pair, and
@@ -411,6 +419,7 @@ export function digestFor(
   envelope: LineEnvelope,
   outcomes?: Readonly<Record<string, Outcome>>,
   heldBack?: ReadonlySet<string>,
+  unread = false,
 ): Digested {
   // The fold depends on the window, its outcomes and the view, never on the budget. A read that
   // states `fold: false` is given every run (flyingrobots/parley#133).
@@ -434,7 +443,7 @@ export function digestFor(
   };
   const build = (keep: number): Digest => {
     const kept = entries.slice(0, keep);
-    return buildDigest(query, answers, kept, ranked.length, [...new Set(kept.map((e) => e.run))].map(sectionOf), folding.folded);
+    return buildDigest(query, answers, kept, ranked.length, [...new Set(kept.map((e) => e.run))].map(sectionOf), folding.folded, unread);
   };
 
   let keep = Math.min(named.length, query.budget.records);

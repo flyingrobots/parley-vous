@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
+import { checkCoreArchive } from "./core-artifact.ts";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
 import { whyNotReleasable } from "./changelog-heading.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
@@ -121,7 +122,7 @@ export class GateError extends Error {
 const digest = (algorithm: string, bytes: Uint8Array, encoding: "hex" | "base64" = "hex") => createHash(algorithm).update(bytes).digest(encoding);
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 
-interface Manifest { name?: unknown; version?: unknown; exports?: Record<string, unknown>; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
+interface Manifest { parleyVousCore?: unknown; name?: unknown; version?: unknown; exports?: Record<string, unknown>; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
 interface Package { dir: string; path: string; name: string; version: string | null; kind: "npm" | "py"; manifest: Manifest; manifestText: string; /** For `py`: the file that is the package. */ file: string | null }
 
 export function packagesOf(repo: string): Package[] {
@@ -238,6 +239,15 @@ export function runGate(o: GateOptions): Gate {
       // `workspace:` range verbatim. The published manifest must be the repository's.
       const packedManifest = parse(readFileSync(join(root, "package.json"), "utf8")) as Manifest | undefined;
       if (JSON.stringify(packedManifest) !== JSON.stringify(pkg.manifest)) refuse("gate.manifest_differs", `the package.json inside ${basename(path)} is not packages/${pkg.dir}/package.json as a JSON value: what would be published is not the manifest in the repository`);
+      const coreDir = join(root, "core");
+      if (pkg.manifest.parleyVousCore !== undefined || existsSync(join(coreDir, "parley-vous.wasm")) || existsSync(join(coreDir, "identity.json"))) {
+        try {
+          if (pkg.manifest.parleyVousCore !== "core") throw new Error("the package must declare its core directory in parleyVousCore");
+          checkCoreArchive(repo, path, pkg.path);
+        } catch (error) {
+          refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       for (const map of ["dependencies", "peerDependencies", "optionalDependencies"] as const)
         for (const [dep, range] of Object.entries(packedManifest?.[map] ?? {})) if (String(range).startsWith("workspace:")) refuse("gate.workspace_range", `${basename(path)} declares ${dep}@${String(range)} in ${map}; npm publishes a workspace: range verbatim, and no installer outside this repository can resolve it`);
     }
@@ -338,7 +348,7 @@ export function humanGate(l: GateLine): string {
   }
 }
 
-const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]";
+const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]; release-gate -- verify-core <packed-file>";
 const help = (repo: string): GateHelp => ({
   event: "gate.help",
   usage: USAGE,
@@ -372,6 +382,25 @@ function parseArgs(argv: string[]): { help: boolean; prose: boolean; repo: strin
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
+  const subcommand = argv[0] === "--" ? argv.slice(1) : argv;
+  // This subcommand verifies only the identity of a migrated distribution. The publication gate
+  // below also checks the release/tag, schema ledger, manifest, package contents and consumers.
+  if (subcommand[0] === "verify-core") {
+    const [, archive, ...extra] = subcommand;
+    const stamp = { id: "parley-vous.tooling.core_artifact", version: "1.0.0" };
+    if (!archive || extra.length > 0) {
+      console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: "usage: release-gate verify-core <packed-file>", _schema: stamp }));
+      process.exit(2);
+    }
+    try {
+      checkCoreArchive(process.cwd(), resolve(archive));
+      console.log(JSON.stringify({ event: "core.checked", file: basename(archive), _schema: stamp }));
+      process.exit(0);
+    } catch (error) {
+      console.log(JSON.stringify({ event: "error", code: "gate.artifact_mismatch", problem: error instanceof Error ? error.message : String(error), _schema: stamp }));
+      process.exit(1);
+    }
+  }
   let prose = argv.includes("--human") || argv.includes("--humanize");
   const write = (l: GateLine, s: NodeJS.WriteStream) => s.write((prose ? humanGate(l) : JSON.stringify(stampGate(l))) + "\n");
   try {

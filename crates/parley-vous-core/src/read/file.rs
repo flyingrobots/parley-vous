@@ -430,7 +430,7 @@ fn is_beyond_limit(ins: &Inspection) -> Option<String> {
     }
     if ins.reserved_key {
         return Some(String::from(
-            "an object in the line has the key serde_json reserves for a number it holds as text, which this reader would read as a number; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
+            "an object in the line has a key serde_json reserves: its number key, which can make this reader's build read the object as a number, or its raw-value key, which can make a build with serde_json's raw_value feature enabled read it as the JSON its string holds (serde_json checks only an object's first member name, so whether it does depends on where the key stands); the core holds back both, wherever they stand, so that every build answers alike. The line is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
         ));
     }
     ins.lone_surrogate.then(|| {

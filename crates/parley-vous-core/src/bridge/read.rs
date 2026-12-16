@@ -1,0 +1,366 @@
+//! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
+//! answers through its reader ([`query_receipts`] or [`open_records`](crate::read::open_records),
+//! spec §9). The core loads the receipt and sidecar bytes itself.
+//!
+//! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
+//! `parley-vous.query@1.0.0`, and no `t`, `seq` or `run`, which the read's own run gives it. Its
+//! members are the question [`plan_query`](crate::read::plan_query) or
+//! [`plan_open`](crate::read::plan_open) accepts or refuses and the `session` the read's lines
+//! carry. Presence of `records` selects a drill-down, including an empty list, which is refused.
+
+mod open;
+
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value};
+
+use super::generated::{ReadAnswer, ReadRequest};
+use super::outcome::{self, Outcome};
+use super::payload::{self, READ_REQUEST};
+use super::session::{Bridge, Host};
+use crate::messages::ReadQuery;
+use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
+use crate::read::{
+    AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
+    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
+};
+use crate::write::{SINK_FAILED_STATUS, StartError};
+
+/// The members a query record may carry besides its question.
+const ENVELOPE: [&str; 3] = ["event", "_schema", "session"];
+/// The members of the question.
+const QUESTION: [&str; 5] = ["asker", "view", "budget", "window", "note"];
+
+enum Question {
+    Query(QueryRequest),
+    Open(OpenRequest),
+}
+
+impl Bridge {
+    /// Makes a read: the payload is a [`ReadRequest`], the result a [`ReadAnswer`]. A read holds no
+    /// handle: it is a run of its own that starts and ends within the call.
+    ///
+    /// | Outcome | When |
+    /// | --- | --- |
+    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. `answer` is the `parley-vous.lens` line the read wrote, spliced in as its exact text (`read::QueryAnswer::digest_line`). It says nothing of stdout |
+    /// | `read.recorded` with `query.records` | the drill-down ended. `opened` carries one outcome per requested id in order. The records and any intact sidecar contents come from the core's merged load |
+    /// | an `open.` code | the drill-down refused the requested list of ids before starting a run |
+    /// | `read.unrecorded` | as `read.recorded`, including the lens or drill-down results, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
+    /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
+    /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
+    /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
+    /// | `read.environment_unreadable` | a declared secret's variable could not be read; nothing is written. A working directory that cannot be read is a startup failure, `startup.receipt_unwritable`, with its one line (spec §3.2) |
+    /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
+    /// | `run.abandoned` | the read's head could not be built or written: its run was taken back, and `left` names every part of it that remains or may remain |
+    /// | a `write.` code | a line of the read's run was refused |
+    /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
+    /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
+    #[allow(
+        clippy::result_large_err,
+        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+    )]
+    pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
+    where
+        F: Filesystem,
+        E: Environment,
+        C: Clock,
+        R: Randomness,
+        S: Streams,
+    {
+        let (answer, lens) =
+            match payload::read::<ReadRequest>(request, &READ_REQUEST).and_then(|request| {
+                let (question, session) = question(&request.query)?;
+                let reader =
+                    request
+                        .reader
+                        .map_or_else(ReaderIdentity::core, |package| ReaderIdentity {
+                            name: package.name,
+                            version: package.version,
+                        });
+                Ok((
+                    question,
+                    QueryOptions {
+                        reader,
+                        session,
+                        ..QueryOptions::default()
+                    },
+                ))
+            }) {
+                Ok((Question::Query(query), options)) => ask(host, &query, &options),
+                Ok((Question::Open(request), options)) => {
+                    (open::run(host, &request, &options), None)
+                }
+                Err(refused) => (answer(refused), None),
+            };
+        // The lens is spliced in as the exact text the read wrote (ADR 0001, "Writing a result").
+        let messages: Vec<(&str, &str)> = lens.iter().map(|l| ("answer", l.as_str())).collect();
+        payload::write(&answer, &messages)
+    }
+}
+
+/// An answer that is its outcome alone.
+fn answer(outcome: Outcome) -> ReadAnswer {
+    ReadAnswer {
+        outcome,
+        answer: None,
+        opened: None,
+        status: None,
+        recorded: None,
+        left: None,
+    }
+}
+
+fn ask<F, E, C, R, S>(
+    host: &mut Host<'_, F, E, C, R, S>,
+    question: &QueryRequest,
+    options: &QueryOptions,
+) -> (ReadAnswer, Option<String>)
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
+    match query_receipts(
+        host.fs,
+        host.env,
+        host.clock,
+        host.randomness,
+        host.streams,
+        question,
+        options,
+    ) {
+        // The lens the read wrote goes out beside the answer, to be spliced in as written.
+        Ok(QueryOutcome::Answered(answered)) => (
+            ReadAnswer {
+                status: Some(i64::from(answered.status)),
+                recorded: Some(answered.recorded),
+                ..answer(outcome::code(if answered.recorded {
+                    outcome::READ_RECORDED
+                } else {
+                    outcome::READ_UNRECORDED
+                }))
+            },
+            Some(answered.digest_line),
+        ),
+        // A read past its budget ran and was recorded, and wrote no digest (spec §9).
+        Ok(QueryOutcome::Declined(declined)) => (
+            ReadAnswer {
+                status: Some(i64::from(declined.status)),
+                recorded: Some(declined.recorded),
+                ..answer(outcome::code(OVER_BUDGET))
+            },
+            None,
+        ),
+        Ok(QueryOutcome::Refused(refusals)) => {
+            let code = refusals
+                .first()
+                .map_or("query.refused", |refusal| refusal.code.as_str());
+            let pointers = refusals
+                .iter()
+                .map(|refusal| format!("/query/{}", field(refusal.field)))
+                .collect();
+            (answer(outcome::pointing(code, pointers)), None)
+        }
+        Err(error) => (failure(error), None),
+    }
+}
+
+/// The answer of a read that failed: what failed, with what the read still knows of itself.
+fn failure(error: QueryError) -> ReadAnswer {
+    match error {
+        // Whether the receipt took the query, when it was written, and the status of the `end` that
+        // closed the run, when one did, are still known.
+        QueryError::Unfinished {
+            recorded,
+            status,
+            error,
+        } => {
+            let answer = failure(*error);
+            ReadAnswer {
+                recorded,
+                status: status.map(i64::from).or(answer.status),
+                ..answer
+            }
+        }
+        QueryError::Abandoned { left, .. } => ReadAnswer {
+            left: Some(left),
+            ..answer(outcome::code(outcome::RUN_ABANDONED))
+        },
+        // A read whose run could not start ended there (spec §3.2), with status 3; a startup line
+        // stderr refused makes it 4, which outranks it (§3.4, flyingrobots/parley-vous#425).
+        QueryError::Start(StartError::Failed(failed)) => ReadAnswer {
+            status: Some(i64::from(if failed.stderr_failure.is_some() {
+                SINK_FAILED_STATUS
+            } else {
+                failed.status
+            })),
+            ..answer(outcome::code(failed.failure.code.as_str()))
+        },
+        QueryError::Load { status, .. } => ReadAnswer {
+            status: Some(i64::from(status)),
+            ..answer(outcome::code("read.receipts_unlocatable"))
+        },
+        other => answer(failed(&other)),
+    }
+}
+
+fn field(field: RefusalField) -> &'static str {
+    match field {
+        RefusalField::Asker => "asker",
+        RefusalField::View => "view",
+        RefusalField::Budget => "budget",
+        RefusalField::Window => "window",
+        RefusalField::Note => "note",
+        RefusalField::Fold => "fold",
+    }
+}
+
+fn failed(error: &QueryError) -> Outcome {
+    match error {
+        QueryError::Secrets(_) => outcome::code("read.environment_unreadable"),
+        QueryError::Start(StartError::Failed(failed)) => {
+            outcome::code(failed.failure.code.as_str())
+        }
+        QueryError::Start(StartError::Refused { .. }) => outcome::code(outcome::CLOCK_REFUSED),
+        QueryError::Write(refusal) => outcome::refusal(refusal, ""),
+        QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
+        QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
+        QueryError::Unfinished { error, .. } => failed(error),
+    }
+}
+
+/// The question a query record asks, and its session; or the outcome that refuses the record.
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
+fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Outcome> {
+    let invalid = |pointers: Vec<String>| outcome::pointing(outcome::PAYLOAD_INVALID, pointers);
+    let Some(member) = query.get("_schema") else {
+        return Err(invalid(vec!["/query/_schema".to_owned()]));
+    };
+    let (id, version) = payload::pair(member, "/query/_schema").map_err(invalid)?;
+    if (id, version) != (ReadQuery::SCHEMA_ID, ReadQuery::SCHEMA_VERSION) {
+        let expected = format!("{}@{}", ReadQuery::SCHEMA_ID, ReadQuery::SCHEMA_VERSION);
+        return Err(outcome::unknown_schema(
+            "/query/_schema",
+            &expected,
+            (id, version),
+        ));
+    }
+    let records = query.get("records");
+    let selector = if records.is_some() { "records" } else { "fold" };
+    let mut wrong: Vec<String> = query
+        .keys()
+        .filter(|name| {
+            *name != selector
+                && !ENVELOPE.contains(&name.as_str())
+                && !QUESTION.contains(&name.as_str())
+        })
+        .map(|name| pointer("/query", name))
+        .collect();
+    if query.get("event").and_then(Value::as_str) != Some("query") {
+        wrong.push("/query/event".to_owned());
+    }
+    let session = optional_string(query, "session", "/query", &mut wrong);
+    let request = QueryRequest {
+        asker: query.get("asker").map(|asker| asker_of(asker, &mut wrong)),
+        view: optional_string(query, "view", "/query", &mut wrong),
+        budget: query
+            .get("budget")
+            .map(|budget| budget_of(budget, &mut wrong)),
+        window: query
+            .get("window")
+            .map(|window| window_of(window, &mut wrong)),
+        note: optional_string(query, "note", "/query", &mut wrong),
+        fold: query.get("fold").cloned(),
+    };
+    let question = match records {
+        Some(ids) => Question::Open(open::request(request, ids, &mut wrong)),
+        None => Question::Query(request),
+    };
+    if wrong.is_empty() {
+        Ok((question, session))
+    } else {
+        Err(invalid(wrong))
+    }
+}
+
+fn optional_string(
+    object: &Map<String, Value>,
+    name: &str,
+    at: &str,
+    wrong: &mut Vec<String>,
+) -> Option<String> {
+    match object.get(name) {
+        None => None,
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(_) => {
+            wrong.push(pointer(at, name));
+            None
+        }
+    }
+}
+
+/// The members of `value`, an object, at `at`, refusing any member not in `names`.
+fn members<'v>(
+    value: &'v Value,
+    at: &str,
+    names: &[&str],
+    wrong: &mut Vec<String>,
+) -> Option<&'v Map<String, Value>> {
+    let Value::Object(object) = value else {
+        wrong.push(at.to_owned());
+        return None;
+    };
+    for name in object.keys() {
+        if !names.contains(&name.as_str()) {
+            wrong.push(pointer(at, name));
+        }
+    }
+    Some(object)
+}
+
+fn asker_of(value: &Value, wrong: &mut Vec<String>) -> AskerRequest {
+    let at = "/query/asker";
+    let Some(object) = members(value, at, &["tool", "cwd", "task"], wrong) else {
+        return AskerRequest::default();
+    };
+    AskerRequest {
+        tool: optional_string(object, "tool", at, wrong),
+        cwd: optional_string(object, "cwd", at, wrong),
+        task: optional_string(object, "task", at, wrong),
+    }
+}
+
+fn budget_of(value: &Value, wrong: &mut Vec<String>) -> BudgetRequest {
+    let Some(object) = members(value, "/query/budget", &["records", "bytes", "ms"], wrong) else {
+        return BudgetRequest::default();
+    };
+    BudgetRequest {
+        records: object.get("records").cloned(),
+        bytes: object.get("bytes").cloned(),
+        ms: object.get("ms").cloned(),
+    }
+}
+
+fn window_of(value: &Value, wrong: &mut Vec<String>) -> WindowRequest {
+    let Some(object) = members(value, "/query/window", &["from", "to"], wrong) else {
+        return WindowRequest::default();
+    };
+    WindowRequest {
+        from: object.get("from").cloned(),
+        to: object.get("to").cloned(),
+    }
+}
+
+/// The JSON Pointer of the member `name` of the object at `at` (RFC 6901).
+fn pointer(at: &str, name: &str) -> String {
+    format!("{at}/{}", name.replace('~', "~0").replace('/', "~1"))
+}

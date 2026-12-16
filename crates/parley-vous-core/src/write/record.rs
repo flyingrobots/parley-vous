@@ -11,12 +11,43 @@ use alloc::string::ToString as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::messages::LineError;
 use crate::messages::from_line;
+use crate::messages::{LineError, SchemaRef, Warning};
 use crate::write::check::unreadable;
 use crate::write::number::unrepresentable_in;
 use crate::write::refusal::Refusal;
 use crate::write::render::MAX_DEPTH;
+
+/// A `parley-vous.warning` the writer raises.
+pub(crate) fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
+    warning_with_remedy(code, problem, Some(remedy))
+}
+
+/// Build a warning whose remedy can be absent.
+pub(crate) fn warning_with_remedy(
+    code: &str,
+    problem: &str,
+    remedy: Option<&str>,
+) -> Result<Record, Refusal> {
+    let message = Warning {
+        event: String::from("warning"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        code: String::from(code),
+        problem: String::from(problem),
+        measured: None,
+        limit: None,
+        remedy: remedy.map(String::from),
+        remedy_target: None,
+        schema: SchemaRef {
+            id: String::from(Warning::SCHEMA_ID),
+            version: String::from(Warning::SCHEMA_VERSION),
+        },
+        extra: serde_json::Map::new(),
+    };
+    Record::from_message(&message)
+}
 
 /// What to write: an event, its schema pair and its body.
 #[derive(Clone, PartialEq)]
@@ -193,6 +224,12 @@ impl Record {
         &self.order
     }
 
+    /// Retains original numeric spellings from a receipt-only member parsed from bridge JSON.
+    /// The writer alone can decide which failed numbers are safe to disclose.
+    pub(crate) fn remember_receipt_numbers(&mut self, member_text: &str) {
+        self.unrepresentable.extend(unrepresentable_in(member_text));
+    }
+
     pub(crate) fn unrepresentable(&self) -> &[String] {
         &self.unrepresentable
     }
@@ -256,6 +293,18 @@ pub(crate) fn value_nests_beyond(value: &Value, limit: usize) -> bool {
 fn dismantle(members: Map<String, Value>) {
     let mut stack: Vec<Value> = Vec::new();
     stack.push(Value::Object(members));
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
+/// Drops `value` without recursion, as [`dismantle`] drops an object.
+pub(crate) fn dismantle_value(value: Value) {
+    let mut stack: Vec<Value> = alloc::vec![value];
     while let Some(value) = stack.pop() {
         match value {
             Value::Array(items) => stack.extend(items),

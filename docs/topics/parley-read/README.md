@@ -20,13 +20,13 @@ suite and `bun run typecheck` checks it strictly, over `src`, `scripts` and `tes
 | --- | --- |
 | `loadReceipts(opts)` | Every run in both receipt locations for a working directory, as bundles; `opts` takes `cwd`, `env`, `home`, `sidecars`, a `validate` validator and `history`, the stream segments to read beside the receipts |
 | `queryReceipts(request, opts)` | A read: refused without an asker, a view and a window, else recorded as a `parley-vous.query` event through the writer and answered with a **digest** — the window's records ordered by the view, cut at the budget, and a `parley-vous.lens` record saying what the cut left out — or, when the budget cannot be met, a **decline**; `opts` takes the loader's options plus `tool`, `stdout`, `stderr`, `session`, `now` and `clock` |
-| `openRecords(request, opts)` | A drill-down: refused without an asker, a view, a window and at least one `(run, seq)`, else recorded as a `parley-vous.query` event naming the ids and answered with **one outcome per id** — the record in full, a sidecar's contents included, and the bundle's replay ruling; `opts` as for `queryReceipts` |
+| `openRecords(request, opts)` | A drill-down: refused without an asker, a view, a window and at least one `(run, seq)`, else recorded as a `parley-vous.query` event naming the ids and answered with **one outcome per id** — the record in full, a sidecar's contents included, and the bundle's reuse ruling; `opts` as for `queryReceipts` |
 | `planOpen(request)`, `openOne(id, bundles)` | The drill-down's refusal rules as a pure function, and one id resolved against loaded bundles, reading nothing further |
 | `planQuery(request)` | The refusal rules and the budget default, as a pure function: it reads nothing, writes nothing and records nothing |
 | `queryRecord(query)` | The `parley-vous.query` payload for an accepted read, without the envelope the writer owns |
 | `rankRecords(query, records)` | The ranking, as a pure function from an accepted query and records to the same records in one stated order |
-| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley-vous.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds |
-| `sufficientBytes(query, answers, total, envelope, folded?)` | The smallest `budget.bytes` that holds a digest naming no records (and so no run sections) over a ranking of `total` of which the fold left `folded` out, which is what a byte decline names |
+| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?, unread?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley-vous.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds; with `unread`, the load could not read a source, the loss is never `none` |
+| `sufficientBytes(query, answers, total, envelope, folded?, unread?)` | The smallest `budget.bytes` that holds a digest naming no records (and so no run sections) over a ranking of `total` of which the fold left `folded` out, which is what a byte decline names |
 | `foldRuns(ranked, outcomes?, view?, heldBack?)` | The fold, as a pure function: the ranked records with every folded-away run's removed, each representative's `{others, records, stands_for}`, and the count left out. `view` decides whether decision records are compared; without it only results are; `heldBack` names runs that never fold — see [runs of one invocation](#runs-of-one-invocation-are-named-once) |
 | `Deadline`, `MONOTONIC`, `OVER_BUDGET`, `declineOnRun` | The deadline `budget.ms` is checked against, the default clock it is measured on, the one code a read declines with, and the step and error a decline reports on its run |
 | `lensEntry(record)` | The entry a digest names one record by: its `(run, seq)` and its summary |
@@ -56,10 +56,7 @@ the run its name names — because a load over a repository's history should not
 bundles to one unreadable file. `readReceiptFile`, which is given one path by name, throws
 instead.
 
-A `Bundle` is one run: the `sources` it was read from, its `records` (one per `(run, seq)`,
-ascending), its resolved `sidecars`, the `projections` among its copies, its `quarantined` lines,
-every `defect` found, how many extra copies were folded in, whether it `terminated`, its `status`,
-whether it is `redacted`, and `replay`.
+A `Bundle` is one run: the `sources` it was read from, its `records` (one per `(run, seq)`, ascending), its resolved `sidecars`, the `projections` among its copies, its `quarantined` lines, every `defect` found, how many extra copies were folded in, whether it `terminated`, its `status`, whether it is `redacted`, and `reuse`.
 
 A `LoadedRecord` carries the `run` and `seq` that identify the event, its `event` and `t`, the
 `file` and `line` the preferred copy was read from, how many `copies` carried it, whether it came
@@ -183,7 +180,7 @@ digits survive only through a parser that keeps them, as this one does.
 | Validation against a shipped schema | **Decided exactly, as far as it can be**: see [validating a record that holds one](#validating-a-record-that-holds-one). `invalid` on one conclusive failure, `validated` when every constraint that applies was decided, `partial` with `why: "number_undecided"` otherwise. Never a verdict from a rounded stand-in. A read's own `parley-vous.lens` line whose section carries such a `resolved` loads `validated`: the schema says of `resolved` only that it is an object, and that is decided |
 | `seq` | **Rejected when out of range.** Every identity the reader hands out is a `number`, so the largest `seq` it places is 9007199254740991. A line whose `seq` is beyond it is [held back](#quarantine) whole and never placed at another `seq` |
 | `t` | Kept exact in the record. `LoadedRecord.t` is null, so the record is undated: it is in no window, `counts.undated` counts it, and it sorts last in its tier |
-| `end.status` | A status other than zero: the run `failed` and replay is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley-vous.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
+| `end.status` | A status other than zero: the run `failed` and reuse is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley-vous.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
 | A `sidecar` event's `source` or `bytes` | The sidecar is `unreadable`: it does not name a usable `source` and `bytes` |
 | A run section's `resolved` | Carried whole and exact, like any other: the lens line that is written holds the integer's digits. The section's size, `digestLine` and the byte budget are measured on that text. It is left out only when the section is too large, and `dropped` means that and nothing else (RD-123) |
 | The lines a read writes | Written by the writer (`parley-vous/write`; `@flyingrobots/parley-emit` 0.5.0 or later before it), which writes a `bigint` as exact digits. A lens names records by `(run, seq)`, `event`, `t` and `code`; the one field copied from a record is `resolved`, the row above. `answer.lines` are those lines parsed exactly, so a `bigint` the read wrote comes back as one |
@@ -238,15 +235,7 @@ integer field at 2^53-1. The reader cannot date the record either way, and `Load
 
 ### How deep a line may nest: this reader's limit
 
-How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it.
-It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and
-arrays, counting the line's own object as the first, which is above the 64 the spec asks of every
-reader. It finds the depth by walking the line's text without recursion, so no depth can take it
-down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line
-beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is
-unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or
-`record.invalid`, and its run is named, from the text when the line cannot be walked, so the run
-is never folded into another and replay is unavailable for it. A query warns `read.beyond_reader_limit`.
+How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or `record.invalid`, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`.
 
 ### What the scan costs
 
@@ -424,14 +413,13 @@ by `source`, marked `fromSidecar`. A `SidecarResolution` says what happened:
 A sidecar whose path would leave the bundle is refused before anything is read, because §5 says
 the bundle moves as one and a path out of it is not part of the bundle at all.
 
-## Replay availability
+## Reuse eligibility
 
-`replay.unavailable` is `true` when something about the bundle rules replay out, with a reason per
-rule:
+`reuse.unavailable` is `true` when something about the bundle rules reuse out, with a reason per rule:
 
 | Reason | Rule |
 | --- | --- |
-| `sidecar.missing`, `sidecar.digest_mismatch`, `sidecar.bytes_mismatch`, `sidecar.escapes_bundle`, `sidecar.unparseable`, `sidecar.unreadable` | §5: a reader that finds a sidecar missing or its digest mismatched must treat the bundle as unavailable for replay |
+| `sidecar.missing`, `sidecar.digest_mismatch`, `sidecar.bytes_mismatch`, `sidecar.escapes_bundle`, `sidecar.unparseable`, `sidecar.unreadable` | §5: a reader that finds a sidecar missing or its digest mismatched must treat the bundle as unavailable for reuse |
 | `sidecar.number_unrepresentable` | §5.4: replay requires the records it needs, and this reader could not restore one without changing a number in it |
 | `line.number_unrepresentable` | §5.4: the same, for a line of the receipt itself: the reader held it back, so a record of the run is not among the bundle's |
 | `sidecar.unchecked` | §5.4: replay requires intact sidecars, and with resolution off this reader has not established that they are |
@@ -445,9 +433,7 @@ so it can be true in a run that closed with status 4 although the receipt holds 
 other two (§3.3, §5.3). Any one of them makes the receipt redacted, whether or not the receipt
 has an `end`: the head's field or a `redaction` event is enough on its own.
 
-`replay.unavailable: false` means only that nothing in the bundle rules replay out. Eligibility
-under §2.3 and §5.3 for the invocation at hand — whether it supplied a declared secret, whether
-its `inv` matches — is the caller's to decide, and this reader does not know it.
+`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility under §2.3 and §5.3 for the invocation at hand — whether it supplied a declared secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
 
 ## Schema resolution
 
@@ -814,6 +800,13 @@ that put the end of the load 3 ms after the call.
   pairing, so a digest that left something out says so **structurally** rather than in prose.
   `count-only` is the other value, and it says the count is all that is known: one withheld record
   can matter more than fifty, so a cardinality cannot bound what a view loses even in principle.
+- **A source the load could not read rules out `none`** (flyingrobots/parley-vous#532). A
+  receipt or history segment in `load.defects` (`receipt.unreadable`, `history.unreadable`) has
+  no readable `t`, so nothing shows its records fall outside the window, and the ranking never
+  held them. Such a digest says `count-only` even when it names every record the reader saw, and
+  `excluded` counts only those. The read also writes one `warning` on its own run, code
+  `read.source_unreadable`, whose `detail` gives `sources`, their `codes`, the `runs` their files
+  are named for (the first twenty) and `runs_total`. The exit status is unchanged.
 - The answer's `records`, and the ranking it carries, **stop at the bound**. What the budget cut
   is not returned by another route and is named nowhere, so a drill-down cannot open it: a caller
   reaches it by reading again under a wider budget, which the count tells them to do. What a fold
@@ -893,12 +886,7 @@ The sidecar's stored bytes are checked by the loader against the `bytes` and `sh
 declared before the record is restored (§5); the drill-down reports that resolution rather than
 reading the file a second time.
 
-**Every id whose run resolved carries its bundle's ruling** — `terminated`, `status`, `redacted`
-and `replay` — exactly as [the loader](#replay-availability) established it. A record whose bundle
-is unavailable for replay still opens: the `error` of a failed run is often the record a reader
-most needs, and refusing to show it because the run cannot be replayed would confuse two different
-questions. The ruling travels with it instead, so the reader cannot mistake a record from a run
-that never terminated for one from a run that ended well.
+**Every id whose run resolved carries its bundle's ruling** — `terminated`, `status`, `redacted` and `reuse` — exactly as [the loader](#reuse-eligibility) established it. A record whose bundle is unavailable for reuse still opens: the `error` of a failed run is often the record a reader most needs, and refusing to show it because the run cannot be reused would confuse two different questions. The ruling travels with it instead, so the reader cannot mistake a record from a run that never terminated for one from a run that ended well.
 
 ### A deadline
 

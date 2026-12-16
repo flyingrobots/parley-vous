@@ -1,13 +1,13 @@
 //! Loading every bundle of a working directory.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
-use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
+use super::locate::{Loaded, LocateError, LocateOptions, Located, Where, read_located};
 use super::validate::{Validation, Validator};
 use crate::port::{Environment, Filesystem};
 
@@ -105,6 +105,18 @@ pub fn load_receipts(
     opts: &LoadOptions,
 ) -> Result<Load, LocateError> {
     let loaded = read_located(fs, env, &opts.locate)?;
+    Ok(assemble(fs, &loaded, opts, None))
+}
+
+/// The bundles of what `loaded` read: of every run in it, or, with `only`, of those runs alone. A
+/// run's bundle is built from every file read that holds a line of it, as a full load builds it,
+/// so it is the full load's bundle whenever every such file is among those read.
+pub(super) fn assemble(
+    fs: &impl Filesystem,
+    loaded: &Loaded,
+    opts: &LoadOptions,
+    only: Option<&BTreeSet<String>>,
+) -> Load {
     let mut load = Load {
         located: loaded.located.clone(),
         ..Load::default()
@@ -171,6 +183,9 @@ pub fn load_receipts(
         .collect();
     let validator = opts.validate.then(Validator::shipped);
     for (run, indexes) in sources_by_run {
+        if only.is_some_and(|runs| !runs.contains(&run)) {
+            continue;
+        }
         let sources: Vec<Source<'_>> = indexes
             .iter()
             .filter_map(|i| Some((loaded.reads.get(*i)?, by_run.get(*i)?)))
@@ -191,7 +206,7 @@ pub fn load_receipts(
         ));
     }
     load.counts = count(&load);
-    Ok(load)
+    load
 }
 
 fn count(load: &Load) -> Counts {

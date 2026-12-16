@@ -58,6 +58,8 @@ export const MODULES = [
   { key: "typescript", path: MESSAGES_TS, image: IMAGE_MESSAGES_TS, label: "TypeScript module" },
   { key: "python", path: MESSAGES_PY, image: IMAGE_MESSAGES_PY, label: "Python module" },
 ] as const;
+export const CORE_DATA = "crates/parley-vous-core/schema-data";
+const coreDataDirs = [CORE_DATA + "/schemas", CORE_DATA + "/generated/bridge"];
 export const MANIFEST = "generated/manifest.json";
 /**
  * The bridge SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330): the payloads that cross the
@@ -215,6 +217,26 @@ export function checkFresh(root: string): Problem[] {
   if (m.bundle?.schemaSetDigest !== schemaSetDigest(m.schemas)) out.push({ code: "bundle.schema_set", path: MANIFEST, problem: "the manifest's schemaSetDigest is not the digest of the schemas it records" });
   out.push(...checkBridgeFresh(root, m.bridge));
   return out;
+}
+
+/** Verify the in-crate packaging copies after checking their canonical inputs. */
+function checkPackagedInputs(root: string): Problem[] {
+  const problems = checkFresh(root);
+  if (problems.length) return problems;
+  const paths = [MANIFEST, ...schemaNames(join(root, SCHEMAS)), ...schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS)];
+  for (const path of paths) {
+    const dest = CORE_DATA + "/" + path;
+    if (linkedPath(root, dest) || !bytes(root, dest)?.equals(readFileSync(join(root, path)))) {
+      problems.push({ code: "core_data.stale", path: dest, problem: `the Cargo archive needs an exact copy of ${path}; ${REGEN}` });
+    }
+  }
+  for (const dir of coreDataDirs) {
+    if (linkedPath(root, dir)) continue;
+    for (const path of schemaNames(join(root, dir), dir)) {
+      if (!paths.includes(path.slice(CORE_DATA.length + 1))) problems.push({ code: "core_data.unrecorded", path, problem: `no generated schema corresponds to this copy; ${REGEN}` });
+    }
+  }
+  return problems;
 }
 
 /** Whether `name` is a GraphQL name, as a payload's type name is: decided by plain code, no pattern. */
@@ -450,7 +472,7 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
   };
   // Every directory it creates or writes into, and every file it writes: the module destinations
   // under packages/ included, and the directories above them, which the walk from the root covers.
-  const paths = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path)), BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST];
+  const paths = [...coreDataDirs, CORE_DATA + "/" + MANIFEST, SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path)), BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST];
   for (const path of paths) {
     const r = link(path);
     if (r) return r;
@@ -475,7 +497,7 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
     }
   };
   const unreadable = (path: string, why: string) => ({ code: "generate.output_unreadable", error: `${path} cannot be examined (${why}); generating cannot tell what it would overwrite` });
-  const dirs = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path))];
+  const dirs = [...coreDataDirs, SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path))];
   for (const dir of dirs) {
     const parts = dir.split("/");
     for (let i = 1; i <= parts.length; i++) {
@@ -485,14 +507,14 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
       if (k !== null && k !== "directory") return { code: "generate.output_not_directory", error: `${at} is not a directory; generating writes into it, so it would fail part-way, after replacing other outputs` };
     }
   }
-  const files = [BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST, ...writing];
+  const files = [CORE_DATA + "/" + MANIFEST, BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST, ...writing];
   for (const file of files) {
     const k = kind(file);
     if (k !== null && typeof k === "object") return unreadable(file, k.unreadable);
     if (k !== null && k !== "file") return { code: "generate.output_not_file", error: `${file} is not a regular file; generating writes it, so it would fail part-way, after replacing other outputs` };
   }
   const present: string[] = [];
-  for (const dir of [SCHEMAS, BRIDGE_SCHEMAS]) {
+  for (const dir of [SCHEMAS, BRIDGE_SCHEMAS, ...coreDataDirs]) {
     try {
       present.push(...readdirSync(join(root, dir)).filter((n) => n.endsWith(".schema.json")).map((n) => `${dir}/${n}`));
     } catch (e) {
@@ -519,7 +541,8 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
-  const refused = outputRefusal(root, [...Object.keys(made.schemas), ...Object.keys(made.bridge.schemas)]);
+  const paths = [...Object.keys(made.schemas), ...Object.keys(made.bridge.schemas)];
+  const refused = outputRefusal(root, [...paths, ...paths.map((p) => CORE_DATA + "/" + p)]);
   if (refused) throw new OutputRefused(refused.code, refused.error);
   for (const mod of MODULES) if (!made[mod.key]) throw new Error(`the image wrote no ${mod.label}`);
   const bridge = bridgeOutput(root, made.bridge);
@@ -543,6 +566,16 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
     writeFileSync(join(root, mod.path), bridge[mod.key]);
   }
   writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python!, bridge })));
+  // Cargo consumers build outside the checkout. Keep the image's bytes inside their archive.
+  for (const dir of coreDataDirs) {
+    mkdirSync(join(root, dir), { recursive: true });
+    for (const path of schemaNames(join(root, dir), dir)) {
+      if (!paths.includes(path.slice(CORE_DATA.length + 1))) unlinkSync(join(root, path));
+    }
+  }
+  for (const path of [...paths, MANIFEST]) {
+    writeFileSync(join(root, CORE_DATA, path), readFileSync(join(root, path)));
+  }
   return { schemas: Object.keys(made.schemas).length };
 }
 
@@ -702,7 +735,7 @@ export function run(argv: string[], deps: Deps): number {
   try {
     if (offline && !check) return fail("generate.crashed", "--offline is a way to --check; generating needs the image");
     if (check && offline) {
-      const problems = checkFresh(root);
+      const problems = checkPackagedInputs(root);
       write({ event: "generate.result", mode: "check", docker: false, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
     }
@@ -713,12 +746,12 @@ export function run(argv: string[], deps: Deps): number {
     const ran = deps.image(root);
     if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
     if (check) {
-      const problems = [...compareOutput(root, ran.dir), ...checkFresh(root)];
+      const problems = [...compareOutput(root, ran.dir), ...checkPackagedInputs(root)];
       write({ event: "generate.result", mode: "check", docker: true, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
     }
     const { schemas } = writeOutput(root, ran.dir);
-    const problems = checkFresh(root);
+    const problems = checkPackagedInputs(root);
     write({ event: "generate.result", mode: "generate", docker: true, ok: problems.length === 0, problems, schemas });
     return problems.length === 0 ? 0 : 1;
   } catch (e) {

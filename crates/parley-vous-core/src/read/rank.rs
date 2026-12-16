@@ -4,7 +4,7 @@
 //! §9 says the purpose *shapes* the result: it is the ranking function, not a filter applied
 //! afterwards. [`rank_records`] reorders the records it is given and returns every one of them, so
 //! over-filtering, the failure §9 names, cannot happen here even in principle. The budget and what
-//! it cuts are the digest's (slice 7a), which cuts the tail of the order made here.
+//! it cuts are the digest's ([`digest_for`](super::digest_for)), which cuts the tail of the order made here.
 //!
 //! The order is one total order on a key per record, compared left to right:
 //!

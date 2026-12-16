@@ -1,0 +1,1 @@
+{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}}

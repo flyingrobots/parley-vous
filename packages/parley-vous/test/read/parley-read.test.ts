@@ -519,7 +519,7 @@ describe("RD-8 sidecars", () => {
     expect(bundle!.sidecars.length).toBe(1);
     expect(bundle!.sidecars[0]!.state).toBe("intact");
     expect(bundle!.sidecars[0]!.source).toBe(2);
-    expect(bundle!.replay.unavailable).toBe(false);
+    expect(bundle!.reuse.unavailable).toBe(false);
   });
 
   test("with sidecar resolution off a sidecar is unchecked, never intact", () => {
@@ -529,34 +529,34 @@ describe("RD-8 sidecars", () => {
     expect(bundle!.sidecars[0]!.state).toBe("unchecked");
     expect(bundle!.records.some((r) => r.fromSidecar)).toBe(false);
     expect(bundle!.defects).toEqual([]);
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toEqual(["sidecar.unchecked"]);
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toEqual(["sidecar.unchecked"]);
   });
 });
 
-// ---- RD-9 what rules out replay -----------------------------------------------------------
+// ---- RD-9 what rules out reuse -----------------------------------------------------------
 
-describe("RD-9 replay availability", () => {
-  test("a sidecar with a wrong digest marks its bundle unavailable for replay", () => {
+describe("RD-9 reuse availability", () => {
+  test("a sidecar with a wrong digest marks its bundle unavailable for reuse", () => {
     const { dir, env } = scratch();
     const { storedPath, stored } = withSidecar(repoReceipts(dir));
     writeFileSync(storedPath, stored.replace('"i":0', '"i":9'));
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.sidecars[0]!.state).toBe("digest_mismatch");
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("sidecar.digest_mismatch");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("sidecar.digest_mismatch");
     expect(bundle!.records.some((r) => r.fromSidecar)).toBe(false);
     expect(bundle!.defects.some((d) => d.code === "sidecar.digest_mismatch" && d.source === 2)).toBe(true);
   });
 
-  test("a missing sidecar marks its bundle unavailable for replay", () => {
+  test("a missing sidecar marks its bundle unavailable for reuse", () => {
     const { dir, env } = scratch();
     const { storedPath } = withSidecar(repoReceipts(dir));
     rmSync(storedPath);
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.sidecars[0]!.state).toBe("missing");
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("sidecar.missing");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("sidecar.missing");
     expect(bundle!.records.map((r) => r.seq)).toEqual([1, 3, 4]);
   });
 
@@ -571,44 +571,44 @@ describe("RD-9 replay availability", () => {
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.sidecars[0]!.state).toBe("escapes_bundle");
     expect(bundle!.sidecars[0]!.resolved).toBeNull();
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("sidecar.escapes_bundle");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("sidecar.escapes_bundle");
     expect(JSON.stringify(bundle!.records)).not.toContain("smuggled");
   });
 
-  test("a receipt with no end is unavailable for replay", () => {
+  test("a receipt with no end is unavailable for reuse", () => {
     const { dir, env } = scratch();
     writeReceipt(repoReceipts(dir), RUN_A, [head(RUN_A), step(RUN_A, 2)]);
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.terminated).toBe(false);
     expect(bundle!.status).toBeNull();
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("receipt.no_end");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("receipt.no_end");
   });
 
-  test("a redacted receipt is unavailable for replay", () => {
+  test("a redacted receipt is unavailable for reuse", () => {
     const { dir, env } = scratch();
     plainReceipt(repoReceipts(dir), RUN_A, { redacted: true });
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.redacted).toBe(true);
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("receipt.redacted");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("receipt.redacted");
   });
 
-  test("a non-zero status is unavailable for replay", () => {
+  test("a non-zero status is unavailable for reuse", () => {
     const { dir, env } = scratch();
     plainReceipt(repoReceipts(dir), RUN_A, { status: 2 });
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.status).toBe(2);
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("end.status_nonzero");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("end.status_nonzero");
   });
 
-  test("an intact bundle is not ruled out for replay", () => {
+  test("an intact bundle is not ruled out for reuse", () => {
     const { dir, env } = scratch();
     withSidecar(repoReceipts(dir));
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
-    expect(bundle!.replay).toEqual({ unavailable: false, reasons: [] });
+    expect(bundle!.reuse).toEqual({ unavailable: false, reasons: [] });
     expect(bundle!.defects).toEqual([]);
   });
 });
@@ -668,7 +668,7 @@ describe("RD-11 quarantine is not evidence", () => {
     expect(bundle!.records.map((r) => r.event)).toEqual(["receipt.head"]);
     expect(bundle!.terminated).toBe(false);
     expect(bundle!.status).toBeNull();
-    expect(bundle!.replay.reasons).toContain("receipt.no_end");
+    expect(bundle!.reuse.reasons).toContain("receipt.no_end");
     expect(load.counts.validated).toBe(1);
     expect(load.counts.records).toBe(1);
     expect(load.counts.quarantined).toBe(1);
@@ -712,8 +712,8 @@ describe("RD-12 writer-produced receipts", () => {
     const toolOwned = load.bundles.flatMap((b) => b.records).filter((r) => r.validation.state === "unvalidated");
     expect(toolOwned.length).toBeGreaterThan(0);
     expect(toolOwned.every((r) => (r.validation as { why: string }).why === "tool_owned")).toBe(true);
-    expect(load.bundles.find((b) => b.run === golden.run)!.replay.unavailable).toBe(false);
-    expect(load.bundles.find((b) => b.run === threw.run)!.replay.reasons).toContain("end.status_nonzero");
+    expect(load.bundles.find((b) => b.run === golden.run)!.reuse.unavailable).toBe(false);
+    expect(load.bundles.find((b) => b.run === threw.run)!.reuse.reasons).toContain("end.status_nonzero");
   });
 
   test("a writer run whose result went to a sidecar loads with the record restored", async () => {
@@ -731,10 +731,10 @@ describe("RD-12 writer-produced receipts", () => {
     expect(restored.event).toBe("result");
     expect((restored.record as { rows: unknown[] }).rows.length).toBe(3000);
     expect(restored.seq).toBe(bundle!.sidecars[0]!.source);
-    expect(bundle!.replay.unavailable).toBe(false);
+    expect(bundle!.reuse.unavailable).toBe(false);
   });
 
-  test("a writer run that redacted a secret is unavailable for replay", async () => {
+  test("a writer run that redacted a secret is unavailable for reuse", async () => {
     const { dir, env } = scratch();
     const secret = await writerRun(dir, env, ["count", "--token", "s3cret"], (run) => {
       run.result({ event: "result", value: 3 }, { id: "t.count", version: "1.0.0" });
@@ -742,8 +742,8 @@ describe("RD-12 writer-produced receipts", () => {
     const [bundle] = loadReceipts({ cwd: dir, env }).bundles;
     expect(bundle!.run).toBe(secret.run!);
     expect(bundle!.redacted).toBe(true);
-    expect(bundle!.replay.unavailable).toBe(true);
-    expect(bundle!.replay.reasons).toContain("receipt.redacted");
+    expect(bundle!.reuse.unavailable).toBe(true);
+    expect(bundle!.reuse.reasons).toContain("receipt.redacted");
     expect(JSON.stringify(bundle!.records)).not.toContain("s3cret");
   });
 });
@@ -1848,6 +1848,32 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(answer.load.counts.invalid).toBe(0);
     expect(answer.load.counts.quarantined).toBe(0);
   }, 60_000);
+
+  // flyingrobots/parley-vous#532. Oracle: the lens schema's `LensLoss.bound` description, where
+  // `none` means nothing in the window was left out. An unreadable receipt has no readable `t`, so
+  // the reader cannot show that its records fall outside the window.
+  test("an unreadable receipt in scope makes the digest count-only and the read warns", async () => {
+    const { dir, env } = scratch();
+    seedDays(dir, 2);
+    const bad = join(repoReceipts(dir), `${runId(1)}.jsonl`);
+    chmodSync(bad, 0o000);
+    try {
+      const answer = answered(await queryReceipts(
+        { asker: { tool: "t" }, view: "everything", window: SEALED, budget: { records: 1000 } },
+        { cwd: dir, env },
+      ));
+      expect(answer.load.defects.map((d) => d.code)).toEqual(["receipt.unreadable"]);
+      // Every record the reader saw is named, so the budget cut nothing; the loss still may not say none.
+      expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 0, folded: 0 });
+      expect(answer.status).toBe(0);
+      const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === answer.run)!;
+      const warnings = own.records.filter((r) => r.event === "warning");
+      expect(warnings.map((w) => w.record.code)).toEqual(["read.source_unreadable"]);
+      expect(warnings[0]!.validation.state).toBe("validated");
+      expect(warnings[0]!.record.detail).toEqual({ sources: 1, codes: ["receipt.unreadable"], runs: [runId(1)], runs_total: 1 });
+      expect(lensRecord(dir, env, answer.run).validation.state).toBe("validated");
+    } finally { chmodSync(bad, 0o644); }
+  });
 });
 
 // ---- RD-23 the least-projected copy -------------------------------------------------------

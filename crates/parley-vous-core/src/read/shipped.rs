@@ -5,70 +5,70 @@
 pub(super) const SHIPPED: &[(&str, &str)] = &[
     (
         "parley-vous.cache.hit",
-        include_str!("../../../../schemas/parley-vous.cache.hit.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.cache.hit.schema.json"),
     ),
     (
         "parley-vous.command",
-        include_str!("../../../../schemas/parley-vous.command.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.command.schema.json"),
     ),
     (
         "parley-vous.end",
-        include_str!("../../../../schemas/parley-vous.end.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.end.schema.json"),
     ),
     (
         "parley-vous.error",
-        include_str!("../../../../schemas/parley-vous.error.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.error.schema.json"),
     ),
     (
         "parley-vous.history.transform",
-        include_str!("../../../../schemas/parley-vous.history.transform.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.history.transform.schema.json"),
     ),
     (
         "parley-vous.lens",
-        include_str!("../../../../schemas/parley-vous.lens.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.lens.schema.json"),
     ),
     (
         "parley-vous.page",
-        include_str!("../../../../schemas/parley-vous.page.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.page.schema.json"),
     ),
     (
         "parley-vous.query",
-        include_str!("../../../../schemas/parley-vous.query.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.query.schema.json"),
     ),
     (
         "parley-vous.receipt.head",
-        include_str!("../../../../schemas/parley-vous.receipt.head.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.receipt.head.schema.json"),
     ),
     (
         "parley-vous.receipt.inputs",
-        include_str!("../../../../schemas/parley-vous.receipt.inputs.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.receipt.inputs.schema.json"),
     ),
     (
         "parley-vous.receipt.step",
-        include_str!("../../../../schemas/parley-vous.receipt.step.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.receipt.step.schema.json"),
     ),
     (
         "parley-vous.redaction",
-        include_str!("../../../../schemas/parley-vous.redaction.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.redaction.schema.json"),
     ),
     (
         "parley-vous.run.bootstrap",
-        include_str!("../../../../schemas/parley-vous.run.bootstrap.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.run.bootstrap.schema.json"),
     ),
     (
         "parley-vous.schema",
-        include_str!("../../../../schemas/parley-vous.schema.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.schema.schema.json"),
     ),
     (
         "parley-vous.sidecar",
-        include_str!("../../../../schemas/parley-vous.sidecar.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.sidecar.schema.json"),
     ),
     (
         "parley-vous.startup.failed",
-        include_str!("../../../../schemas/parley-vous.startup.failed.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.startup.failed.schema.json"),
     ),
     (
         "parley-vous.warning",
-        include_str!("../../../../schemas/parley-vous.warning.schema.json"),
+        include_str!("../../schema-data/schemas/parley-vous.warning.schema.json"),
     ),
 ];

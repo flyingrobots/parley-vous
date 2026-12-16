@@ -1,0 +1,26 @@
+{
+  "section": "§1.5",
+  "why": "A seq below 0 cannot place a line in its run (§1.3); the core reader quarantines the line (§1.5; core-lines.md), so it is R1.invalid_line and no evidence for R2, R3 or R9. The TypeScript doctor judges it as a record.",
+  "expected": {
+    "findings": [
+      {
+        "line": 1,
+        "rule": "R1.invalid_line",
+        "section": "§1.5",
+        "stream": "stderr"
+      }
+    ],
+    "summary": {
+      "lines": {
+        "receipt": 7,
+        "stderr": 1,
+        "stdout": 3
+      },
+      "partial": 2,
+      "passed": false,
+      "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+      "status": 0,
+      "violations": 1
+    }
+  }
+}

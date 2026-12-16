@@ -1,0 +1,2 @@
+{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB10001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB10001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB10001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}

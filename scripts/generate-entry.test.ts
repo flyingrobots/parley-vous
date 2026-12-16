@@ -10,7 +10,7 @@ import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, outputRefusal, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
@@ -21,7 +21,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
+  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -65,6 +65,24 @@ describe("which command runs the image (M-F-1)", () => {
     expect(run(["--check", "--offline"], h.deps)).toBe(0);
     expect(h.calls).toEqual([]);
     expect(result(h)).toMatchObject({ mode: "check", docker: false, ok: true, problems: [] });
+  });
+
+  test("core crate schema copies must match the generated inputs and regenerate from them", () => {
+    const r = root();
+    const protocol = `${SCHEMAS}/parley-vous.error.schema.json`;
+    const bridge = `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`;
+    const extra = `${CORE_DATA}/${SCHEMAS}/obsolete.schema.json`;
+    const changed = [protocol, bridge, MANIFEST];
+    for (const path of changed) writeFileSync(join(r, CORE_DATA, path), "{}");
+    writeFileSync(join(r, extra), "{}");
+    const h = harness(r, () => ({ dir: image(".") }));
+    expect(run(["--check", "--offline"], h.deps)).toBe(1);
+    expect(result(h).problems.map((p: Problem) => p.path).sort()).toEqual(
+      [...changed.map((p) => `${CORE_DATA}/${p}`), extra].sort(),
+    );
+    expect(run([], h.deps)).toBe(0);
+    for (const path of changed) expect(readFileSync(join(r, CORE_DATA, path))).toEqual(readFileSync(join(r, path)));
+    expect(existsSync(join(r, extra))).toBe(false);
   });
 
   test("--check --offline exits 1 on a stale tree", () => {
@@ -448,9 +466,17 @@ describe("the generator versions are exact, and the build args come from them (M
   };
   test("the snapshot sees the payload schemas, and the image changes every one of them (Codex round 2, finding 2)", () => {
     const r = root();
+    // A description that shows a declaration is not a payload (Codex rounds 8 and 9): any count
+    // taken from the SDL's text would see one more payload than the pipeline generated.
+    const example = '"""\nAn example, not a declaration:\ntype Fake @parley_vous_payload {\n  x: Int\n}\n"""\n';
+    writeFileSync(join(r, BRIDGE_SDL), example + readFileSync(join(r, BRIDGE_SDL), "utf8"));
     const snapped = Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`));
     expect(snapped.sort()).toEqual(readdirSync(join(r, BRIDGE_SCHEMAS)).map((n) => `${BRIDGE_SCHEMAS}/${n}`).sort());
-    expect(snapped.length).toBe(7);
+    // Oracle: the manifest the pipeline wrote, which names the payload set by its schemas. The
+    // SDL's text is not read here, so a description that shows a declaration cannot change it.
+    const payloads = Object.keys(JSON.parse(readFileSync(join(r, MANIFEST), "utf8")).bridge.schemas);
+    expect(payloads.length).toBeGreaterThan(0);
+    expect(snapped.sort()).toEqual(payloads.sort());
     const out = changedImage();
     for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) expect(readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n)).equals(readFileSync(join(r, BRIDGE_SCHEMAS, n))), n).toBe(false);
   });
@@ -519,7 +545,7 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(readFileSync(join(moved, BUNDLE)).toString("base64")).toBe(before[BUNDLE]!);
   });
   test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
-    for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
+    for (const file of [`${CORE_DATA}/${MANIFEST}`, `${CORE_DATA}/${SCHEMAS}/parley-vous.end.schema.json`, MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
       const r = root();
       const outside = tmp("target");
       const target = join(outside, "target.txt");

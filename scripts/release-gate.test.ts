@@ -290,6 +290,18 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(gate({ package: "parley-read", repo: dir, artifact: join(scratch, "no-such.tgz") }).passed).toBe(false);
   }, 2 * SLOW);
 
+  test("a migrated package cannot release an archive missing its pinned core", () => {
+    const dir = fixture("released");
+    const manifestPath = "packages/parley-vous/package.json";
+    const manifest = JSON.parse(get(dir, manifestPath));
+    put(dir, manifestPath, text({ ...manifest, parleyVousCore: "core" }));
+    commit(dir, "declare the packaged bridge core");
+    acceptOnMain(dir);
+    const built = gate({ package: "parley-vous", repo: dir });
+    expect(refused(built)).toContain("gate.artifact_mismatch");
+    expect(built.passed).toBe(false);
+  }, SLOW);
+
   test("GATE-11: --consumer runs the clean consumer on the packed tarball once the artifact is otherwise releasable, records the writer in the report, and refuses when it refuses", () => {
     const dir = fixture("released");
     const asked: Parameters<typeof checkConsumer>[0][] = [];

@@ -17,8 +17,11 @@ use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
 use parley_vous_core::port::{
     Access, Clock, DirHandle, Filesystem, FsErrorKind, MonotonicNanos, UnixMillis,
 };
-use parley_vous_core::port::{EnvError, Environment};
-use parley_vous_core::read::{QueryError, QueryOptions, QueryOutcome, query_receipts};
+use parley_vous_core::port::{EnvError, EnvErrorKind, Environment, StreamName};
+use parley_vous_core::read::{
+    AskerRequest, OpenRequest, QueryError, QueryOptions, QueryOutcome, RecordRequest,
+    WindowRequest, open_records, query_receipts,
+};
 use parley_vous_core::write::Refusal;
 use read_query_common::{RECEIPTS, WIDE, World, request};
 use serde_json::{Value, json};
@@ -282,4 +285,90 @@ fn the_receipt_is_placed_in_the_directory_the_read_was_made_against() {
     assert!(answer.receipt.starts_with(RECEIPTS), "{}", answer.receipt);
     assert!(!w.exists("/elsewhere/.parley-vous"));
     assert!(answer.load.bundles.iter().any(|b| b.run == answer.run));
+}
+
+/// An environment whose working directory cannot be read, as a deleted one cannot.
+struct NoCwd(MemoryEnvironment);
+
+impl Environment for NoCwd {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        self.0.var(name)
+    }
+
+    fn current_dir(&self) -> Result<String, EnvError> {
+        Err(EnvError::new(
+            EnvErrorKind::Unavailable,
+            "the working directory was deleted".to_owned(),
+        ))
+    }
+
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        self.0.home_dir()
+    }
+}
+
+/// Spec §3.2 (flyingrobots/parley-vous#427): a read whose run cannot be placed says so in exactly
+/// one `startup.failed` line on stderr, writes nothing on stdout and leaves no receipt.
+fn says_it_could_not_start(w: &World, error: &QueryError) {
+    assert!(matches!(error, QueryError::Start(_)), "{error:?}");
+    let stderr = w.stream_lines(StreamName::Stderr);
+    assert_eq!(stderr.len(), 1, "{stderr:?}");
+    let line: Value = serde_json::from_str(&stderr[0]).unwrap();
+    assert_eq!(line["event"], "startup.failed", "{line}");
+    assert_eq!(line["seq"], 0, "{line}");
+    assert!(
+        line["code"].as_str().unwrap().starts_with("startup."),
+        "{line}"
+    );
+    assert_eq!(w.stream_lines(StreamName::Stdout), Vec::<String>::new());
+}
+
+#[test]
+fn a_query_without_a_working_directory_emits_startup_failed() {
+    let mut w = World::new();
+    let env = NoCwd(w.env.clone());
+    let error = query_receipts(
+        &mut w.fs,
+        &env,
+        &mut w.clock,
+        &mut w.random,
+        &mut w.streams,
+        &request("everything", WIDE),
+        &QueryOptions::default(),
+    )
+    .unwrap_err();
+    says_it_could_not_start(&w, &error);
+}
+
+#[test]
+fn a_drill_down_without_a_working_directory_emits_startup_failed() {
+    let mut w = World::new();
+    let env = NoCwd(w.env.clone());
+    let open = OpenRequest {
+        asker: Some(AskerRequest {
+            tool: Some("t".to_owned()),
+            ..AskerRequest::default()
+        }),
+        view: Some("everything".to_owned()),
+        window: Some(WindowRequest {
+            from: Some(json!(WIDE.0)),
+            to: Some(json!(WIDE.1)),
+        }),
+        records: Some(vec![RecordRequest {
+            run: Some("01M8TBWYSDXG03X4NG1KBTJWA3".to_owned()),
+            seq: Some(json!(1)),
+        }]),
+        ..OpenRequest::default()
+    };
+    let error = open_records(
+        &mut w.fs,
+        &env,
+        &mut w.clock,
+        &mut w.random,
+        &mut w.streams,
+        &open,
+        &QueryOptions::default(),
+    )
+    .unwrap_err();
+    says_it_could_not_start(&w, &error);
 }

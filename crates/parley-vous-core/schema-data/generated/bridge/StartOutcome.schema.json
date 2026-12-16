@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartOutcome",
+  "description": "What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.",
+  "type": "object",
+  "required": [
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "format": "parley-vous-code",
+          "description": "The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success."
+        },
+        "pointers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "json-pointer"
+          },
+          "minItems": 1,
+          "description": "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1,
+          "description": "On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one."
+        },
+        "given": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The schema's id, as given."
+            },
+            "version": {
+              "type": "string",
+              "description": "The schema's version, as given."
+            }
+          },
+          "description": "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one."
+        },
+        "withheld": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one."
+        }
+      },
+      "description": "What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned)."
+    },
+    "run": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started."
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open."
+    },
+    "line": {
+      "type": "object",
+      "description": "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written."
+    },
+    "stderrRefused": {
+      "type": "boolean",
+      "description": "True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start."
+    },
+    "left": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Paths that placement or cleanup left or may have left. Their owner may not be known: the caller must never delete one. A started run, including a discovery run, reports every path retained from placement before its bootstrap line, or an empty list. If the run is abandoned during start, its remaining bundle paths (receipt first) precede the placement paths. A run that could not start reports a list only when a path may remain. Names found already occupied by collision checks are excluded. An explicit abort later reports its own bundle cleanup; keep this start outcome for the placement paths."
+    }
+  }
+}

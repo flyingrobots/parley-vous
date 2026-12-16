@@ -18,14 +18,22 @@ use core::fmt;
 
 use serde::de::DeserializeOwned;
 
-/// The key `serde_json` reserves for a number it holds as text.
-const RESERVED_KEY: &str = "$serde_json::private::Number";
+/// The keys `serde_json` reserves: the first for a number it holds as text
+/// (`arbitrary_precision`), the second for raw JSON (`raw_value`). Either feature may be on in a
+/// build that links the core, since Cargo unifies a dependency's features across the build, and
+/// each makes an object whose key is its token read as something else. So the core refuses both
+/// keys, whatever features are on, and never changes a tool's evidence silently.
+pub(crate) const RESERVED_KEYS: [&str; 2] = [
+    "$serde_json::private::Number",
+    "$serde_json::private::RawValue",
+];
 
 /// Why [`from_line`] did not return a message.
 #[derive(Debug)]
 pub enum LineError {
-    /// An object in the line has the key `serde_json` reserves for a number held as text (spelt
-    /// with or without JSON escapes), which `serde_json` would read as a number.
+    /// An object in the line has a key `serde_json` reserves (spelt with or without JSON escapes):
+    /// the one for a number held as text, which it would read as a number, or the one for raw JSON,
+    /// which it would read as the JSON its string holds when its `raw_value` feature is on.
     ReservedKey,
     /// An object in the line names the same member twice (compared once escapes are decoded), at
     /// any depth. A line with a repeated member name is invalid, so no value is kept; the key is
@@ -40,7 +48,8 @@ impl fmt::Display for LineError {
         match self {
             Self::ReservedKey => write!(
                 f,
-                "an object in the line has the key {RESERVED_KEY}, which would be read as a number"
+                "an object in the line has a key serde_json reserves ({} or {}): the first can make the object read as a number, and the second, in a build with serde_json's raw_value feature enabled, as the JSON its string holds (serde_json checks only an object's first member name); the core refuses both, wherever they stand, so every build answers alike",
+                RESERVED_KEYS[0], RESERVED_KEYS[1]
             ),
             Self::DuplicateKey(key) => {
                 write!(f, "an object in the line names the member {key:?} twice")
@@ -117,7 +126,7 @@ fn first_fault(text: &str) -> Option<Fault> {
             b'"' => {
                 let (decoded, next) = read_string(bytes, i + 1);
                 if key_next {
-                    if decoded == RESERVED_KEY {
+                    if RESERVED_KEYS.contains(&decoded.as_str()) {
                         return Some(Fault::Reserved);
                     }
                     let repeated = open

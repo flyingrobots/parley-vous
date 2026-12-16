@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Identity",
+  "description": "Which core the module is (ADR 0001, Decision 3): what a package compares with the digests it was built with before its first call.",
+  "type": "object",
+  "required": [
+    "core",
+    "schemaSetDigest",
+    "bridgeSetDigest"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "core": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The core's package version."
+    },
+    "schemaSetDigest": {
+      "type": "string",
+      "format": "parley-vous-sha256",
+      "description": "The schemaSetDigest of the protocol's schema set the core was built with, from generated/manifest.json."
+    },
+    "bridgeSetDigest": {
+      "type": "string",
+      "format": "parley-vous-sha256",
+      "description": "The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json."
+    }
+  }
+}

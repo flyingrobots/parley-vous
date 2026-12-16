@@ -1,6 +1,7 @@
 //! Where receipts are, for a working directory (spec §5, §5.2).
 
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -202,8 +203,14 @@ fn problem(
     reason = "a receipt is `<run>.jsonl` exactly (§5)"
 )]
 /// The receipt files of one present directory, sorted by name; what could not be listed or
-/// inspected goes to `problems`.
-fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) -> Vec<String> {
+/// inspected goes to `problems`. With `wanted`, only the entries named exactly as one of it are
+/// inspected: the rest are not asked about at all.
+fn list_receipts(
+    fs: &impl Filesystem,
+    dir: &str,
+    problems: &mut Vec<Defect>,
+    wanted: Option<&BTreeSet<String>>,
+) -> Vec<String> {
     let mut names = match fs.list_dir(dir) {
         Ok(names) => names,
         Err(e) => {
@@ -220,7 +227,10 @@ fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) ->
     };
     names.sort();
     let mut files = Vec::new();
-    for name in names.into_iter().filter(|n| n.ends_with(".jsonl")) {
+    for name in names
+        .into_iter()
+        .filter(|n| n.ends_with(".jsonl") && wanted.is_none_or(|w| w.contains(n)))
+    {
         let path = join(dir, &name);
         match fs.metadata(&path) {
             Ok(m) if m.kind() == EntryKind::File => files.push(path),
@@ -259,7 +269,20 @@ pub fn locate_receipt_files(
     env: &impl Environment,
     opts: &LocateOptions,
 ) -> Result<Located, LocateError> {
-    let cwd = resolve_cwd(env, opts.cwd.as_deref())?;
+    let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None)?;
+    locate_history(env, &opts.history, &mut located);
+    Ok(located)
+}
+
+/// The receipts of both locations, repo then state, each sorted by name: every one, or, with
+/// `wanted`, only those named exactly as one of it. No history segment.
+fn locate_receipts(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    cwd: Option<&str>,
+    wanted: Option<&BTreeSet<String>>,
+) -> Result<Located, LocateError> {
+    let cwd = resolve_cwd(env, cwd)?;
     let Placed {
         locations,
         problems: mut placed_problems,
@@ -271,7 +294,7 @@ pub fn locate_receipt_files(
     for location in &locations {
         match &location.presence {
             Presence::Present => {
-                for path in list_receipts(fs, &location.dir, &mut problems) {
+                for path in list_receipts(fs, &location.dir, &mut problems, wanted) {
                     files.push(LocatedFile {
                         kind: location.kind,
                         path,
@@ -291,13 +314,24 @@ pub fn locate_receipt_files(
             Presence::Absent => {}
         }
     }
-    for named in &opts.history {
-        match resolve_named(env, Some(&cwd), named) {
-            Ok(path) => files.push(LocatedFile {
+    Ok(Located {
+        cwd,
+        locations,
+        files,
+        problems,
+    })
+}
+
+/// Adds the history segments named, in the order named, after what `located` holds, each
+/// resolved against its working directory; a name that cannot be resolved is a problem.
+pub(super) fn locate_history(env: &impl Environment, history: &[String], located: &mut Located) {
+    for named in history {
+        match resolve_named(env, Some(&located.cwd), named) {
+            Ok(path) => located.files.push(LocatedFile {
                 kind: Where::History,
                 path,
             }),
-            Err(e) => problems.push(problem(
+            Err(e) => located.problems.push(problem(
                 DefectCode::HistoryUnreadable,
                 "§8",
                 named,
@@ -306,12 +340,25 @@ pub fn locate_receipt_files(
             )),
         }
     }
-    Ok(Located {
-        cwd,
-        locations,
-        files,
-        problems,
-    })
+}
+
+/// The receipts named for `runs`, `<run>.jsonl` exactly, in both locations, repo then state, as
+/// [`locate_receipt_files`] finds them: every file is one a full listing finds, under the name it
+/// finds it by. Each location is listed once and only the entries with a wanted name are
+/// inspected. A run whose `<run>.jsonl` is not a plain file name (it holds a `/`) matches no entry,
+/// so no path is ever built from a run id. No history segment: [`locate_history`] adds them.
+///
+/// # Errors
+///
+/// [`LocateError`] when the working directory cannot be had.
+pub(super) fn locate_named_receipts(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    cwd: Option<&str>,
+    runs: &BTreeSet<String>,
+) -> Result<Located, LocateError> {
+    let wanted: BTreeSet<String> = runs.iter().map(|run| format!("{run}.jsonl")).collect();
+    locate_receipts(fs, env, cwd, Some(&wanted))
 }
 
 /// [`locate_receipt_files`], then every file read through [`read_receipt_file`]. One file that
@@ -326,9 +373,27 @@ pub fn read_located(
     opts: &LocateOptions,
 ) -> Result<Loaded, LocateError> {
     let located = locate_receipt_files(fs, env, opts)?;
+    let (reads, unreadable) = read_files(fs, env, &located.files);
+    Ok(Loaded {
+        located,
+        reads,
+        unreadable,
+    })
+}
+
+/// What each file read, and the files that could not be read, each with where it was found.
+pub(super) type Reads = (Vec<(Where, FileRead)>, Vec<(Where, ReadError)>);
+
+/// Reads each file through [`read_receipt_file`], in order: a receipt as a receipt, a history
+/// segment as one. One file that cannot be read does not lose the others.
+pub(super) fn read_files(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    files: &[LocatedFile],
+) -> Reads {
     let mut reads = Vec::new();
     let mut unreadable = Vec::new();
-    for file in &located.files {
+    for file in files {
         let source = match file.kind {
             Where::History => Source::History,
             Where::Repo | Where::State => Source::Receipt,
@@ -339,9 +404,5 @@ pub fn read_located(
             Err(e) => unreadable.push((file.kind, e)),
         }
     }
-    Ok(Loaded {
-        located,
-        reads,
-        unreadable,
-    })
+    (reads, unreadable)
 }

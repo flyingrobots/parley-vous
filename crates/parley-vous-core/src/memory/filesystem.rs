@@ -45,8 +45,9 @@ struct FileData {
 ///
 /// It stamps each change with a time the test sets, given to [`MemoryFilesystem::new`] and moved
 /// with [`MemoryFilesystem::set_time`], so modification times are what the test says. That time
-/// is separate from any [`MemoryClock`](super::MemoryClock): a test of a rule that compares a
-/// file's time with the clock (retention by age, §5.1) sets both.
+/// is separate from any [`MemoryClock`](super::MemoryClock), as a host's file times are from a
+/// clock a test injects: retention judges a receipt's age by file times alone (§5.1), so a test
+/// of it sets this time.
 ///
 /// [`list_dir`](crate::port::Filesystem::list_dir) returns names in descending byte order. The
 /// port promises no order, so a core that forgets to sort fails its tests instead of passing on
@@ -110,7 +111,9 @@ fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
 fn reports(op: Op, kind: FsErrorKind) -> bool {
     match kind {
         FsErrorKind::NotFound | FsErrorKind::Other => true,
-        FsErrorKind::AlreadyExists => matches!(op, Op::CreateNew | Op::Append | Op::HardLink),
+        FsErrorKind::AlreadyExists => {
+            matches!(op, Op::CreateNew | Op::Append | Op::HardLink | Op::Rename)
+        }
         FsErrorKind::NotUnicode => op == Op::ListDir,
         FsErrorKind::ShortWrite { .. } | FsErrorKind::InvalidPath => false,
     }
@@ -124,13 +127,14 @@ fn scope_is_normalised(paths: Paths<'_>) -> Result<(), FsError> {
 }
 
 /// The operations a read-only directory refuses.
-const WRITES: [Op; 6] = [
+const WRITES: [Op; 7] = [
     Op::CreateDirAll,
     Op::CreateNew,
     Op::Append,
     Op::HardLink,
     Op::RemoveFile,
     Op::RemoveDirAll,
+    Op::Rename,
 ];
 
 impl MemoryFilesystem {
@@ -236,11 +240,42 @@ impl MemoryFilesystem {
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::AlreadyExists`] when
-    /// `to` does.
+    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::Other`] when it is
+    /// not a directory; [`FsErrorKind::InvalidPath`] when either is the root or `to` is inside
+    /// `from`; [`FsErrorKind::AlreadyExists`] when `to` exists. A refused move changes nothing.
     pub fn move_dir(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        if !self.nodes.contains_key(from) {
-            return Err(error(FsErrorKind::NotFound, "no such directory: ", from));
+        if from == "/" || to == "/" {
+            return Err(error(
+                FsErrorKind::InvalidPath,
+                "the root does not move: ",
+                from,
+            ));
+        }
+        match self.nodes.get(from) {
+            Some(Node::Directory { .. }) => {}
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", from)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", from)),
+        }
+        if self.nodes.contains_key(to) {
+            return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
+        }
+        // The destination as it will be stored: its parent resolved, so a link to the source (or
+        // to a directory inside it) cannot hide that the destination is inside the source.
+        let (dir, name) = to.rsplit_once('/').unwrap_or(("", to));
+        let dir = if dir.is_empty() { "/" } else { dir };
+        let resolved_dir = resolve(&self.nodes, dir, Last::Follow)?;
+        let to = if resolved_dir == "/" {
+            alloc::format!("/{name}")
+        } else {
+            alloc::format!("{resolved_dir}/{name}")
+        };
+        let to = to.as_str();
+        if to.strip_prefix(from).is_some_and(|r| r.starts_with('/')) {
+            return Err(error(
+                FsErrorKind::InvalidPath,
+                "a directory cannot move inside itself: ",
+                to,
+            ));
         }
         if self.nodes.contains_key(to) {
             return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
@@ -253,6 +288,17 @@ impl MemoryFilesystem {
             if let Some(node) = self.nodes.remove(&key) {
                 self.nodes.insert(moved(&key), node);
             }
+        }
+        // A name that is not UTF-8 goes with its directory.
+        let odd: Vec<String> = self
+            .not_unicode
+            .iter()
+            .filter(|k| under(k))
+            .cloned()
+            .collect();
+        for key in odd {
+            self.not_unicode.remove(&key);
+            self.not_unicode.insert(moved(&key));
         }
         Ok(())
     }

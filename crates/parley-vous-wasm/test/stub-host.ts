@@ -1,5 +1,5 @@
-// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 28
-// port imports from a `Ports` object, calls the probe and conformance exports, and lifts and
+// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 33
+// port imports from a `Ports` object, calls the probe, conformance and bridge exports, and lifts and
 // lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). Its
 // layouts and codes are Table 1f's and Table 1g's in docs/ARCHITECTURE.md. Three checks hold
 // them: layout.test.ts compares each lowering and lifting with byte images transcribed from
@@ -35,6 +35,8 @@ export type Done = Result<null, FsError>;
 
 /** What a host provides: one function per port operation, in the WIT's terms. */
 export interface Ports {
+  /** Invoke a versioned package callback. A missing slot returns an unreadable reply. */
+  invokeCallback?(slot: number, request: Uint8Array): Uint8Array;
   read(path: string): Result<Uint8Array, FsError>;
   readAt(path: string, window: ByteWindow): Result<Uint8Array, FsError>;
   metadata(path: string): Result<FileMetadata, FsError>;
@@ -63,6 +65,11 @@ export interface Ports {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
 }
 
 /** The probe exports, lifted: each returns what the core's port trait returned. */
@@ -95,8 +102,15 @@ export interface Probe {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
   digestTree(root: string): Result<string, FsError>;
   placeReceipt(run: string): Result<Placed, string>;
+  /** One run of `tool` that retains the `keep` newest of its receipts: the core's outcome, as its `Debug` prints it. */
+  retain(tool: string, keep: bigint, dryRun: boolean): Result<string, string>;
 }
 
 /** The conformance exports, lifted. */
@@ -110,10 +124,29 @@ export interface Conformance {
   knownStreamError(stream: string): Result<null, StreamError>;
 }
 
-/** An instance of the module: its two exported interfaces and the size of its memory. */
+/**
+ * The bridge exports, lifted (flyingrobots/parley-vous#311): each takes its payloads and returns
+ * its result as the bytes of one UTF-8 JSON object, which the host compares or reads with a reader
+ * that keeps every number exact, never a lossy one. A run handle is a `u32` the core issued.
+ */
+export interface Bridge {
+  identity(): Uint8Array;
+  start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
+  capture(run: number, request: Uint8Array): Uint8Array;
+  uncaught(run: number, request: Uint8Array): Uint8Array;
+  input(run: number, request: Uint8Array): Uint8Array;
+  emit(run: number, request: Uint8Array): Uint8Array;
+  end(run: number, status: number): Uint8Array;
+  abort(run: number): Uint8Array;
+  close(run: number): Uint8Array;
+  read(request: Uint8Array): Uint8Array;
+}
+
+/** An instance of the module: its three exported interfaces and the size of its memory. */
 export interface Core {
   probe: Probe;
   conformance: Conformance;
+  bridge: Bridge;
   memoryBytes(): number;
 }
 
@@ -319,6 +352,12 @@ export function handleBits(dir: DirHandle): number {
   return dir | 0;
 }
 
+/** A run handle or an exit status as the host lowers it, refused before it is lowered if it is not a `u32` or a `u8`. */
+export function unsignedBits(value: number, bits: 8 | 32, what: string): number {
+  if (!Number.isInteger(value) || value < 0 || value > 2 ** bits - 1) throw new Error(`${value} is not a u${bits} ${what}`);
+  return value | 0;
+}
+
 // dir-handle, inside a result<dir-handle, fs-error>'s ok at 8: a u32.
 export function lowerHandle(mem: GuestMemory, at: number, dir: DirHandle): void {
   mem.view().setUint32(at, handleBits(dir) >>> 0, true);
@@ -333,6 +372,12 @@ export function liftPlacedResult(mem: GuestMemory, ret: number): Result<Placed, 
   const v = mem.view();
   if (v.getUint8(ret) === 0) return { ok: { path: mem.stringAt(ret + 4), anchored: v.getUint8(ret + 12) !== 0 } };
   return { err: mem.stringAt(ret + 4) };
+}
+
+// result<string, string>: discriminant at 0; ok's string and err's at 4.
+export function liftStringResult(mem: GuestMemory, ret: number): Result<string, string> {
+  const text = mem.stringAt(ret + 4);
+  return mem.view().getUint8(ret) === 0 ? { ok: text } : { err: text };
 }
 
 export function liftStringList(mem: GuestMemory, at: number): string[] {
@@ -410,6 +455,13 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
       "read-in": (dir: number, p: number, n: number, ret: number) => fsBytes(ret, ports.readIn(dir >>> 0, str(p, n))),
       "append-in": (dir: number, p: number, n: number, bp: number, bn: number, ret: number) =>
         fsDone(ret, ports.appendIn(dir >>> 0, str(p, n), mem.bytes(bp, bn))),
+      "read-at-in": (dir: number, p: number, n: number, offset: bigint, maxLen: number, ret: number) =>
+        fsBytes(ret, ports.readAtIn(dir >>> 0, str(p, n), { offset: BigInt.asUintN(64, offset), maxLen: maxLen >>> 0 })),
+      "rename-in": (dir: number, fp: number, fn: number, tp: number, tn: number, ret: number) =>
+        fsDone(ret, ports.renameIn(dir >>> 0, str(fp, fn), str(tp, tn))),
+      "remove-dir-all-in": (dir: number, p: number, n: number, ret: number) => fsDone(ret, ports.removeDirAllIn(dir >>> 0, str(p, n))),
+      "supports-rename-in": () => (ports.supportsRenameIn() ? 1 : 0),
+      "supports-remove-dir-all-in": () => (ports.supportsRemoveDirAllIn() ? 1 : 0),
     },
     [`${PREFIX}streams`]: {
       // result<_, string>: discriminant at 0, the message at 4.
@@ -427,6 +479,12 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
         lowerEnvResult(mem, ret, ports.currentDir(), (at, ok) => mem.setPair(at, mem.putString(ok))),
       "home-dir": (ret: number) =>
         lowerEnvResult(mem, ret, ports.homeDir(), (at, ok) => lowerOptionString(mem, at, ok)),
+    },
+    [`${PREFIX}callbacks`]: {
+      invoke: (slot: number, ptr: number, len: number, ret: number) => {
+        const reply = ports.invokeCallback?.(slot >>> 0, mem.bytes(ptr, len)) ?? new Uint8Array();
+        mem.setPair(ret, mem.putBytes(reply));
+      },
     },
     [`${PREFIX}randomness`]: {
       fill: (len: number, ret: number) => mem.setPair(ret, mem.putBytes(ports.fill(len >>> 0))),
@@ -511,8 +569,18 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     readIn: (dir, relative) => viaReturnArea("read-in", [handleBits(dir), ...mem.putString(relative)], fsBytes),
     appendIn: (dir, relative, bytes) =>
       viaReturnArea("append-in", [handleBits(dir), ...mem.putString(relative), ...mem.putBytes(bytes)], fsDone),
+    readAtIn: (dir, relative, window) =>
+      viaReturnArea("read-at-in", [handleBits(dir), ...mem.putString(relative), BigInt.asIntN(64, window.offset), window.maxLen | 0], fsBytes),
+    renameIn: (dir, from, to) => viaReturnArea("rename-in", [handleBits(dir), ...mem.putString(from), ...mem.putString(to)], fsDone),
+    removeDirAllIn: (dir, relative) => viaReturnArea("remove-dir-all-in", [handleBits(dir), ...mem.putString(relative)], fsDone),
+    supportsRenameIn: () => i32(fn("supports-rename-in")(), "supports-rename-in") !== 0,
+    supportsRemoveDirAllIn: () => i32(fn("supports-remove-dir-all-in")(), "supports-remove-dir-all-in") !== 0,
     digestTree: (root) => viaReturnArea("digest-tree", mem.putString(root), (ret) => liftFsResult(mem, ret, (at) => mem.stringAt(at))),
     placeReceipt: (run) => viaReturnArea("place-receipt", mem.putString(run), (ret) => liftPlacedResult(mem, ret)),
+    retain: (tool, keep, dryRun) => {
+      if (keep < 0n || keep > 0xffff_ffff_ffff_ffffn) throw new Error(`${keep} is not a u64 count`);
+      return viaReturnArea("retain", [...mem.putString(tool), BigInt.asIntN(64, keep), dryRun ? 1 : 0], (ret) => liftStringResult(mem, ret));
+    },
   };
   const conformance: Conformance = {
     sendKnown: () => {
@@ -526,5 +594,20 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     knownVar: (name) => known("known-var", mem.putString(name), envOption),
     knownStreamError: (stream) => known("known-stream-error", mem.putString(stream), (ret) => liftStreamResult(mem, ret)),
   };
-  return { probe, conformance, memoryBytes: () => memory().buffer.byteLength };
+  // Every bridge export returns a list<u8> through a return area: its pointer at 0, its length at 4.
+  const viaBridge = (name: string, args: (number | bigint)[]): Uint8Array => call("bridge", name, args, (ret) => mem.bytesAt(ret));
+  const run = (handle: number): number => unsignedBits(handle, 32, "run handle");
+  const bridge: Bridge = {
+    identity: () => viaBridge("identity", []),
+    start: (declaration, configuration) => viaBridge("start", [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
+    capture: (handle, request) => viaBridge("capture", [run(handle), ...mem.putBytes(request)]),
+    uncaught: (handle, request) => viaBridge("uncaught", [run(handle), ...mem.putBytes(request)]),
+    input: (handle, request) => viaBridge("input", [run(handle), ...mem.putBytes(request)]),
+    emit: (handle, request) => viaBridge("emit", [run(handle), ...mem.putBytes(request)]),
+    end: (handle, status) => viaBridge("end", [run(handle), unsignedBits(status, 8, "exit status")]),
+    abort: (handle) => viaBridge("abort", [run(handle)]),
+    close: (handle) => viaBridge("close", [run(handle)]),
+    read: (request) => viaBridge("read", mem.putBytes(request)),
+  };
+  return { probe, conformance, bridge, memoryBytes: () => memory().buffer.byteLength };
 }

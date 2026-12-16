@@ -23,7 +23,7 @@ pub(crate) fn unreadable(error: LineError) -> Refusal {
     match error {
         LineError::DuplicateKey(_) => Refusal::Invalid(Violation::RepeatedName),
         LineError::ReservedKey => Refusal::Unreadable(String::from(
-            "an object has the key serde_json reserves for numbers",
+            "an object has a key serde_json reserves (for a number held as text, or for raw JSON)",
         )),
         LineError::Json(e) => Refusal::Unreadable(format!("{e}")),
     }

@@ -125,6 +125,12 @@ impl Supplied {
         &self.present_sources
     }
 
+    /// A boolean package resolver attests presence only. No credential value crosses the
+    /// boundary or joins the replacement set. The adapter-independent head scrubs the names.
+    pub(crate) fn set_present_sources(&mut self, declared_present: Vec<String>) {
+        self.present_sources = declared_present;
+    }
+
     /// These supplied values and the credentials the running command resolved from its declared
     /// sources, each as `(source name, credential value)`: a credential's value is a secret
     /// wherever the receipt would carry it (§5.3), so it joins the set the head and every later

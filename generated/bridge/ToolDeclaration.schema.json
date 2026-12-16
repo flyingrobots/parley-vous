@@ -145,6 +145,22 @@
       },
       "minItems": 1,
       "description": "The commands, in the order the tool declares them."
+    },
+    "retention": {
+      "type": "object",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "How many receipts of this tool to keep in its receipt directory, the active run included."
+        }
+      },
+      "description": "An explicit count authorises receipt retention before discovery or handler entry. Omit to leave receipts in place."
     }
   }
 }

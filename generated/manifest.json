@@ -52,29 +52,39 @@
   "bridge": {
     "sdl": {
       "path": "spec/parley-vous-bridge.graphql",
-      "sha256": "eb60b00f84473e9fda876343031bac55a187cd7cc998081f24c4cb1ef1d6902e"
+      "sha256": "bc5b63197d1f0adc4e217e395c51e601b1e65735d9b794f9874e6cdfa30b0852"
     },
     "schemas": {
-      "generated/bridge/EmitOutcome.schema.json": "8647037446d608bbf78315e820f88a6ad5f0c38427820469d3f528d6c61fb72d",
-      "generated/bridge/EmitRequest.schema.json": "1fc9745c154099746ac9dbcff623f430a8b7db77447848458b1f9005f1311f34",
-      "generated/bridge/EndOutcome.schema.json": "9c164f8d2025125e4517e8fd411c72312603bfe69a2cd4a3628c1498a0c7f09f",
-      "generated/bridge/ReadAnswer.schema.json": "3b028671dfea6054e4b3d96948e7276ac6b2121a58b51618d9f13b01442ce62a",
-      "generated/bridge/ReadRequest.schema.json": "ed81506d692213352a68eb79e22b45a52eae78b06e55055f2f78d990cf7f7909",
-      "generated/bridge/StartConfiguration.schema.json": "0cb96a9ee9d888c13686f15a3c284a8493a57af06d71a73302ae51378a1a72c0",
-      "generated/bridge/ToolDeclaration.schema.json": "da4a2c6ef93c0362acd193037848270d21a90e48819e344c0ce6d7967e1df5b8"
+      "generated/bridge/AbortOutcome.schema.json": "291ffae5bbd0c0a9d80399cf68037e76955a408a3c5167152f2bc650a0f90fa2",
+      "generated/bridge/CaptureRequest.schema.json": "646b8af63d8f513a089e5753053b79bbf9d9c8447fbb220a82620384f79e5502",
+      "generated/bridge/CloseOutcome.schema.json": "6be0305eda819cb20481d698b7b2af69152c2510da69dd68f339db9db54d9068",
+      "generated/bridge/EmitOutcome.schema.json": "1de6995ffe96bcbbb4a39c222ae7981de7ad1dc4441cd368c3b94b317f8b59ed",
+      "generated/bridge/EmitRequest.schema.json": "896730875e5965d215c93ac7fa3d169e4eee47037eb4732707fb2d2f3bac5551",
+      "generated/bridge/EndOutcome.schema.json": "c19c44698e7b9c537158dcad2756a38f378a7bc6b23db0d988bfe78a651c51d4",
+      "generated/bridge/HookReply.schema.json": "69068eb3d3d4feb000dc5c463f4f455a74bf64f541697aa3cc9c9364edcdfc18",
+      "generated/bridge/HookRequest.schema.json": "cbca7da9bddea96a83bc54bd191afb7863d4b777ae41bdc0ee25d4f79d01b589",
+      "generated/bridge/Identity.schema.json": "9acbd7e3f3e2b3b1102cf8da105b795a5cc1338eee69f3557ca0d1821d62eb07",
+      "generated/bridge/InputOutcome.schema.json": "d4e833a9520da258854dd4d8c09f8c1b3c5d93873a6a9c0945825837f525a3ca",
+      "generated/bridge/InputRequest.schema.json": "31a771403493899e5bdc35a967b3179bfcef333f3c99e128a2df55065eef6a46",
+      "generated/bridge/ReadAnswer.schema.json": "7a2637bfad81b225b707e6e09f3662ca74096de6a6ef02d093807db162495844",
+      "generated/bridge/ReadRequest.schema.json": "e568f99cee47f57cbcad18edf582d51c3368eb703489a402b56a2195e0864866",
+      "generated/bridge/StartConfiguration.schema.json": "cd24ce7a930a25dc032ddfa422ce01cd0af45955fafdd05c8fc085ad698e1b6a",
+      "generated/bridge/StartOutcome.schema.json": "8770cab2a780f2a57a18d1edaf88b7fbfbc936987e519f93318db59da41fd4a9",
+      "generated/bridge/ToolDeclaration.schema.json": "62338350883a23021fdf2b761d6dbfa09afb27eb465f525a9b1f40404077625e",
+      "generated/bridge/UncaughtRequest.schema.json": "96b782ba3a60ab34b437fed10ab385a7dc85138765bc6b4d6608e8476ac318da"
     },
-    "bridgeSetDigest": "8a3e36882ea41d215ff26c06f236f9437d4bd12c6834882470bda158c8be98f0",
+    "bridgeSetDigest": "59e18ea222f559c4a0962b12e4e03dfb8629f6f3f5ba438a665ba0a7e4d632a5",
     "rust": {
       "path": "crates/parley-vous-core/src/bridge/generated.rs",
-      "sha256": "7c4e42cff18f7474f53af0cf38a55fb4d90e4ea5f7a4bf3ecf82f81945c43cd6"
+      "sha256": "3325b09cbc3ac52b0b25803a2648efcf2e8e1e73a758c04db6ff27657187921b"
     },
     "typescript": {
       "path": "packages/parley-vous/src/bridge.generated.ts",
-      "sha256": "256368d32dd653dac9682bd760258656e97acde9df903590f351ea2014b95a06"
+      "sha256": "6863a679a9b60684fd0af20135104f7ada830c11a889e747e4ff4ead4fbbe6f1"
     },
     "python": {
       "path": "packages/parley-emit-py/parley_vous_bridge.py",
-      "sha256": "6c643f7154ca3c028a41f9f2a6bf1b9750cefb17d67f8e7e8488f265ed9c44f0"
+      "sha256": "dfbeda7f2f9854c8a61830a7f168ac6b7fe7693f684562cdbdec0b783171c740"
     }
   }
 }

@@ -158,7 +158,7 @@ fn a_clock_reading_a_run_id_cannot_hold_is_clamped_to_the_nearest_it_can() {
 fn a_line_opens_with_its_event_and_envelope_and_ends_with_its_schema() {
     let mut now = clock(1_796_181_228_333);
     let mut w = writer(&mut now, 7);
-    let run = w.run().as_str().to_owned();
+    let run = w.id().to_owned();
     let line = w
         .line(&mut now, &record(STEP), &Scrub::Tool)
         .expect("written");
@@ -467,7 +467,7 @@ fn a_typed_message_carries_the_writers_envelope_not_its_own() {
         (back["t"].as_u64(), back["seq"].as_u64()),
         (Some(77), Some(1))
     );
-    assert_eq!(back["run"].as_str(), Some(w.run().as_str()));
+    assert_eq!(back["run"].as_str(), Some(w.id()));
 }
 
 #[test]
@@ -643,7 +643,7 @@ fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
         End {
             t: 1_796_181_228_333,
             seq: 1,
-            run: w.run().as_str().to_owned(),
+            run: w.id().to_owned(),
             ..sent
         }
     );
@@ -660,4 +660,31 @@ fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
     let read: Error = parley_vous_core::messages::from_line(line.text()).expect("an error");
     assert_eq!(read.measured, problem.measured);
     assert_eq!(read.seq, 2);
+}
+
+/// Randomness that gives zeros.
+struct Zeros;
+
+impl parley_vous_core::port::Randomness for Zeros {
+    fn fill(&mut self, dest: &mut [u8]) {
+        dest.fill(0);
+    }
+}
+
+#[test]
+fn run_ids_of_ms_zero_sort_before_those_of_ms_one_and_none_is_the_placeholder() {
+    // Codex full review, finding 3: ms 0 keeps its own timestamp, so ids sort by time across
+    // ms 0 and ms 1 whatever their random parts; only the one all-zero id, the placeholder, is
+    // never given (flyingrobots/parley-vous#362).
+    for zero in 0..20 {
+        for one in 0..20 {
+            let at_zero = RunId::generate(&mut clock(0), &mut MemoryRandomness::from_seed(zero));
+            let at_one = RunId::generate(&mut clock(1), &mut MemoryRandomness::from_seed(one));
+            assert!(at_zero < at_one, "{} {}", at_zero.as_str(), at_one.as_str());
+            assert_eq!(&at_zero.as_str()[..10], "0000000000");
+        }
+    }
+    let never = RunId::generate(&mut clock(0), &mut Zeros);
+    assert_ne!(never.as_str(), parley_vous_core::write::PLACEHOLDER_RUN_ID);
+    assert_eq!(never.as_str(), "00000000000000000000000001");
 }

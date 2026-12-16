@@ -97,6 +97,19 @@ impl Guest for Exports {
         let _ = ports.metadata_in(DirHandle::new(0x8000_0005), "metadata-in");
         let _ = ports.list_dir_in(DirHandle::new(0x8000_0006), "list-dir-in");
         let _ = ports.read_in(DirHandle::new(0x8000_0007), "read-in");
+        // Retention's rows: the window is send-known's `read-at` window, and `rename-in`'s two
+        // names say which is which.
+        let _ = ports.read_at_in(
+            DirHandle::new(0x8000_0009),
+            "read-at-in",
+            ByteWindow::new(0x0102_0304_0506_0708, 0x8000_0001),
+        );
+        let _ = ports.rename_in(
+            DirHandle::new(0x8000_000A),
+            "rename-in/from",
+            "rename-in/to",
+        );
+        let _ = ports.remove_dir_all_in(DirHandle::new(0x8000_000B), "remove-dir-all-in");
     }
 
     fn expect_known() -> Vec<String> {
@@ -352,13 +365,21 @@ fn expect_fs_results(m: &mut Mismatches) {
     }
 }
 
-/// Table 1i's directory-handle rows: `creates-anchored` both ways, the handles `open-dir` and
-/// `open-dir-to-read` return, both cases of `metadata-in` and the ok answer of every `-in` import.
+/// Table 1i's directory-handle rows: `creates-anchored` both ways, the two capability queries, the
+/// handles `open-dir` and `open-dir-to-read` return, both cases of `metadata-in` and the ok answer
+/// of every `-in` import.
 fn expect_dir_handles(m: &mut Mismatches) {
     let mut ports = ImportedPorts;
     // No argument tells the two calls apart, so the host answers by their order.
     m.check(ports.creates_anchored(), "creates-anchored");
     m.check(!ports.creates_anchored(), "creates-anchored 2");
+    // Opposite answers, so a host that binds one query to the other, or lowers a bool inverted,
+    // fails one of them.
+    m.check(ports.supports_rename_in(), "supports-rename-in");
+    m.check(
+        !ports.supports_remove_dir_all_in(),
+        "supports-remove-dir-all-in",
+    );
     m.check(
         ports.open_dir("/known/handle").map(DirHandle::get) == Ok(0xF000_0001),
         "open-dir /known/handle",
@@ -397,12 +418,24 @@ fn expect_dir_handles(m: &mut Mismatches) {
     );
     m.check(
         ports
+            .read_at_in(HELD, "bytes", ByteWindow::new(0, 4))
+            .as_deref()
+            == Ok(&[0, 1, 2, 0xff][..]),
+        "read-at-in bytes",
+    );
+    m.check(
+        ports
             .create_new_in(HELD, "ok", b"", Access::Default)
             .is_ok(),
         "create-new-in ok",
     );
     m.check(ports.append_in(HELD, "ok", b"").is_ok(), "append-in ok");
     m.check(ports.remove_in(HELD, "ok").is_ok(), "remove-in ok");
+    m.check(
+        ports.remove_dir_all_in(HELD, "ok").is_ok(),
+        "remove-dir-all-in ok",
+    );
+    m.check(ports.rename_in(HELD, "ok", "to").is_ok(), "rename-in ok");
 }
 
 /// Table 1i's directory-handle error rows: the error branch of every directory-handle import,
@@ -466,6 +499,27 @@ fn expect_dir_handle_errors(m: &mut Mismatches) {
         m,
         "remove-in err/short-write",
         ports.remove_in(HELD, relative),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "read-at-in err/short-write",
+        ports.read_at_in(HELD, relative, ByteWindow::new(0, 1)),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "remove-dir-all-in err/short-write",
+        ports.remove_dir_all_in(HELD, relative),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "rename-in err/short-write",
+        ports.rename_in(HELD, relative, "to"),
         name,
         kind,
     );
