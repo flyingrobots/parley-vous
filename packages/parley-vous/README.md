@@ -67,7 +67,7 @@ directory rewrites it.
 The writer. A tool conforms by constructing a writer and emitting through it; the writer owns
 everything the protocol asks of a program that is not the program's own result: the bootstrap
 line, the receipt and where it goes, the single sequence across streams, `inv`, redaction,
-sidecars, retention, discovery, the `--human` renderer, the top-level handler and the exit status.
+retention, discovery, the `--human` renderer, the top-level handler and the exit status.
 
 It stamps the seventeen `parley-vous.*` messages at `1.0.0`, drafts until the next spec release
 (spec §4.5, flyingrobots/parley-vous#212), and validates against the package's one schema bundle,
@@ -470,7 +470,7 @@ its digits whatever the process has installed.
 | Where | What happens to a `bigint` |
 | --- | --- |
 | stdout, stderr, the receipt | The same exact digits on each: one serialiser writes every copy |
-| A sidecar | The stored bytes hold the digits, and the `sidecar` event's `bytes` and `sha256` describe those bytes |
+| A large receipt record | The inline receipt line holds the exact digits, including receipt-only fields |
 | The shared history stream | The receipt's bytes. With a transform, the receipt line is parsed exactly first, so the transform is handed a `bigint` and what it returns is written exactly |
 | `resolved`, `inv`, `canonical` | Exact digits in the head and in the canonical form |
 | Redaction | A `bigint` whose digits are a declared secret becomes `[redacted]`; one beside another redacted field is untouched |
@@ -680,8 +680,9 @@ in one place:
 
 - The directory is created `0700` and segments `0600`, so another user on the machine cannot read
   the timeline.
-- A record stored as a sidecar reaches the stream as its `sidecar` event, never as its stored
-  bytes: the large payloads stay in the repository they came from.
+- The TypeScript adapter stores large records inline. The shared history stream can therefore
+  carry their full receipt payload, including receipt-only fields. A history transform can
+  narrow that copy.
 - Nothing is sent anywhere. The stream is a local file; cross-machine sync is not part of it.
 
 The stream's own path gets the rule the receipt's path gets: one that carries a declared secret
