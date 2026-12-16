@@ -47,6 +47,10 @@ fn metadata(r: &LoadedRecord) -> serde_json::Map<String, Value> {
 
 pub(crate) fn record(r: LoadedRecord) -> Value {
     let mut envelope = metadata(&r);
+    if !r.restored_by.is_empty() {
+        // Private bridge metadata. The host keeps it separately from a public loaded record.
+        envelope.insert(String::from("restoredBy"), json!(r.restored_by));
+    }
     envelope.insert(String::from("record"), r.value);
     Value::Object(envelope)
 }

@@ -3,8 +3,21 @@
 // them so materialising a merged record can reproduce that order without reopening its file.
 import { createHash } from "node:crypto";
 import { LineBuffer } from "../read/lines.ts";
-import type { Load } from "../read/load.ts";
+import type { Load, LoadedRecord } from "../read/load.ts";
 import type { Ports } from "./ports.ts";
+
+type TransportRecord = LoadedRecord & { restoredBy?: readonly number[] };
+const provenance = new WeakMap<LoadedRecord, readonly number[]>();
+
+export function restoredBy(record: LoadedRecord): readonly number[] | undefined {
+  return provenance.get(record);
+}
+
+function detachProvenance(record: TransportRecord): void {
+  if (record.restoredBy === undefined) return;
+  provenance.set(record, record.restoredBy);
+  delete record.restoredBy;
+}
 
 type Layout = ReadonlyMap<string, Layout | undefined>;
 function layout(value: unknown, depth = 0): Layout | undefined {
@@ -75,6 +88,7 @@ export function captureReadOrder(ports: Ports) {
         if (pointer && shape) restored.set(`${pointer.line}/${pointer.file}`, shape);
       }
       for (const entry of bundle.records) {
+        detachProvenance(entry);
         const shape = entry.fromSidecar
           ? restored.get(`${entry.line}/${entry.file}`)
           : receipts.get(entry.file)?.[entry.line - 1];

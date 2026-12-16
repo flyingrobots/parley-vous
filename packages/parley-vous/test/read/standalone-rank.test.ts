@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readReceiptFile } from "../../src/read/index.ts";
 import { foldRuns } from "../../src/read/fold.ts";
 import type { LoadedRecord } from "../../src/read/load.ts";
 import { onFailureSurface, rankRecords, runOutcomes } from "../../src/read/rank.ts";
@@ -33,4 +38,36 @@ test("folding compares the full body of a tool-owned result named sidecar", () =
     loaded("second", 2, "sidecar", "tool.result", { amount: 9007199254740994n }),
   ];
   expect(foldRuns(records, { first: "succeeded", second: "succeeded" }, "everything").folded).toBe(0);
+});
+
+test("publicly loaded sidecars fold their restored results without exposing bridge provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-rank-"));
+  const runs = ["01M81NYC9E28S33150VJB00001", "01M81NYC9E28S33150VJB00002"];
+  const invocation = "a".repeat(64);
+  const records = runs.map((run, i) => {
+    const t = i + 1;
+    mkdirSync(join(dir, run));
+    const body = JSON.stringify({ event: "result", run, seq: 2, t, amount: 42 });
+    const name = `${run}/2.json`;
+    writeFileSync(join(dir, name), body);
+    const file = join(dir, `${run}.jsonl`);
+    const head = { event: "receipt.head", run, seq: 1, t, inv: invocation };
+    const sidecar = {
+      event: "sidecar", run, seq: 3, t, source: 2, path: name,
+      bytes: Buffer.byteLength(body), sha256: createHash("sha256").update(body).digest("hex"),
+      _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
+    };
+    const end = { event: "end", run, seq: 4, t, status: 0, redacted: false };
+    writeFileSync(file, [head, sidecar, end].map((line) => JSON.stringify(line)).join("\n") + "\n");
+    const loaded = readReceiptFile(file).bundles[0]!.records;
+    const restored = loaded.find((entry) => entry.event === "result")!;
+    expect(restored.fromSidecar).toBe(true);
+    expect(Object.hasOwn(restored, "restoredBy")).toBe(false);
+    return loaded;
+  });
+  const both = records.flat();
+  const result = foldRuns(both, runOutcomes(both), "everything");
+  expect(result.folded).toBe(records[0]!.length);
+  expect(result.records[0]).toBe(records[1]![0]!);
+  expect(result.folds.get(runs[1]!)).toEqual({ others: 1, records: 4, stands_for: [runs[0]!] });
 });
