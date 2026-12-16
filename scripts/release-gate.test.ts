@@ -474,6 +474,7 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     for (const at of [reader, writer]) {
       mkdirSync(at, { recursive: true });
       cpSync(join(PACKAGE, "src"), join(at, "src"), { recursive: true });
+      cpSync(join(PACKAGE, "core"), join(at, "core"), { recursive: true });
     }
     cpSync(join(PACKAGE, "package.json"), join(writer, "package.json"));
     writeFileSync(join(reader, "package.json"), text({ name: READ, version: "0.2.0", type: "module", main: "./src/read/index.ts", exports: { ".": "./src/read/index.ts" }, dependencies: { [WRITER]: `^${writerVersion()}` } }));
