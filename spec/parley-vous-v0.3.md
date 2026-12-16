@@ -1053,7 +1053,7 @@ collide unless the program redacts. Privacy wins:
   values; the declaration is the floor, not the ceiling. An undeclared value redacted this way is
   still in the `inv` preimage (§2.2 excludes declared secrets only), so declaring it is the real
   protection.
-- A reader **MUST NOT** reuse a result from, or serve a cached answer for, a receipt that carries `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two invocations that differ only in a secret, for example two tokens selecting two accounts, have the same `inv` (§2.2 excludes the secret) and identical receipts, and their answers may differ.
+- A reader **MUST NOT** reuse a result from, or serve a cached answer for, a receipt that carries `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two invocations that differ only in the value of the same declared secret share an invocation identity when both compute an `inv` (§2.2 excludes that value). Any receipts describe separate runs, and their answers may differ.
 
 **Redaction events.** A redaction not recorded in the head's `redacted` field, under the MAY above
 or because a declared secret surfaced in a later record or a sidecar, **MUST** be discoverable
@@ -1297,7 +1297,7 @@ The `parley-vous.query` and `parley-vous.lens` messages at `1.0.0` carry the ask
 The intended rules:
 
 - A query states its asker, its view and its budget.
-- The view **shapes the result**. "I am about to change this program's audit path" should return records touching that surface, not the last fifty things in chronological order. Without a declared view, relevance is a guess.
+- The view **shapes the result**. For example, `how-it-decided` asks for decisions and their reasons from `receipt.step` records, within the stated scope, authority and budget. Free text may record why the asker needs the read.
 - A query is recorded as an event. The store then learns which questions are actually asked, which is the signal for what to index and roll up.
 - A result carries its own lens — the asker, the view, the budget, and the window or the records asked for that produced it — so a later reader knows what it is looking at and cannot mistake a digest for the whole.
 - A result reports what it excluded, at least as a count, so a caller can widen deliberately rather than never learning what it missed. The count is of the records the reader loaded and examined that the answer does not name, other than those of a withheld run; a unit the reader did not load is never counted as excluded. What becomes of a unit in scope that the reader did not obtain or could not read is contracts Table 3's, with the one exception contracts Table 3d makes: a unit of a withheld run has no loss entry of its own, held or missing alike, and the withholding is represented only by the fixed marker that table permits ([RFC 0001's contracts](../docs/rfc/0001-contracts.md#parley-vouslens), `loss.excluded`, Table 3 and Table 3d).
@@ -1316,5 +1316,5 @@ Two failure modes to design against:
 1. Whether short-circuiting on a known `inv` should ever be the default, and what declares the
    boundary of "the world" that a declared input set does not capture.
 2. Where the shared stream lives, and how a record is scoped and expired.
-3. **Closed.** How `observer` and `purpose` are represented so they are cheap to supply and useful to filter on. Answered by [§9](#9-reading-history-is-an-act-informative) and the `parley-vous.query` message: a read states an asker, inferred from context except for the task id, a view, one token from a closed set, and a budget, and "observer" is not used for the asker; the reasoning is [The reader: asker, view and budget](../docs/topics/reader/README.md#three-fields-not-two), and the decision is [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
+3. **Closed.** How `observer` and `purpose` are represented so they are cheap to supply and useful to filter on. Answered by [§9](#9-reading-history-is-an-act-informative) and [RFC 0001’s query contract](../docs/rfc/0001-contracts.md#parley-vousquery). A read states an asker, inferred from context except for the task id, a view from a closed set, and a budget. The asker identifies the calling program. The principal records whom the read is for, with any caller assertion recorded separately from what the host authenticates. The original decision is [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 4. **Closed.** Whether `--human` output should be derivable from the JSON Lines by a separate renderer rather than implemented twice. Answered by [RFC 0001, C11](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c11-a-projection-is-a-derived-artifact-not-original-history): `--human` is a renderer post-composed on the authoritative records, not a second execution path, and prose is not a reversible authoritative encoding of the wire record.
