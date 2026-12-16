@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { canonical, computeInv, defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
+import { readReceiptFile } from "./package/src/read/index.ts";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -542,6 +543,43 @@ for (const fault of ["describe", "uncaught", "end"]) {
     assert.equal(receipt.at(-1).status, status);
     assert.equal(failures, fault === "end" ? 1 : fault === "uncaught" ? 2 : 0);
   } finally { WebAssembly.Instance = originalInstance; }
+}
+
+// Round-trip the installed writer's large inline record through the installed reader.
+{
+  const cwd = mkdtempSync(join(process.cwd(), "large-record-"));
+  const ids = Array.from({ length: 4000 }, (_, index) => 9007199254740993n + BigInt(index));
+  const output = [];
+  const errors = [];
+  let receiptPath;
+  const tool = defineTool({
+    name: "large-record", version: "1", retention: { count: 10 },
+    commands: { go: { intent: "Write a large record", effects: { reads: [], writes: [], network: false, idempotent: true },
+      emits: [{ id: "t.large", version: "1.0.0" }] } },
+  });
+  const status = await main(tool, ["large-record", "go"], run => {
+    receiptPath = run.receiptPath;
+    run.result({ event: "result", value: 7 }, { id: "t.large", version: "1.0.0" }, { ids });
+  }, { cwd, env: { XDG_STATE_HOME: join(cwd, "state") }, history: null,
+    stdout: { write: line => output.push(JSON.parse(line)) }, stderr: { write: line => errors.push(line) } });
+  assert.equal(status, 0);
+  assert.deepEqual(errors, []);
+  const streamed = output.find(line => line.event === "result");
+  assert.equal(streamed.value, 7);
+  assert.equal(Object.hasOwn(streamed, "ids"), false);
+  const line = readFileSync(receiptPath, "utf8").split("\n").find(line => JSON.parse(line || "null")?.event === "result");
+  assert(Buffer.byteLength(line, "utf8") > 65_536);
+  assert(line.includes(`"ids":[${ids.map(String).join(",")}]`));
+  const evidence = readReceiptFile(receiptPath);
+  assert.deepEqual(evidence.quarantined, []);
+  assert.equal(evidence.bundles.length, 1);
+  const [bundle] = evidence.bundles;
+  assert.equal(bundle.terminated, true);
+  assert.deepEqual(bundle.sidecars, []);
+  assert.equal(bundle.replay.unavailable, false);
+  const restored = bundle.records.find(record => record.event === "result");
+  assert.equal(restored.seq, streamed.seq);
+  assert.deepEqual(restored.record.ids, ids);
 }
 
 let entered = false;
