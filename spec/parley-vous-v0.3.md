@@ -1307,7 +1307,7 @@ Two failure modes to design against:
 - **Ceremony.** If declaring a read is expensive, callers will skip it or write noise. The asker should be mostly inferable from context — the tool and the working directory — with the task id and free text supplied only when the caller has them.
 - **Over-filtering.** A view-shaped result can hide the very thing the caller needed because they did not know to ask for it. This is why the excluded count is required: the count of the records the reader loaded and examined that the answer does not name, other than those of a withheld run, whose records are neither counted nor ranked.
 
-> This section remains informative. Its reading of the observer-geometry treatment in the AIΩN Foundations Series is [Observer geometry and spec §9](../docs/topics/related-work/observer-geometry.md). That reading is under correction against its sources (RFC 0001 task T3b, flyingrobots/parley-vous#560), so it is not settled text. The representation of a read is decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
+> This section remains informative. Its reading of the observer-geometry treatment in the AIΩN Foundations Series is [Observer geometry and spec §9](../docs/topics/related-work/observer-geometry.md). The representation of a read is decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 
 ---
 
