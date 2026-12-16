@@ -1,34 +1,25 @@
 import { expect, test } from "bun:test";
-import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Run } from "../src/write/index.ts";
+import { spawnSync } from "node:child_process";
+
+const fixture = join(import.meta.dir, "fixtures/direct-writer.ts");
+
+function runFixture(mode?: "observe-core") {
+  const cwd = mkdtempSync(join(tmpdir(), "direct-writer-"));
+  return spawnSync(process.execPath, [fixture, cwd, ...(mode ? [mode] : [])], {
+    cwd, encoding: "utf8", env: { ...process.env },
+  });
+}
 
 test("constructing Run must load the shared core before writing to the supplied receipt", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "direct-writer-"));
-  const id = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";
-  const receiptPath = join(cwd, id + ".jsonl");
-  const receiptFd = openSync(receiptPath, "wx");
-  const instance = WebAssembly.Instance;
-  let constructed = false;
-  try {
-    WebAssembly.Instance = class RefusedInstance extends instance {
-      constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) {
-        super(module, imports);
-        constructed = true;
-        throw new Error("direct run entered the core");
-      }
-    };
-    expect(() => new Run({
-      id, cwd, receiptPath, receiptFd, receiptDir: cwd, tool: "direct", v: "1",
-      dryRun: false, stdout: { write: () => {} }, stderr: { write: () => {} },
-      secretValues: new Set(), now: () => 1, command: "go", resolved: {},
-      inputs: [], headRedacted: false,
-    })).toThrow("direct run entered the core");
-    expect(constructed).toBe(true);
-    expect(readFileSync(receiptPath, "utf8")).toBe("");
-  } finally {
-    WebAssembly.Instance = instance;
-    closeSync(receiptFd);
-  }
+  const result = runFixture("observe-core");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("direct run entered the core");
+});
+
+test("the shared-core direct constructor writes to and closes the supplied descriptor", () => {
+  const result = runFixture();
+  expect(result.status, result.stderr).toBe(0);
 });

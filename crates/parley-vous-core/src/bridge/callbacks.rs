@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::generated::{
     HistoryProjection, HistoryProjectionKind, HistorySinkKind, HistorySinkSelection, HookAction,
-    HookContract, HookReply, HookRequest, StartConfiguration,
+    HookContract, HookReply, HookRequest, HumanRenderer, StartConfiguration,
 };
 use super::{outcome, payload};
 use crate::write::{
@@ -206,7 +206,21 @@ impl Hooks {
         config: &StartConfiguration,
         dispatch: Option<&Dispatcher>,
     ) -> Result<Self, Box<outcome::Outcome>> {
-        let human = if let Some(renderer) = &config.human_renderer {
+        Self::from_parts(
+            config.human_renderer.as_ref(),
+            config.history_projection.as_ref(),
+            config.history_sink.as_ref(),
+            dispatch,
+        )
+    }
+
+    pub(super) fn from_parts(
+        human_renderer: Option<&HumanRenderer>,
+        history_projection: Option<&HistoryProjection>,
+        selection: Option<&HistorySinkSelection>,
+        dispatch: Option<&Dispatcher>,
+    ) -> Result<Self, Box<outcome::Outcome>> {
+        let human = if let Some(renderer) = human_renderer {
             let (id, dispatch) = slot(renderer.slot, "/humanRenderer/slot", dispatch)?;
             Some(OutputMode::human(
                 renderer.verbatim.unwrap_or(false),
@@ -215,14 +229,14 @@ impl Hooks {
         } else {
             None
         };
-        let projection = match &config.history_projection {
+        let projection = match history_projection {
             Some(spec) => projector(spec, dispatch)?,
             None => None,
         };
         Ok(Self {
             human,
             projection,
-            history_sink: history_sink(config.history_sink.as_ref(), dispatch)?,
+            history_sink: history_sink(selection, dispatch)?,
         })
     }
 }

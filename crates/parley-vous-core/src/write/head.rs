@@ -442,6 +442,21 @@ fn json_strings(items: &[String]) -> Value {
 }
 
 impl Head {
+    /// A head explicitly supplied by the low-level writer. The supplied resolved value
+    /// and redaction declaration are already prepared by that caller.
+    pub(super) fn from_direct(record: Record, supplied: Supplied) -> Self {
+        let redacted = record
+            .body()
+            .get("redacted")
+            .and_then(|value| serde_json::from_value(value.clone()).ok());
+        Self {
+            record,
+            supplied,
+            redacted,
+            effects_redacted: Vec::new(),
+        }
+    }
+
     /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
     /// `inputs`, `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
     /// alone: text that holds a `[redacted]` is scrubbed once, never again).

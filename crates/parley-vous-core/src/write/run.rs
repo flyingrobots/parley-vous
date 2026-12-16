@@ -52,6 +52,8 @@
 //!   begun is carried by the exit status alone.
 //! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
 
+mod direct;
+
 use alloc::boxed::Box;
 use alloc::collections::{BTreeSet, VecDeque};
 use alloc::string::String;
@@ -201,6 +203,7 @@ enum RunFailure {
 #[derive(Debug)]
 pub struct Run {
     started: Started,
+    direct: Option<direct::Direct>,
     /// The schema documents the program holds, by `(id, version)`: a tool's record the scrub
     /// changed is held to its pair's document (spec §5.3).
     documents: Documents,
@@ -403,6 +406,7 @@ impl Run {
     pub fn new(started: Started) -> Self {
         Self {
             started,
+            direct: None,
             documents: Documents::default(),
             sidecars: Vec::new(),
             dead: Vec::new(),
@@ -1552,6 +1556,7 @@ impl Run {
     fn require_lines(&self) -> Result<(), Refusal> {
         match self.phase {
             Phase::HeadWritten => Ok(()),
+            Phase::Started if self.direct.is_some() => Ok(()),
             Phase::Started => Err(Refusal::OutOfOrder),
             Phase::Ended => Err(Refusal::AfterEnd),
         }

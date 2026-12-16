@@ -22,6 +22,10 @@
 //! [`STARTUP_FAILED_STATUS`], no receipt, nothing on stdout. A write that fails is reported
 //! beside it, never swallowed.
 
+mod direct;
+
+pub(crate) use direct::DirectBootstrap;
+
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;

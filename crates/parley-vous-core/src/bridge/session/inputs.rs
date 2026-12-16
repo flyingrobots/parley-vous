@@ -42,6 +42,22 @@ impl OpenRun {
         }
     }
 
+    pub(super) fn direct(run: Run, inputs: Inputs, question: Question<'_>) -> Self {
+        Self {
+            run,
+            inputs: Some(Box::new(RunInputs {
+                tool: question.tool.into(),
+                version: question.version.into(),
+                command: question.command.into(),
+                resolved: question.resolved.clone(),
+                ledger: inputs,
+                delivery: None,
+            })),
+            finalised: false,
+            source_member_order: true,
+        }
+    }
+
     pub(super) fn ledger(&mut self) -> Result<&mut Inputs, crate::write::InputError> {
         use crate::write::InputError;
         if self.finalised {
