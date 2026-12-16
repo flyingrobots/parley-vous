@@ -163,8 +163,9 @@ export async function conductCoreWriter(
     // A callback executes inside the guest call. Its console output must wait until that call returns.
     let inCallback = false;
     const pending: { method: string; text: string }[] = [];
+    const ports = nodePorts(options);
     bridge = loadWriterBridge({
-      ...nodePorts(options),
+      ...ports,
       invokeCallback(slot, bytes) {
         inCallback = true;
         try { return invokeWriterHook(slot, bytes, hooks); }
@@ -176,7 +177,7 @@ export async function conductCoreWriter(
     const config: StartConfiguration = { ...configuration, sourceMemberOrder: true, argv: [...configuration.argv] };
     if (settings?.sink === null) config.historySink = { kind: "off" };
     else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
-    else config.historySink = { kind: "host", slot: 3 };
+    else if (!ports.createsAnchored()) config.historySink = { kind: "host", slot: 3 };
     if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
     if (hooks.history) {
       const { transform, name } = hooks.history;

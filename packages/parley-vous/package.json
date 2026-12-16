@@ -21,6 +21,7 @@
     "core/identity.json",
     "core/parley-vous.wasm",
     "src",
+    "native",
     "dist/write.js",
     "README.md",
     "CHANGELOG.md",

@@ -1,6 +1,6 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -52,8 +52,8 @@ function tool(over: Partial<ToolSpec> = {}): ToolSpec {
 
 function scratch() { return scratchAnywhere(); }
 function scratchAnywhere() {
-  const dir = mkdtempSync(join(tmpdir(), "parley-emit-"));
-  const state = mkdtempSync(join(tmpdir(), "parley-state-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-emit-"));
+  const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-state-"));
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
@@ -72,6 +72,30 @@ async function runCount(cwd: string, env: Record<string, string>, argv: string[]
   const s = streams();
   const status = await main(tool(over), ["t", ...argv], async (run) => { await body(run); }, { cwd, env, inputs: () => inputs, resolved: (args) => ({ command: "count", args }), ...s, ...extra });
   return { ...s, status, ...check(cwd, s) };
+}
+
+/** Check the fixed, secret-safe warning before inspecting the remaining stderr records. */
+function expectShortSecretWarning(run: {
+  readonly stdout: Capture;
+  readonly stderr: Capture;
+  readonly receiptLines: readonly Record<string, unknown>[];
+}) {
+  const warning = run.stderr.objs[0];
+  if (!warning) throw new Error("the run wrote no short-secret warning to stderr");
+  expect(warning).toEqual({
+    event: "warning", code: "secret.short",
+    problem: "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text",
+    remedy: "supply a longer secret",
+    t: expect.any(Number), seq: expect.any(Number), run: expect.any(String),
+    _schema: { id: "parley-vous.warning", version: "1.0.0" },
+  });
+  expect(run.stderr.objs.filter((line) => line.code === "secret.short")).toEqual([warning]);
+  expect(run.stdout.objs.filter((line) => line.code === "secret.short")).toEqual([]);
+  expect(run.receiptLines[0]!.event).toBe("receipt.head");
+  const receiptWarnings = run.receiptLines.filter((line) => line.code === "secret.short");
+  expect(receiptWarnings).toEqual([warning]);
+  expect(run.receiptLines.indexOf(receiptWarnings[0]!)).toBeGreaterThan(0);
+  return run.stderr.objs.slice(1);
 }
 
 describe("PE-1 conformance", () => {
@@ -1771,7 +1795,7 @@ describe("PE-22 the shared history stream", () => {
       const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: join(blocked, "history") }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
       expect(r.status).toBe(0);
       expect(r.violations).toEqual([]);
-      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.write_failed")).toHaveLength(1);
+      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable")).toHaveLength(1);
       expect(dirname(pathsOf(r.stdout.objs[0]!).history!)).toBe(join(blocked, "history"));
       expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "append", scope: join(blocked, "history") + "/" });
       expect(existsSync(join(blocked, "history"))).toBe(false);
@@ -1814,7 +1838,7 @@ describe("PE-22 the shared history stream", () => {
     } finally { closeSync(fd); }
   });
 
-  test("the Node history adapter reports unsupported retention and preserves stale segments", async () => {
+  test("the native history adapter deletes stale segments only in live mode", async () => {
     const now = Date.UTC(2026, 0, 8, 12);
     const stale = "2026-01-01.jsonl";
     const contents = "{}\n";
@@ -1828,12 +1852,12 @@ describe("PE-22 the shared history stream", () => {
         argv, () => {}, {}, [], { now: () => now });
       expect(run.status).toBe(0);
       expect(run.violations).toEqual([]);
-      expect(readdirSync(hist).sort()).toEqual([stale, segmentFor(now)]);
-      expect(readFileSync(stalePath, "utf8")).toBe(contents);
+      const dry = argv.includes("--dry-run");
+      expect(readdirSync(hist).sort()).toEqual(dry ? [stale, segmentFor(now)] : [segmentFor(now)]);
+      if (dry) expect(readFileSync(stalePath, "utf8")).toBe(contents);
       expect(run.receiptLines).toContainEqual(expect.objectContaining({
         event: "receipt.step",
-        decision: "history retention: not performed",
-        because: expect.stringContaining("could not be bound to the segment judged"),
+        decision: dry ? "history retention: would delete 1 segment(s)" : "history retention: deleted 1 segment(s)",
       }));
     }
   });
@@ -1886,8 +1910,12 @@ process.exit(await main(tool, ["t", "count"], (run) => {
     const objs = segmentObjs(hist);
     expect(objs[0]!.event).toBe("receipt.head");
     expect(Buffer.byteLength(JSON.stringify(objs[0]), "utf8")).toBeGreaterThan(65_536);
-    expect(objs.find((o) => o.event === "result")).toMatchObject({ value: 1, rows });
-    expect(objs.some((o) => o.event === "sidecar")).toBe(false);
+    const side = objs.find((o) => o.event === "sidecar");
+    expect(side).toMatchObject({ event: "sidecar" });
+    expect(segmentText(hist).includes('"rows"')).toBe(false);
+    const stored = readFileSync(join(dirname(r.path!), String(side!.path)));
+    expect(side!.sha256).toBe(createHash("sha256").update(stored).digest("hex"));
+    expect(JSON.parse(stored.toString("utf8"))).toMatchObject({ value: 1, rows });
   });
 
   test("the stream carries the receipt's redaction and nothing more", async () => {
@@ -2695,7 +2723,9 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
       run.result({ event: "result", ref: "abc-123", mode: "fast", note: "kept" }, TYPED_PAIR);
     }, typed(schema));
     expect(r.status).toBe(4);
-    const [e] = r.stderr.objs as {code: string; problem: string; remedy: string; detail: unknown}[];
+    const diagnostics = expectShortSecretWarning(r);
+    expect(diagnostics).toHaveLength(1);
+    const [e] = diagnostics as {code: string; problem: string; remedy: string; detail: unknown}[];
     expect(e!.code).toBe(unchecked ? "redaction.schema_unchecked" : "redaction.schema_conflict");
     expect(e!.detail).toEqual({schema: TYPED_PAIR, ...(unchecked ? {} : {at: ["/mode", "/ref"]}), redacted: ["/ref", "/mode"]});
     expect(e!.problem).toContain("t.typed@1.0.0");
@@ -2736,7 +2766,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(everyLine(r).filter((o) => o.event === "result")).toEqual([]);
     const code = unchecked ? "redaction.schema_unchecked" : "redaction.schema_conflict";
     const detail = {schema: TYPED_PAIR, ...(unchecked ? {} : {at: ["/count"]}), redacted: ["/count"]};
-    expect(r.stderr.objs).toMatchObject([{code, detail}]);
+    expect(expectShortSecretWarning(r)).toMatchObject([{code, detail}]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
     // And the other way round: the receipt-only field is fine and the shared record is not.
@@ -2744,7 +2774,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     const r2 = await runCount(s.dir, s.env, ["count", "--token", "42"], (run) => { run.result({ event: "result", count: 42 }, TYPED_PAIR, { note: "fine" }); }, typed(schema));
     expect(r2.status).toBe(4);
     expect(everyLine(r2).filter((o) => o.event === "result")).toEqual([]);
-    expect(r2.stderr.objs).toMatchObject([{code, detail}]);
+    expect(expectShortSecretWarning(r2)).toMatchObject([{code, detail}]);
     expectGapless(r2);
   });
 
@@ -2759,7 +2789,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(r.status).toBe(4);
     expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 4 });
     expect(r.stdout.objs.filter((o) => o.event === "result").map((o) => o.value)).toEqual([7]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+    expect(expectShortSecretWarning(r).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });
@@ -2774,7 +2804,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(cs.map((c) => c.detail)).toEqual([
       { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/retryable"], redacted: ["/retryable"] },
     ]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+    expect(expectShortSecretWarning(r).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });
@@ -2790,7 +2820,8 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(cs[0]!.detail.schema).toEqual(PAIR);
     expect(cs[0]!.detail.at).toContain("/[redacted]");
     expect(said(cs[0]!)).not.toContain("value");
-    expect(r.stderr.objs.length).toBe(1);
+    expect(expectShortSecretWarning(r)).toEqual(cs);
+    expect(everyLine(r).filter((o) => o.event === "result")).toEqual([]);
     expect(r.receiptLines.filter((o) => o.event === "redaction" && o.in === cs[0]!.seq).length).toBeGreaterThan(0);
     expectGapless(r);
     expect(r.violations).toEqual([]);
@@ -3421,13 +3452,20 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
   // throw: status 4, one redaction.schema_conflict, no uncaught.exception.
   const TOOL_STEP_WITHHELD = new Set(["decision", "because"]);
 
+  // These are the short fixtures whose values do not occur in the warning's fixed text.
+  const warnsOfShortSecret = new Set(["code", "event", "boom", "stack"]);
+  const writerDiagnostics = (r: R, secret: string) => warnsOfShortSecret.has(secret)
+    ? expectShortSecretWarning(r)
+    : r.stderr.objs;
+
   for (const secret of SECRETS) {
     test(`the secret ${secret}: a handler that only throws ends with uncaught.exception, its field names intact, and status 2`, async () => {
       const { dir, env } = scratch(secret);
       const r = await runCount(dir, env, ["count", "--token", secret], () => { throw new Error("boom"); });
       settled(r, secret, 2);
-      expect(r.stderr.objs.map((o) => o.code)).toEqual(["uncaught.exception"]);
-      const line = r.stderr.objs[0] as { problem: string; remedy: string };
+      const diagnostics = writerDiagnostics(r, secret);
+      expect(diagnostics.map((o) => o.code)).toEqual(["uncaught.exception"]);
+      const line = diagnostics[0] as { problem: string; remedy: string };
       expect(line.problem).toBe(secret === "boom" ? "uncaught Error: [redacted]" : "uncaught Error: boom");
       expect(typeof line.remedy).toBe("string");
       const kept = r.receiptLines.find((o) => o.event === "error") as { code: string; problem: string; detail: { stack: string } };
@@ -3442,11 +3480,11 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step");
       if (TOOL_STEP_WITHHELD.has(secret)) {
         settled(r, secret, 4);
-        expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
+        expect(writerDiagnostics(r, secret).map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
         expect(steps).toEqual([]);
       } else {
         settled(r, secret, 2);
-        expect(r.stderr.objs.map((o) => o.code)).toEqual(["uncaught.exception"]);
+        expect(writerDiagnostics(r, secret).map((o) => o.code)).toEqual(["uncaught.exception"]);
         expect(steps.map((o) => [o.decision, o.because])).toEqual([["d", "b"]]);
       }
     });
@@ -3456,7 +3494,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       await runCount(dir, env, ["count"], () => {}, { retention: { count: 1 } });
       const r = await runCount(dir, env, ["count", "--token", secret], () => {}, { retention: { count: 1 } });
       settled(r, secret, 0);
-      expect(r.stderr.objs).toEqual([]);
+      expect(writerDiagnostics(r, secret)).toEqual([]);
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step") as unknown as { decision: string; because: string; detail: { receipts: string[] } }[];
       expect(steps.length).toBe(1);
       expect(steps[0]!.decision).toBe("retention: deleted 1 receipt bundle(s)");
@@ -3468,7 +3506,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const { dir, env } = scratch(secret);
       const r = await runCount(dir, env, ["count", "--token", secret], () => { console.log(`a library says ${secret}`); });
       settled(r, secret, 0);
-      expect(r.stderr.objs).toEqual([]);
+      expect(writerDiagnostics(r, secret)).toEqual([]);
       const steps = r.receiptLines.filter((o) => o.event === "receipt.step") as unknown as { decision: string; because: string; detail: { method: string; text: string } }[];
       expect(steps.length).toBe(1);
       expect(steps[0]!.decision).toBe("captured console output");
@@ -3505,7 +3543,9 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
     class CodeError extends Error { override name = "code"; }
     const r = await runCount(dir, env, ["count", "--token", "code"], () => { throw new CodeError("the code is code"); });
     settled(r, "code", 2);
-    const line = r.stderr.objs[0] as { code: string; problem: string };
+    const diagnostics = expectShortSecretWarning(r);
+    expect(diagnostics).toHaveLength(1);
+    const line = diagnostics[0] as { code: string; problem: string };
     expect(line.code).toBe("uncaught.exception");
     expect(line.problem).toBe("uncaught [redacted]: the [redacted] is [redacted]");
   });

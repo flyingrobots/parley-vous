@@ -1,11 +1,6 @@
-// Node and Bun implement the core filesystem port through
-// `node:fs` (flyingrobots/parley-vous#309). `node:fs` has no `openat`: it can open a directory but
-// cannot resolve a name beneath the descriptor, so it cannot keep the containment obligation of
-// the trait's directory-handle operations. So this host reports only what it can do: it answers
-// `creates-anchored`, `supports-rename-in` and `supports-remove-dir-all-in` with false, refuses
-// `open-dir`, `open-dir-to-read` and every `-in` operation with `other`, as the trait's defaults
-// do, and applies the secure-path rule in `create-new` and `append`, as `Filesystem::creates_anchored` requires of a host that creates by path.
-
+// Node and Bun use node:fs for path operations. When available, a Node-API session
+// supplies held directories. Otherwise the host refuses directory-relative operations.
+import { directories } from "../../native/directories.mjs";
 import {
   closeSync,
   constants,
@@ -249,12 +244,12 @@ function writeAll(fd: number, bytes: Uint8Array): void {
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
 
 /**
- * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. Two
+ * The ports over a real filesystem. Two
  * hooks let a test interleave another process with `append`'s create: `beforeCreate` is called
  * with the path before each exclusive create, and `beforeReopen` between that create finding a
  * name and the open of that name.
  */
-export function nodePorts(options: {
+export function pathPorts(options: {
   cwd: string;
   env?: Record<string, string | undefined>;
   stdout?: Sink;
@@ -429,9 +424,12 @@ export function nodePorts(options: {
     readAtIn: () => cannot("read beneath an open directory"),
     renameIn: () => cannot("rename beneath an open directory"),
     removeDirAllIn: () => cannot("remove a directory beneath an open directory"),
-    // Capability queries, answered without touching the filesystem: with no `openat` this host
-    // can keep neither obligation, so it has no retention, live or dry.
     supportsRenameIn: () => false,
     supportsRemoveDirAllIn: () => false,
   };
+}
+
+/** A held-directory session per host, with path-only ports when loading fails. */
+export function nodePorts(options: Parameters<typeof pathPorts>[0]): Ports {
+  return { ...pathPorts(options), ...directories() };
 }

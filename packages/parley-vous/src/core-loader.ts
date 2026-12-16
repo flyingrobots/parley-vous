@@ -53,6 +53,10 @@ export function corePins(value: unknown): CorePins {
   return { core, coreSha256: record.coreSha256, schemaSetDigest, bridgeSetDigest };
 }
 
+// Bound compilation to one module per active digest. Only compiled code is shared.
+// Each call still reads and hashes the bytes, and receives new memory, ports and handles.
+let compiled: { digest: string; module: WebAssembly.Module } | undefined;
+
 /** The verified bytes are also the bytes passed to the compiler, including for a mutable input. */
 export function loadVerifiedCore<T extends BridgeIdentity>(
   bytes: Uint8Array, metadata: unknown, instantiate: (module: WebAssembly.Module) => T,
@@ -62,7 +66,10 @@ export function loadVerifiedCore<T extends BridgeIdentity>(
   if (createHash("sha256").update(snapshot).digest("hex") !== pins.coreSha256) {
     throw new CoreIdentityError("bridge.core_digest_mismatch", "The bundled module differs from its package's SHA-256.");
   }
-  const bridge = instantiate(new WebAssembly.Module(snapshot));
+  if (compiled?.digest !== pins.coreSha256) {
+    compiled = { digest: pins.coreSha256, module: new WebAssembly.Module(snapshot) };
+  }
+  const bridge = instantiate(compiled.module);
   // A trap belongs to the host's discard-instance path. Only a response that was actually
   // returned is interpreted as identity data.
   const raw = bridge.identity();
