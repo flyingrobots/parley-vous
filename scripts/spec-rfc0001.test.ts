@@ -6,6 +6,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
+import querySchema from "../schemas/parley-vous.query.schema.json";
 
 const ROOT = join(import.meta.dir, "..");
 const SPEC_PATH = join(ROOT, "spec", "parley-vous-v0.3.md");
@@ -181,6 +182,14 @@ test("the specification calls the cached-answer operation reuse, and says replay
   ]) expect(text).toContain(reference);
 });
 
+test("§5.3 limits equivalence across secret values to a computed invocation identity", () => {
+  const secretReuse = section(SPEC, "### 5.3", ["### ", "## "]).split("\n")
+    .find((line) => line.startsWith("- A reader **MUST NOT** reuse a result from, or serve a cached answer for"));
+  expect(secretReuse).toBeDefined();
+  expect(secretReuse).not.toContain("identical receipts");
+  expect(secretReuse).toContain("when both compute an `inv`");
+});
+
 test("each paragraph or list item this revision edited is on one source line", () => {
   const lines = SPEC.split("\n");
   const oneLine = (start: string, end: string): boolean => lines.some((line) => line.includes(start) && line.includes(end));
@@ -200,6 +209,13 @@ test("each paragraph or list item this revision edited is on one source line", (
 test("§9 names asker, principal, view, budget, authority, evidence and scope apart", () => {
   const rows = firstCells(table(SPEC_9, "| Coordinate |"));
   expect(rows).toEqual(["**Asker**", "**Principal**", "**View**", "**Budget**", "**Authority**", "**Evidence**", "**Scope**"]);
+});
+
+test("§9 illustrates a view with a token from the query schema", () => {
+  const example = SPEC_9.split("\n").find((line) => line.startsWith("- The view **shapes the result**"));
+  const token = example?.split("`")[1];
+  expect(token).toBeDefined();
+  expect(querySchema.properties.view.enum).toContain(token ?? "");
 });
 
 test("§9 makes no same-answer promise from asker, view, budget and window alone", () => {
@@ -272,6 +288,12 @@ test("§10 questions 3 and 4 are closed, each pointing at a heading that exists"
       expect(anchors(read(file)).has(anchor ?? "")).toBe(true);
     }
   }
+});
+
+test("§10 question 3 links to the contract that separates the asker and principal", () => {
+  const question = SPEC_10.split("\n").find((line) => line.startsWith("3. ")) ?? "";
+  expect(links(question)).toContain("../docs/rfc/0001-contracts.md#parley-vousquery");
+  expect(links(question)).not.toContain("../docs/topics/reader/README.md#three-fields-not-two");
 });
 
 test("the anchor helper follows GitHub's rule on the headings these references use", () => {
