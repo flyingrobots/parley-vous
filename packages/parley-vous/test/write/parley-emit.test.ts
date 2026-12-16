@@ -74,6 +74,29 @@ async function runCount(cwd: string, env: Record<string, string>, argv: string[]
   return { ...s, status, ...check(cwd, s) };
 }
 
+/** Check the fixed, secret-safe warning before inspecting the remaining stderr records. */
+function expectShortSecretWarning(run: {
+  readonly stdout: Capture;
+  readonly stderr: Capture;
+  readonly receiptLines: readonly Record<string, unknown>[];
+}) {
+  const warning = run.stderr.objs[0];
+  expect(warning).toEqual({
+    event: "warning", code: "secret.short",
+    problem: "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text",
+    remedy: "supply a longer secret",
+    t: expect.any(Number), seq: expect.any(Number), run: expect.any(String),
+    _schema: { id: "parley-vous.warning", version: "1.0.0" },
+  });
+  expect(run.stderr.objs.filter((line) => line.code === "secret.short")).toEqual([warning]);
+  expect(run.stdout.objs.filter((line) => line.code === "secret.short")).toEqual([]);
+  expect(run.receiptLines[0]!.event).toBe("receipt.head");
+  const receiptWarnings = run.receiptLines.filter((line) => line.code === "secret.short");
+  expect(receiptWarnings).toEqual([warning]);
+  expect(run.receiptLines.indexOf(receiptWarnings[0]!)).toBeGreaterThan(0);
+  return run.stderr.objs.slice(1);
+}
+
 describe("PE-1 conformance", () => {
   test("golden run conforms line by line", async () => {
     const { dir, env } = scratch();
@@ -2695,6 +2718,7 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
       run.result({ event: "result", ref: "abc-123", mode: "fast", note: "kept" }, TYPED_PAIR);
     }, typed(schema));
     expect(r.status).toBe(4);
+    expectShortSecretWarning(r);
     const [e] = r.stderr.objs as {code: string; problem: string; remedy: string; detail: unknown}[];
     expect(e!.code).toBe(unchecked ? "redaction.schema_unchecked" : "redaction.schema_conflict");
     expect(e!.detail).toEqual({schema: TYPED_PAIR, ...(unchecked ? {} : {at: ["/mode", "/ref"]}), redacted: ["/ref", "/mode"]});
