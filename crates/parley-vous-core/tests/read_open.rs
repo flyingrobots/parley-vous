@@ -18,7 +18,7 @@ use parley_vous_core::port::{Access, Filesystem, StreamName};
 use parley_vous_core::read::{
     AskerRequest, LoadOptions, LoadedRecord, LocateOptions, OpenAnswer, OpenBudgetRequest,
     OpenOutcome, OpenOutcomeKind, OpenRequest, Opened, QueryOptions, READER_DEPTH_LIMIT,
-    RecordRequest, ReplayReason, SidecarState, Validation, Validator, WindowRequest, load_receipts,
+    RecordRequest, ReuseReason, SidecarState, Validation, Validator, WindowRequest, load_receipts,
     open_records, plan_open, record_bytes,
 };
 use read_query_common::{RECEIPTS, T0, WIDE, World, end, head, receipt_path, run_id, step};
@@ -364,9 +364,9 @@ fn rd_31c_a_missing_sidecar_is_that_ids_outcome_and_does_not_lose_the_others() {
             o.bundle
                 .as_ref()
                 .unwrap()
-                .replay
+                .reuse
                 .reasons
-                .contains(&ReplayReason::Sidecar(SidecarState::Missing))
+                .contains(&ReuseReason::Sidecar(SidecarState::Missing))
         );
     }
     assert_eq!(
@@ -417,7 +417,7 @@ fn rd_31e_with_resolution_off_a_sidecar_is_unchecked_never_intact() {
     assert_eq!(states, [SidecarState::Unchecked, SidecarState::Unchecked]);
 }
 
-// ---- RD-32 an id that does not resolve, and a bundle that cannot be replayed ---------------------
+// ---- RD-32 an id that does not resolve, and a bundle that cannot be reused ---------------------
 
 #[test]
 fn rd_32a_an_id_that_does_not_resolve_says_which_half_did_not() {
@@ -441,7 +441,7 @@ fn rd_32a_an_id_that_does_not_resolve_says_which_half_did_not() {
 }
 
 #[test]
-fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_so() {
+fn rd_32b_a_record_whose_bundle_is_unavailable_for_reuse_still_opens_and_says_so() {
     let mut w = World::new();
     let (a, b) = (run_id(1), run_id(2));
     w.receipt(&a, &[head(&a, 1, T0), decision(&a, 2, "first")]); // no end: it never terminated
@@ -451,13 +451,13 @@ fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_s
     let (unended, failed) = (&answer.opened[0], &answer.opened[1]);
     assert_eq!(record_of(unended), &loaded(&w, &a, 2));
     let ruling = unended.bundle.as_ref().unwrap();
-    assert!(ruling.replay.unavailable && !ruling.terminated);
-    assert!(ruling.replay.reasons.contains(&ReplayReason::NoEnd));
+    assert!(ruling.reuse.unavailable && !ruling.terminated);
+    assert!(ruling.reuse.reasons.contains(&ReuseReason::NoEnd));
     assert_eq!(record_of(failed).value["status"], json!(2));
     let ruling = failed.bundle.as_ref().unwrap();
-    assert!(ruling.replay.reasons.contains(&ReplayReason::StatusNonzero));
+    assert!(ruling.reuse.reasons.contains(&ReuseReason::StatusNonzero));
     assert_eq!(ruling.status, Some(2));
-    assert_eq!(answer.counts.replay_unavailable, 2);
+    assert_eq!(answer.counts.reuse_unavailable, 2);
 }
 
 // ---- RD-33 a drill-down is a recorded read --------------------------------------------------------
@@ -882,7 +882,7 @@ fn a_seq_this_reader_held_back_is_not_found_and_names_the_line_with_or_without_a
     for o in &answer.opened[..2] {
         let problem = o.problem.as_deref().unwrap();
         assert!(problem.contains("cannot read"), "{problem}");
-        assert!(o.bundle.as_ref().unwrap().replay.unavailable);
+        assert!(o.bundle.as_ref().unwrap().reuse.unavailable);
     }
     // A run known only by its held-back line has no bundle; its ruling is still unavailable.
     assert!(answer.load.bundles.iter().all(|b| b.run != d));
@@ -1020,7 +1020,7 @@ fn an_intact_pointer_whose_source_another_copy_overrode_does_not_return_that_cop
     let source = &answer.opened[1];
     assert_eq!(record_of(source).value["report"], json!("A"));
     assert!(source.sidecar.is_none(), "{:?}", source.sidecar);
-    let reasons = &source.bundle.as_ref().unwrap().replay.reasons;
+    let reasons = &source.bundle.as_ref().unwrap().reuse.reasons;
     assert!(
         reasons.iter().any(|r| r.as_str() == "copies.disagree"),
         "{reasons:?}"

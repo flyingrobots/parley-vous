@@ -1229,12 +1229,12 @@ fn a_tool_s_own_sidecar_event_is_never_read_from_disk() {
             b.defects
         );
         assert!(
-            b.replay
+            b.reuse
                 .reasons
                 .iter()
                 .all(|r| !r.as_str().starts_with("sidecar.")),
             "{:?}",
-            b.replay
+            b.reuse
         );
     }
 }

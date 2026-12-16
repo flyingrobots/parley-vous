@@ -18,7 +18,7 @@
 //!    resolve, or [`OpenOutcomeKind::OverBudget`] past `budget.bytes`. One broken id does not lose
 //!    the others, and an id asked twice is answered twice.
 //! 3. **The loader's rulings travel with the record.** Every id whose run resolved carries its
-//!    bundle's [`Ruling`], so a record whose bundle is unavailable for replay still opens, and says
+//!    bundle's [`Ruling`], so a record whose bundle is unavailable for reuse still opens, and says
 //!    so (§2.3, §5.4): the failed run's `error` is usually the record a reader most needs.
 //! 4. **A byte bound cuts whole records.** `budget.bytes`, when stated, is spent in the order asked
 //!    on what each opened outcome returns ([`Opened::cost`]); an id that does not fit in what
@@ -60,8 +60,8 @@ use super::query::{
 use super::recorded::{
     Ports, detail, load_failed, query_message, settle, start_run_as, unplaceable,
 };
-use super::replay::{Lookup, Ruling};
 use super::respond::decline_on_run;
+use super::reuse::{Lookup, Ruling};
 use crate::messages::RecordId;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
@@ -444,11 +444,11 @@ fn resolve<'l>(
     }
     let Some(bundle) = load.bundles.iter().find(|b| b.run == id.run) else {
         // A run known only by a line this reader held back has no bundle; the load still finds
-        // its line by its place, and rules the run out of replay.
+        // its line by its place, and rules the run out of reuse.
         if let Lookup::SeqNotFound { held_back } = load.lookup(&id.run, id.seq) {
             let mut out = seq_not_found(id, held_back);
-            out.bundle = load.replay_of(&id.run).map(|replay| Ruling {
-                replay,
+            out.bundle = load.reuse_of(&id.run).map(|reuse| Ruling {
+                reuse,
                 ..Ruling::default()
             });
             return out;
@@ -806,8 +806,8 @@ pub struct OpenCounts {
     pub run_not_found: usize,
     /// `seq_not_found`.
     pub seq_not_found: usize,
-    /// Outcomes whose bundle is unavailable for replay.
-    pub replay_unavailable: usize,
+    /// Outcomes whose bundle is unavailable for reuse.
+    pub reuse_unavailable: usize,
 }
 
 impl OpenCounts {
@@ -820,9 +820,9 @@ impl OpenCounts {
             sidecar_unavailable: count(OpenOutcomeKind::SidecarUnavailable),
             run_not_found: count(OpenOutcomeKind::RunNotFound),
             seq_not_found: count(OpenOutcomeKind::SeqNotFound),
-            replay_unavailable: opened
+            reuse_unavailable: opened
                 .iter()
-                .filter(|o| o.bundle.as_ref().is_some_and(|b| b.replay.unavailable))
+                .filter(|o| o.bundle.as_ref().is_some_and(|b| b.reuse.unavailable))
                 .count(),
         }
     }
@@ -1082,7 +1082,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
                 "sidecar_unavailable": counts.sidecar_unavailable,
                 "run_not_found": counts.run_not_found,
                 "seq_not_found": counts.seq_not_found,
-                "replay_unavailable": counts.replay_unavailable,
+                "reuse_unavailable": counts.reuse_unavailable,
             }),
             None,
         ),

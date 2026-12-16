@@ -181,14 +181,14 @@ class InputRequest(_InputRequestRequired, _InputRequestOptional):
     hex: Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes.
     code: Only for unreadable. An omitted code records input.unreadable.
     """
-_OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'replay': 'OpenedReplay'})
+_OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'reuse': 'OpenedReuseEligibility'})
 _OpenedBundleOptional = TypedDict('_OpenedBundleOptional', {'status': int}, total=False)
 
 class OpenedBundle(_OpenedBundleRequired, _OpenedBundleOptional):
     """terminated: A newline-terminated end was read.
     status: The end status, when an integer in range.
     redacted: The receipt is partial through redaction.
-    replay: Whether the bundle permits replay and the reasons for its ruling.
+    reuse: Whether anything rules the bundle out of reuse, and the reasons for that ruling.
     """
 _OpenedIdRequired = TypedDict('_OpenedIdRequired', {'run': str, 'seq': int})
 
@@ -210,11 +210,11 @@ class OpenedRecord(_OpenedRecordRequired, _OpenedRecordOptional):
     problem: What prevented opening the id.
     remedy: How the caller can address the problem.
     """
-_OpenedReplayRequired = TypedDict('_OpenedReplayRequired', {'unavailable': bool, 'reasons': List[str]})
+_OpenedReuseEligibilityRequired = TypedDict('_OpenedReuseEligibilityRequired', {'unavailable': bool, 'reasons': List[str]})
 
-class OpenedReplay(_OpenedReplayRequired):
-    """unavailable: Whether a finding prevents replay.
-    reasons: The reasons preventing replay, once each in encounter order.
+class OpenedReuseEligibility(_OpenedReuseEligibilityRequired):
+    """unavailable: Whether a finding makes the bundle ineligible for reuse.
+    reasons: The reasons the bundle is ineligible for reuse, once each in encounter order.
     """
 _OpenedSidecarRequired = TypedDict('_OpenedSidecarRequired', {'seq': int, 'path': str, 'state': OpenedSidecarState, 'matchesRecord': bool, 'disagrees': bool})
 _OpenedSidecarOptional = TypedDict('_OpenedSidecarOptional', {'source': int, 'resolved': str, 'declaredBytes': int, 'declaredSha256': str, 'actualBytes': int, 'actualSha256': str}, total=False)
