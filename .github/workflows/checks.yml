@@ -39,6 +39,42 @@ jobs:
           test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
+  installed-directories:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Build and install the target package outside the checkout
+        run: |
+          node scripts/build-native-filesystem.mjs
+          bun run --cwd packages/parley-vous build:writer
+          artifact=$(npm pack --silent --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP")
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/$artifact"
+          echo "INSTALLED=$RUNNER_TEMP/consumer/node_modules/parley-vous" >> "$GITHUB_ENV"
+      - name: Check the installed binding on Node and current Bun
+        run: |
+          for runtime in node bun; do
+            "$runtime" -p 'JSON.stringify([process.platform,process.arch,process.versions.napi,process.versions.bun ?? process.versions.node])'
+            "$runtime" scripts/check-native-filesystem.mjs "$INSTALLED"
+            "$runtime" scripts/check-native-loading.mjs "$INSTALLED"
+          done
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.0
+      - name: Check the same installation on the oldest supported Bun
+        run: |
+          bun --version
+          bun scripts/check-native-filesystem.mjs "$INSTALLED"
+          bun scripts/check-native-loading.mjs "$INSTALLED"
   packed-node-writer:
     name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
