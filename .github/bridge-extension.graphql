@@ -2,7 +2,9 @@
 "One operation on the writer that owns the open receipt."
 type WriterOperationRequest @parley_vous_payload @parley_vous_closed {
   operation: WriterOperation!
+  "The writer record with its schema pair."
   record: ProtocolMessage @parley_vous_optional
+  "Additional fields for the receipt copy alone."
   receiptExtra: ProtocolMessage @parley_vous_optional
   inv: String @parley_vous_optional
   verbatim: String @parley_vous_optional
@@ -23,6 +25,7 @@ enum WriterOperation {
 type DirectRunSchema @parley_vous_closed {
   id: String!
   version: String!
+  "The schema supplied for this message identity."
   document: SchemaDocument!
 }
 
@@ -53,6 +56,7 @@ type StandaloneRankRecord @parley_vous_closed {
   seq: Int!
   event: String @parley_vous_optional
   t: Int @parley_vous_optional
+  "The exact record retained by the reader."
   record: ProtocolMessage!
   runHeldBack: Boolean @parley_vous_optional
   restoredBy: [Int!] @parley_vous_optional
