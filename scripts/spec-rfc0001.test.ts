@@ -265,10 +265,13 @@ test("§9 says a lens names the window or the records a drill-down asked for", (
   expect(lens).toContain("the window or the records asked for");
 });
 
-test("§9 says its related-work reading is under correction", () => {
+test("§9 keeps the related-work note informative and links to the source comparison", () => {
   const note = quotes(SPEC_9).join("\n");
-  expect(note).toContain("under correction");
-  expect(note).toContain("flyingrobots/parley-vous#560");
+  const target = "../docs/topics/related-work/observer-geometry.md";
+  expect(note).toContain("This section remains informative.");
+  expect(note).toContain(`](${target})`);
+  expect(existsSync(join(dirname(SPEC_PATH), target))).toBe(true);
+  expect(note).not.toContain("under correction");
 });
 
 test("§10 questions 3 and 4 are closed, each pointing at a heading that exists", () => {
