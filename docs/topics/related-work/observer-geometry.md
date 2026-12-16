@@ -121,7 +121,7 @@ What parley should not take is the rest of the apparatus: the treatment's `λ` w
 > - **Ceremony.** If declaring a view, a surface and a budget is expensive, callers will skip them or write noise. The view should be one token from a closed set, and the surface and the budget defaulted from the asker's context (tool, working directory, current task id), visibly, so the lens shows what was assumed, with free text optional. A missing view is refused rather than guessed, because a guess is a view the caller cannot see in the lens.
 > - **Over-filtering.** A view-shaped result can hide the very thing the caller needed because they did not know to ask for it. The loss ledger is the first guard: what a view's rule leaves out is a `filtered` entry (contracts Table 3a-i, *examined, answer coarser*), counted like any other, so the omission is visible even when its effect is not. A distortion bound would be the stronger guard, and only for questions whose predicates are robust at its scale: an over-filtered result either breaks a question's robustness or exceeds the bound. An excluded count is the cheapest proxy and a weak one, because one withheld record can matter more than fifty, and a count alone is not a bound.
 
-A sketch of the lens this implies, for the representation decision rather than as a schema — no schema id is assigned until [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46) decides one. Its budget holds both parts in one object, as the shipped reader's does (`records` for answer size, `ms` for the effort deadline); whether they stay together is open. Its loss is `count_only` on three premises, which the contracts' Table 3a-iii requires in this order: the inventory was established (otherwise the first row gives `unknown`), the 184 records the budget cut left out are the only loss entry (one entry of kind `budget`, unit `record`, which the `excluded` summary stands for), and their count is exact (otherwise the second row gives `unknown`). Had either premise failed, the same 184 would sit beside `unknown`. Under RFC 0001's C3 `count_only` means the count is exact and no distortion bound is established: even an exact count is not a bound. The shipped draft schema spells the value `count-only`; task T4a reconciles the spelling with the contracts' `count_only`.
+A sketch of the lens this implies, for the representation decision rather than as a schema — no schema id is assigned until [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46) decides one. Its budget holds both parts in one object, as the shipped reader's does (`records` for answer size, `ms` for the effort deadline); whether they stay together is open. Its loss is `count_only` on three premises, which the contracts' Table 3a-iii requires in this order: the inventory was established (otherwise the first row gives `unknown`), the 184 records the budget cut left out are the only loss entry (one entry of kind `budget`, unit `record`, which the `excluded` summary stands for), and their count is exact (otherwise the second row gives `unknown`). Under RFC 0001's C3 `count_only` means the count is exact and no distortion bound is established: even an exact count is not a bound. The shipped draft schema spells the value `count-only`; task T4a reconciles the spelling with the contracts' `count_only`.
 
 ```json illustrative
 {
@@ -134,6 +134,16 @@ A sketch of the lens this implies, for the representation decision rather than a
   "records": [{"run": "01JD3KQ8Z6V9X2M4N7P1R3T5W8", "seq": 14}]
 }
 ```
+
+_Listing 1. A lens with an established inventory and one exactly counted budget cut._
+
+The second example changes one premise. The inventory was not established. The reader knows the budget cut excluded 184 records but cannot tell whether other records are missing. Table 3a-iii therefore gives this loss entry for the same cut.
+
+```json illustrative
+{"loss": {"excluded": 184, "bound": "unknown"}}
+```
+
+_Listing 2. The loss summary when only the count for the budget cut is known._
 
 ## Consequences for the reader tasks
 
