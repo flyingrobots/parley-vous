@@ -212,47 +212,6 @@ jobs:
           retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
-      - name: Generate the merged bridge for the cutover
-        if: github.event.pull_request.number == 616
-        run: |
-          sdl=spec/parley-vous-bridge.graphql
-          git show e540b3217ae5bfba3bd0b7ad5826879e1b471ee4:$sdl > "$RUNNER_TEMP/base.graphql"
-          git show 1f696599815325eb13164274964621b864c1d2a7:$sdl > "$RUNNER_TEMP/main.graphql"
-          git merge-file "$sdl" "$RUNNER_TEMP/base.graphql" "$RUNNER_TEMP/main.graphql"
-          test "$(git hash-object "$sdl")" = 16ba54d96f2de7ae1ac98c5fe612670630988298
-          sed -i 's/The replay and termination ruling/The reuse eligibility and termination ruling/' "$sdl"
-          test "$(git hash-object "$sdl")" = 19493e4670cafa04e3343513940f31241ef276fd
-          bun run generate
-          bun run generate:check -- --offline
-          tar -czf "$RUNNER_TEMP/bridge.tgz" "$sdl" generated/manifest.json generated/bridge \
-            crates/parley-vous-core/schema-data/generated crates/parley-vous-core/src/bridge/generated.rs \
-            packages/parley-vous/src/bridge.generated.ts packages/parley-emit-py/parley_vous_bridge.py
-      - uses: actions/upload-artifact@v4
-        if: github.event.pull_request.number == 616
-        with:
-          name: cutover-bridge
-          path: ${{ runner.temp }}/bridge.tgz
-          if-no-files-found: error
-          retention-days: 1
-      - name: Build the Linux Wasm pin with the same reader reconciliation
-        if: github.event.pull_request.number == 616
-        run: |
-          base=e540b3217ae5bfba3bd0b7ad5826879e1b471ee4
-          main=1f696599815325eb13164274964621b864c1d2a7
-          src=crates/parley-vous-core/src
-          git diff -U1 "$base" "$main" -- "$src" ":!$src/bridge/generated.rs" ":!$src/read/mod.rs" | git apply -
-          sed -i '/^pub(crate) use recorded::object;/d' "$src/read/mod.rs"
-          git diff -U1 "$base" "$main" -- "$src/read/mod.rs" | git apply -
-          sed -i '/^mod recorded;$/a pub(crate) use recorded::object;' "$src/read/mod.rs"
-          sed -i 's/\.replay/.reuse/g;s/"replay"/"reuse"/g' "$src/bridge/read/complete/load.rs"
-          cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
-      - uses: actions/upload-artifact@v4
-        if: github.event.pull_request.number == 616
-        with:
-          name: cutover-wasm
-          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
-          if-no-files-found: error
-          retention-days: 1
   # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
