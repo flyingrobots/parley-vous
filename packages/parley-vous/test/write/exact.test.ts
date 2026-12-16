@@ -334,6 +334,9 @@ describe("PE-35 a sidecar holds exact digits", () => {
     const ids = Array.from({ length: 4000 }, (_, i) => BIG + BigInt(i));
     const r = await go((run) => { run.result({ event: "result", value: 1 }, P.any, { ids }); });
     expect(r.status).toBe(0);
+    const result = of(r.receipt, "result");
+    expect(result).toHaveLength(1);
+    expect(result[0]).toContain(`"ids":[${ids.map(String).join(",")}]`);
     const side = JSON.parse(of(r.receipt, "sidecar")[0]!) as { path: string; bytes: number; sha256: string };
     const stored = readFileSync(join(r.receiptPath, "..", side.path));
     expect(stored.length).toBe(side.bytes);
