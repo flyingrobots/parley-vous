@@ -2,7 +2,7 @@
 
 The cutover candidate at `1c2db20a` has 88 failing TypeScript package tests. Of those, 76 also fail by exact test name on the original draft at `ef81bc81`; 12 do not. The earlier integrated tree had 200 failures. Every failure on the current candidate also occurred in that earlier local run.
 
-A repeated test name establishes an overlap between failing runs. The assertion and observed value below describe the candidate. A missing match may represent a new failure or a change in a test name or execution path. The repair issue is the first destination for investigation, and its acknowledgement of the failure does not establish the root cause.
+A repeated test name establishes an overlap between failing runs. The source excerpts and failure output below describe the candidate. A missing match may represent a new failure or a change in a test name or execution path. The repair issue is the first destination for investigation, and its acknowledgement of the failure does not establish the root cause.
 
 ## Tested subjects
 
@@ -34,14 +34,14 @@ _Table 2. Each candidate failure has one initial assignment. Retention capabilit
 
 ## Candidate failure matrix
 
-| Row | Test | Candidate assertion and observed value | Original failed by name | Task |
+| Row | Test | Candidate source excerpt and failure evidence | Original failed by name | Task |
 | ---: | --- | --- | --- | --- |
 | 1 | PE-35 a record over the threshold that holds bigints is stored as written, and the sidecar event describes those bytes | exact.test.ts:338:23 · const stored = readFileSync(join(r.receiptPath, "..", side.path)); · SyntaxError: JSON Parse error: Unexpected identifier "undefined" | Yes | [#611](https://github.com/flyingrobots/parley-vous/issues/611) |
-| 2 | PE-39 a clock reading a run id cannot hold (2^48 ms and later) is not believed, and 2^48-1 is (flyingrobots/parley#189, case 2026-11-26-parley-pr195 F-1) | exact.test.ts:1425:7 · expect(r.receipt.some((l) =&gt; l.includes("retention: deleted 1 receipt bundle(s)"))).toBe(true); · error: expect(received).toEqual(expected) | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
-| 3 | PE-39 a clock that throws is not believed: the system's reading is used and main returns a status (case 2026-11-26-parley-pr195 F-2) | exact.test.ts:1436:5 · expect(r.receipt.some((l) =&gt; l.includes("retention: deleted 1 receipt bundle(s)"))).toBe(true); · error: expect(received).toEqual(expected) | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
-| 4 | PE-39 a clock that is never a time, with the history stream on, gives a real day file and real stream lines, and retention runs (case 2026-11-26-parley-pr195 F-4) | exact.test.ts:1454:5 · expect(r.receipt.some((l) =&gt; l.includes("retention: deleted 1 receipt bundle(s)"))).toBe(true); · error: expect(received).toEqual(expected) | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
-| 5 | PE-39 a clock reading that is negative, fractional or not a number is not believed, and 0 is (case 2026-11-27-parley-pr195-r2 F-9) | exact.test.ts:1468:7 · expect(r.receipt.some((l) =&gt; l.includes("retention: deleted 1 receipt bundle(s)"))).toBe(true); · error: expect(received).toEqual(expected) | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
-| 6 | PE-39 the run id's second reading, taken when the first id carries a declared secret, is held to the same rule (case 2026-11-27-parley-pr195-r2 F-9) | exact.test.ts:1488:7 · expect(r.receipt.some((l) =&gt; l.includes("retention: deleted 1 receipt bundle(s)"))).toBe(true); · error: expect(received).toEqual(expected) | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
+| 2 | PE-39 a clock reading a run id cannot hold (2^48 ms and later) is not believed, and 2^48-1 is (flyingrobots/parley#189, case 2026-11-26-parley-pr195 F-1) | exact.test.ts:1244 · The receipt filename list contains the seeded older receipt as well as the new receipt. The assertion expects only the new receipt. | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
+| 3 | PE-39 a clock that throws is not believed: the system's reading is used and main returns a status (case 2026-11-26-parley-pr195 F-2) | exact.test.ts:1244 · The receipt filename list contains the seeded older receipt as well as the new receipt. The assertion expects only the new receipt. | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
+| 4 | PE-39 a clock that is never a time, with the history stream on, gives a real day file and real stream lines, and retention runs (case 2026-11-26-parley-pr195 F-4) | exact.test.ts:1244 · The receipt filename list contains the seeded older receipt as well as the new receipt. The assertion expects only the new receipt. | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
+| 5 | PE-39 a clock reading that is negative, fractional or not a number is not believed, and 0 is (case 2026-11-27-parley-pr195-r2 F-9) | exact.test.ts:1244 · The receipt filename list contains the seeded older receipt as well as the new receipt. The assertion expects only the new receipt. | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
+| 6 | PE-39 the run id's second reading, taken when the first id carries a declared secret, is held to the same rule (case 2026-11-27-parley-pr195-r2 F-9) | exact.test.ts:1244 · The receipt filename list contains the seeded older receipt as well as the new receipt. The assertion expects only the new receipt. | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
 | 7 | PE-5 retention by count deletes the oldest bundles | parley-emit.test.ts:317:25 · expect(kept.length).toBe(3); · Received: 5 | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
 | 8 | PE-26 fourteen reads beside fifty receipts do not push any of the tool's history out | parley-emit.test.ts:351:111 · expect(last.receiptLines.some((o) =&gt; o.event === "receipt.step" && /retention/.test(String(o.decision)))).toBe(false); · Received: true | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
 | 9 | PE-26 the tool's own excess is still expired, oldest first, and a neighbour's receipts are never counted | parley-emit.test.ts:359:33 · expect(existsSync(own[0]!)).toBe(false); · Received: true | Yes | [#609](https://github.com/flyingrobots/parley-vous/issues/609) |
@@ -125,7 +125,7 @@ _Table 2. Each candidate failure has one initial assignment. Retention capabilit
 | 87 | RD-22 the digest on receipts a real tool wrote validates against its schema | parley-read.test.ts:1829:36 · expect(answer.counts.inWindow).toBe(11); · Received: 14 | Yes | [#613](https://github.com/flyingrobots/parley-vous/issues/613) |
 | 88 | RD-50 a lens names each real record with the event and t the loader reports | parley-read.test.ts:2278:42 · expect(answer.digest.records.length).toBe(7); · Received: 9 | Yes | [#613](https://github.com/flyingrobots/parley-vous/issues/613) |
 
-_Table 3. Candidate failures in test-run order. Line numbers refer to the candidate checkout. Where Bun does not print a scalar received value, the assertion identifies the check to reproduce._
+_Table 3. Candidate failures in test-run order. Line numbers refer to the candidate checkout. Bun can display a caret beside a neighboring statement. Source excerpts are pointers for reproduction. An observed assertion is stated directly where the expected and received values identify it._
 
 ## Appendices
 
