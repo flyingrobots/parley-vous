@@ -374,6 +374,7 @@ const tsReader: Adapter = async (fixture, dir) => {
     );
     if (outcome.refused) return { status: "failed", detail: `the reader refused the read: ${outcome.refusals.map((r) => r.code).join(", ")}` };
     if (outcome.declined) return { status: "failed", detail: `the reader declined the read: ${outcome.decline.problem}` };
+    if (outcome.status !== 0) return { status: "failed", detail: `the reader returned status ${outcome.status}` };
     return observe(parseLines(stdout.join("\n")), parseLines(stderr.join("\n")), store.cwd, "the read wrote no lens line");
   } finally {
     store.dispose();
@@ -505,8 +506,8 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
   const portions = rows.flatMap((r) => (r.portions ?? []).map((p) => ({ case: r.case, portion: p.name, path: p.path })));
   for (const { file, problem: discoveryProblem } of canScan ? fixtureEntries(root, CORPUS) : []) {
     const physicalRow = rows.find((r) => within(file, r.path));
-    const physicalPortion = portions.filter((p) => within(file, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
-    let unit: Unit | undefined = physicalPortion ?? physicalRow;
+    const physicalPortions = portions.filter((p) => within(file, p.path)).sort((a, b) => b.path.length - a.path.length);
+    let unit: Unit | undefined = physicalPortions[0] ?? physicalRow;
     let value: unknown;
     const refuse = (why: string) => {
       problem(`${file}: ${why}`);
@@ -527,6 +528,8 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
     }
     const r = rows.find((x) => x.case === value.case);
     if (!r) { refuse(`names case ${value.case}, which the index does not list`); continue; }
+    // Shared directories can hold portions of other cases. Use the recognized case to resolve failures.
+    unit = physicalPortions.find((p) => p.case === r.case) ?? { case: r.case };
     if (value.portion !== undefined) {
       const p = r.portions?.find((x) => x.name === value.portion);
       if (!p) { refuse(`names portion ${String(value.portion)}, which ${r.case} does not have`); continue; }
