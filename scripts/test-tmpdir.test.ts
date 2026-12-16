@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { liftDefaultTimeout } from "./test-timeout.ts";
 
 liftDefaultTimeout();
@@ -28,6 +28,7 @@ test("a failing run that leaks a temporary directory, in-process and in a child,
     expect(reported, run.stdout.toString()).not.toBeNull();
     const leaked: string[] = JSON.parse(reported![1]!);
     expect(leaked).toHaveLength(2);
+    expect(dirname(leaked[1]!)).toBe(dirname(leaked[0]!));
     for (const path of leaked) {
       // Made under the TMPDIR this run was given, through the run's own directory, and gone.
       expect(resolve(path).startsWith(resolve(fresh) + "/"), path).toBe(true);
