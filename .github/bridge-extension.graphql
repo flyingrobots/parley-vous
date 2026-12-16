@@ -55,6 +55,7 @@ type StandaloneRankRecord @parley_vous_closed {
   t: Int @parley_vous_optional
   record: ProtocolMessage!
   runHeldBack: Boolean @parley_vous_optional
+  restoredBy: [Int!] @parley_vous_optional
 }
 
 "Invoke a pure reader rule without opening or recording a read."
