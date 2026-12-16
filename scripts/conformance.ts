@@ -25,7 +25,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { queryReceipts } from "../packages/parley-vous/src/read/index.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.conformance", version: "1.0.0" } as const;
@@ -130,14 +130,15 @@ export function loadIndex(path: string): IndexRow[] {
 }
 
 /** The owner rules every case and portion keeps; one problem per broken rule. */
-function ownerProblems(where: string, unit: { set: unknown; owner: unknown; issue?: unknown; deferral?: Deferral | undefined }): string[] {
+function ownerProblems(where: string, unit: { set: unknown; owner: unknown; issue?: unknown; deferral?: unknown }): string[] {
   const out: string[] = [];
   if (unit.set !== "gate" && unit.set !== "capability") out.push(`${where}: set must be gate or capability`);
   if (unit.owner === DEFERRED) {
     if (unit.set === "gate") out.push(`${where}: a gate case or gate portion requires an owning task`);
     if (unit.issue !== undefined) out.push(`${where}: a deferred owner names no issue`);
-    if (typeof unit.deferral?.reason !== "string" || unit.deferral.reason.trim() === "") out.push(`${where}: a deferred owner needs its deferral reason`);
-    if (typeof unit.deferral?.activation !== "string" || unit.deferral.activation.trim() === "") out.push(`${where}: a deferred owner needs its activation condition`);
+    const deferral = isRecord(unit.deferral) ? unit.deferral : {};
+    if (typeof deferral.reason !== "string" || deferral.reason.trim() === "") out.push(`${where}: a deferred owner needs its deferral reason`);
+    if (typeof deferral.activation !== "string" || deferral.activation.trim() === "") out.push(`${where}: a deferred owner needs its activation condition`);
   } else {
     if (typeof unit.owner !== "string" || !TASK.test(unit.owner)) out.push(`${where}: owner must be a task id or "${DEFERRED}"`);
     if (unit.set === "capability") out.push(`${where}: a capability case has no task: its owner is "${DEFERRED}"`);
@@ -148,10 +149,13 @@ function ownerProblems(where: string, unit: { set: unknown; owner: unknown; issu
 }
 
 /** Checks the index's form. With `complete`, also that it holds OG-01 to OG-64 exactly, in order. */
-export function validateIndex(rows: readonly IndexRow[], opts: { complete?: boolean } = {}): string[] {
+function inspectIndex(rows: readonly IndexRow[], opts: { complete?: boolean }): { problems: string[]; usable: IndexRow[] } {
   const out: string[] = [];
   const seen = new Set<string>();
+  const usable: IndexRow[] = [];
   rows.forEach((r, i) => {
+    const before = out.length;
+    if (!isRecord(r)) { out.push(`row ${i + 1}: not a JSON object`); return; }
     const where = typeof r.case === "string" ? r.case : `row ${i + 1}`;
     for (const key of Object.keys(r)) {
       if (key === "state") out.push(`${where}: a state is computed by the runner and is never written in the index`);
@@ -160,34 +164,53 @@ export function validateIndex(rows: readonly IndexRow[], opts: { complete?: bool
     if (typeof r.case !== "string" || !CASE_ID.test(r.case)) out.push(`${where}: case must be OG-NN`);
     if (seen.has(r.case)) out.push(`${where}: listed twice`);
     seen.add(r.case);
-    if (r.path !== `${CORPUS}/${r.case}`) out.push(`${where}: path must be ${CORPUS}/${r.case}`);
-    if (!Array.isArray(r.rows) || r.rows.some((x) => !/^F\d+$/.test(x))) out.push(`${where}: rows must list rows of the traceability matrix`);
+    if (typeof r.case !== "string" || r.path !== `${CORPUS}/${r.case}`) out.push(`${where}: path must name its case directory`);
+    if (!Array.isArray(r.rows) || r.rows.some((x) => typeof x !== "string" || !/^F\d+$/.test(x))) out.push(`${where}: rows must list rows of the traceability matrix`);
     out.push(...ownerProblems(where, r));
-    for (const o of r.observers ?? []) {
-      if (!TASK.test(o.task) || !ISSUE.test(o.issue) || typeof o.observes !== "string" || o.observes === "") out.push(`${where}: an observer names its task, its issue and what it observes`);
+    if (r.observers !== undefined && !Array.isArray(r.observers)) out.push(`${where}: observers must be an array`);
+    for (const o of Array.isArray(r.observers) ? r.observers : []) {
+      if (!isRecord(o)) { out.push(`${where}: an observer must be an object`); continue; }
+      if (typeof o.task !== "string" || !TASK.test(o.task) || typeof o.issue !== "string" || !ISSUE.test(o.issue) || typeof o.observes !== "string" || o.observes === "") out.push(`${where}: an observer names its task, its issue and what it observes`);
       if (o.task === r.owner) out.push(`${where}: the owner is not also an observer`);
     }
     const names = new Set<string>();
-    for (const p of r.portions ?? []) {
-      const at = `${where}, portion ${p.name}`;
+    if (r.portions !== undefined && !Array.isArray(r.portions)) out.push(`${where}: portions must be an array`);
+    for (const p of Array.isArray(r.portions) ? r.portions : []) {
+      if (!isRecord(p)) { out.push(`${where}: a portion must be an object`); continue; }
+      const at = typeof p.name === "string" ? `${where}, portion ${p.name}` : `${where}, unnamed portion`;
       for (const key of Object.keys(p)) {
         if (key === "state") out.push(`${at}: a state is computed by the runner and is never written in the index`);
         else if (!PORTION_KEYS.has(key)) out.push(`${at}: unknown member ${key}`);
       }
       if (typeof p.name !== "string" || p.name === "") out.push(`${where}: a portion has a name`);
-      if (names.has(p.name)) out.push(`${at}: named twice`);
-      names.add(p.name);
+      if (typeof p.name === "string") {
+        if (names.has(p.name)) out.push(`${at}: named twice`);
+        names.add(p.name);
+      }
       const caseDir = typeof p.path === "string" && p.path.startsWith(`${CORPUS}/`) ? p.path.slice(CORPUS.length + 1).split("/")[0] ?? "" : "";
-      if (!CASE_ID.test(caseDir)) out.push(`${at}: path must be under a case directory`);
-      out.push(...ownerProblems(at, p));
+      if (!CASE_ID.test(caseDir) || typeof p.path !== "string" || !safeRelative(p.path)) out.push(`${at}: path must be under a case directory`);
+      out.push(...ownerProblems(at, { set: p.set, owner: p.owner, issue: p.issue, deferral: p.deferral }));
     }
+    if (out.length === before) usable.push(r);
   });
   if (opts.complete) {
     const want = Array.from({ length: 64 }, (_, i) => `OG-${String(i + 1).padStart(2, "0")}`);
-    const got = rows.map((r) => r.case);
+    const got = rows.map((r) => typeof r?.case === "string" ? r.case : "");
     if (got.join(",") !== want.join(",")) out.push("the index must list every case from OG-01 to OG-64 exactly once, in order");
   }
-  return out;
+  return { problems: out, usable };
+}
+
+export function validateIndex(rows: readonly IndexRow[], opts: { complete?: boolean } = {}): string[] {
+  return inspectIndex(rows, opts).problems;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function safeRelative(path: string): boolean {
+  return !isAbsolute(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 const within = (path: string, dir: string) => path === dir || path.startsWith(dir + "/");
@@ -284,7 +307,19 @@ function materialize(fixture: Fixture, dir: string): Store | { unavailable: stri
   }
 }
 
-const parseLines = (text: string) => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
+function prepareStore(fixture: Fixture, dir: string): ReturnType<typeof materialize> {
+  try { return materialize(fixture, dir); }
+  catch { return { unavailable: "the fixture store could not be prepared" }; }
+}
+
+function parseLines(text: string): Record<string, unknown>[] {
+  return text.split("\n").filter((line) => line.trim() !== "").map((line) => {
+    let value: unknown;
+    try { value = JSON.parse(line); } catch { throw new Error("the reader wrote a line that is not JSON"); }
+    if (!isRecord(value)) throw new Error("the reader wrote a JSON line that is not an object");
+    return value;
+  });
+}
 
 /**
  * The lens line a read printed and the codes of the warnings on its own run. The store's temporary
@@ -292,7 +327,7 @@ const parseLines = (text: string) => text.split("\n").filter((l) => l.trim() !==
  */
 function observe(stdout: readonly Record<string, unknown>[], stderr: readonly Record<string, unknown>[], cwd: string, missing: string): Observation {
   const lens = stdout.find((l) => l.event === "lens");
-  if (!lens) return { status: "unavailable", detail: missing };
+  if (!lens) return { status: "failed", detail: missing };
   const paths = [realpathSync(cwd), cwd].sort((a, b) => b.length - a.length);
   let text = JSON.stringify(lens);
   for (const p of paths) text = text.split(JSON.stringify(p).slice(1, -1)).join("<store>");
@@ -301,7 +336,7 @@ function observe(stdout: readonly Record<string, unknown>[], stderr: readonly Re
 }
 
 const tsReader: Adapter = async (fixture, dir) => {
-  const store = materialize(fixture, dir);
+  const store = prepareStore(fixture, dir);
   if ("unavailable" in store) return { status: "unavailable", detail: store.unavailable };
   try {
     const read = fixture.read!;
@@ -323,7 +358,7 @@ const rustReader: Adapter = async (fixture, dir, env) => {
   const cli = env.PARLEY_VOUS_CLI;
   if (!cli) return { status: "unavailable", detail: "PARLEY_VOUS_CLI names no built parley-vous command" };
   if (!existsSync(cli)) return { status: "unavailable", detail: "PARLEY_VOUS_CLI names a file that does not exist" };
-  const store = materialize(fixture, dir);
+  const store = prepareStore(fixture, dir);
   if ("unavailable" in store) return { status: "unavailable", detail: store.unavailable };
   try {
     const read = fixture.read!;
@@ -333,7 +368,12 @@ const rustReader: Adapter = async (fixture, dir, env) => {
     // started and did not finish cleanly (killed by a signal, or any status but 0) failed the read,
     // so whatever lens it printed first is not scored: the fixture fails. A read the fixture expects
     // to answer exits 0 (docs/topics/parley-read/core-cli.md, Table 3).
-    if (child.error) return { status: "unavailable", detail: `the command could not be run: ${child.error.message}` };
+    if (child.error) {
+      const code = "code" in child.error && typeof child.error.code === "string" ? ` (${child.error.code})` : "";
+      return child.pid
+        ? { status: "failed", detail: `the command did not finish cleanly${code}` }
+        : { status: "unavailable", detail: `the command could not be started${code}` };
+    }
     if (child.signal) return { status: "failed", detail: `the command was killed by ${child.signal}` };
     if (child.status !== 0) return { status: "failed", detail: `the command exited with status ${String(child.status)}` };
     return observe(parseLines(child.stdout ?? ""), parseLines(child.stderr ?? ""), store.cwd, "the command wrote no lens line (status 0)");
@@ -345,6 +385,44 @@ const rustReader: Adapter = async (fixture, dir, env) => {
 export const ADAPTERS: Adapters = { "read.lens": { "ts-reader": tsReader, "rust-reader": rustReader } };
 
 // ---- the run ---------------------------------------------------------------------------------
+
+function validateFixture(value: Record<string, unknown>, dir: string, adapters: Adapters): Fixture | string {
+  if (!Array.isArray(value.artifacts) || value.artifacts.length === 0) return `names no artifact; it must name at least one of ${ARTIFACTS.join(", ")}`;
+  if (value.artifacts.some((artifact) => !ARTIFACTS.some((known) => known === artifact))) return `artifacts must be among ${ARTIFACTS.join(", ")}`;
+  if (typeof value.name !== "string" || !value.name.trim()) return "the fixture must have a name";
+  if (typeof value.kind !== "string") return "the fixture kind must be a string";
+  if (!Object.hasOwn(adapters, value.kind)) return `no adapter runs fixtures of kind ${value.kind}`;
+  const lens = isRecord(value.expected) ? value.expected.lens : undefined;
+  if (!Array.isArray(lens) || lens.length === 0) return "states no expected result";
+  for (const member of lens) {
+    if (!isRecord(member) || typeof member.member !== "string" || !member.member.trim() ||
+        !Object.hasOwn(member, "equals") || typeof member.because !== "string" || !member.because.trim() ||
+        (member.order !== undefined && member.order !== "any")) {
+      return "each expected lens member must name its path, value and reason";
+    }
+  }
+  if (value.kind !== "read.lens") return value as unknown as Fixture;
+  const read = value.read;
+  if (!isRecord(read) || typeof read.view !== "string" || !read.view ||
+      !isRecord(read.window) || read.window.axis !== "writer_t" ||
+      !Number.isFinite(read.window.from) || !Number.isFinite(read.window.to) ||
+      !isRecord(read.budget) || !Number.isFinite(read.budget.records)) {
+    return "a read.lens fixture must specify its view, writer_t window and record budget";
+  }
+  if (value.store === undefined) return value as unknown as Fixture;
+  if (!isRecord(value.store) || !Array.isArray(value.store.receipts)) return "a fixture store must list its receipts";
+  for (const receipt of value.store.receipts) {
+    if (!isRecord(receipt) || typeof receipt.file !== "string" || !safeRelative(receipt.file) ||
+        (receipt.access !== "readable" && receipt.access !== "refuses_open")) {
+      return "each fixture receipt must name a relative file and its access mode";
+    }
+    try {
+      if (within(realpathSync(join(dir, receipt.file)), realpathSync(dir)) && statSync(join(dir, receipt.file)).isFile()) continue;
+    } catch { /* A missing receipt is diagnosed below. */ }
+    return `receipt ${receipt.file} must be an existing file within the fixture directory`;
+  }
+  return value as unknown as Fixture;
+}
 
 export interface RunOptions {
   /** The repository root the index's paths are relative to. */
@@ -373,36 +451,53 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
     for (const p of read.problems) problem(p);
     rows = read.rows;
   }
-  for (const p of validateIndex(rows, { complete: opts.rows === undefined })) problem(p);
+  const index = inspectIndex(rows, { complete: opts.rows === undefined });
+  for (const p of index.problems) problem(p);
+  rows = index.usable;
   for (const r of rows) if (!existsSync(join(root, r.path))) problem(`${r.case}: its directory ${r.path} does not exist`);
 
   // Every fixture, attributed to its case and portion by what it declares, and checked to lie there.
   type Held = { file: string; fixture: Fixture; unit: Unit };
   const byUnit = new Map<string, Held[]>();
   const key = (u: Unit) => `${u.case}\u0000${u.portion ?? ""}`;
-  const invalid = new Set<string>();
+  const invalid = new Map<string, Set<Artifact>>();
+  const portions = rows.flatMap((r) => (r.portions ?? []).map((p) => ({ case: r.case, portion: p.name, path: p.path })));
   for (const file of fixtureFiles(root, CORPUS)) {
-    let fixture: Fixture;
-    try { fixture = JSON.parse(readFileSync(join(root, file), "utf8")) as Fixture; } catch (e) { problem(`${file}: not JSON: ${(e as Error).message}`); continue; }
-    const r = rows.find((x) => x.case === fixture.case);
-    if (!r) { problem(`${file}: names case ${String(fixture.case)}, which the index does not list`); continue; }
-    if (fixture.portion !== undefined) {
-      const p = r.portions?.find((x) => x.name === fixture.portion);
-      if (!p) { problem(`${file}: names portion ${fixture.portion}, which ${r.case} does not have`); continue; }
-      if (!within(file, p.path)) { problem(`${file}: is not under ${p.path}, the path of ${r.case}'s portion ${p.name}`); continue; }
-    } else {
-      if (!within(file, r.path)) { problem(`${file}: names case ${r.case} but is not under ${r.path}`); continue; }
-      const under = (r.portions ?? []).find((p) => within(file, p.path));
-      if (under) { problem(`${file}: is under ${under.path}, the path of ${r.case}'s portion ${under.name}, and names no portion`); continue; }
+    const physicalRow = rows.find((r) => within(file, r.path));
+    const physicalPortion = portions.filter((p) => within(file, p.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    let unit: Unit | undefined = physicalPortion ?? physicalRow;
+    let value: unknown;
+    const refuse = (why: string) => {
+      problem(`${file}: ${why}`);
+      if (!unit) return;
+      const claims = isRecord(value) ? value.artifacts : undefined;
+      const named = Array.isArray(claims) ? ARTIFACTS.filter((artifact) => claims.includes(artifact)) : [];
+      const failed = invalid.get(key(unit)) ?? new Set<Artifact>();
+      for (const artifact of named.length > 0 ? named : ARTIFACTS) failed.add(artifact);
+      invalid.set(key(unit), failed);
+    };
+    try { value = JSON.parse(readFileSync(join(root, file), "utf8")); }
+    catch { refuse("cannot read the fixture as JSON"); continue; }
+    if (!isRecord(value)) { refuse("the fixture must be an object"); continue; }
+    if (typeof value.case !== "string" || (value.portion !== undefined && typeof value.portion !== "string")) {
+      refuse("the fixture case and any portion must be strings");
+      continue;
     }
-    const unit: Unit = fixture.portion === undefined ? { case: r.case } : { case: r.case, portion: fixture.portion };
-    // A fixture placed in a case that cannot be run is a problem, and it keeps its case or portion
-    // from passing: a fixture that gives no verdict must not leave another one's verdict to speak alone.
-    const refuse = (why: string) => { problem(`${file}: ${why}`); invalid.add(key(unit)); };
-    if (!Array.isArray(fixture.artifacts) || fixture.artifacts.length === 0) { refuse(`names no artifact; it must name at least one of ${ARTIFACTS.join(", ")}`); continue; }
-    if (fixture.artifacts.some((a) => !(ARTIFACTS as readonly string[]).includes(a))) { refuse(`artifacts must be among ${ARTIFACTS.join(", ")}`); continue; }
-    if (!adapters[fixture.kind]) { refuse(`no adapter runs fixtures of kind ${String(fixture.kind)}`); continue; }
-    if (!Array.isArray(fixture.expected?.lens) || fixture.expected.lens.length === 0) { refuse("states no expected result"); continue; }
+    const r = rows.find((x) => x.case === value.case);
+    if (!r) { refuse(`names case ${value.case}, which the index does not list`); continue; }
+    if (value.portion !== undefined) {
+      const p = r.portions?.find((x) => x.name === value.portion);
+      if (!p) { refuse(`names portion ${String(value.portion)}, which ${r.case} does not have`); continue; }
+      if (!within(file, p.path)) { refuse(`is not under ${p.path}, the path of ${r.case}'s portion ${p.name}`); continue; }
+      unit = { case: r.case, portion: p.name };
+    } else {
+      if (!within(file, r.path)) { refuse(`names case ${r.case} but is not under ${r.path}`); continue; }
+      const under = (r.portions ?? []).find((p) => within(file, p.path));
+      if (under) { refuse(`is under ${under.path}, the path of ${r.case}'s portion ${under.name}, and names no portion`); continue; }
+      unit = { case: r.case };
+    }
+    const fixture = validateFixture(value, join(root, dirname(file)), adapters);
+    if (typeof fixture === "string") { refuse(fixture); continue; }
     const list = byUnit.get(key(unit)) ?? [];
     list.push({ file, fixture, unit });
     byUnit.set(key(unit), list);
@@ -423,7 +518,7 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
         for (const artifact of h.fixture.artifacts) {
           const adapter = adapters[h.fixture.kind]?.[artifact];
           const observation: Observation = adapter
-            ? await adapter(h.fixture, dir, env).catch((e: unknown) => ({ status: "unavailable" as const, detail: `the adapter failed: ${(e as Error).message}` }))
+            ? await Promise.resolve().then(() => adapter(h.fixture, dir, env)).catch((error: unknown) => ({ status: "failed" as const, detail: `the adapter failed: ${error instanceof Error ? error.message : String(error)}` }))
             : { status: "unavailable", detail: `no adapter runs ${h.fixture.kind} in ${artifact}` };
           let verdict: "passing" | "failing" | "unavailable";
           if (observation.status === "unavailable") {
@@ -449,7 +544,8 @@ export async function run(opts: RunOptions = {}): Promise<Line[]> {
       }
       for (const artifact of ARTIFACTS) {
         const vs = verdicts.get(artifact);
-        const result: Result = held.length === 0 ? (invalid.has(key(u.unit)) ? "failing" : "absent")
+        const result: Result = invalid.get(key(u.unit))?.has(artifact) ? "failing"
+          : held.length === 0 ? (invalid.has(key(u.unit)) ? "not_applicable" : "absent")
           : !vs ? "not_applicable"
           : vs.includes("failing") ? "failing"
           : vs.includes("unavailable") ? "unavailable"
