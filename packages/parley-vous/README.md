@@ -15,6 +15,13 @@ Bun 1.2 or later supports all three exports. Node 22 supports `parley-vous/write
 installed npm package. Its JavaScript entry bundles the credential matcher. The reader validates
 with `ajv` and `ajv-formats`, which install with the package.
 
+The TypeScript cutover also needs a matching Node-API 6 filesystem binding
+on Linux x64 (glibc) and macOS arm64. The package carries the binary under
+`native/`. No install script compiles it. A missing or incompatible binary
+leaves directory-relative operations unavailable. See
+[held directories](../../docs/adr/0011-held-directories.md) for source builds
+and the test matrix.
+
 ```bash
 bun add parley-vous
 ```

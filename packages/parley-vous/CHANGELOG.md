@@ -12,6 +12,9 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
+- Added a Node-API binding for the Rust adapter’s directory operations and
+  installation checks for Node and Bun (flyingrobots/parley-vous#619).
+
 - The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node filesystem host also lacks the held directory handles required for shared history (flyingrobots/parley-vous#243).
 
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
