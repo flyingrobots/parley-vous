@@ -18,6 +18,10 @@ This record fixes how values cross the bridge between the Parley-vous core and a
 
 ## Summary and recommendation
 
+[ADR 0011](0011-held-directories.md) describes the proposed native filesystem
+binding for Node and Bun. It changes how the host implements directory
+operations. All protocol calls still cross this bridge.
+
 Four decisions make up the contract, and each has a recommended option. In short: SDL defines every payload and Wesley generates its types; WIT carries a payload as the bytes of one JSON text; a call returns a core outcome as a value and traps only on a host or runtime failure; and every distinction between values has one encoding and one refusal that names it.
 
 | Decision | Recommended | Rejected | Main reason |
