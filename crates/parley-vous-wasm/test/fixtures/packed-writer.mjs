@@ -545,7 +545,7 @@ for (const fault of ["describe", "uncaught", "end"]) {
   } finally { WebAssembly.Instance = originalInstance; }
 }
 
-// Round-trip the installed writer's large inline record through the installed reader.
+// Round-trip the installed writer's large sidecar record through the installed reader.
 {
   const cwd = mkdtempSync(join(process.cwd(), "large-record-"));
   const ids = Array.from({ length: 4000 }, (_, index) => 9007199254740993n + BigInt(index));
@@ -567,7 +567,12 @@ for (const fault of ["describe", "uncaught", "end"]) {
   const streamed = output.find(line => line.event === "result");
   assert.equal(streamed.value, 7);
   assert.equal(Object.hasOwn(streamed, "ids"), false);
-  const line = readFileSync(receiptPath, "utf8").split("\n").find(line => JSON.parse(line || "null")?.event === "result");
+  const side = readFileSync(receiptPath, "utf8").trim().split("\n").map(line => JSON.parse(line)).find(record => record.event === "sidecar");
+  assert.equal(side.source, streamed.seq);
+  const stored = readFileSync(join(dirname(receiptPath), side.path));
+  assert.equal(stored.length, side.bytes);
+  assert.equal(createHash("sha256").update(stored).digest("hex"), side.sha256);
+  const line = stored.toString("utf8");
   assert(Buffer.byteLength(line, "utf8") > 65_536);
   assert(line.includes(`"ids":[${ids.map(String).join(",")}]`));
   const evidence = readReceiptFile(receiptPath);
@@ -575,7 +580,7 @@ for (const fault of ["describe", "uncaught", "end"]) {
   assert.equal(evidence.bundles.length, 1);
   const [bundle] = evidence.bundles;
   assert.equal(bundle.terminated, true);
-  assert.deepEqual(bundle.sidecars, []);
+  assert.equal(bundle.sidecars.length, 1);
   assert.equal(bundle.replay.unavailable, false);
   const restored = bundle.records.find(record => record.event === "result");
   assert.equal(restored.seq, streamed.seq);

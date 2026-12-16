@@ -249,7 +249,7 @@ const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other
  * with the path before each exclusive create, and `beforeReopen` between that create finding a
  * name and the open of that name.
  */
-export function nodePorts(options: {
+export function pathPorts(options: {
   cwd: string;
   env?: Record<string, string | undefined>;
   stdout?: Sink;
@@ -426,6 +426,10 @@ export function nodePorts(options: {
     removeDirAllIn: () => cannot("remove a directory beneath an open directory"),
     supportsRenameIn: () => false,
     supportsRemoveDirAllIn: () => false,
-    ...directories(),
   };
+}
+
+/** A held-directory session per host, with path-only ports when loading fails. */
+export function nodePorts(options: Parameters<typeof pathPorts>[0]): Ports {
+  return { ...pathPorts(options), ...directories() };
 }

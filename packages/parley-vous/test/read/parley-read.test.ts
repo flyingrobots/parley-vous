@@ -1,7 +1,7 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { defineTool, main, type HistoryTransform, type Run, type Sink, type ToolSpec } from "parley-vous/write";
@@ -45,8 +45,8 @@ const RUN_B = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";
 // ---- fixtures ----------------------------------------------------------------------------
 
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "parley-read-"));
-  const state = mkdtempSync(join(tmpdir(), "parley-read-state-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-read-"));
+  const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-read-state-"));
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
@@ -716,22 +716,21 @@ describe("RD-12 writer-produced receipts", () => {
     expect(load.bundles.find((b) => b.run === threw.run)!.replay.reasons).toContain("end.status_nonzero");
   });
 
-  test("a writer run with a large inline result loads with the complete record", async () => {
+  test("a writer run whose result went to a sidecar loads with the record restored", async () => {
     const { dir, env } = scratch();
-    const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const big = await writerRun(dir, env, ["count"], (run) => {
-      run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }, { rows });
+      run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }, { rows: Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) })) });
     });
     const file = readReceiptFile(big.receipt!);
     expect(file.quarantined).toEqual([]);
-    expect(file.bundles).toHaveLength(1);
     const [bundle] = file.bundles;
-    expect(bundle!.sidecars).toEqual([]);
-    const results = bundle!.records.filter((record) => record.event === "result");
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ fromSidecar: false, record: { value: 2, rows } });
-    expect(Buffer.byteLength(JSON.stringify(results[0]!.record), "utf8")).toBeGreaterThan(65_536);
-    expect(bundle!.terminated).toBe(true);
+    expect(bundle!.sidecars.length).toBe(1);
+    expect(bundle!.sidecars[0]!.state).toBe("intact");
+    expect(bundle!.sidecars[0]!.declared.bytes).toBeGreaterThan(65536);
+    const restored = bundle!.records.find((r) => r.fromSidecar)!;
+    expect(restored.event).toBe("result");
+    expect((restored.record as { rows: unknown[] }).rows.length).toBe(3000);
+    expect(restored.seq).toBe(bundle!.sidecars[0]!.source);
     expect(bundle!.replay.unavailable).toBe(false);
   });
 

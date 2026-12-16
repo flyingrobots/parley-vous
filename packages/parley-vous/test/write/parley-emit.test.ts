@@ -1,6 +1,6 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -52,8 +52,8 @@ function tool(over: Partial<ToolSpec> = {}): ToolSpec {
 
 function scratch() { return scratchAnywhere(); }
 function scratchAnywhere() {
-  const dir = mkdtempSync(join(tmpdir(), "parley-emit-"));
-  const state = mkdtempSync(join(tmpdir(), "parley-state-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-emit-"));
+  const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-state-"));
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
@@ -893,21 +893,20 @@ describe("PE-10 discovery", () => {
 });
 
 describe("PE-11 sidecars", () => {
-  test("a large receipt-only body stays inline with the stream envelope intact", async () => {
+  test("a large record is stored as a sidecar", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
-    const run = await runCount(dir, env, ["count"], (run) => {
-      run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
-    });
-    expect(run.status).toBe(0);
-    const stdout = run.stdout.objs.filter((line) => line.event === "result");
-    expect(stdout).toHaveLength(1);
-    expect(stdout[0]).not.toHaveProperty("rows");
-    const receipt = run.receiptLines.filter((line) => line.event === "result");
-    expect(receipt).toEqual([{ ...stdout[0], rows }]);
-    expect(Buffer.byteLength(JSON.stringify(receipt[0]), "utf8")).toBeGreaterThan(65_536);
-    expect(run.receiptLines.some((line) => line.event === "sidecar")).toBe(false);
-    expect(run.violations).toEqual([]);
+    const r = await runCount(dir, env, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows }); });
+    const stdoutResult = r.stdout.objs.find((o) => o.event === "result")!;
+    expect("rows" in stdoutResult).toBe(false);
+    const side = r.receiptLines.find((o) => o.event === "sidecar") as { source: number; path: string; bytes: number; sha256: string };
+    expect(side.source).toBe(stdoutResult.seq as number);
+    const stored = readFileSync(join(r.path!, "..", side.path));
+    expect(stored.length).toBe(side.bytes); expect(side.bytes).toBeGreaterThan(65536);
+    expect(createHash("sha256").update(stored).digest("hex")).toBe(side.sha256);
+    expect((JSON.parse(stored.toString("utf8")) as { rows: unknown[] }).rows.length).toBe(3000);
+    expect(r.receiptLines.some((o) => o.event === "result")).toBe(false);
+    expect(r.violations).toEqual([]);
   });
 });
 
@@ -1320,25 +1319,22 @@ describe("PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8)", ()
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
   });
 
-  test("a failed stream write leaves the large record and the error in a complete receipt", async () => {
+  test("a sidecar write failure is an error line and the receipt still ends", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const s = streams();
-    s.stdout.onWrite = (line) => {
-      if (line.includes('"event":"result"')) throw new Error("stdout refused the result");
-    };
-    const status = await main(tool(), ["t", "count"], (run) => {
+    let runId = "";
+    const status = await main(tool(), ["t", "count"], async (run) => {
+      runId = run.id;
+      writeFileSync(join(run.receiptDir, run.id), "a file where the sidecar directory should go");
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
     }, { cwd: dir, env, ...s });
     expect(status).toBe(4);
+    expect(runId).not.toBe("");
     const { receiptLines } = check(dir, s);
-    expect(receiptLines.filter((line) => line.event === "result")).toEqual([
-      expect.objectContaining({ value: 1, rows }),
-    ]);
-    const reported = s.stderr.objs.filter((line) => line.event === "error");
-    expect(reported).toEqual([expect.objectContaining({ code: "sink.stdout_failed" })]);
-    expect(receiptLines.filter((line) => line.event === "error")).toEqual(reported);
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
+    expect(receiptLines.some((o) => o.event === "error" && String(o.code).startsWith("sink."))).toBe(true);
+    expect(s.stderr.objs.some((o) => o.event === "error")).toBe(true);
   });
 
   // flyingrobots/parley#130: the copies of one event agree on every field they share (spec §1.3),
@@ -1604,26 +1600,17 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch cons
     expect(violations).toEqual([]);
   });
 
-  test("inline delivery leaves an occupied sidecar path untouched and completes the bundle", async () => {
+  test("when a sidecar cannot be written the record is kept inline and the bundle is complete", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const s = streams();
-    const sentinel = "a file where the sidecar directory should go";
-    let occupied = "";
-    const status = await main(tool(), ["t", "count"], (run) => {
-      occupied = join(run.receiptDir, run.id);
-      writeFileSync(occupied, sentinel);
+    const status = await main(tool(), ["t", "count"], async (run) => {
+      writeFileSync(join(run.receiptDir, run.id), "a file where the sidecar directory should go");
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
     }, { cwd: dir, env, ...s });
-    expect(status).toBe(0);
-    expect(s.stderr.objs).toEqual([]);
-    expect(readFileSync(occupied, "utf8")).toBe(sentinel);
+    expect(status).toBe(4);
     const { receiptLines, violations } = check(dir, s);
-    expect(receiptLines.filter((line) => line.event === "result")).toEqual([
-      expect.objectContaining({ value: 1, rows }),
-    ]);
-    expect(receiptLines.some((line) => line.event === "sidecar")).toBe(false);
-    expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 0 });
+    expect((receiptLines.find((o) => o.event === "result") as { rows: unknown[] }).rows.length).toBe(3000);
     expect(violations).toEqual([]);
   });
 
@@ -1808,7 +1795,7 @@ describe("PE-22 the shared history stream", () => {
       const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: join(blocked, "history") }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
       expect(r.status).toBe(0);
       expect(r.violations).toEqual([]);
-      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.write_failed")).toHaveLength(1);
+      expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable")).toHaveLength(1);
       expect(dirname(pathsOf(r.stdout.objs[0]!).history!)).toBe(join(blocked, "history"));
       expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({ op: "append", scope: join(blocked, "history") + "/" });
       expect(existsSync(join(blocked, "history"))).toBe(false);
@@ -1851,7 +1838,7 @@ describe("PE-22 the shared history stream", () => {
     } finally { closeSync(fd); }
   });
 
-  test("the Node history adapter reports unsupported retention and preserves stale segments", async () => {
+  test("the native history adapter deletes stale segments only in live mode", async () => {
     const now = Date.UTC(2026, 0, 8, 12);
     const stale = "2026-01-01.jsonl";
     const contents = "{}\n";
@@ -1865,12 +1852,12 @@ describe("PE-22 the shared history stream", () => {
         argv, () => {}, {}, [], { now: () => now });
       expect(run.status).toBe(0);
       expect(run.violations).toEqual([]);
-      expect(readdirSync(hist).sort()).toEqual([stale, segmentFor(now)]);
-      expect(readFileSync(stalePath, "utf8")).toBe(contents);
+      const dry = argv.includes("--dry-run");
+      expect(readdirSync(hist).sort()).toEqual(dry ? [stale, segmentFor(now)] : [segmentFor(now)]);
+      if (dry) expect(readFileSync(stalePath, "utf8")).toBe(contents);
       expect(run.receiptLines).toContainEqual(expect.objectContaining({
         event: "receipt.step",
-        decision: "history retention: not performed",
-        because: expect.stringContaining("could not be bound to the segment judged"),
+        decision: dry ? "history retention: would delete 1 segment(s)" : "history retention: deleted 1 segment(s)",
       }));
     }
   });
@@ -1923,8 +1910,12 @@ process.exit(await main(tool, ["t", "count"], (run) => {
     const objs = segmentObjs(hist);
     expect(objs[0]!.event).toBe("receipt.head");
     expect(Buffer.byteLength(JSON.stringify(objs[0]), "utf8")).toBeGreaterThan(65_536);
-    expect(objs.find((o) => o.event === "result")).toMatchObject({ value: 1, rows });
-    expect(objs.some((o) => o.event === "sidecar")).toBe(false);
+    const side = objs.find((o) => o.event === "sidecar");
+    expect(side).toMatchObject({ event: "sidecar" });
+    expect(segmentText(hist).includes('"rows"')).toBe(false);
+    const stored = readFileSync(join(dirname(r.path!), String(side!.path)));
+    expect(side!.sha256).toBe(createHash("sha256").update(stored).digest("hex"));
+    expect(JSON.parse(stored.toString("utf8"))).toMatchObject({ value: 1, rows });
   });
 
   test("the stream carries the receipt's redaction and nothing more", async () => {

@@ -329,20 +329,17 @@ describe("PE-35 the exact parser and serialiser are the writer's, and exported",
   });
 });
 
-describe("PE-35 a large inline record holds exact digits", () => {
-  test("a record over the threshold preserves every bigint as its exact unquoted digits", async () => {
+describe("PE-35 a sidecar holds exact digits", () => {
+  test("a record over the threshold that holds bigints is stored as written, and the sidecar event describes those bytes", async () => {
     const ids = Array.from({ length: 4000 }, (_, i) => BIG + BigInt(i));
     const r = await go((run) => { run.result({ event: "result", value: 1 }, P.any, { ids }); });
     expect(r.status).toBe(0);
-    const result = of(r.receipt, "result");
-    expect(result).toHaveLength(1);
-    expect(result[0]).toContain(`"ids":[${ids.map(String).join(",")}]`);
-    expect(Buffer.byteLength(result[0]!, "utf8")).toBeGreaterThan(65_536);
-    expect(of(r.receipt, "sidecar")).toEqual([]);
-    expect(of(r.out, "result")).toHaveLength(1);
-    expect(of(r.out, "result")[0]).not.toContain('"ids"');
-    expect(r.err).toEqual([]);
-    expect(JSON.parse(of(r.receipt, "end")[0]!)).toMatchObject({ status: 0 });
+    const side = JSON.parse(of(r.receipt, "sidecar")[0]!) as { path: string; bytes: number; sha256: string };
+    const stored = readFileSync(join(r.receiptPath, "..", side.path));
+    expect(stored.length).toBe(side.bytes);
+    expect(side.bytes).toBeGreaterThan(65536);
+    expect(createHash("sha256").update(stored).digest("hex")).toBe(side.sha256);
+    expect(stored.toString("utf8")).toContain(`"ids":[${ids.map(String).join(",")}]`);
   });
 });
 

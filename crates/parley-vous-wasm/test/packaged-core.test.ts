@@ -122,7 +122,7 @@ if (modulePath !== undefined) {
     const dir = mkdtempSync(join(tmpdir(), "pv-real-npm-package-"));
     try {
       const pkg = join(dir, "packages/parley-vous");
-      for (const path of ["packages/parley-vous/src", "packages/parley-vous/package.json", "packages/parley-vous/core/identity.json", "scripts",
+      for (const path of ["packages/parley-vous/src", "packages/parley-vous/native", "packages/parley-vous/package.json", "packages/parley-vous/core/identity.json", "scripts",
         "generated/manifest.json", "crates/parley-vous-core/Cargo.toml"]) {
         mkdirSync(join(dir, path, ".."), { recursive: true });
         cpSync(join(repo, path), join(dir, path), { recursive: true });

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nodePorts } from "../../../packages/parley-vous/src/core/node-host.ts";
+import { nodePorts, pathPorts } from "../../../packages/parley-vous/src/core/node-host.ts";
 import { envPath, missingInput } from "./required.ts";
 import { instantiate, type Ports } from "./stub-host.ts";
 
@@ -74,19 +74,29 @@ if (modulePath === undefined) {
   const module = new WebAssembly.Module(readFileSync(modulePath));
   const probeOver = (ports: Ports) => instantiate(module, ports).probe;
 
+  test("the native session exposes both retention capabilities and tree reads through Wasm", () => {
+    const tree = scratch();
+    writeFileSync(join(tree, "input"), "content");
+    const probe = probeOver(nodePorts({ cwd: tree }));
+    expect(probe.createsAnchored()).toBe(true);
+    expect(probe.supportsRenameIn()).toBe(true);
+    expect(probe.supportsRemoveDirAllIn()).toBe(true);
+    expect(probe.digestTree(tree)).toHaveProperty("ok");
+  });
+
   describe("a host that cannot hold a directory open", () => {
     test("answers creates-anchored with false through the module", () => {
-      expect(probeOver(nodePorts({ cwd: scratch() })).createsAnchored()).toBe(false);
+      expect(probeOver(pathPorts({ cwd: scratch() })).createsAnchored()).toBe(false);
     });
 
     test("answers both of retention's capability queries with false through the module", () => {
-      const probe = probeOver(nodePorts({ cwd: scratch() }));
+      const probe = probeOver(pathPorts({ cwd: scratch() }));
       expect([probe.supportsRenameIn(), probe.supportsRemoveDirAllIn()]).toEqual([false, false]);
     });
 
     test.each([[false], [true]])("a run that declares deletion retains nothing, dry run %p, and is never asked to rename", (dryRun) => {
       const work = scratch();
-      const host = recording(nodePorts({ cwd: work, home: join(work, "home") }));
+      const host = recording(pathPorts({ cwd: work, home: join(work, "home") }));
       const probe = probeOver(host.ports);
       expect(probe.retain("tool", 100n, false)).toEqual({ ok: "NotPerformed(NoHeldDirectory)" });
       expect(probe.retain("tool", 1n, dryRun)).toEqual({ ok: "NotPerformed(NoHeldDirectory)" });
@@ -96,14 +106,14 @@ if (modulePath === undefined) {
 
     test("refuses open-dir and open-dir-to-read with other", () => {
       const dir = scratch();
-      const probe = probeOver(nodePorts({ cwd: dir }));
+      const probe = probeOver(pathPorts({ cwd: dir }));
       expect(probe.openDir(dir)).toEqual(OTHER("this host cannot hold a directory open"));
       expect(probe.openDirToRead(dir)).toEqual(OTHER("this host cannot hold a directory open to read"));
     });
 
     test("refuses every -in operation with other and writes nothing", () => {
       const dir = scratch();
-      const probe = probeOver(nodePorts({ cwd: dir }));
+      const probe = probeOver(pathPorts({ cwd: dir }));
       expect([
         probe.createNewIn(1, "x", utf8.encode("x"), "default"),
         probe.appendIn(1, "x", utf8.encode("x")),
@@ -120,7 +130,7 @@ if (modulePath === undefined) {
 
     test("place-receipt creates the receipt by path, empty, and holds no directory", () => {
       const work = scratch();
-      const host = recording(nodePorts({ cwd: work, home: join(work, "home") }));
+      const host = recording(pathPorts({ cwd: work, home: join(work, "home") }));
       const placed = probeOver(host.ports).placeReceipt("01KBX300000000000000000309");
       const receipt = join(work, ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl");
       expect(placed).toEqual({ ok: { path: receipt, anchored: false } });
@@ -132,13 +142,13 @@ if (modulePath === undefined) {
     test("list-dir keeps a name that starts with U+FEFF as it is", () => {
       const dir = scratch();
       writeFileSync(join(dir, "\uFEFFa"), "");
-      expect(probeOver(nodePorts({ cwd: dir })).listDir(dir)).toEqual({ ok: ["\uFEFFa"] });
+      expect(probeOver(pathPorts({ cwd: dir })).listDir(dir)).toEqual({ ok: ["\uFEFFa"] });
     });
 
     test("a declared tree has no digest: digest-tree returns the host's refusal", () => {
       const tree = scratch();
       writeFileSync(join(tree, "a"), "a");
-      expect(probeOver(nodePorts({ cwd: tree })).digestTree(tree)).toEqual(OTHER("this host cannot hold a directory open to read"));
+      expect(probeOver(pathPorts({ cwd: tree })).digestTree(tree)).toEqual(OTHER("this host cannot hold a directory open to read"));
     });
   });
 
@@ -254,14 +264,14 @@ if (modulePath === undefined) {
       expect(existsSync(segment)).toBe(false);
     });
 
-    test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
+    test.each([[pathPorts, false], [nodePorts, true]] as const)("place-receipt relocates from a shared writable directory with %p", (ports, anchored) => {
       const root = scratch();
       const work = join(root, "work");
       const state = join(root, "state");
       mkdirSync(work);
       chmodSync(work, 0o777);
-      const placed = probeOver(nodePorts({ cwd: work, env: { XDG_STATE_HOME: state } })).placeReceipt("01KBX300000000000000000309");
-      expect("ok" in placed && placed.ok.anchored).toBe(false);
+      const placed = probeOver(ports({ cwd: work, env: { XDG_STATE_HOME: state } })).placeReceipt("01KBX300000000000000000309");
+      expect("ok" in placed && placed.ok.anchored).toBe(anchored);
       const path = "ok" in placed ? placed.ok.path : "";
       expect(path.startsWith(`${state}/`)).toBe(true);
       expect(statSync(path).size).toBe(0);
