@@ -212,6 +212,23 @@ jobs:
           retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
+      - name: Generate the merged bridge for the cutover
+        if: github.event.pull_request.number == 404
+        run: |
+          sdl=spec/parley-vous-bridge.graphql
+          cat .github/bridge-extension.graphql >> "$sdl"
+          bun run generate
+          bun run generate:check -- --offline
+          tar -czf "$RUNNER_TEMP/bridge.tgz" "$sdl" generated/manifest.json generated/bridge \
+            crates/parley-vous-core/schema-data/generated crates/parley-vous-core/src/bridge/generated.rs \
+            packages/parley-vous/src/bridge.generated.ts packages/parley-emit-py/parley_vous_bridge.py
+      - uses: actions/upload-artifact@v4
+        if: github.event.pull_request.number == 404
+        with:
+          name: cutover-bridge
+          path: ${{ runner.temp }}/bridge.tgz
+          if-no-files-found: error
+          retention-days: 1
   # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
