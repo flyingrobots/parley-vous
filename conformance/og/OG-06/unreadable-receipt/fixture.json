@@ -1,0 +1,54 @@
+{
+  "case": "OG-06",
+  "name": "unreadable-receipt",
+  "kind": "read.lens",
+  "artifacts": ["ts-reader", "rust-reader"],
+  "about": "Table 3 of the contracts file, its first row: a receipt in scope that the operating system refuses to open (`receipt.unreadable`). The source was enumerated: the receipt directory was listed and both files were found in it. One of the two receipts cannot be opened.",
+  "author": "Written by hand from contracts Table 3 and Tables 3a-i to 3a-iii for flyingrobots/parley-vous#558 (RFC 0001 task T2), before either reader was run against it.",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB10001.jsonl", "access": "readable" },
+      { "file": "receipts/01M81NYC9E28S33150VJB10002.jsonl", "access": "refuses_open" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 1000 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "Contracts Table 2, `coverage.scope`: the read asks for a window, and the scope is stated before loading, never derived from what loaded."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Contracts Table 2, `coverage.basis`: the reader enumerates its sources once, at acquisition; `listing` is the one known basis."
+      },
+      {
+        "member": "coverage.inventory",
+        "equals": "established",
+        "because": "Contracts Table 2, `coverage.inventory`, and the caption of Table 3: the receipt directory was enumerated without an enumeration error. An operating-system refusal to open a file is `unavailable`, an entry; only a source that could not be enumerated at all makes the inventory `unknown`."
+      },
+      {
+        "member": "loss.by",
+        "equals": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }],
+        "order": "any",
+        "because": "Contracts Table 3, row 1: `receipt.unreadable` is an entry `unavailable`, unit `receipt`, exact count. One receipt in scope could not be opened. The readable receipt is clean, so it adds no entry. An unreadable receipt has no readable `t`, so the first exclusion after Table 3a-iv never removes it from a `writer_t` window."
+      },
+      {
+        "member": "coverage.examined",
+        "equals": "partial",
+        "because": "Table 3a-i puts `unavailable` in the group not examined. Table 3a-ii: the inventory is established, so its first row does not apply; an entry in the group not examined, so its second row gives `partial`."
+      },
+      {
+        "member": "loss.bound",
+        "equals": "count_only",
+        "because": "Table 3a-iii: the inventory is established (row 1 does not apply); the one entry's quantity is `exact` (row 2 does not apply); `by` is non-empty, so row 3 gives `count_only`."
+      }
+    ]
+  }
+}
