@@ -2816,7 +2816,8 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(cs[0]!.detail.schema).toEqual(PAIR);
     expect(cs[0]!.detail.at).toContain("/[redacted]");
     expect(said(cs[0]!)).not.toContain("value");
-    expect(r.stderr.objs.length).toBe(1);
+    expect(expectShortSecretWarning(r)).toEqual(cs);
+    expect(everyLine(r).filter((o) => o.event === "result")).toEqual([]);
     expect(r.receiptLines.filter((o) => o.event === "redaction" && o.in === cs[0]!.seq).length).toBeGreaterThan(0);
     expectGapless(r);
     expect(r.violations).toEqual([]);
