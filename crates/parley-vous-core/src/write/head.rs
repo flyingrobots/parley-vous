@@ -109,6 +109,7 @@ impl core::fmt::Debug for Head {
 /// A receipt head, redacted, ready to take its envelope.
 pub struct Head {
     record: Record,
+    direct: bool,
     redacted: Option<HeadRedacted>,
     /// Where the effects held a replaced value, as JSON Pointers into the head.
     effects_redacted: Vec<String>,
@@ -251,6 +252,7 @@ pub(crate) fn build_head_with_order(
     };
     Ok(Head {
         record: Record::from_message_with_order(&message, source_member_order)?.ordered(&ORDER),
+        direct: false,
         redacted,
         effects_redacted: effects_pointers,
         supplied: supplied.clone(),
@@ -444,17 +446,28 @@ fn json_strings(items: &[String]) -> Value {
 impl Head {
     /// A head explicitly supplied by the low-level writer. The supplied resolved value
     /// and redaction declaration are already prepared by that caller.
-    pub(super) fn from_direct(record: Record, supplied: Supplied) -> Self {
-        let redacted = record
-            .body()
+    pub(super) fn from_direct(record: Record, supplied: Supplied) -> Result<Self, Refusal> {
+        let secrets = supplied.values();
+        // The explicit writer accepts prepared redaction metadata and resolved fields.
+        // Everything else, including effects and input paths, still goes through the scrub.
+        let (body, pointers) = scrub_body_pointers(
+            record.body(),
+            secrets,
+            &Scrub::Writer {
+                verbatim: &["redacted", "resolved"],
+            },
+        )?;
+        check_publishable(secrets, &pointers)?;
+        let redacted = body
             .get("redacted")
             .and_then(|value| serde_json::from_value(value.clone()).ok());
-        Self {
-            record,
+        Ok(Self {
+            record: record.with_scrubbed_body(body),
+            direct: true,
             supplied,
             redacted,
-            effects_redacted: Vec::new(),
-        }
+            effects_redacted: pointers.into_iter().map(Pointer::into_text).collect(),
+        })
     }
 
     /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
@@ -519,13 +532,19 @@ impl Head {
         // both impossible by construction; re-scrubbing here instead would damage the markers and
         // lose the pointers.
         self.check_supplied(writer, supplied)?;
-        let line = writer.line(
-            clock,
-            &self.record,
-            &Scrub::Writer {
-                verbatim: &["argv", "effects", "inputs", "redacted", "resolved"],
-            },
-        )?;
+        let direct_members;
+        let verbatim: &[&str] = if self.direct {
+            direct_members = self
+                .record
+                .body()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            &direct_members
+        } else {
+            &["argv", "effects", "inputs", "redacted", "resolved"]
+        };
+        let line = writer.line(clock, &self.record, &Scrub::Writer { verbatim })?;
         Ok(line.with_redacted_at(&self.effects_redacted))
     }
 }

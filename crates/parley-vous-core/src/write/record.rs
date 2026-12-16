@@ -274,6 +274,11 @@ impl Record {
         &self.unrepresentable
     }
 
+    pub(super) fn with_scrubbed_body(mut self, body: Map<String, Value>) -> Self {
+        self.body = body;
+        self
+    }
+
     pub(crate) fn body(&self) -> &Map<String, Value> {
         &self.body
     }

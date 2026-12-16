@@ -57,7 +57,7 @@ impl Run {
             .ok_or(Refusal::OutOfOrder)?
             .supplied
             .clone();
-        let head = Head::from_direct(record.clone(), supplied.clone());
+        let head = Head::from_direct(record.clone(), supplied.clone())?;
         self.write_head(fs, clock, streams, &head, &supplied)
     }
 
