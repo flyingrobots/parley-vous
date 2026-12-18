@@ -10,6 +10,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-04
+
 ### Added
 
 - Added a Node-API binding for the Rust adapter’s directory operations and
