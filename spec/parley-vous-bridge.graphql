@@ -873,6 +873,8 @@ type DirectRunSchema @parley_vous_closed {
   version: String!
   "The schema supplied for this message identity."
   document: SchemaDocument!
+  "JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range."
+  inexactNumbers: [String!] @parley_vous_optional
 }
 
 "Attach the shared core to a caller-owned, already-open receipt. Construction emits nothing."

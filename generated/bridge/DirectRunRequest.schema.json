@@ -112,6 +112,13 @@
           "document": {
             "type": "object",
             "description": "The schema supplied for this message identity."
+          },
+          "inexactNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range."
           }
         }
       }

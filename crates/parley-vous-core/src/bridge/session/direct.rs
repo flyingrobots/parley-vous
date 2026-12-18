@@ -117,9 +117,7 @@ impl Bridge {
         let question_tool = metadata.tool.clone();
         let question_version = metadata.version.clone();
         let mut run = Run::attached(started, metadata, supplied, request.head_redacted);
-        for schema in request.schemas {
-            run.hold_schema(&schema.id, &schema.version, Value::Object(schema.document));
-        }
+        hold_direct_schemas(&mut run, request.schemas);
         if let Some((identity, transform)) = hooks.projection {
             run.project_history(identity, transform)
                 .map_err(|refused| {
@@ -149,5 +147,18 @@ impl Bridge {
             stderr_refused: None,
             left: None,
         })
+    }
+}
+
+fn hold_direct_schemas(run: &mut Run, schemas: Vec<crate::bridge::generated::DirectRunSchema>) {
+    for schema in schemas {
+        run.hold_schema_with_provenance(
+            &schema.id,
+            &schema.version,
+            crate::schema::HeldSchema {
+                document: Value::Object(schema.document),
+                inexact_numbers: schema.inexact_numbers.unwrap_or_default(),
+            },
+        );
     }
 }

@@ -1,12 +1,12 @@
 import { closeSync, writeSync } from "node:fs";
 import { basename } from "node:path";
 import type { DirectRunRequest, StartOutcome } from "../bridge.generated.ts";
-import { exactText } from "../write/exact.ts";
+import { exactText, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import type { RunInit } from "../write/run.ts";
 import { nodePorts } from "./node-host.ts";
-import { Run as OpenRun, response } from "./opened-run.ts";
+import { ABORT, CLOSE, Run as OpenRun, response } from "./opened-run.ts";
 import type { DirHandle, Done } from "./ports.ts";
-import { loadWriterBridge } from "./writer-plan.ts";
+import { inexactNumbers, loadWriterBridge } from "./writer-plan.ts";
 import { invokeWriterHook } from "./writer-session.ts";
 
 function schemaDeclarations(init: RunInit): DirectRunRequest["schemas"] {
@@ -14,11 +14,32 @@ function schemaDeclarations(init: RunInit): DirectRunRequest["schemas"] {
   for (const [key, document] of init.schemas ?? []) documents.set(key, document);
   return [...documents].flatMap(([key, document]) => {
     const separator = key.lastIndexOf("@");
-    return separator < 1 ? [] : [{ id: key.slice(0, separator), version: key.slice(separator + 1), document }];
+    if (separator < 1) return [];
+    const id = key.slice(0, separator), version = key.slice(separator + 1);
+    const copy = plain(document, "schema");
+    if (!copy || typeof copy !== "object" || Array.isArray(copy) || unwritablePlain(copy, false)) {
+      throw new TypeError(`schema ${key} cannot be represented as a JSON Schema object`);
+    }
+    const uncertain = inexactNumbers(copy);
+    return [{
+      id,
+      version,
+      document: copy as Record<string, unknown>,
+      ...(uncertain.length ? { inexactNumbers: uncertain } : {}),
+    }];
   });
 }
 
+function resolvedText(resolved: RunInit["resolved"]): string | undefined {
+  if (resolved === undefined) return undefined;
+  const snapshot = plain(resolved, "resolved");
+  const why = unwritablePlain(snapshot, false);
+  if (why) throw new TypeError(`resolved carries ${unwritableClause(why)}`);
+  return exactText(snapshot);
+}
+
 function requestFor(init: RunInit): DirectRunRequest {
+  const resolvedJson = resolvedText(init.resolved);
   return {
     tool: init.tool,
     version: init.v,
@@ -29,7 +50,7 @@ function requestFor(init: RunInit): DirectRunRequest {
     receiptPath: init.receiptPath,
     receiptDir: init.receiptDir,
     command: init.command,
-    ...(init.resolved === undefined ? {} : { resolvedJson: exactText(init.resolved) }),
+    ...(resolvedJson === undefined ? {} : { resolvedJson }),
     inputs: init.inputs.map(({ path, role, exclude, digestAtEnd }) => ({
       path,
       ...(role === undefined ? {} : { role }),
@@ -96,6 +117,15 @@ function attach(init: RunInit) {
 const receiptFds = new WeakMap<OpenRun, number>();
 const failedClose = new WeakSet<OpenRun>();
 
+function releaseReceiptFd(run: OpenRun): void {
+  const fd = receiptFds.get(run);
+  if (fd !== undefined) {
+    receiptFds.delete(run);
+    try { closeSync(fd); }
+    catch { failedClose.add(run); }
+  }
+}
+
 export class Run extends OpenRun {
   constructor(init: RunInit) {
     const { bridge, start } = attach(init);
@@ -117,13 +147,18 @@ export class Run extends OpenRun {
 
   override end(status?: number): number {
     const final = super.end(status);
-    const fd = receiptFds.get(this);
-    if (fd !== undefined) {
-      receiptFds.delete(this);
-      try { closeSync(fd); }
-      catch { failedClose.add(this); }
-      this.close();
-    }
+    releaseReceiptFd(this);
+    this[CLOSE]();
     return failedClose.has(this) ? 4 : final;
+  }
+
+  override [CLOSE](): void {
+    try { super[CLOSE](); }
+    finally { releaseReceiptFd(this); }
+  }
+
+  override [ABORT](): string[] {
+    try { return super[ABORT](); }
+    finally { releaseReceiptFd(this); }
   }
 }

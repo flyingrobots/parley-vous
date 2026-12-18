@@ -627,6 +627,12 @@ fn read_inside(
     if !crate::contain::strictly_inside(fs, dir, &canonical) {
         return Err((SidecarState::EscapesBundle, None));
     }
+    let meta = fs
+        .metadata(&canonical)
+        .map_err(|e| (state_of(&e), Some(canonical.clone())))?;
+    if meta.kind() != crate::port::EntryKind::File {
+        return Err((SidecarState::Unreadable, Some(canonical)));
+    }
     let stored = fs
         .read(&canonical)
         .map_err(|e| (state_of(&e), Some(canonical.clone())))?;

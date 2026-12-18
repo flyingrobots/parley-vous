@@ -35,10 +35,17 @@ names the schema identities that block the release, and each `release.refusal` a
 line says why. What it checks is in
 [Releasing the spec and its schemas](../release-spec/README.md#the-release-gate).
 
-The gate invokes the Bun bundler directly to build the Node writer before packing.
-For a local smoke artifact, run `bun run build:writer` in the package directory and then
-`npm pack --ignore-scripts --workspace parley-vous` from the repository root. The packed Node 22
-CI job follows these steps and runs the installed writer export in a clean consumer.
+The gate invokes the Bun bundler directly to build the Node writer before packing and stages the
+pinned WebAssembly core (`core/parley-vous.wasm`, verified against `core/identity.json`). Because
+`core/identity.json` pins the Linux CI build's SHA-256 (macOS and Linux compilations produce
+different bytes), supply the matching Linux `parley_vous_wasm.wasm` from the `cargo` CI job in
+`PARLEY_VOUS_WASM_MODULE` when running the gate from a non-Linux machine, and build or download the
+platform native directory bindings (`native/darwin-arm64.node*`, `native/linux-x64.node*`) before
+packing a distributable tarball. For a local smoke artifact, run
+`PARLEY_VOUS_WASM_MODULE=/path/to/parley_vous_wasm.wasm bun run build:package` in the package
+directory and then `npm pack --ignore-scripts --workspace parley-vous` from the repository root.
+The packed Node 22 CI job follows these steps and runs the installed writer export in a clean
+consumer.
 
 To see the workflow itself work on a runner before the tag exists, start it by hand as a
 [dry run](../release-spec/README.md#the-dry-run-of-a-release-workflow):
@@ -50,8 +57,10 @@ The tag starts `.github/workflows/release-parley-vous.yml`, which:
 
 | Job | Does |
 | --- | --- |
-| `sanity` | Refuses a tag whose version differs from `package.json` or whose changelog heading is missing or still pending (`— unreleased`: a dated heading is what says the version was cut); checks the manifest fields; runs `bun test`, `bun run check`, `bun run typecheck`, and `bun run generate:check`, which needs Docker and builds the hermetic image of `spec/generate/Dockerfile` again and fails if the committed schemas or bundle differ from what it writes; refuses a stale `src/schemas.ts`; dry-runs the pack; fails if `npm publish --dry-run` reports that it would rewrite or remove anything in the manifest |
-| `gate` | Packs the tarball, **once**, and runs the [release gate](../release-spec/README.md#the-release-gate) on that file: `bun run release-gate -- parley-vous --tag <the tag> --out <dir>`. That is the `publication` phase of the release-eligibility check on the tarball, with the frozen-since reference set to the previous `parley-vous-v` tag; the tag, the dated changelog heading, the commit being on `main` and the tree being clean; the manifest inside the tarball being the repository's, with no `workspace:` range. It writes the release report, prints it in the job summary, and only then uploads the tarball, `SHA256SUMS` and the report as a workflow artifact |
+| `core-build` | On `ubuntu-latest`, installs the pinned Rust toolchain and compiles `parley_vous_wasm.wasm` with `--locked --profile wasm`, uploading it for `sanity` and `gate` |
+| `directory-build` | On `ubuntu-latest` and `macos-latest`, compiles the Node-API directory binding (`native/linux-x64.node*` and `native/darwin-arm64.node*`) with `node scripts/build-native-filesystem.mjs`, uploading both targets for `sanity` and `gate` |
+| `sanity` | Downloads the built Wasm core and native bindings, stages `core/parley-vous.wasm` against `core/identity.json`, refuses a tag whose version differs from `package.json` or whose changelog heading is missing or still pending (`— unreleased`: a dated heading is what says the version was cut); checks the manifest fields; runs `bun test`, `bun run check`, `bun run typecheck`, and `bun run generate:check`, which needs Docker and builds the hermetic image of `spec/generate/Dockerfile` again and fails if the committed schemas or bundle differ from what it writes; refuses a stale `src/schemas.ts`; dry-runs the pack; fails if `npm publish --dry-run` reports that it would rewrite or remove anything in the manifest |
+| `gate` | Downloads the built Wasm core and both native bindings, packs the tarball **once**, and runs the [release gate](../release-spec/README.md#the-release-gate) on that file: `bun run release-gate -- parley-vous --tag <the tag> --out <dir>`. That is the `publication` phase of the release-eligibility check on the tarball, with the frozen-since reference set to the previous `parley-vous-v` tag; the tag, the dated changelog heading, the commit being on `main` and the tree being clean; the manifest inside the tarball being the repository's, with no `workspace:` range; and the bundled Wasm core verified against `core/identity.json` and `generated/manifest.json`. It writes the release report, prints it in the job summary, and only then uploads the tarball, `SHA256SUMS` and the report as a workflow artifact |
 | `release` | Downloads that artifact, compares the tarball's SHA-256 with the gate job's output, and creates the GitHub release named after the tag, with the changelog section as notes and the tarball, `SHA256SUMS` and `release-report.json` attached. It packs nothing |
 | `publish` | In the `npm` environment, with no checkout: downloads the same artifact, compares the digest again, and stages **that file** with `npm stage publish <tarball> --access public --provenance` through npm's trusted publishing; no token lives in the repository. Nothing is installable yet |
 
@@ -146,12 +155,14 @@ not exist on npm yet, so until the owner does this the `publish` job of its firs
 404 from the registry, and that failure is expected: the GitHub release exists and carries the
 tarball. Publishing is flyingrobots/parley-vous#224.
 
-From a clean checkout of the tag:
+Download the gate-verified tarball and `SHA256SUMS` from the GitHub release (which carries both
+the Linux-pinned Wasm core and the `darwin-arm64` and `linux-x64` native directory bindings),
+verify its digest, and publish that exact file:
 
 ```bash
-git checkout parley-vous-v0.1.0
-cd packages/parley-vous
-npm publish --access public --otp <code from the authenticator>
+gh release download parley-vous-v0.1.0 --pattern 'parley-vous-0.1.0.tgz' --pattern 'SHA256SUMS'
+shasum -a 256 -c SHA256SUMS
+npm publish ./parley-vous-0.1.0.tgz --access public --otp <code from the authenticator>
 ```
 
 Then, on npmjs.com, in the settings of `parley-vous`, add a trusted publisher with:

@@ -1686,3 +1686,32 @@ fn a_sidecar_whose_record_a_later_sidecar_added_to_no_longer_matches_it() {
         .collect();
     assert_eq!(matches, [(3, false), (4, true)]);
 }
+
+#[test]
+fn a_non_regular_sidecar_is_unreadable_without_calling_fs_read() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all(&format!("{RECEIPTS}/r"), Access::Default)
+        .unwrap();
+    fs.add_other(&format!("{RECEIPTS}/r/2.json")).unwrap();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+        ]),
+    );
+    fs.inject(
+        Op::Read,
+        Paths::Exactly(&format!("{RECEIPTS}/r/2.json")),
+        Fault::Refuse(FsErrorKind::NotFound, "must not read".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.sidecars.len(), 1);
+    assert_eq!(b.sidecars[0].state, SidecarState::Unreadable);
+    assert_eq!(codes(b), vec![DefectCode::SidecarUnreadable]);
+}

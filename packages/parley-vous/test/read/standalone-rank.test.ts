@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readReceiptFile } from "../../src/read/index.ts";
+import { readerRule } from "../../src/core/reader-rank.ts";
 import { foldRuns } from "../../src/read/fold.ts";
 import type { LoadedRecord } from "../../src/read/load.ts";
 import { onFailureSurface, rankRecords, runOutcomes } from "../../src/read/rank.ts";
@@ -103,4 +104,37 @@ test("foldRuns keeps non-candidate runs in rank order while folding shared-inv g
   expect(held.records).toBe(ranked);
   expect(held.folded).toBe(0);
   expect(held.folds.size).toBe(0);
+});
+
+test("foldRuns agrees with direct core fold on boxed String inv (with or without bigint), never calls toJSON hooks, and validates invalid outcomes/view", () => {
+  const shared = "d".repeat(64);
+  for (const extra of [{}, { big: 9007199254740993n }]) {
+    const boxedRecords = [
+      loaded("r1", 1, "receipt.head", "parley-vous.receipt.head", { inv: new String(shared), ...extra }),
+      loaded("r1", 2, "result", "t.res", { n: 1 }),
+      loaded("r2", 1, "receipt.head", "parley-vous.receipt.head", { inv: new String(shared), ...extra }),
+      loaded("r2", 2, "result", "t.res", { n: 1 }),
+    ];
+    const outcomes = { r1: "succeeded", r2: "succeeded" } as const;
+    const folded = foldRuns(boxedRecords, outcomes, "everything");
+    const direct = readerRule("fold", boxedRecords, { outcomes, view: "everything" }).folding as { folded: number };
+    expect(folded.folded).toBe(0);
+    expect(direct.folded).toBe(0);
+  }
+
+  let toJsonCalled = 0;
+  const toJsonRecords = [
+    loaded("j1", 1, "receipt.head", "parley-vous.receipt.head", { inv: { toJSON() { toJsonCalled++; return shared; } } }),
+    loaded("j1", 2, "result", "t.res", { n: 1 }),
+    loaded("j2", 1, "receipt.head", "parley-vous.receipt.head", { inv: { toJSON() { toJsonCalled++; return shared; } } }),
+    loaded("j2", 2, "result", "t.res", { n: 1 }),
+  ];
+  const jOutcomes = { j1: "succeeded", j2: "succeeded" } as const;
+  expect(foldRuns(toJsonRecords, jOutcomes, "everything").folded).toBe(0);
+  expect((readerRule("fold", toJsonRecords, { outcomes: jOutcomes, view: "everything" }).folding as { folded: number }).folded).toBe(0);
+  expect(toJsonCalled).toBe(0);
+
+  const uniqueRecords = [loaded("u1", 1, "receipt.head", "parley-vous.receipt.head", { inv: "e".repeat(64) })];
+  expect(() => foldRuns(uniqueRecords, { u1: "bogus" as unknown as "succeeded" }, "everything")).toThrow("bridge.payload_invalid");
+  expect(() => foldRuns(uniqueRecords, { u1: "succeeded" }, "not-a-view" as unknown as "everything")).toThrow("bridge.payload_invalid");
 });

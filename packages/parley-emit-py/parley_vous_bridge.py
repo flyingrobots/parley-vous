@@ -141,9 +141,12 @@ class DirectRunRequest(_DirectRunRequestRequired, _DirectRunRequestOptional):
     resolvedJson: Exact JSON of the supplied resolved value, which may be any JSON value; absent when the caller supplied undefined.
     """
 _DirectRunSchemaRequired = TypedDict('_DirectRunSchemaRequired', {'id': str, 'version': str, 'document': Dict[str, Any]})
+_DirectRunSchemaOptional = TypedDict('_DirectRunSchemaOptional', {'inexactNumbers': List[str]}, total=False)
 
-class DirectRunSchema(_DirectRunSchemaRequired):
-    """document: The schema supplied for this message identity."""
+class DirectRunSchema(_DirectRunSchemaRequired, _DirectRunSchemaOptional):
+    """document: The schema supplied for this message identity.
+    inexactNumbers: JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range.
+    """
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
 _EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
 

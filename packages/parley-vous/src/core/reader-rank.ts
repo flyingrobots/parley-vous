@@ -2,7 +2,7 @@
 import type { StandaloneRankOutcome, StandaloneRankRequest } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
 import type { LoadedRecord } from "../read/load.ts";
-import { exactText } from "../write/exact.ts";
+import { exactNoHooks } from "../write/exact.ts";
 import { instantiateBridge, type Bridge } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";
 import { response } from "./opened-run.ts";
@@ -35,10 +35,8 @@ export function readerRule(
     }),
     ...options,
   };
-  const bytes = utf8.encode(exactText(request));
-  // Node uses the built entry point under dist/; Bun loads the source export.
-  const path = import.meta.url.endsWith("/dist/read.js") ? "../core/" : "../../core/";
-  reader ??= loadBundledCore(new URL(path, import.meta.url), (module) =>
+  const bytes = utf8.encode(exactNoHooks(request));
+  reader ??= loadBundledCore(new URL("../../core/", import.meta.url), (module) =>
     instantiateBridge(module, nodePorts({ cwd: "/" })));
   let raw: Uint8Array;
   try {

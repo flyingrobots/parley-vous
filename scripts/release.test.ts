@@ -393,7 +393,13 @@ describe("REL-8 the release workflows", () => {
       }
       const publish = w.jobs.publish!;
       expect(publish.environment, file).toBe("npm");
-      expect([...upstream(w, "publish")].sort(), file).toEqual(["gate", "release", "sanity"]);
+      expect([...upstream(w, "publish")].sort(), file).toEqual(["core-build", "directory-build", "gate", "release", "sanity"]);
+      for (const jobName of ["sanity", "gate", "dry-run"] as const) {
+        const job = w.jobs[jobName]!;
+        const downloads = job.steps.filter((s) => s.uses?.startsWith("actions/download-artifact@"));
+        expect(downloads.some((s) => String(s.with?.name ?? "").includes("core-wasm")), `${file}: ${jobName} downloads the Wasm core`).toBe(true);
+        expect(downloads.some((s) => String(s.with?.pattern ?? "").includes("directories-")), `${file}: ${jobName} downloads the native directory bindings`).toBe(true);
+      }
       const stage = runs(publish).filter((r) => /stage publish/.test(r));
       expect(stage, file).toHaveLength(1);
       // A tarball path, not a directory: npm stages the bytes it is given and repacks nothing.

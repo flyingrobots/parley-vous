@@ -56,3 +56,9 @@ test("repeated reads reuse verified code but instantiate and check a fresh bridg
   expect(() => loadVerifiedCore(new Uint8Array(wasm.length), pins, () => response(wanted)))
     .toThrow(expect.objectContaining({ code: "bridge.core_digest_mismatch" }));
 });
+
+test("prototype-inherited pin properties are refused even with four own keys", () => {
+  const inherited = Object.assign(Object.create(pins), { a: 1, b: 2, c: 3, d: 4 });
+  expect(() => loadVerifiedCore(wasm, inherited, () => response(wanted)))
+    .toThrow(expect.objectContaining({ code: "bridge.core_digest_mismatch" }));
+});

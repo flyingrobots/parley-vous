@@ -216,7 +216,8 @@ export function writeWholeLine(fd: number, line: string, write: (fd: number, b: 
  * deletion, oldest first. The protected segment defaults to the current UTC day's segment.
  */
 export function retainHistory(dir: string, days: number, now: number, dryRun = false, keep?: string): string[] {
-  if (!Number.isFinite(days) || !Number.isSafeInteger(Math.trunc(now))) {
+  const timestamp = Math.trunc(now);
+  if (!Number.isFinite(days) || !Number.isSafeInteger(timestamp) || timestamp < 0) {
     throw new RangeError("invalid history retention window");
   }
   const cwd = process.cwd();
@@ -224,11 +225,14 @@ export function retainHistory(dir: string, days: number, now: number, dryRun = f
   const request: RetainHistoryRequest = {
     dir: resolve(cwd, dir),
     days: String(Math.min(0xffff_ffff, Math.max(1, Math.trunc(days)))),
-    now: String(Math.trunc(now)),
+    now: String(timestamp),
     dryRun,
     ...(keep === undefined ? {} : { keep }),
   };
   const reply = response<RetainHistoryOutcome>(bridge.retainHistory(new TextEncoder().encode(JSON.stringify(request))));
+  if (reply.outcome.code !== "history.retained" && reply.outcome.code !== "history.planned" && reply.outcome.code !== "history.not_performed") {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
+  }
   return reply.names ?? [];
 }
 

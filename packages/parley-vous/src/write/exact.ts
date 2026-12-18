@@ -412,6 +412,15 @@ function hookInstalled(): boolean {
 }
 
 /**
+ * Serialize plain data directly via `write`, never invoking `JSON.stringify` (so neither prototype
+ * nor own `toJSON` hooks are consulted and boxed primitives behave identically whether or not a
+ * `bigint` appears elsewhere in the value).
+ */
+export function exactNoHooks(value: unknown): string {
+  return write(value) ?? "null";
+}
+
+/**
  * The JSON text of plain data (`plain`'s result, or what `parseExact` returned): a `bigint` as
  * its exact digits, everything else as `JSON.stringify` writes it, and **no hook asked**. Plain
  * data has no hooks of its own, so the only ones `JSON.stringify` could find are on

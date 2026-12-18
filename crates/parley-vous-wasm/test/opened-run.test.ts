@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { instantiateBridge } from "../../../packages/parley-vous/src/core/bridge.ts";
-import { OpenedRun } from "../../../packages/parley-vous/src/core/opened-run.ts";
+import { ABORT, CLOSE, OpenedRun } from "../../../packages/parley-vous/src/core/opened-run.ts";
 import { ParleyClosed } from "../../../packages/parley-vous/src/write/run.ts";
 import { MemoryHost } from "./memory-host.ts";
 import { envPath, missingInput } from "./required.ts";
@@ -69,7 +69,7 @@ if (!modulePath) {
     expect(run.finaliseInputs()).toEqual([]);
     expect(() => run.input("-", "late")).toThrow();
     expect(run.end()).toBe(0);
-    run.close();
+    run[CLOSE]();
   });
   test("the handle returns the core's seq and carries exact callback values to the intended sinks", () => {
     const { run, host } = open();
@@ -91,8 +91,8 @@ if (!modulePath) {
     expect(run.end()).toBe(2);
     expect(run.end()).toBe(2);
     expect(() => run.step("late", "late")).toThrow(ParleyClosed);
-    run.close();
-    run.close();
+    run[CLOSE]();
+    run[CLOSE]();
   });
   test("a JS serialization exception leaves the run open, and a later refused sink fixes end status at 4", () => {
     const { run } = open("stdout");
@@ -101,13 +101,13 @@ if (!modulePath) {
     expect(() => run.result({ event: "result", n: Number.POSITIVE_INFINITY }, schema)).toThrow(TypeError);
     expect(run.result({ event: "result", n: 3 }, schema)).toBe(2);
     expect(run.end()).toBe(4);
-    run.close();
+    run[CLOSE]();
   });
   test("an unconfirmed receipt still has a seq and ends with status 4", () => {
     const { run } = open("receipt");
     expect(run.result({ event: "result", n: 4 }, schema)).toBe(2);
     expect(run.end()).toBe(4);
-    run.close();
+    run[CLOSE]();
   });
   test("result, page and error preserve the core's exact stream and receipt bytes", () => {
     const { run, host } = open();
@@ -136,8 +136,8 @@ if (!modulePath) {
     expect(run.error({ code: "tool.err", problem: "failed" }, { detail: { stack: "receipt stack" } })).toBe(errorSeq);
 
     expect(run.end()).toBe(reference.run.end());
-    run.close();
-    reference.run.close();
+    run[CLOSE]();
+    reference.run[CLOSE]();
     for (const stream of ["stdout", "stderr"] as const) {
       expect(host.written(stream)).toEqual(reference.host.written(stream));
       expect(Buffer.from(host.written(stream)).toString("utf8")).not.toMatch(/receipt row|receipt stack|detail hunter2|123456789012345678901234567890/);
@@ -163,7 +163,7 @@ if (!modulePath) {
     }
     expect(refusal).toMatchObject({ name: "ParleyRedactionConflict", pointers: ["/x~1y~0z"] });
     expect(run.end()).toBe(4);
-    run.close();
+    run[CLOSE]();
   });
   test("unwritable and conflicting receipt extras do not emit, and abort reports core cleanup", () => {
     const { run, host } = open();
@@ -174,8 +174,8 @@ if (!modulePath) {
     expect(host.written("stdout")).toEqual(before);
     expect(host.files()).toEqual(files);
     expect(run.result({ event: "result" }, schema, {})).toBe(2);
-    expect(() => run.close()).toThrow(/bridge.run_open/);
-    expect(run.abort()).toEqual([]);
-    expect(run.abort()).toEqual([]);
+    expect(() => run[CLOSE]()).toThrow(/bridge.run_open/);
+    expect(run[ABORT]()).toEqual([]);
+    expect(run[ABORT]()).toEqual([]);
   });
 }

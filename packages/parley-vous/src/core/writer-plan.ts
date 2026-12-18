@@ -8,12 +8,12 @@ import { response } from "./opened-run.ts";
 
 export function loadWriterBridge(ports: Ports): Bridge {
   // The package exports dist/write.js for Node and src/write/index.ts for Bun.
-  const path = import.meta.url.endsWith("/dist/write.js") ? "../core/" : "../../core/";
+  const path = new URL(import.meta.url).pathname.endsWith("/dist/write.js") ? "../core/" : "../../core/";
   return loadBundledCore(new URL(path, import.meta.url), module => instantiateBridge(module, ports));
 }
 
 /** Remember numeric literals that the host can no longer attest to exactly. */
-function inexactNumbers(value: unknown, path = "", found: string[] = []): string[] {
+export function inexactNumbers(value: unknown, path = "", found: string[] = []): string[] {
   if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
     found.push(path);
   } else if (value !== null && typeof value === "object") {

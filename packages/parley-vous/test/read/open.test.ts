@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   loadReceipts,
+  openOne,
   openRecords,
+  planOpen,
+  planQuery,
   queryReceipts,
   validator,
   type LoadedRecord,
@@ -591,5 +594,74 @@ describe("RD-74 the drill-down applies the same deadline", () => {
     expect(onTime.status).toBe(0);
     expect(kinds(onTime)).toEqual(["opened", "opened"]);
     expect(onTime.budget).toEqual({ records: 2, ms: 40 });
+  });
+});
+
+describe("planner strict JS validation, reader clock sanitization, and openOne defect fidelity", () => {
+  test("planQuery and planOpen refuse boxed primitives, bigint, toJSON objects, bad note/cwd, and non-array records", () => {
+    const queryCases: unknown[] = [
+      { asker: { tool: new String("t"), task: "task" }, view: "everything", window: WIDE },
+      { asker: { tool: "t", task: { toJSON: () => "task" } }, view: "everything", window: WIDE },
+      { asker: { tool: "t", task: "task", cwd: 42 }, view: "everything", window: WIDE },
+      { asker: ASKER, view: new String("everything"), window: WIDE },
+      { asker: ASKER, view: "everything", window: { from: new Number(0), to: T0 } },
+      { asker: ASKER, view: "everything", window: { from: 0n, to: BigInt(T0) } },
+      { asker: ASKER, view: "everything", window: WIDE, budget: { records: new Number(10) } },
+      { asker: ASKER, view: "everything", window: WIDE, fold: new Boolean(true) },
+      { asker: ASKER, view: "everything", window: WIDE, note: 123 },
+    ];
+    for (const bad of queryCases) {
+      const plan = planQuery(bad as never);
+      expect(plan.refused).toBe(true);
+    }
+
+    const openCases: unknown[] = [
+      { asker: ASKER, view: "everything", window: WIDE, records: "not-an-array" },
+      { asker: { tool: new String("t"), task: "task" }, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }] },
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }], budget: { bytes: 100n } },
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }], note: { toJSON: () => "n" } },
+    ];
+    for (const bad of openCases) {
+      const plan = planOpen(bad as never);
+      expect(plan.refused).toBe(true);
+    }
+  });
+
+  test("queryReceipts and openRecords handle fractional and NaN opts.now without crashing", async () => {
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir));
+    const q = await queryReceipts({ asker: ASKER, view: "everything", window: WIDE }, { cwd: dir, env, now: () => 1795326412346.75 });
+    expect(q.refused).toBe(false);
+    const o = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] }, { cwd: dir, env, now: () => Number.NaN });
+    expect(o.refused).toBe(false);
+  });
+
+  test("openOne distinguishes line.beyond_reader_limit from line.number_unrepresentable", () => {
+    const deep: Record<string, unknown> = {};
+    let cur = deep;
+    for (let i = 0; i < 140; i++) {
+      const next: Record<string, unknown> = {};
+      cur.a = next;
+      cur = next;
+    }
+    const { dir, env } = scratch();
+    const receiptPath = join(repoReceipts(dir), `${RUN_A}.jsonl`);
+    mkdirSync(repoReceipts(dir), { recursive: true });
+    writeFileSync(
+      receiptPath,
+      [
+        JSON.stringify(head(RUN_A)),
+        JSON.stringify({ event: "result", t: T0 + 1, seq: 2, run: RUN_A, deep, _schema: { id: "t.deep", version: "1.0.0" } }),
+        JSON.stringify(end(RUN_A, 3, receiptPath)),
+      ].join("\n") + "\n",
+    );
+    const load = loadReceipts({ cwd: dir, env });
+    const out = openOne({ run: RUN_A, seq: 2 }, new Map(load.bundles.map((b) => [b.run, b])));
+    expect(out.outcome).toBe("seq_not_found");
+    if (out.outcome !== "seq_not_found") throw new Error("expected seq_not_found");
+    expect(out.problem).toContain("that this reader cannot read");
+    expect(out.problem).not.toContain("holds a number");
+    expect(out.remedy).toContain("line.beyond_reader_limit");
+    expect(out.remedy).not.toContain("line.number_unrepresentable");
   });
 });

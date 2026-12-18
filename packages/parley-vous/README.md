@@ -326,13 +326,16 @@ and the receipt's `receipt.inputs` line was:
 `6db7d803…` is the SHA-256 of `before`, the bytes read. The SHA-256 of `BEFORE`, the bytes left on
 disk, is `c341c7fe…`, and it appears nowhere in the receipt.
 
-**An input not read through the writer is digested when the handler finishes.** A declared file
+**An input not read through the writer is digested when the handler finishes, with a warning.** A declared file
 the tool opens itself, with `readFileSync` or anything else, is read again by the writer at
 finalisation (`run.finaliseInputs()`, or `end`), and the digest recorded is of the file as it is
-at that moment. If the tool rewrote the file, or anything else changed it during the run, the
-receipt and `inv` describe bytes the tool did not read, and the run still exits 0. The writer does
-not warn about this. A tool that already holds the bytes of a declared file can record them with
-`run.input(path, bytes)` instead; `readInput` is that, with the read included.
+at that moment. By default the writer emits an `input.digested_at_end` warning to stderr and the
+receipt so a caller knows the bytes were digested after the handler ran; opt out with
+`digestAtEnd: true` on the `InputDecl` (no warning) or `run.digestAtEnd(path)` (warning in the
+receipt only). If the tool rewrote the file, or anything else changed it during the run, the
+receipt and `inv` describe bytes the tool did not read, and the run still exits 0. A tool that
+already holds the bytes of a declared file can record them with `run.input(path, bytes)` instead;
+`readInput` is that, with the read included.
 
 When the file cannot be read, `readInput` records the input with `error: input.unreadable`, as
 `run.inputUnreadable` does, and throws the file system's error to the caller. It throws
@@ -379,20 +382,20 @@ flyingrobots/parley#131).
 | What is checked | A record the tool emits (`result`, `page`, `step`, `warning`, `error`) in which the scrub replaced something. It is validated against the schema document for its declared pair: one the package ships, or the `schema` the tool declared on the emitted or error type |
 | When | Before stdout, stderr or the receipt gets any byte of it, and before a `seq` is taken. With `receiptExtra`, the stream copy and the receipt copy are both checked first |
 | On a conflict | Nothing of the record is written anywhere. One `error` with the code `redaction.schema_conflict` goes to stderr and the receipt, and the call throws `ParleyRedactionConflict` |
-| What the error says | Each field by JSON Pointer and the schema's `id` and `version`, in `problem` and in `detail` (`schema`, `at`, `redacted`). Never the value, the checker's message or any part of the schema |
+| What the error says | Each field by JSON Pointer and the schema's `id` and `version`, in `detail` (`schema`, `at`, `redacted`). Never the value, the checker's message or any part of the schema |
 | Exit status | 4, whatever the handler passes to `end`: a record the writer would not write is output it could not write (spec §3.4). `run.redactionRefused` is then true |
-| A schema the writer cannot evaluate | A record the scrub changed, whose pair has a schema document that uses a construct outside [the checker's subset](#re-validating-without-a-dependency), is withheld in the same way (flyingrobots/parley#144): the writer cannot show the redacted record is valid. The code is `redaction.schema_unchecked`, `detail` is `{schema, redacted}`, and the call throws `ParleyRedactionUnchecked` |
-| What is not checked | A record the scrub did not change, whatever its schema; a record redaction left valid; one that was already invalid in the same way before redaction; a type with no schema document, which spec §5.3 exempts; every writer-built record, which stays valid because its scrub leaves the protocol's own words alone (the §5.3 row [above](#what-the-writer-does-for-you)) |
+| A schema the writer cannot evaluate | An unchanged record whose declared schema uses a construct outside the core checker's subset emits a one-time `output.record_unchecked` warning per schema pair. A record the scrub changed under such a schema is withheld in the same way (flyingrobots/parley#144): the writer cannot show the redacted record is valid. The code is `redaction.schema_unchecked`, `detail` is `{schema, redacted}`, and the call throws `ParleyRedactionUnchecked` |
+| What is not checked | A record the scrub did not change (though an unevaluable declared schema still warns `output.record_unchecked` once per schema pair); a record redaction left valid; one that was already invalid in the same way before redaction; a type with no schema document, which spec §5.3 exempts; every writer-built record, which stays valid because its scrub leaves the protocol's own words alone (the §5.3 row [above](#what-the-writer-does-for-you)) |
 
 `main` does not report the thrown `ParleyRedactionConflict` again as `uncaught.exception`. A
 handler may catch it and carry on: later records are written, and the status stays 4. Its
-`schema` and `pointers` are safe to log, as is its message: they are the published line's
+`schema` and `pointers` are safe to log, as is its message: they carry the published line's
 `detail.at` and `problem`, scrubbed as the line is, so a pointer that names a property the scrub
 renamed reads `/[redacted]` in both. `ParleyRedactionUnchecked` is a
 `ParleyRedactionConflict` with no `pointers`, the replaced `redacted` pointers, and `construct`:
-the first thing in the schema the checker does not implement, as `schemaSubsetGap` reports it.
-The construct is in the exception and its message only. It is part of the schema, so it is never
-on the error line.
+a safe classification of why the core could not evaluate the schema, or `null` when naming the
+keyword would disclose caller-supplied schema text. The construct is in the exception and its
+message only. It is part of the schema, so it is never on the error line.
 
 Captured from a tool that declares `secrets: ["--token"]` and an integer `value`, run with
 `--token 42` and emitting `{ event: "result", value: 42 }`. stdout carried the bootstrap line and
@@ -423,24 +426,9 @@ example a token inside an unconstrained string. Before this rule such a record w
 status 0, unchecked, which is how `"value":"[redacted]"` went out under a schema requiring an
 integer.
 
-The keywords the checker evaluates: `type`, `const`, `enum`, `required`, `properties`, `additionalProperties`, `items` (one schema, not a tuple), `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minProperties`, `maxProperties`, `pattern`, `format` with the value `json-pointer`, `not`, `anyOf`, `allOf`, `oneOf`, `if`, `then`, `else`, and the annotations `$schema`, `$id`, `$anchor`, `$comment`, `title`, `description`, `examples`, `default`, `deprecated`, `readOnly`, `writeOnly`. Anything else, an empty `$defs` included, makes the
-whole document one the writer cannot evaluate. So does a keyword whose value has the wrong shape
-(`enum` that is not a list, `required` that is not a list of strings, `properties` that is not an
-object, a `type` that is not a type name or a list of them, a length or size bound that is not a
-non-negative integer, a range bound that is not a number, `anyOf`, `allOf` or `oneOf` that is not
-a list, a subschema that is neither an object nor a boolean), and so does a `pattern` this writer
-will not answer for. A `pattern` is read as JSON Schema says, as an ECMAScript regular expression
-with the `u` flag, by the runtime's own engine. One the engine rejects with that flag (a stray `(`,
-or `\-` outside a class, which only the looser non-Unicode reading accepts) and one with an
-inline-flag group (`(?i)`, `(?i:…)`), which engines differ on, are not evaluated. In each case the
-answer is `redaction.schema_unchecked` and status 4; no engine message and no part of the schema
-is on the line.
+The keywords the core checker evaluates during a run: `type`, `const`, `enum`, `required`, `properties`, `additionalProperties`, `items` (one schema, not a tuple), `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minProperties`, `maxProperties`, `format` with `json-pointer` or any of the six `parley-vous-*` protocol formats (spec §4.7), `not`, `anyOf`, `allOf`, `oneOf`, `if`, `then`, `else`, and the annotations `$schema`, `$id`, `$anchor`, `$comment`, `title`, `description`, `examples`, `default`, `deprecated`, `readOnly`, `writeOnly`. Anything else — including `pattern` (ADR 0002) and an empty `$defs` — makes the whole document one the core writer cannot evaluate: an unchanged record emits `output.record_unchecked` once per schema pair, and a redacted record is withheld with `redaction.schema_unchecked` and status 4. So does a keyword whose value has the wrong shape (`enum` that is not a list, `required` that is not a list of strings, `properties` that is not an object, a `type` that is not a type name or a list of them, a length or size bound that is not a non-negative integer, a range bound that is not a number, `anyOf`, `allOf` or `oneOf` that is not a list, a subschema that is neither an object nor a boolean). No engine message and no part of the schema is on the line.
 
-**The two writers can differ on which schemas they can evaluate.** The Python writer translates
-a pattern for Python's `re` and refuses what it cannot translate faithfully: `\p{…}`, a named
-group, a back-reference and a lookbehind that is not of fixed width are evaluated here and are
-`redaction.schema_unchecked` there. Where both evaluate a schema they give the same verdict, and
-an unevaluable schema is refused by the writer that cannot evaluate it, never guessed at.
+The standalone TypeScript `checkRecord` and `schemaSubsetGap` helpers retain ECMAScript `pattern` support (and do not decide the `parley-vous-*` formats), so a caller validating outside a core run sees that subset. Within a core-backed run, every writer backed by the shared Rust core gives the same verdict on the same schema.
 
 There are two remedies:
 
@@ -544,8 +532,9 @@ which is not the same as invalid. A `bigint` inside the safe range is decided ag
 
 #### What the writer refuses
 
-- **A `bigint` of more than 4,096 digits.** The emitting call throws `TypeError` before a `seq`
-  is taken and nothing is written; `resolved` holding one is `startup.arguments_invalid`, exit 3;
+- **A `bigint` of more than 4,096 digits.** The emitting call emits `output.record_withheld`, marks
+  the run to close with status 4 (even if the handler catches the error), and throws `TypeError`
+  without publishing the record; `resolved` holding one is `startup.arguments_invalid`, exit 3;
   a transform's body holding one is withheld as `history.transform_invalid`. The writer does not
   write a number its own parser could not read back.
 - **A `bigint` exit status.** `run.end(1n)` throws `TypeError`; through `main` that is an
@@ -590,7 +579,9 @@ the spelling a secret takes inside JSON text (a quote as `\"`, a newline as `\n`
 writer itself encodes captured console output of an object that way.
 
 The event name is envelope and is never redacted. A result whose event name carries a declared
-value is refused with a `TypeError`, and so is a page record that carries an `event` of its own.
+value is withheld with `output.record_withheld` (closing the run with status 4 even if the handler
+catches the exception) and throws a `TypeError`; a page record that carries an `event` of its own
+throws a `TypeError` before delivery.
 
 ### The shared history stream
 
@@ -780,23 +771,25 @@ SEGMENT     4 line(s); 1 run(s), 1 projected, 2 gap(s), 0 without end, 0 unparse
 **With no transform configured none of this happens**: no opening line, no step, no projection and
 no difference in any byte. A transform configured with no stream is equally inert.
 
-##### Re-validating without a dependency
+##### Re-validating inside the core and standalone
 
-This package has no runtime dependencies, and re-validation needs a JSON Schema validator, so
-`src/write/check.ts` is one — for a bounded subset. It implements the constructs the protocol's own
-schemas use (`type`, `const`, `enum`, `required`, `properties`, `additionalProperties`, `items`,
-the length, size and range bounds, `pattern`, the `json-pointer` format, `not`, `anyOf`, `allOf`,
-`oneOf` and `if`/`then`/`else`) and **reports** a keyword it does not implement rather than
-ignoring it, which is the difference between a bounded checker and a quiet one. The subset check
-walks the whole schema document before any record is checked, because a keyword nested under a
-property that record happens not to carry would otherwise go unnoticed and "we checked the parts
-we understood" is the one claim this must not make. A test asserts
-every schema this package ships is inside the subset, so a future draft reaching for `$ref` fails
-there rather than silently going unchecked. A tool whose own type needs a construct outside the
-subset will see its projected lines withheld as `history.transform_uncheckable`, and a record of
-that type in which a declared secret was replaced withheld as `redaction.schema_unchecked`
-([above](#a-record-redaction-made-invalid)), which is the fail-closed direction: better a gap you
-can see than a line nobody checked.
+During a run, the bundled WebAssembly core re-validates projected lines and redacted records
+against its bounded JSON Schema subset (`type`, `const`, `enum`, `required`, `properties`,
+`additionalProperties`, `items`, the length, size and range bounds, `format` for `json-pointer`
+and the six `parley-vous-*` names, `not`, `anyOf`, `allOf`, `oneOf` and `if`/`then`/`else`), and
+**reports** a keyword it does not implement (including `pattern`, ADR 0002) rather than ignoring
+it, which is the difference between a bounded checker and a quiet one. The subset check walks the
+whole schema document before any record is checked, because a keyword nested under a property that
+record happens not to carry would otherwise go unnoticed and "we checked the parts we understood"
+is the one claim this must not make. A test asserts every schema this package ships is inside the
+subset, so a future draft reaching for `$ref` fails there rather than silently going unchecked. A
+tool whose own type needs a construct outside the subset will see its projected lines withheld as
+`history.transform_uncheckable`, an unchanged record warn `output.record_unchecked` once per
+schema pair, and a record of that type in which a declared secret was replaced withheld as
+`redaction.schema_unchecked` ([above](#a-record-redaction-made-invalid)), which is the fail-closed
+direction: better a gap you can see than a line nobody checked. The standalone `checkRecord` and
+`schemaSubsetGap` helpers in `src/write/check.ts` remain available for offline checking and keep
+ECMAScript `pattern` support.
 
 #### A built-in: declaredProjection
 
@@ -1026,11 +1019,10 @@ flyingrobots/parley#57 left the shape of the enforcement to the implementation. 
 judgement calls rather than consequences of the issue:
 
 1. **A line the writer cannot re-validate is withheld, not passed through.** A tool-owned type
-   with no declared schema (§4.2 asks for one, and discovery already warns `schema.unavailable`
-   when it is missing) therefore does not reach a projected stream. The alternative is to pass it
-   through unchecked, which would make "nothing a projection does puts an invalid line on the
-   shared timeline" false. Overrule in `Run`'s `project` in `src/write/run.ts`: return `text` where it
-   now withholds.
+   with no declared schema (spec §4.2 asks for one, and discovery refuses a missing tool-owned
+   output schema with `startup.declaration_invalid` and status 3) therefore does not reach a
+   projected stream. The alternative is to pass it through unchecked, which would make "nothing a
+   projection does puts an invalid line on the shared timeline" false.
 2. **The receipt records the `seq` the opening line took, as a `receipt.step`.** The transform line
    is stream-only, so without this the receipt has an unexplained gap at that `seq`. The cost is
    one extra line and one extra `seq` in every projected run's receipt. Overrule by deleting
@@ -1618,7 +1610,7 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | `receiptLocations(opts)`, `repoReceiptDir`, `stateReceiptDir` | Where receipts are, present or absent; creates nothing |
 | `LineBuffer`, `splitLines`, `readFileLines` | Newline buffering: bytes in, complete lines out, the unterminated tail kept apart (§1.4, §5.4) |
 | `validator(schemas?)`, `schemaRef`, `envelopeGaps` | Exact-pair validation and the version-independent core (§4.5, §4.6) |
-| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas this reader ships: each of the seventeen messages at its current released version, and the released 1.0.0 of `parley-vous.query` and `parley-vous.lens` beside their 1.0.0, with the commit and digest of each |
+| `SCHEMAS`, `SCHEMA_SOURCE` | The seventeen schemas this reader ships: each of the seventeen messages at its current released version, with the commit and digest of each |
 | `QUARANTINE_CODES` | Which defect codes are a kept line rather than a judgement about a record |
 | `exactText(value)` | The writer's, re-exported: the JSON text of a record the reader returned, with no `toJSON` hook asked, which is what the reader itself compares and measures with |
 | `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | The writer's, re-exported. `JSON.stringify` for a record that may hold a `bigint`, which it writes as the JSON number it is; the most digits an integer may have and still be held exactly (4096); the type of a value a record can hold |
@@ -1717,9 +1709,12 @@ A non-integral number is a `number` only when writing it back states the decimal
 
 ### Checks
 
-From the repository root, stage the identity-checked core before running writer tests. Set
-`PARLEY_VOUS_WASM_MODULE` to the `parley_vous_wasm.wasm` from the matching CI cargo job,
-or use the pinned Rust toolchain to build it locally.
+From the repository root, stage the identity-checked WebAssembly core before running tests.
+`packages/parley-vous/core/identity.json` pins the SHA-256 of the Linux CI `cargo` build of
+`parley_vous_wasm.wasm`; a local macOS build can produce different Wasm bytes, so use the CI
+artifact with `--npm` to verify against the committed pin, or pass the locally built `.wasm` path
+to `scripts/pack-core.ts` while iterating locally. To build the optional Node-API native directory
+binding locally, run `node scripts/build-native-filesystem.mjs`.
 
 ```bash
 bun scripts/pack-core.ts --npm

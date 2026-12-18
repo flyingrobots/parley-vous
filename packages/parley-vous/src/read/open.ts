@@ -259,10 +259,17 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
     // A line at this seq that the loader held back is not a missing record, and the answer says which it is.
     const held = bundle.defects.find((d) => (d.code === NUMBER_UNREPRESENTABLE || d.code === BEYOND_READER_LIMIT) && d.seq === id.seq);
     if (held !== undefined) {
+      if (held.code === NUMBER_UNREPRESENTABLE) {
+        return {
+          id, outcome: "seq_not_found", bundle: bundleRuling,
+          problem: `run ${id.run} has a line at seq ${id.seq} that holds a number this reader cannot represent exactly, so it is not a record and is not opened with the number rounded`,
+          remedy: `read the line verbatim: it is line ${held.line} of ${held.file}, and the load keeps its bytes in the bundle's defects under ${NUMBER_UNREPRESENTABLE}`,
+        };
+      }
       return {
         id, outcome: "seq_not_found", bundle: bundleRuling,
-        problem: `run ${id.run} has a line at seq ${id.seq} that holds a number this reader cannot represent exactly, so it is not a record and is not opened with the number rounded`,
-        remedy: `read the line verbatim: it is line ${held.line} of ${held.file}, and the load keeps its bytes in the bundle's defects under ${NUMBER_UNREPRESENTABLE}`,
+        problem: `run ${id.run} has a line at seq ${id.seq} that this reader cannot read (line ${held.line} of ${held.file}), so it is not a record and is not opened`,
+        remedy: `read the line verbatim: the load keeps its bytes in the defect that holds it back, under ${BEYOND_READER_LIMIT}`,
       };
     }
     return {

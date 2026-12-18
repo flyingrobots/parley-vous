@@ -9,7 +9,7 @@ import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";
 import { appendHistorySegment, nodePorts } from "./node-host.ts";
-import { Run, response } from "./opened-run.ts";
+import { ABORT, CAPTURE, CLOSE, REPORT, Run, response } from "./opened-run.ts";
 
 interface Hooks {
   sink?: HistorySink;
@@ -73,11 +73,11 @@ function reportWriterFailure(run: Run, failure: unknown, lostDiagnostic: boolean
   const {problem, stack} = describeException(failure, "the writer itself failed: ");
   const remedy = `this is a defect in parley-vous; report it with the receipt at ${run.receiptPath}`;
   try {
-    run.report({contract: lostDiagnostic ? "reporting_failure_v1" : "writer_failure_v1",
+    run[REPORT]({contract: lostDiagnostic ? "reporting_failure_v1" : "writer_failure_v1",
       problem, remedy,
       ...(stack === undefined ? {} : {stack})});
   } catch {
-    run.report({contract: "unreported_v1"});
+    run[REPORT]({contract: "unreported_v1"});
   }
 }
 
@@ -210,7 +210,7 @@ export async function conductCoreWriter(
       tool: spec.name, version: spec.version, cwd: options.cwd, dryRun: plan.selection?.dryRun ?? false,
       ...(config.session === undefined ? {} : { session: config.session }),
     }, () => {
-      for (const item of pending.splice(0)) opened.capture({ contract: "console_v1", ...item });
+      for (const item of pending.splice(0)) opened[CAPTURE]({ contract: "console_v1", ...item });
     });
     run = opened;
     pendingStart = undefined;
@@ -222,7 +222,7 @@ export async function conductCoreWriter(
       get ended() { return opened.ended; },
       write(method, text) {
         if (inCallback) pending.push({ method, text });
-        else opened.capture({ contract: "console_v1", method, text });
+        else opened[CAPTURE]({ contract: "console_v1", method, text });
       },
     });
     try {
@@ -231,7 +231,7 @@ export async function conductCoreWriter(
       if (opened.ended) return 4;
       if (!(error instanceof ParleyRedactionConflict)) {
         const remedy = `this is a defect in the tool; report it with the receipt at ${opened.receiptPath}`;
-        try { opened.report({ contract: "uncaught_v1", ...describeHandlerException(error), remedy }); }
+        try { opened[REPORT]({ contract: "uncaught_v1", ...describeHandlerException(error), remedy }); }
         catch (reporting) { reportWriterFailure(opened, reporting, true); }
       }
     }
@@ -246,9 +246,11 @@ export async function conductCoreWriter(
     catch { return 4; }
   } finally {
     try {
-      if (run?.ended) run.close();
-      else if (run) run.abort();
+      if (run?.ended) run[CLOSE]();
+      else if (run) run[ABORT]();
       else if (pendingStart !== undefined) bridge?.abort(pendingStart);
+    } catch {
+      // A trapped Wasm instance is already discarded; never mask the root error or override status 4.
     } finally { capture.release(); }
   }
 }

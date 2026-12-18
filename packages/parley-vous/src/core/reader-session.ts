@@ -13,7 +13,7 @@ const utf8 = new TextEncoder();
 export function recordRead(query: ReadRequest["query"], cwd: string, started: number, opts: QueryOptions) {
   const stdout = new Tee(opts.stdout);
   const stderr = new Tee(opts.stderr);
-  const ports = nodePorts({ cwd, env: opts.env, home: opts.home, stdout, stderr });
+  const ports = nodePorts({ cwd, env: opts.env, home: opts.home, now: opts.now, stdout, stderr });
   const { recordOrder, restore } = captureReadOrder(ports);
   if (opts.validate) ports.invokeCallback = validatorCallback(opts.validate, recordOrder);
   const clock = opts.clock ?? MONOTONIC;
@@ -27,10 +27,6 @@ export function recordRead(query: ReadRequest["query"], cwd: string, started: nu
     }
     return BigInt(Math.max(0, Math.round((clock() - started) * 1e6)));
   };
-  if (opts.now) {
-    const now = opts.now;
-    ports.wall = () => BigInt(now());
-  }
   const bridge = loadBundledCore(new URL("../../core/", import.meta.url), (module) => instantiateBridge(module, ports));
   const request: ReadRequest = {
     reader: opts.tool ?? READER,

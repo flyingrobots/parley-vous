@@ -666,6 +666,16 @@ pub struct DirectRunSchema {
     pub version: ::alloc::string::String,
     /// The schema supplied for this message identity.
     pub document: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    /// JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range.
+    #[serde(rename = "inexactNumbers")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_direct_run_schema_inexact_numbers",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inexact_numbers: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
 }
 /// What an emit came to.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -2285,6 +2295,14 @@ fn deserialize_direct_run_request_session<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
+}
+fn deserialize_direct_run_schema_inexact_numbers<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "inexactNumbers")
 }
 fn deserialize_emit_outcome_line<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

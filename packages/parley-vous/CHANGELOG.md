@@ -12,20 +12,25 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
-- Added a Node-API binding for the Rust adapter’s directory operations and
-  installation checks for Node and Bun (flyingrobots/parley-vous#619).
+- Added a Node-API binding for the Rust adapter’s held-directory filesystem operations (`darwin-arm64` and `linux-x64` prebuilt binaries) and installation checks for Node and Bun (flyingrobots/parley-vous#619). On other platforms, or when the binary is absent or fails its pinned SHA-256 check, the host falls back to path-based trust checks (`createsAnchored: false`).
 
-- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node and Bun hosts use the native directory binding for shared history (flyingrobots/parley-vous#243).
+- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node and Bun hosts use the native directory binding for all held-directory operations (receipt placement, retention, and shared history) when available (flyingrobots/parley-vous#243).
 
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
 
 - **The generated message types, as `Messages`** (flyingrobots/parley-vous#120). `parley-vous`, `parley-vous/write` and `parley-vous/read` export `Messages`, the protocol's message types generated from the SDL (`src/messages.generated.ts`): one type per message and `Messages.Line`, their union. Leaving out a required field, naming the wrong `event` or `_schema`, or putting `null` where a schema forbids it is a compile error (`test/messages.types.test.ts`, run by `bun run typecheck`). Types only: nothing is checked at run time that was not before.
 
+- **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**
+  (flyingrobots/parley-vous#235). With `humanVerbatim: true`, a string the `human` renderer returns
+  is written as it is: no newline is added, and `""` writes nothing. A renderer that returns `""`
+  for a failed `end` drops the `end: status N; receipt at …` note, and takes on telling the human that the run failed and where its receipt is: the `end` line it is handed carries `status`, `receipt` and `redacted`. Nothing separates a returned string from the next line on that stream, stdout or stderr, so a string without a final newline runs into it. `null` is still the default
+  rendering. The option defaults to `false`, and no existing tool's output changes.
+
 ### Changed
 
 - **The reader's eligibility ruling is named for reuse, not replay** (flyingrobots/parley-vous#568, RFC 0001 C6). The type `Replay` is `ReuseEligibility`; `Bundle.replay` and `BundleRuling.replay` are `reuse`; the drill-down step's detail member `replay_unavailable` is `reuse_unavailable`; the generated bridge type `OpenedReplay` is `OpenedReuseEligibility`, with its `OpenedBundle` member `reuse`. The ruling, its reasons and the reason codes are unchanged. Two user-visible messages change: the `sidecar.missing` and `sidecar.digest_mismatch` defect messages now end "the bundle is unavailable for reuse" where they said "for replay". Breaking for a caller of this unreleased package; no alias is kept.
 
-- Directly constructed writers and handlers now share the Rust writer. Standalone ranking and folding use the same event identities as recorded reads. Tree digests refuse symbolic links, and history cleanup preserves recent and active segments (flyingrobots/parley-vous#243).
+- Directly constructed writers and handlers now share the Rust writer. Standalone ranking and folding use the same event identities as recorded reads. Tree digests refuse symbolic links, and history cleanup preserves recent and active segments. Writer refusal `TypeError`s now report the core bridge refusal code and JSON Pointer (with the structured refusal attached on `.outcome`) (flyingrobots/parley-vous#243).
 
 - A declared file left to settlement without `readInput`, `input` or `inputUnreadable` now emits the `input.digested_at_end` warning to the receipt and stderr unless opted out via `InputDecl.digestAtEnd` (no warning) or `run.digestAtEnd(path)` (receipt-only warning) (flyingrobots/parley-vous#333, flyingrobots/parley-vous#243).
 
@@ -54,9 +59,25 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 - Source the reviewed credential shapes and matching from the shared detector package. Existing writer exports and refusal behavior are preserved (flyingrobots/parley-vous#253).
 
-### Changed
+- The shipped schemas carry named `format`s in place of `pattern`s (spec §4.7). Default core-backed reads (`loadReceipts`, `readReceiptFile`, `readHistorySegment`, `queryReceipts`, `openRecords`) and core-backed runs validate all six `parley-vous-*` formats in the Rust core. The standalone TypeScript `validator()` and `checkRecord()` helpers (and reads given a custom `{ validate: validator() }`) do not decide those six names and accept any string under them.
 
-- The shipped schemas now carry named `format`s in place of `pattern`s (spec §4.7). This package decides none of the six `parley-vous-*` names: its validator and the writer's checker accept any string under them, so a malformed digest, code, version or path in a line is no longer refused here. The Rust core decides them.
+- **BREAKING: the writer and the reader are one package, `parley-vous`**
+  (flyingrobots/parley-vous#216). `@flyingrobots/parley-emit` is `parley-vous/write` and
+  `@flyingrobots/parley-read` is `parley-vous/read`, each exporting what its former package
+  exported, under the same names; the root, `parley-vous`, exports both. A consumer changes its
+  dependency and its import specifiers, and nothing else. The names both subpaths carry are one
+  value each: `SCHEMAS`, `SCHEMA_SOURCE`, `MAX_EXACT_DIGITS`, `exactJson` and `exactText`. The type
+  `SchemaRef`, declared by each with the same shape, is the writer's at the root. The package is
+  unscoped, Apache-2.0, starts at version 0.1.0 and depends on no other package here: the reader
+  imports the writer from inside the package, where it depended on `@flyingrobots/parley-emit`
+  `^0.5.0`.
+- **One schema bundle, `src/schemas.ts`, written by one `scripts/sync-schemas.ts`**: the reader's
+  rule, every message's top-level schema and every released snapshot of another version of the
+  same message, pinned by commit and digest. The writer bundled the top-level schemas alone; the
+  two sets are the same seventeen schemas today.
+- **A read records under the package's identity**: the reader's own runs are `tool: "parley-vous"`
+  at the package's version, where they were `parley-read` 0.3.0, and its missing-schema error and
+  the writer's uncaught-failure remedy name `parley-vous`.
 
 ### Fixed
 
@@ -78,34 +99,6 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   the spec asks of every reader, and a deeper line is held back whole as `line.beyond_reader_limit`
   (section `§1.5`, not invalid, its run named so it is never folded), with a `read.beyond_reader_limit`
   warning from a query. A line of 128 to 20,000 levels was read before and is held back now.
-
-### Added
-
-- **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**
-  (flyingrobots/parley-vous#235). With `humanVerbatim: true`, a string the `human` renderer returns
-  is written as it is: no newline is added, and `""` writes nothing. A renderer that returns `""`
-  for a failed `end` drops the `end: status N; receipt at …` note, and takes on telling the human that the run failed and where its receipt is: the `end` line it is handed carries `status`, `receipt` and `redacted`. Nothing separates a returned string from the next line on that stream, stdout or stderr, so a string without a final newline runs into it. `null` is still the default
-  rendering. The option defaults to `false`, and no existing tool's output changes.
-
-### Changed
-
-- **BREAKING: the writer and the reader are one package, `parley-vous`**
-  (flyingrobots/parley-vous#216). `@flyingrobots/parley-emit` is `parley-vous/write` and
-  `@flyingrobots/parley-read` is `parley-vous/read`, each exporting what its former package
-  exported, under the same names; the root, `parley-vous`, exports both. A consumer changes its
-  dependency and its import specifiers, and nothing else. The names both subpaths carry are one
-  value each: `SCHEMAS`, `SCHEMA_SOURCE`, `MAX_EXACT_DIGITS`, `exactJson` and `exactText`. The type
-  `SchemaRef`, declared by each with the same shape, is the writer's at the root. The package is
-  unscoped, Apache-2.0, starts at version 0.1.0 and depends on no other package here: the reader
-  imports the writer from inside the package, where it depended on `@flyingrobots/parley-emit`
-  `^0.5.0`.
-- **One schema bundle, `src/schemas.ts`, written by one `scripts/sync-schemas.ts`**: the reader's
-  rule, every message's top-level schema and every released snapshot of another version of the
-  same message, pinned by commit and digest. The writer bundled the top-level schemas alone; the
-  two sets are the same seventeen schemas today.
-- **A read records under the package's identity**: the reader's own runs are `tool: "parley-vous"`
-  at the package's version, where they were `parley-read` 0.3.0, and its missing-schema error and
-  the writer's uncaught-failure remedy name `parley-vous`.
 
 #### Since `@flyingrobots/parley-emit` 0.5.0
 
@@ -1348,7 +1341,7 @@ commit and each digest); no schema version is released by this package release (
   loader against the declared `bytes` and `sha256`; opening the `sidecar` event itself brings the
   stored record as `held`; a sidecar missing, mismatched or unchecked is that id's outcome and
   claims no contents. Every id whose run resolved carries its bundle's reuse ruling, so a failed
-  run's `error` opens and says its bundle is unavailable for replay.
+  run's `error` opens and says its bundle is unavailable for reuse.
 - A drill-down is **a recorded read**: refused without an asker, a view, a window and at least one
   well-formed id (`open.records_missing`, `open.records_invalid` beside the query's own codes),
   writing nothing; accepted, it is a run of its own whose `parley.query` record carries the new

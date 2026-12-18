@@ -13,6 +13,12 @@ import type { Bridge } from "./bridge.ts";
 const utf8 = new TextEncoder();
 const reader = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+// Package-internal lifecycle hooks shared with writer-session.ts and direct-run.ts.
+export const CAPTURE = Symbol("parley-vous.capture");
+export const REPORT = Symbol("parley-vous.report");
+export const CLOSE = Symbol("parley-vous.close");
+export const ABORT = Symbol("parley-vous.abort");
+
 export function response<T extends { outcome: Outcome }>(bytes: Uint8Array): T {
   const parsed = parseExact(reader.decode(bytes));
   if (!parsed.ok) throw new TypeError("unrepresentable number in the core response");
@@ -244,14 +250,14 @@ export class OpenedRun {
     return this.diagnostic("error", diagnostic, receiptExtra);
   }
 
-  capture(request: CaptureRequest): void {
+  [CAPTURE](request: CaptureRequest): void {
     this.requireOpen();
     const { outcome } = response<EmitOutcome>(this.bridge.capture(this.handle, utf8.encode(exactText(request))));
     this.delivery = this.observeDelivery();
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
   }
 
-  report(request: UncaughtRequest): void {
+  [REPORT](request: UncaughtRequest): void {
     this.requireOpen();
     const { outcome } = response<EmitOutcome>(this.bridge.uncaught(this.handle, utf8.encode(exactText(request))));
     this.delivery = this.observeDelivery();
@@ -274,14 +280,14 @@ export class OpenedRun {
     return result.status;
   }
 
-  close(): void {
+  [CLOSE](): void {
     if (this.released) return;
     const { outcome } = response<CloseOutcome>(this.bridge.close(this.handle));
     if (outcome.code !== "run.closed" && outcome.code !== "bridge.unknown_handle") throw refusal(outcome);
     this.released = true;
   }
 
-  abort(): string[] {
+  [ABORT](): string[] {
     if (this.released) return [];
     const { outcome, left } = response<AbortOutcome>(this.bridge.abort(this.handle));
     if (outcome.code !== "run.aborted" && outcome.code !== "bridge.unknown_handle") throw refusal(outcome);

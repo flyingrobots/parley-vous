@@ -199,9 +199,11 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
       rest = [...target.split("/").filter((n) => n !== ""), ...rest];
       continue;
     }
-    if (last || entry.kind !== "directory") return;
+    if (entry.kind !== "directory") return;
+    const nextShared = directoryPasses(here, entry, shared, view.user);
+    if (last) return;
     above.push({ at, shared });
-    shared = directoryPasses(here, entry, shared, view.user);
+    shared = nextShared;
     at = here;
   }
 }
@@ -265,11 +267,21 @@ export function pathPorts(options: {
   const env = options.env ?? process.env;
   const sinks = { stdout: options.stdout ?? fdSink(1), stderr: options.stderr ?? fdSink(2) };
   return {
-    read: (path) => byPath(path, () => ({ ok: new Uint8Array(readFileSync(path)) })),
+    read: (path) =>
+      byPath(path, () => {
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+          if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
+          return { ok: new Uint8Array(readFileSync(fd)) };
+        } finally {
+          closeSync(fd);
+        }
+      }, options.onReadError),
     readAt: (path, window: ByteWindow) =>
       byPath(path, () => {
-        const fd = openSync(path, "r");
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
         try {
+          if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
           const buffer = new Uint8Array(window.maxLen);
           let got = 0;
           while (got < buffer.length) {
@@ -310,6 +322,7 @@ export function pathPorts(options: {
               exists = false;
             }
             if (!exists) {
+              checkSecurePath(at, true);
               options.beforeMkdir?.(at);
               try {
                 mkdirSync(at, DIR_MODE[access]);
@@ -319,6 +332,7 @@ export function pathPorts(options: {
               }
             } else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
           }
+          checkSecurePath(path, true);
           return { ok: null };
         } catch (error) {
           throw error instanceof Refused ? error : other(fsError(error).message);
@@ -343,13 +357,14 @@ export function pathPorts(options: {
         const write = (fd: number): Done => {
           let written: number;
           try {
+            if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
             written = writeSync(fd, bytes);
           } finally {
             closeSync(fd);
           }
           return written === bytes.length ? { ok: null } : { err: { kind: { tag: "short-write", written: BigInt(written) }, message: path } };
         };
-        const plain = constants.O_WRONLY | constants.O_APPEND;
+        const plain = constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK;
         if (ifAbsent.tag === "fail") return write(openSync(path, plain));
         for (let attempt = 0; attempt < 2; attempt++) {
           options.beforeCreate?.(path);

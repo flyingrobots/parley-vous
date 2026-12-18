@@ -95,18 +95,27 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
   return {
     identity: () => invoke("identity", () => []),
     directRun: (request) => invoke("direct-run", () => mem.putBytes(request)),
-    writerOperation: (handle, request) => invoke("writer-operation", () => [run(handle), ...mem.putBytes(request)]),
+    writerOperation(handle, request) {
+      const id = run(handle);
+      return invoke("writer-operation", () => [id, ...mem.putBytes(request)]);
+    },
     rankStandalone: (request) => invoke("rank-standalone", () => mem.putBytes(request)),
     digestTree: (request) => invoke("digest-tree", () => mem.putBytes(request)),
     retainHistory: (request) => invoke("retain-history", () => mem.putBytes(request)),
     planInvocation: (declaration, configuration) => invoke("plan-invocation", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     identifyStart: (declaration, configuration) => invoke("identify-start", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
-    reserveStart: handle => invoke("reserve-start", () => [run(handle)]),
+    reserveStart(handle) {
+      const id = run(handle);
+      return invoke("reserve-start", () => [id]);
+    },
     completeStart(handle, resolution) {
       const id = run(handle);
       return invoke("complete-start", () => [id, ...mem.putBytes(resolution)]);
     },
-    runState: handle => invoke("run-state", () => [run(handle)]),
+    runState(handle) {
+      const id = run(handle);
+      return invoke("run-state", () => [id]);
+    },
     start: (declaration, configuration) => invoke("start", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     capture(handle, request) {
       const id = run(handle);

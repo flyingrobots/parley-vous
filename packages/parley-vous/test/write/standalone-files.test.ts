@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { digestTree } from "../../src/write/inv.ts";
 import { retainHistory } from "../../src/write/history.ts";
+import { bookkeepingFor } from "../../src/write/location.ts";
 
 test("standalone tree digest refuses to follow a link to a file", () => {
   const root = mkdtempSync(join(tmpdir(), "parley-tree-"));
@@ -32,4 +33,14 @@ test("standalone history retention spares yesterday and recently modified segmen
   expect(readdirSync(root).sort()).toEqual([...names]);
   expect(retainHistory(root, 1, now.getTime())).toEqual([names[0]]);
   expect(readdirSync(root).sort()).toEqual(names.slice(1));
+  expect(() => retainHistory(root, 1, -1)).toThrow(RangeError);
+});
+
+test("bookkeepingFor includes the append scope for the repository receipt directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-bookkeeping-"));
+  const entries = bookkeepingFor(root, { XDG_STATE_HOME: join(root, "state") });
+  expect(entries).toContainEqual({
+    op: "append",
+    scope: `${root}/.parley-vous/receipts/`,
+  });
 });

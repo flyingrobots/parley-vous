@@ -68,12 +68,14 @@
 // **A fold names what it stands for** (flyingrobots/parley#133): `stands_for` lists the other
 // runs' ids, most recent first, so a reader can open their records by `(run, seq)` instead of
 // taking the count on trust.
-import { types } from "node:util";
 import { readerRule } from "../core/reader-rank.ts";
 import type { LoadedRecord } from "./load.ts";
-import type { View } from "./query.ts";
-import type { Outcome } from "./rank.ts";
+import { VIEWS, type View } from "./query.ts";
+import { OUTCOMES, type Outcome } from "./rank.ts";
 import type { RunFolded } from "../messages.generated.ts";
+
+const VALID_VIEWS = new Set<string>(VIEWS);
+const VALID_OUTCOMES = new Set<string>(OUTCOMES);
 
 /**
  * What a representative's run section says it stands for: `parley-vous.lens`'s `runs[].folded`, so
@@ -110,18 +112,19 @@ interface WireFolding {
  * Runs whose records carry a non-empty string `inv` in common with at least one other run.
  *
  * The core decides every folding rule (which events supply `inv`, protocol ownership, redaction,
- * results, decisions, held-back runs and representative order). Omitting runs that share no `inv`
- * with any other run keeps standalone callers such as `digestFor` bounded on large unshareable
- * windows without re-implementing any folding rule in TypeScript.
+ * results, decisions, held-back runs and representative order). Because `readerRule` serializes
+ * records without consulting `toJSON` hooks or unboxing wrapper objects, only primitive non-empty
+ * string `inv` values reach the core as strings. Omitting runs that share no `inv` with any other
+ * run keeps standalone callers such as `digestFor` bounded on large unshareable windows without
+ * re-implementing any folding rule in TypeScript.
  */
 function sharedInvRuns(ranked: readonly LoadedRecord[]): Set<string> {
   const firstRunByInv = new Map<string, string>();
   const shared = new Set<string>();
   for (const record of ranked) {
     if (!Object.hasOwn(record.record, "inv")) continue;
-    const raw = record.record.inv;
-    const inv = typeof raw === "string" ? raw : types.isStringObject(raw) ? String(raw) : undefined;
-    if (inv === undefined || inv.length === 0) continue;
+    const inv = record.record.inv;
+    if (typeof inv !== "string" || inv.length === 0) continue;
     const first = firstRunByInv.get(inv);
     if (first === undefined) firstRunByInv.set(inv, record.run);
     else if (first !== record.run) {
@@ -132,6 +135,18 @@ function sharedInvRuns(ranked: readonly LoadedRecord[]): Set<string> {
   return shared;
 }
 
+function inputsValidForPrefilter(
+  outcomes: Readonly<Record<string, Outcome>>,
+  view: View | undefined,
+): boolean {
+  if (view !== undefined && (typeof view !== "string" || !VALID_VIEWS.has(view))) return false;
+  if (outcomes === null || typeof outcomes !== "object" || Array.isArray(outcomes)) return false;
+  for (const value of Object.values(outcomes)) {
+    if (value !== undefined && (typeof value !== "string" || !VALID_OUTCOMES.has(value))) return false;
+  }
+  return true;
+}
+
 /** Fold proven equivalent runs in rank order while retaining the input records themselves. */
 export function foldRuns(
   ranked: readonly LoadedRecord[],
@@ -139,21 +154,32 @@ export function foldRuns(
   view?: View,
   heldBack?: ReadonlySet<string>,
 ): Folding {
-  if (outcomes === undefined || ranked.length < 2) {
+  if (outcomes === undefined) {
     return { records: ranked, folds: new Map(), folded: 0 };
   }
-  const candidates = sharedInvRuns(ranked);
-  if (candidates.size === 0) {
+  const canPrefilter = inputsValidForPrefilter(outcomes, view);
+  if (canPrefilter && ranked.length < 2) {
     return { records: ranked, folds: new Map(), folded: 0 };
   }
-  const subset = ranked.filter((record) => candidates.has(record.run));
-  const subsetOutcomes: Record<string, Outcome> = Object.create(null);
-  for (const run of candidates) {
-    if (Object.hasOwn(outcomes, run) && outcomes[run] !== undefined) {
-      subsetOutcomes[run] = outcomes[run];
+  const candidates = canPrefilter ? sharedInvRuns(ranked) : null;
+  if (candidates !== null && candidates.size === 0) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const subset = candidates === null ? ranked : ranked.filter((record) => candidates.has(record.run));
+  let subsetOutcomes: Record<string, Outcome>;
+  if (candidates === null) {
+    subsetOutcomes = outcomes as Record<string, Outcome>;
+  } else {
+    subsetOutcomes = Object.create(null);
+    for (const run of candidates) {
+      if (Object.hasOwn(outcomes, run) && outcomes[run] !== undefined) {
+        subsetOutcomes[run] = outcomes[run];
+      }
     }
   }
-  const subsetHeldBack = heldBack === undefined ? undefined : [...heldBack].filter((run) => candidates.has(run));
+  const subsetHeldBack = heldBack === undefined ? undefined
+    : candidates === null ? [...heldBack]
+    : [...heldBack].filter((run) => candidates.has(run));
   const result = readerRule("fold", subset, {
     outcomes: subsetOutcomes,
     view,

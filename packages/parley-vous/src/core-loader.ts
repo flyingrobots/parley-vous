@@ -41,13 +41,15 @@ export function readCoreRecord(bytes: Uint8Array, code: Refusal): Record<string,
 
 export function corePins(value: unknown): CorePins {
   const record = object(value);
-  if (typeof record?.coreSha256 !== "string" || !digestPattern.test(record.coreSha256)) {
+  if (!record || !Object.hasOwn(record, "coreSha256") ||
+      typeof record.coreSha256 !== "string" || !digestPattern.test(record.coreSha256)) {
     throw new CoreIdentityError("bridge.core_digest_mismatch", "The package needs the SHA-256 of its bundled core.");
   }
   const { core, schemaSetDigest, bridgeSetDigest } = record;
-  if (Object.keys(record).length !== 4 || typeof core !== "string" || core.length === 0 ||
-      typeof schemaSetDigest !== "string" || !digestPattern.test(schemaSetDigest) ||
-      typeof bridgeSetDigest !== "string" || !digestPattern.test(bridgeSetDigest)) {
+  if (Object.keys(record).length !== 4 ||
+      !Object.hasOwn(record, "core") || typeof core !== "string" || core.length === 0 ||
+      !Object.hasOwn(record, "schemaSetDigest") || typeof schemaSetDigest !== "string" || !digestPattern.test(schemaSetDigest) ||
+      !Object.hasOwn(record, "bridgeSetDigest") || typeof bridgeSetDigest !== "string" || !digestPattern.test(bridgeSetDigest)) {
     throw new CoreIdentityError("bridge.schema_set_mismatch", "The package needs its core version and both generated schema-set digests.");
   }
   return { core, coreSha256: record.coreSha256, schemaSetDigest, bridgeSetDigest };

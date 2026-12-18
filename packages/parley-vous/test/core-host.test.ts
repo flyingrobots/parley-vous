@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
+import { loadWriterBridge } from "../src/core/writer-plan.ts";
+import { conductCoreWriter } from "../src/core/writer-session.ts";
+import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
 import { isHistoryFailure, openHistory } from "../src/write/history.ts";
 
 test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
@@ -149,6 +153,103 @@ test("history append helpers refuse a dangling symlink without creating its targ
     expect(isHistoryFailure(opened)).toBe(true);
     expect(existsSync(target)).toBe(false);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts refuses FIFOs without hanging on read, readAt, append, receipt read, and sidecar load", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-host-fifo-"));
+  try {
+    const fifo = join(cwd, "pipe.jsonl");
+    const mk = spawnSync("mkfifo", [fifo], { encoding: "utf8" });
+    expect(mk.status, mk.stderr).toBe(0);
+    const ports = pathPorts({ cwd });
+    expect(ports.read(fifo)).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.readAt(fifo, { offset: 0n, maxLen: 64 })).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.append(fifo, new TextEncoder().encode("x\n"), { tag: "fail" })).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(loadReceipts({ cwd, env: { XDG_STATE_HOME: join(cwd, "state") }, history: [fifo] }).defects.length).toBeGreaterThan(0);
+
+    const runId = "01M81NYC9E28S33150VJB8ZP7E";
+    mkdirSync(join(cwd, runId));
+    const sidecarFifo = join(cwd, runId, "2.json");
+    expect(spawnSync("mkfifo", [sidecarFifo]).status).toBe(0);
+    const receiptPath = join(cwd, `${runId}.jsonl`);
+    writeFileSync(
+      receiptPath,
+      [
+        JSON.stringify({
+          event: "receipt.head", t: 1, seq: 1, run: runId, tool: "t", v: "0.1.0",
+          argv: ["t"], resolved: {}, inputs: [],
+          _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
+        }),
+        JSON.stringify({
+          event: "sidecar", t: 2, seq: 3, run: runId, source: 2, path: `${runId}/2.json`,
+          bytes: 10, sha256: "a".repeat(64),
+          _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
+        }),
+      ].join("\n") + "\n",
+    );
+    const loaded = readReceiptFile(receiptPath);
+    expect(loaded.bundles[0]?.sidecars[0]?.state).toBe("unreadable");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.createDirAll refuses an existing symlink to a world-writable directory", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-host-dirlink-"));
+  try {
+    const open = join(cwd, "open");
+    mkdirSync(open, { mode: 0o777 });
+    chmodSync(open, 0o777);
+    const link = join(cwd, "link");
+    symlinkSync(open, link);
+    const ports = pathPorts({ cwd });
+    expect(ports.createDirAll(link, "owner-only")).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.createDirAll(join(link, "child"), "owner-only")).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(open, "child"))).toBe(false);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("bindBridge validates negative run handles before entering Wasm without discarding the instance", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-bridge-handle-"));
+  try {
+    const bridge = loadWriterBridge(pathPorts({ cwd }));
+    const req = new TextEncoder().encode("{}");
+    expect(() => bridge.writerOperation(-1, req)).toThrow("-1 is not a u32 run handle");
+    expect(() => bridge.reserveStart(-1)).toThrow("-1 is not a u32 run handle");
+    expect(() => bridge.runState(-1)).toThrow("-1 is not a u32 run handle");
+    // The Wasm instance must still be usable after bad-handle calls.
+    expect(bridge.identity().length).toBeGreaterThan(0);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("conductCoreWriter preserves a host-port throw during reserveStart instead of masking it in finally", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-writer-trap-"));
+  try {
+    const env = {
+      get XDG_STATE_HOME(): string {
+        throw new Error("host boom during reserveStart");
+      },
+    };
+    await expect(
+      conductCoreWriter(
+        {
+          name: "t",
+          version: "0.1.0",
+          retention: { count: 5 },
+          commands: { run: { intent: "run", effects: { reads: [], writes: [], network: false, idempotent: true }, emits: [] } },
+        },
+        { argv: ["t", "run"] },
+        { cwd, env },
+        async () => {},
+      ),
+    ).rejects.toThrow("host boom during reserveStart");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

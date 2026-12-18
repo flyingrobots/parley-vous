@@ -180,6 +180,8 @@ export interface DirectRunSchema {
     version: string;
     /** The schema supplied for this message identity. */
     document: Record<string, unknown>;
+    /** JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range. */
+    inexactNumbers?: string[];
 }
 /** What an emit came to. */
 export interface EmitOutcome {

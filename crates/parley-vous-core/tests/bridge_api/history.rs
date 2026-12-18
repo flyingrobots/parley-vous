@@ -345,3 +345,71 @@ fn direct_note_projection_settles_a_deferred_projection_step() {
         "note_projection must flush the pending projection step: {after}"
     );
 }
+
+#[test]
+fn direct_run_preserves_inexact_number_schema_provenance() {
+    let mut w = World::new();
+    let receipt_path = "/work/receipt.jsonl";
+    w.fs.0
+        .create_new(receipt_path, b"", Access::OwnerOnly)
+        .unwrap();
+    let mut b = Bridge::new();
+    let direct_req = json!({
+        "tool": "t",
+        "version": "0.1.0",
+        "runId": "01M81NYC9E28S33150VJB8ZP7E",
+        "dryRun": false,
+        "cwd": "/work",
+        "receiptPath": receipt_path,
+        "receiptDir": "/work",
+        "command": "run",
+        "resolvedJson": "{\"command\":\"run\"}",
+        "inputs": [],
+        "secretValues": ["9007199254740993"],
+        "headRedacted": false,
+        "schemas": [
+            {
+                "id": "t.big",
+                "version": "1.0.0",
+                "document": {
+                    "type": "object",
+                    "properties": {
+                        "count": {"type": "integer", "minimum": 18_446_744_073_709_551_616_u128},
+                        "secret": {"type": "string"}
+                    }
+                },
+                "inexactNumbers": ["/properties/count/minimum"]
+            }
+        ]
+    });
+    let begun = value(b.direct_run(&mut w.host(), &serde_json::to_vec(&direct_req).unwrap()));
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+    let boot = value(b.writer_operation(
+        &mut w.host(),
+        run,
+        &serde_json::to_vec(&json!({"operation": "bootstrap"})).unwrap(),
+    ));
+    assert_eq!(code(&boot), "write.written", "{boot}");
+
+    let emitted = value(
+        b.emit(
+            &mut w.host(),
+            run,
+            &serde_json::to_vec(&json!({
+                "route": "stdout",
+                "record": {
+                    "event": "result",
+                    "count": 9_007_199_254_740_995_u64,
+                    "secret": "9007199254740993",
+                    "_schema": {"id": "t.big", "version": "1.0.0"}
+                }
+            }))
+            .unwrap(),
+        ),
+    );
+    assert_eq!(code(&emitted), "redaction.schema_unchecked", "{emitted}");
+    let ended = value(b.end(&mut w.host(), run, 0));
+    assert_eq!(code(&ended), "run.ended", "{ended}");
+    assert_eq!(ended["status"], 4, "{ended}");
+}
