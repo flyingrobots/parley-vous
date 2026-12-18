@@ -82,7 +82,7 @@ jobs:
           done
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.2.3
+          bun-version: 1.2.5
       - name: Verify the same archive on the oldest supported Bun
         run: |
           bun --version
@@ -212,9 +212,10 @@ jobs:
           retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
-  # parley-vous promises Bun 1.2.3 or later (`engines` and its README), so its own suite runs
-  # on the oldest version it promises (Bun 1.2.0–1.2.2 on Linux x64 hits upstream JSC Wasm OOB
-  # bug oven-sh/bun#17146, fixed in 1.2.3). The repository's tooling under scripts/ is not part of
+  # parley-vous promises Bun 1.2.5 or later (`engines` and its README), so its own suite runs
+  # on the oldest version it promises (1.2.0–1.2.2 hits Linux x64 JSC Wasm OOB oven-sh/bun#17146,
+  # 1.2.3 hits Buffer.prototype.indexOf offset bug oven-sh/bun#17555, and 1.2.4 hits JSC RegExp
+  # regression oven-sh/bun#17766). The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
     needs: [cargo, directory-build]
@@ -226,7 +227,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Older Bun 1.2.x releases cannot read this repository's lockfile (lockfileVersion 2), so the
-      # locked dependencies are installed by the current Bun and the suites then run on 1.2.3.
+      # locked dependencies are installed by the current Bun and the suites then run on 1.2.5.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
@@ -246,8 +247,8 @@ jobs:
         run: bun scripts/pack-core.ts --npm
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.2.3
-      - run: bun --version && test "$(bun --version)" = "1.2.3"
+          bun-version: 1.2.5
+      - run: bun --version && test "$(bun --version)" = "1.2.5"
       - if: runner.os == 'Linux'
         run: bun test packages/parley-vous/test
       - if: runner.os == 'macOS'

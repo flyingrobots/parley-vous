@@ -11,7 +11,7 @@ own (spec §4.4). This package was two: `@flyingrobots/parley-emit`, the writer,
 
 ## Install
 
-Bun 1.2.3 or later supports all three exports. Node 22 supports `parley-vous/write` from the
+Bun 1.2.5 or later supports all three exports. Node 22 supports `parley-vous/write` from the
 installed npm package. Its JavaScript entry bundles the credential matcher. The reader validates
 with `ajv` and `ajv-formats`, which install with the package.
 
@@ -158,7 +158,7 @@ conforming (`bun run doctor --stdout ... --stderr ... --receipt ...`).
 ### Interactive terminal applications
 
 Call `mainInteractive(spec, argv, handler, { logDirectory, onCapturePaths })` from a
-foreground terminal session on macOS or Linux. The interactive entry point supports Bun 1.2.3
+foreground terminal session on macOS or Linux. The interactive entry point supports Bun 1.2.5
 and later and Node 22. It uses `/dev/tty` for display and key input and requires `/bin/stty`
 to read and restore terminal settings and query the window size.
 
