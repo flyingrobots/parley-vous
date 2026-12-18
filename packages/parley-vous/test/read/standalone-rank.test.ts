@@ -71,3 +71,36 @@ test("publicly loaded sidecars fold their restored results without exposing brid
   expect(result.records[0]).toBe(records[1]![0]!);
   expect(result.folds.get(runs[1]!)).toEqual({ others: 1, records: 4, stands_for: [runs[0]!] });
 });
+
+test("foldRuns keeps non-candidate runs in rank order while folding shared-inv groups through the core", () => {
+  const shared = "b".repeat(64);
+  const unique = "c".repeat(64);
+  const plain1 = loaded("plain", 1, "receipt.head", "parley-vous.receipt.head");
+  const plain2 = loaded("plain", 2, "end", "parley-vous.end", { status: 0, redacted: false });
+  const solo1 = loaded("solo", 1, "receipt.head", "parley-vous.receipt.head", { inv: unique });
+  const solo2 = loaded("solo", 2, "end", "parley-vous.end", { status: 0, redacted: false });
+  const first1 = loaded("first", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared });
+  const first2 = loaded("first", 2, "end", "parley-vous.end", { status: 0, redacted: false });
+  const second1 = loaded("second", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared });
+  const second2 = loaded("second", 2, "end", "parley-vous.end", { status: 0, redacted: false });
+  // Interleaved rank order; `first` appears before `second`, and `second` wins by run id tie-break.
+  const ranked = [plain1, first1, solo1, second1, plain2, first2, solo2, second2];
+  const outcomes = { plain: "succeeded", solo: "succeeded", first: "succeeded", second: "succeeded" } as const;
+
+  const noOutcomes = foldRuns(ranked);
+  expect(noOutcomes.records).toBe(ranked);
+  expect(noOutcomes.folded).toBe(0);
+  expect(noOutcomes.folds.size).toBe(0);
+
+  const folded = foldRuns(ranked, outcomes, "everything");
+  expect(folded.folded).toBe(2);
+  expect(folded.records).toEqual([plain1, solo1, second1, plain2, solo2, second2]);
+  expect(folded.records[0]).toBe(plain1);
+  expect(folded.records[2]).toBe(second1);
+  expect([...folded.folds.entries()]).toEqual([["second", { others: 1, records: 2, stands_for: ["first"] }]]);
+
+  const held = foldRuns(ranked, outcomes, "everything", new Set(["first"]));
+  expect(held.records).toBe(ranked);
+  expect(held.folded).toBe(0);
+  expect(held.folds.size).toBe(0);
+});

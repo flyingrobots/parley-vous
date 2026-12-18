@@ -68,6 +68,7 @@
 // **A fold names what it stands for** (flyingrobots/parley#133): `stands_for` lists the other
 // runs' ids, most recent first, so a reader can open their records by `(run, seq)` instead of
 // taking the count on trust.
+import { types } from "node:util";
 import { readerRule } from "../core/reader-rank.ts";
 import type { LoadedRecord } from "./load.ts";
 import type { View } from "./query.ts";
@@ -105,6 +106,32 @@ interface WireFolding {
   readonly folded: number;
 }
 
+/**
+ * Runs whose records carry a non-empty string `inv` in common with at least one other run.
+ *
+ * The core decides every folding rule (which events supply `inv`, protocol ownership, redaction,
+ * results, decisions, held-back runs and representative order). Omitting runs that share no `inv`
+ * with any other run keeps standalone callers such as `digestFor` bounded on large unshareable
+ * windows without re-implementing any folding rule in TypeScript.
+ */
+function sharedInvRuns(ranked: readonly LoadedRecord[]): Set<string> {
+  const firstRunByInv = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const record of ranked) {
+    if (!Object.hasOwn(record.record, "inv")) continue;
+    const raw = record.record.inv;
+    const inv = typeof raw === "string" ? raw : types.isStringObject(raw) ? String(raw) : undefined;
+    if (inv === undefined || inv.length === 0) continue;
+    const first = firstRunByInv.get(inv);
+    if (first === undefined) firstRunByInv.set(inv, record.run);
+    else if (first !== record.run) {
+      shared.add(first);
+      shared.add(record.run);
+    }
+  }
+  return shared;
+}
+
 /** Fold proven equivalent runs in rank order while retaining the input records themselves. */
 export function foldRuns(
   ranked: readonly LoadedRecord[],
@@ -112,26 +139,49 @@ export function foldRuns(
   view?: View,
   heldBack?: ReadonlySet<string>,
 ): Folding {
-  const result = readerRule("fold", ranked, { outcomes, view, heldBack: heldBack && [...heldBack] }).folding;
+  if (outcomes === undefined || ranked.length < 2) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const candidates = sharedInvRuns(ranked);
+  if (candidates.size === 0) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const subset = ranked.filter((record) => candidates.has(record.run));
+  const subsetOutcomes: Record<string, Outcome> = Object.create(null);
+  for (const run of candidates) {
+    if (Object.hasOwn(outcomes, run) && outcomes[run] !== undefined) {
+      subsetOutcomes[run] = outcomes[run];
+    }
+  }
+  const subsetHeldBack = heldBack === undefined ? undefined : [...heldBack].filter((run) => candidates.has(run));
+  const result = readerRule("fold", subset, {
+    outcomes: subsetOutcomes,
+    view,
+    heldBack: subsetHeldBack,
+  }).folding;
   if (result === undefined) throw new TypeError("Core returned no fold");
   const wire = result as unknown as WireFolding;
+  if (wire.folded === 0) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
   // A fold's public order is the first occurrence of any run in each group, not its representative's
   // position or the key order of the bridge map.
+  const wireFolds = new Map(Object.entries(wire.folds));
   const representatives = new Map<string, string>();
-  for (const [run, fold] of Object.entries(wire.folds)) {
+  const away = new Set<string>();
+  for (const [run, fold] of wireFolds) {
     representatives.set(run, run);
-    for (const member of fold.stands_for) representatives.set(member, run);
+    for (const member of fold.stands_for) {
+      representatives.set(member, run);
+      away.add(member);
+    }
   }
   const folds = new Map<string, RunFold>();
   for (const record of ranked) {
     const run = representatives.get(record.run);
-    const fold = run === undefined ? undefined : wire.folds[run];
+    const fold = run === undefined ? undefined : wireFolds.get(run);
     if (run !== undefined && fold !== undefined) folds.set(run, fold);
   }
-  const records = wire.folded === 0 ? ranked : wire.indices.map((index) => {
-    const record = ranked[index];
-    if (record === undefined) throw new TypeError("Core folded a record outside the input");
-    return record;
-  });
+  const records = ranked.filter((record) => !away.has(record.run));
   return { records, folds, folded: wire.folded };
 }
