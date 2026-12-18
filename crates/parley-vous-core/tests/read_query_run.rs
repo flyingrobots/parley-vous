@@ -55,14 +55,17 @@ fn the_head_declares_the_receipt_and_the_ignore_file_it_made_in_the_repository()
     let effects = head_effects(&w, &answer.run);
     assert_eq!(effects["writes"], json!([]));
     let bookkeeping = effects["bookkeeping"].as_array().unwrap();
+    // The default reader retention may delete this reader's own read receipts, so it is declared
+    // (flyingrobots/parley-vous#435).
     for want in [
         entry("create", dir),
         entry("append", dir),
         entry("create", "/work/.parley-vous/.gitignore"),
+        entry("delete", dir),
     ] {
         assert!(bookkeeping.contains(&want), "{want} in {bookkeeping:?}");
     }
-    assert_eq!(bookkeeping.len(), 3, "{bookkeeping:?}");
+    assert_eq!(bookkeeping.len(), 4, "{bookkeeping:?}");
 }
 
 #[test]
@@ -80,7 +83,11 @@ fn the_head_declares_the_state_directory_when_placement_falls_back_to_it() {
     let bookkeeping = effects["bookkeeping"].as_array().unwrap();
     assert_eq!(
         bookkeeping,
-        &vec![entry("create", &dir), entry("append", &dir)],
+        &vec![
+            entry("create", &dir),
+            entry("append", &dir),
+            entry("delete", &dir)
+        ],
         "no ignore file is made in the state directory"
     );
 }
@@ -165,6 +172,7 @@ fn the_head_declares_the_ignore_file_placement_made_before_it_fell_back_to_state
         &vec![
             entry("create", &dir),
             entry("append", &dir),
+            entry("delete", &dir),
             entry("create", "/work/.parley-vous/.gitignore"),
         ]
     );
@@ -182,7 +190,11 @@ fn the_head_declares_no_ignore_file_that_was_already_there() {
     let effects = head_effects(&w, &answer.run);
     assert_eq!(
         effects["bookkeeping"].as_array().unwrap(),
-        &vec![entry("create", dir), entry("append", dir)]
+        &vec![
+            entry("create", dir),
+            entry("append", dir),
+            entry("delete", dir)
+        ]
     );
 }
 

@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use alloc::vec::Vec;
 
 use super::{
-    EligibleBy, NotRetained, Recovery, Retention, RetentionOutcome, Stop, StopAt, StrandCause,
-    Stranded,
+    EligibleBy, NotRetained, Recovery, Retention, RetentionOutcome, Scope, Stop, StopAt,
+    StrandCause, Stranded,
 };
 use crate::messages::{ReceiptStep, SchemaRef};
 use crate::port::FsErrorKind;
@@ -214,8 +214,10 @@ pub(crate) fn unjudged_step(unjudged: &super::Unjudged) -> Option<Result<Record,
 
 impl RetentionOutcome {
     /// The `receipt.step` that records this decision, or `None` when there is none to record.
+    /// A reader's pass (the reads scope) says so in `detail.scope`, `"reads"`.
     pub(crate) fn step_record(&self, policy: Retention) -> Option<Result<Record, Refusal>> {
         let count = policy.count().get();
+        let scope = policy.scope();
         let mut detail = Map::new();
         let (decision, because) = match self {
             Self::WithinCount { .. } => return None,
@@ -233,10 +235,15 @@ impl RetentionOutcome {
                     String::from("retention: nothing to delete"),
                     alloc::format!(
                         "{} but every receipt past the count is still in flight (no end line yet); only completed bundles, or incomplete ones unmodified for more than 24 hours by the filesystem's clock, are deleted (§5.1)",
-                        exceeded(*counted, count)
+                        exceeded(scope, *counted, count)
                     ),
                 )
             }
+            Self::Deferred {
+                counted,
+                active,
+                receipts,
+            } => deferred(&mut detail, (scope, *counted, count), active, receipts),
             Self::NoneConfirmed {
                 counted,
                 in_flight,
@@ -249,7 +256,7 @@ impl RetentionOutcome {
                     String::from("retention: nothing deleted"),
                     alloc::format!(
                         "{} but no receipt past the count was confirmed at the decision: {in_flight} still in flight, and {unconfirmed} changed, went, were no longer this tool's or could no longer be judged after the scan, which retention never deletes (§5.1)",
-                        exceeded(*counted, count)
+                        exceeded(scope, *counted, count)
                     ),
                 )
             }
@@ -262,7 +269,7 @@ impl RetentionOutcome {
                 stopped,
             } => would_delete(
                 &mut detail,
-                (*counted, count),
+                (scope, *counted, count),
                 (receipts, routes),
                 spared,
                 conflicted,
@@ -283,7 +290,7 @@ impl RetentionOutcome {
                 detail.insert(String::from("receipts"), strings(receipts));
                 let mut because = alloc::format!(
                     "{}; the oldest eligible bundles are deleted with their sidecars (§5.1)",
-                    exceeded(*counted, count)
+                    exceeded(scope, *counted, count)
                 );
                 note_routes(&mut detail, &mut because, receipts, routes);
                 note_conflicted(&mut detail, &mut because, conflicted);
@@ -301,14 +308,39 @@ impl RetentionOutcome {
                 )
             }
         };
+        if scope == Scope::Reads {
+            detail.insert(String::from("scope"), Value::String(String::from("reads")));
+        }
         Some(step(decision, because, detail))
     }
+}
+
+/// A reader's pass that deferred to a read in flight (rule 15): the reads, and what it deleted
+/// before it found one.
+fn deferred(
+    detail: &mut Map<String, Value>,
+    (scope, counted, count): (Scope, u64, u64),
+    active: &[String],
+    receipts: &[String],
+) -> (String, String) {
+    counts(detail, counted, count);
+    detail.insert(String::from("active"), strings(active));
+    let mut because = alloc::format!(
+        "{}; the reads in active are in flight in the receipt directory (no end line yet, and modified within the last 24 hours by the filesystem's clock) and may have listed what this pass would delete, so reader retention deletes nothing beneath them, and the next read's pass tries again (§5.1, flyingrobots/parley-vous#435)",
+        exceeded(scope, counted, count)
+    );
+    if !receipts.is_empty() {
+        detail.insert(String::from("receipts"), strings(receipts));
+        because
+            .push_str("; the bundles in receipts were deleted before a read in flight was found");
+    }
+    (String::from("retention: deferred"), because)
 }
 
 /// A dry run's decision: what it would delete and spare, and where a host error stopped it.
 fn would_delete(
     detail: &mut Map<String, Value>,
-    (counted, count): (u64, u64),
+    (scope, counted, count): (Scope, u64, u64),
     (receipts, routes): (&[String], &[EligibleBy]),
     spared: &[String],
     conflicted: &[String],
@@ -318,7 +350,7 @@ fn would_delete(
     detail.insert(String::from("receipts"), strings(receipts));
     let mut because = alloc::format!(
         "{}; a dry run performs no retention deletion (§4.3)",
-        exceeded(counted, count)
+        exceeded(scope, counted, count)
     );
     note_routes(detail, &mut because, receipts, routes);
     if !spared.is_empty() {
@@ -470,11 +502,16 @@ fn not_performed(why: NotRetained) -> (String, String) {
     )
 }
 
-fn exceeded(counted: u64, count: u64) -> String {
-    alloc::format!(
-        "this tool has {counted} receipts here, {} over the retention count of {count}",
-        counted.saturating_sub(count)
-    )
+fn exceeded(scope: Scope, counted: u64, count: u64) -> String {
+    let over = counted.saturating_sub(count);
+    match scope {
+        Scope::Tool => alloc::format!(
+            "this tool has {counted} receipts here, {over} over the retention count of {count}"
+        ),
+        Scope::Reads => alloc::format!(
+            "this reader has {counted} receipts of its reads here, {over} over its reader retention count of {count}; only its recorded reads count, never a tool's receipt or another reader's"
+        ),
+    }
 }
 
 fn counts(detail: &mut Map<String, Value>, counted: u64, count: u64) {

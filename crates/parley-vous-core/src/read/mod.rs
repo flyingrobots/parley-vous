@@ -66,6 +66,7 @@ mod rank;
 mod recorded;
 mod reply;
 mod respond;
+mod retention;
 mod reuse;
 mod scan;
 mod shipped;
@@ -120,6 +121,8 @@ pub use rank::{
     run_outcomes, tool_owned,
 };
 pub use respond::{BEYOND_LIMIT_WARNING, SOURCE_UNREADABLE_WARNING};
+pub(crate) use retention::is_recorded_read;
+pub use retention::{DEFAULT_READ_RECEIPTS_KEPT, ReaderRetention};
 pub use reuse::{Lookup, ReuseEligibility, ReuseReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
 pub(crate) use scan::{RESERVED_KEYS, Seg};

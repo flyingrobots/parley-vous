@@ -245,7 +245,7 @@ where
             argv: &argv,
             resolved,
             inputs: &[],
-            effects: effects(ports.fs, env, cwd, &opts.history, &run.started().place),
+            effects: effects(ports.fs, env, cwd, opts, &run.started().place),
             dry_run: false,
         },
         &declared,
@@ -373,9 +373,10 @@ fn effects<F: Filesystem, E: Environment>(
     fs: &F,
     env: &E,
     cwd: &str,
-    history: &[String],
+    opts: &QueryOptions,
     place: &Place,
 ) -> HeadEffects {
+    let history = &opts.history;
     let mut reads = Vec::new();
     if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
         reads.push(format!("{repo}/**"));
@@ -391,7 +392,10 @@ fn effects<F: Filesystem, E: Environment>(
         }
     }
     let mut extra = Map::new();
-    extra.insert(String::from("bookkeeping"), bookkeeping(place));
+    extra.insert(
+        String::from("bookkeeping"),
+        bookkeeping(place, opts.retention.policy().is_some()),
+    );
     HeadEffects {
         reads: Some(reads),
         writes: Some(Vec::new()),
@@ -404,14 +408,19 @@ fn effects<F: Filesystem, E: Environment>(
 /// The evidence writes the read's run performs (spec §4.3): it creates its receipt in the
 /// directory placement chose and appends to it (sidecars, under the same directory, included),
 /// and creates `.parley-vous/.gitignore` (§5.2) exactly when placement reports it made it
-/// ([`Place::ignore_created`]), whichever location the receipt took. No read deletes anything: it
-/// states no retention, so it never expires the history it reads.
-fn bookkeeping(place: &Place) -> Value {
+/// ([`Place::ignore_created`]), whichever location the receipt took. When its retention may delete
+/// (`retains`), it declares `delete` in the same directory, before it performs it: a read deletes
+/// only receipts of this reader's own reads there (`read::retention`), never the history it was
+/// asked about.
+fn bookkeeping(place: &Place, retains: bool) -> Value {
     let dir = format!("{}/", place.dir);
     let mut entries = vec![
         json!({"op": "create", "scope": dir}),
         json!({"op": "append", "scope": dir}),
     ];
+    if retains {
+        entries.push(json!({"op": "delete", "scope": dir}));
+    }
     if let Some(ignore) = &place.ignore_created {
         entries.push(json!({"op": "create", "scope": ignore}));
     }
