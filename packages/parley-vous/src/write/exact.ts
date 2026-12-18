@@ -337,15 +337,29 @@ export function plain(value: unknown, key = ""): unknown {
   return snapshot(value, key, false, []);
 }
 
+function ownOrClassToJson(value: unknown, boxedBig: boolean): unknown {
+  if (boxedBig) {
+    return Object.prototype.hasOwnProperty.call(value, "toJSON")
+      ? (value as { toJSON?: unknown }).toJSON
+      : undefined;
+  }
+  for (let cur: object | null = value as object; cur !== null; cur = Object.getPrototypeOf(cur)) {
+    if (cur === Object.prototype || cur === Array.prototype || cur === BigInt.prototype) return undefined;
+    if (Object.prototype.hasOwnProperty.call(cur, "toJSON")) return (value as { toJSON?: unknown }).toJSON;
+  }
+  return undefined;
+}
+
 function snapshot(value: unknown, key: string, hooked: boolean, inside: object[]): unknown {
   if (typeof value === "bigint") return value;
   const isObject = value !== null && typeof value === "object";
   if (!isObject && typeof value !== "function") return typeof value === "symbol" ? undefined : value;
   const boxedBig = isObject && isBoxedBigInt(value);
   if (!hooked) {
-    // On a boxed bigint only a hook of its own counts: the one it would inherit is
-    // `BigInt.prototype`'s, which is never asked.
-    const json = !boxedBig || Object.prototype.hasOwnProperty.call(value, "toJSON") ? (value as { toJSON?: unknown }).toJSON : undefined;
+    // Own `toJSON` hooks and class prototypes (`Date.prototype`, `URL.prototype`, user classes)
+    // apply once; a `toJSON` installed on `Object.prototype`, `Array.prototype` or
+    // `BigInt.prototype` is never consulted.
+    const json = ownOrClassToJson(value, boxedBig);
     if (typeof json === "function") return snapshot((json as (key: string) => unknown).call(value, key), key, true, inside);
   }
   if (typeof value === "function") return undefined;

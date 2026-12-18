@@ -1,7 +1,7 @@
 // Both the installed Node bundle and the Bun source export use this identity-checked bridge.
 import type { DeclaredType, InvocationPlan, ToolDeclaration } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
-import { exactJson, plain, unwritablePlain } from "../write/exact.ts";
+import { exactNoHooks, plain, unwritablePlain } from "../write/exact.ts";
 import type { EmittedType, ToolSpec } from "../write/tool.ts";
 import { instantiateBridge, type Bridge, type Ports } from "./bridge.ts";
 import { response } from "./opened-run.ts";
@@ -45,11 +45,11 @@ export function declareTool(spec: ToolSpec): Uint8Array {
       emits: types(command.emits), ...(command.errors === undefined ? {} : { errors: types(command.errors) }),
     })),
   };
-  return Buffer.from(exactJson(declaration));
+  return Buffer.from(exactNoHooks(declaration));
 }
 
 export function planInvocation(bridge: Bridge, declaration: Uint8Array, argv: readonly string[]): InvocationPlan {
-  const plan = response<InvocationPlan>(bridge.planInvocation(declaration, Buffer.from(exactJson({ argv }))));
+  const plan = response<InvocationPlan>(bridge.planInvocation(declaration, Buffer.from(exactNoHooks({ argv }))));
   if (plan.outcome.code === "invocation.planned" && plan.selection) return plan;
   if (plan.outcome.code === "startup.unknown_command" && plan.humanOnFailure !== undefined) return plan;
   throw Object.assign(new TypeError(plan.outcome.code), { outcome: plan.outcome });

@@ -3,20 +3,36 @@
 // them so materialising a merged record can reproduce that order without reopening its file.
 import { createHash } from "node:crypto";
 import { LineBuffer } from "../read/lines.ts";
-import type { Load, LoadedRecord } from "../read/load.ts";
+import type { Load, LoadedRecord, SidecarResolution } from "../read/load.ts";
 import type { Ports } from "./ports.ts";
 
 type TransportRecord = LoadedRecord & { restoredBy?: readonly number[] };
+type TransportSidecar = SidecarResolution & { matchesRecord?: boolean; disagrees?: boolean };
 const provenance = new WeakMap<LoadedRecord, readonly number[]>();
+const sidecarMatches = new WeakMap<SidecarResolution, { matchesRecord: boolean; disagrees: boolean }>();
 
 export function restoredBy(record: LoadedRecord): readonly number[] | undefined {
   return provenance.get(record);
+}
+
+export function sidecarMatch(sidecar: SidecarResolution): { matchesRecord: boolean; disagrees: boolean } {
+  return sidecarMatches.get(sidecar) ?? { matchesRecord: true, disagrees: false };
 }
 
 function detachProvenance(record: TransportRecord): void {
   if (record.restoredBy === undefined) return;
   provenance.set(record, record.restoredBy);
   delete record.restoredBy;
+}
+
+function detachSidecarMatch(sidecar: TransportSidecar): void {
+  if (sidecar.matchesRecord === undefined && sidecar.disagrees === undefined) return;
+  sidecarMatches.set(sidecar, {
+    matchesRecord: sidecar.matchesRecord ?? true,
+    disagrees: sidecar.disagrees ?? false,
+  });
+  delete sidecar.matchesRecord;
+  delete sidecar.disagrees;
 }
 
 type Layout = ReadonlyMap<string, Layout | undefined>;
@@ -83,6 +99,7 @@ export function captureReadOrder(ports: Ports) {
       const pointers = new Map(bundle.records.filter(r => r.event === "sidecar").map(r => [r.seq, r]));
       const restored = new Map<string, Layout>();
       for (const s of bundle.sidecars) {
+        detachSidecarMatch(s);
         const pointer = pointers.get(s.seq);
         const shape = s.state === "intact" && s.actual ? sidecars.get(s.actual.sha256) : undefined;
         if (pointer && shape) restored.set(`${pointer.line}/${pointer.file}`, shape);

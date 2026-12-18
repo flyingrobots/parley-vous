@@ -16,7 +16,7 @@
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
-import { canonicalNumber, plain } from "./exact.ts";
+import { canonicalNumber, exactNoHooks, plain } from "./exact.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
@@ -74,7 +74,7 @@ export function digestTree(root: string, exclude: readonly string[] = []): strin
   const cwd = process.cwd();
   const bridge = loadWriterBridge(nodePorts({ cwd }));
   const request: DigestTreeRequest = { root: resolve(cwd, root), exclude: [...exclude] };
-  const reply = response<DigestTreeOutcome>(bridge.digestTree(new TextEncoder().encode(JSON.stringify(request))));
+  const reply = response<DigestTreeOutcome>(bridge.digestTree(Buffer.from(exactNoHooks(request))));
   if (reply.outcome.code !== "tree.digested" || typeof reply.digest !== "string") {
     throw new Error(reply.outcome.code);
   }

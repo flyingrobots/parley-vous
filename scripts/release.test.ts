@@ -373,10 +373,10 @@ describe("REL-8 the release workflows", () => {
       expect(runs(receive!).some((r) => r.includes("needs.dry-run.outputs.sha256") && r.includes("sha256sum")), `${file}: the receiving job does not compare the digest`).toBe(true);
       // An npm workflow also proves npm takes the tarball by path, as a dry run that stages nothing.
       if (npm) expect(runs(receive!).some((r) => /npm@latest stage publish "\$TARBALL" --dry-run/.test(r)), `${file}: the dry run does not offer npm the tarball`).toBe(true);
-      for (const j of [dry!, receive!]) {
-        for (const r of runs(j)) expect(PUBLIC.test(r), `${file}: a dry-run job makes something public`).toBe(false);
-        expect(j.environment, `${file}: a dry-run job uses a protected environment`).toBeUndefined();
-        expect(Object.values(j.permissions ?? {}).every((v) => v === "read" || v === "none"), `${file}: a dry-run job may write`).toBe(true);
+      for (const [name, j] of Object.entries(w.jobs).filter(([jobName]) => jobName.startsWith("dry-run"))) {
+        for (const r of runs(j)) expect(PUBLIC.test(r), `${file}: ${name} makes something public`).toBe(false);
+        expect(j.environment, `${file}: ${name} uses a protected environment`).toBeUndefined();
+        expect(Object.values(j.permissions ?? {}).every((v) => v === "read" || v === "none"), `${file}: ${name} may write`).toBe(true);
       }
       // Started by hand, nothing but the dry run runs: every other job is the tag's, directly or through what it needs.
       const roots = Object.entries(w.jobs).filter(([name, j]) => !name.startsWith("dry-run") && needs(j).length === 0);
@@ -399,6 +399,10 @@ describe("REL-8 the release workflows", () => {
         const downloads = job.steps.filter((s) => s.uses?.startsWith("actions/download-artifact@"));
         expect(downloads.some((s) => String(s.with?.name ?? "").includes("core-wasm")), `${file}: ${jobName} downloads the Wasm core`).toBe(true);
         expect(downloads.some((s) => String(s.with?.pattern ?? "").includes("directories-")), `${file}: ${jobName} downloads the native directory bindings`).toBe(true);
+        expect(
+          runs(job).some((r) => r.includes("darwin-arm64") && r.includes("linux-x64") && r.includes("sha256sum -c -")),
+          `${file}: ${jobName} verifies both native directory bindings and their SHA-256 digests`,
+        ).toBe(true);
       }
       const stage = runs(publish).filter((r) => /stage publish/.test(r));
       expect(stage, file).toHaveLength(1);

@@ -207,3 +207,119 @@ test("direct Run closes receiptFd on internal abort and close", () => {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("direct Run [CLOSE]() before end() throws bridge.run_open without closing receiptFd", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "direct-early-close-"));
+  const receiptPath = join(cwd, "early-close.jsonl");
+  const receiptFd = openSync(receiptPath, "wx", 0o600);
+  try {
+    const run = new Run({
+      id: "01M81NYC9E28S33150VJB8ZP7J",
+      cwd,
+      receiptDir: cwd,
+      receiptPath,
+      receiptFd,
+      tool: "t",
+      v: "0.1.0",
+      dryRun: false,
+      command: "run",
+      resolved: { command: "run" },
+      inputs: [],
+      headRedacted: false,
+      secretValues: new Set(),
+      now: () => 1,
+      stdout: { write() {} },
+      stderr: { write() {} },
+    });
+    run.bootstrap(undefined);
+    run.head({
+      event: "receipt.head",
+      tool: "t",
+      v: "0.1.0",
+      argv: ["t", "run"],
+      resolved: { command: "run" },
+      inputs: [],
+      effects: { reads: [], writes: [], network: false, idempotent: true, bookkeeping: [] },
+    });
+    expect(() => run[CLOSE]()).toThrow(/bridge\.run_open/);
+    run.step("still-open", "receiptFd stayed open");
+    expect(run.end(0)).toBe(0);
+    const receipt = readFileSync(receiptPath, "utf8");
+    expect(receipt).toContain("still-open");
+    expect(receipt).toContain('"event":"end"');
+    expect(() => fstatSync(receiptFd)).toThrow();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("direct Run rejects >4096-digit BigInt in init.resolved immediately and survives Object.prototype.toJSON", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "direct-limit-tojson-"));
+  const bigPath = join(cwd, "big.jsonl");
+  const bigFd = openSync(bigPath, "wx", 0o600);
+  const okPath = join(cwd, "ok.jsonl");
+  const okFd = openSync(okPath, "wx", 0o600);
+  const prevToJSON = (Object.prototype as unknown as { toJSON?: unknown }).toJSON;
+  try {
+    expect(() =>
+      new Run({
+        id: "01M81NYC9E28S33150VJB8ZP7K",
+        cwd,
+        receiptDir: cwd,
+        receiptPath: bigPath,
+        receiptFd: bigFd,
+        tool: "t",
+        v: "0.1.0",
+        dryRun: false,
+        command: "run",
+        resolved: { command: "run", huge: 10n ** 4096n },
+        inputs: [],
+        headRedacted: false,
+        secretValues: new Set(),
+        now: () => 1,
+        stdout: { write() {} },
+        stderr: { write() {} },
+      }),
+    ).toThrow(TypeError);
+    closeSync(bigFd);
+
+    (Object.prototype as unknown as { toJSON?: () => unknown }).toJSON = () => ({ polluted: true });
+    const run = new Run({
+      id: "01M81NYC9E28S33150VJB8ZP7M",
+      cwd,
+      receiptDir: cwd,
+      receiptPath: okPath,
+      receiptFd: okFd,
+      tool: "t",
+      v: "0.1.0",
+      dryRun: false,
+      command: "run",
+      resolved: { command: "run", ok: 1 },
+      inputs: [],
+      headRedacted: false,
+      secretValues: new Set(),
+      now: () => 1,
+      stdout: { write() {} },
+      stderr: { write() {} },
+    });
+    run.bootstrap(undefined);
+    run.head({
+      event: "receipt.head",
+      tool: "t",
+      v: "0.1.0",
+      argv: ["t", "run"],
+      resolved: { command: "run", ok: 1 },
+      inputs: [],
+      effects: { reads: [], writes: [], network: false, idempotent: true, bookkeeping: [] },
+    });
+    run.result({ event: "item", ok: 1 }, { id: "t.item", version: "1.0.0" });
+    expect(run.end(0)).toBe(0);
+    const receipt = readFileSync(okPath, "utf8");
+    expect(receipt).not.toContain("polluted");
+    expect(receipt).toContain('"event":"item"');
+  } finally {
+    if (prevToJSON === undefined) delete (Object.prototype as unknown as { toJSON?: unknown }).toJSON;
+    else (Object.prototype as unknown as { toJSON?: unknown }).toJSON = prevToJSON;
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

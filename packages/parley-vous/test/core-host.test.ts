@@ -4,10 +4,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
-import { loadWriterBridge } from "../src/core/writer-plan.ts";
+import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
-import { isHistoryFailure, openHistory } from "../src/write/history.ts";
+import { isHistoryFailure, openHistory, retainHistory } from "../src/write/history.ts";
+import { defineTool, digestTree, main } from "../src/write/index.ts";
 
 test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
   const out: string[] = [];
@@ -253,4 +254,151 @@ test("conductCoreWriter preserves a host-port throw during reserveStart instead 
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("pathPorts.hardLink enforces checkSecurePath on existing and created paths", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-hardlink-sec-"));
+  const ww = join(cwd, "world-writable");
+  try {
+    mkdirSync(ww);
+    chmodSync(ww, 0o777);
+    const src = join(cwd, "src.txt");
+    writeFileSync(src, "hello");
+    const ports = pathPorts({ cwd });
+    const intoWw = ports.hardLink(src, join(ww, "dst.txt"));
+    expect(intoWw).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(ww, "dst.txt"))).toBe(false);
+
+    const wwSrc = join(ww, "src.txt");
+    writeFileSync(wwSrc, "hello");
+    const fromWw = ports.hardLink(wwSrc, join(cwd, "dst.txt"));
+    expect(fromWw).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(cwd, "dst.txt"))).toBe(false);
+  } finally {
+    try { chmodSync(ww, 0o700); } catch { /* ignore */ }
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("human renderer returning undefined falls back to default prose without disabling later events", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-human-undef-"));
+  const state = mkdtempSync(join(tmpdir(), "parley-human-undef-state-"));
+  const seen: string[] = [];
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  try {
+    const tool = defineTool({
+      name: "h",
+      version: "1.0.0",
+      human(record) {
+        seen.push(String(record.event));
+        if (record.event === "hello") return "CUSTOM_HELLO_PROSE";
+        return undefined as unknown as string | null;
+      },
+      commands: {
+        hello: {
+          intent: "hello",
+          effects: { reads: [], writes: [], network: false, idempotent: true },
+          secrets: [],
+          emits: [{ id: "h.hello", version: "1.0.0" }],
+        },
+      },
+      retention: { count: 10 },
+    });
+    const status = await main(tool, ["h", "hello", "--human"], (run) => {
+      run.result({ event: "hello", msg: "hi" }, { id: "h.hello", version: "1.0.0" });
+    }, {
+      cwd,
+      env: { ...process.env, XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: "off" },
+      stdout: { write(line) { stdout.push(line); } },
+      stderr: { write(line) { stderr.push(line); } },
+    });
+    expect(status).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(seen).toContain("hello");
+    expect(stdout.join("")).toContain("CUSTOM_HELLO_PROSE");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test("writer bridge envelopes survive Object.prototype.toJSON and Array.prototype.toJSON pollution", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-writer-tojson-"));
+  const state = mkdtempSync(join(tmpdir(), "parley-writer-tojson-state-"));
+  const histDir = join(cwd, "history");
+  const treeDir = join(cwd, "tree");
+  mkdirSync(histDir, { recursive: true });
+  mkdirSync(treeDir, { recursive: true });
+  writeFileSync(join(treeDir, "a.txt"), "hello");
+  const tool = defineTool({
+    name: "p",
+    version: "1.0.0",
+    commands: {
+      hello: {
+        intent: "hello",
+        effects: { reads: [], writes: [], network: false, idempotent: true },
+        secrets: [],
+        emits: [{
+          id: "p.hello",
+          version: "1.0.0",
+          schema: {
+            type: "object",
+            properties: {
+              event: { const: "hello" },
+              t: { type: "integer" },
+              seq: { type: "integer" },
+              run: { type: "string" },
+              _schema: { type: "object" },
+              msg: { type: "string" },
+            },
+            required: ["event", "msg"],
+          },
+        }],
+      },
+    },
+    retention: { count: 10 },
+  });
+  try {
+    for (const [proto, hook] of [
+      [Object.prototype as unknown as { toJSON?: unknown }, () => ({ polluted: true })],
+      [Array.prototype as unknown as { toJSON?: unknown }, () => "POLLUTED_ARRAY"],
+    ] as const) {
+      const prev = proto.toJSON;
+      proto.toJSON = hook;
+      try {
+        expect(new TextDecoder().decode(declareTool(tool))).not.toContain("polluted");
+        expect(retainHistory(histDir, 7, Date.now(), true)).toEqual([]);
+        expect(digestTree(treeDir)).toMatch(/^[0-9a-f]{64}$/);
+        const stdout: string[] = [];
+        const stderr: string[] = [];
+        const status = await main(tool, ["p", "hello"], (run) => {
+          run.result({ event: "hello", msg: "hi" }, { id: "p.hello", version: "1.0.0" });
+        }, {
+          cwd,
+          env: { ...process.env, XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: "off" },
+          stdout: { write(line) { stdout.push(line); } },
+          stderr: { write(line) { stderr.push(line); } },
+        });
+        expect(status, stderr.join("")).toBe(0);
+        expect(stdout.join("")).toContain('"event":"hello"');
+        expect(stdout.join("")).not.toContain("polluted");
+      } finally {
+        if (prev === undefined) delete proto.toJSON;
+        else proto.toJSON = prev;
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test("loadWriterBridge resolves core directory even when imported with a cache-busting query string", async () => {
+  const url = `${new URL("../src/core/writer-plan.ts", import.meta.url).href}?cachebust=1`;
+  const mod = await import(url) as { loadWriterBridge: typeof loadWriterBridge };
+  const bridge = mod.loadWriterBridge(nodePorts({ cwd: tmpdir() }));
+  const id = JSON.parse(new TextDecoder().decode(bridge.identity())) as { core: string };
+  expect(typeof id.core).toBe("string");
 });

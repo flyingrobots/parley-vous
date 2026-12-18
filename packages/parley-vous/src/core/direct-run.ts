@@ -1,7 +1,7 @@
 import { closeSync, writeSync } from "node:fs";
 import { basename } from "node:path";
 import type { DirectRunRequest, StartOutcome } from "../bridge.generated.ts";
-import { exactText, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
+import { exactNoHooks, exactText, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import type { RunInit } from "../write/run.ts";
 import { nodePorts } from "./node-host.ts";
 import { ABORT, CLOSE, Run as OpenRun, response } from "./opened-run.ts";
@@ -33,7 +33,7 @@ function schemaDeclarations(init: RunInit): DirectRunRequest["schemas"] {
 function resolvedText(resolved: RunInit["resolved"]): string | undefined {
   if (resolved === undefined) return undefined;
   const snapshot = plain(resolved, "resolved");
-  const why = unwritablePlain(snapshot, false);
+  const why = unwritablePlain(snapshot);
   if (why) throw new TypeError(`resolved carries ${unwritableClause(why)}`);
   return exactText(snapshot);
 }
@@ -106,7 +106,7 @@ function attach(init: RunInit) {
       ...(init.projection === undefined ? {} : { history: { transform: init.projection.fn } }),
     }),
   });
-  const start = response<StartOutcome>(bridge.directRun(Buffer.from(exactText(requestFor(init)))));
+  const start = response<StartOutcome>(bridge.directRun(Buffer.from(exactNoHooks(requestFor(init)))));
   if (start.outcome.code !== "run.started") {
     throw Object.assign(new TypeError(start.outcome.code), { outcome: start.outcome });
   }
@@ -153,8 +153,15 @@ export class Run extends OpenRun {
   }
 
   override [CLOSE](): void {
-    try { super[CLOSE](); }
-    finally { releaseReceiptFd(this); }
+    try {
+      super[CLOSE]();
+    } catch (error) {
+      if ((error as { outcome?: { code?: string } })?.outcome?.code !== "bridge.run_open") {
+        releaseReceiptFd(this);
+      }
+      throw error;
+    }
+    releaseReceiptFd(this);
   }
 
   override [ABORT](): string[] {

@@ -1,15 +1,16 @@
 name: Release parley-vous
 
-# A tag `parley-vous-vX.Y.Z` on main releases packages/parley-vous in four jobs, each needing the one
-# before:
+# A tag `parley-vous-vX.Y.Z` on main releases packages/parley-vous in six jobs:
 #
-#   sanity   the tag, the dated changelog heading, the manifest, the whole test gate, the manifest npm would send
-#   gate     packs the tarball ONCE and runs the release gate on that file (scripts/release-gate.ts):
-#            the publication phase of the release-eligibility check, against the package's previous
-#            release tag. It writes the release report. Nothing public exists before it passes.
-#   release  the GitHub release, carrying that tarball, its digest and the report
-#   publish  stages that same tarball on npm, by path, through OIDC trusted publishing (no token in
-#            the repository); the owner approves the staged version before it is installable
+#   core-build       compiles the Linux-pinned parley-vous-wasm core module
+#   directory-build  compiles the darwin-arm64 and linux-x64 native N-API directory bindings
+#   sanity           the tag, the dated changelog heading, the manifest, the whole test gate, the manifest npm would send
+#   gate             packs the tarball ONCE and runs the release gate on that file (scripts/release-gate.ts):
+#                    the publication phase of the release-eligibility check, against the package's previous
+#                    release tag. It writes the release report. Nothing public exists before it passes.
+#   release          the GitHub release, carrying that tarball, its digest and the report
+#   publish          stages that same tarball on npm, by path, through OIDC trusted publishing (no token in
+#                    the repository); the owner approves the staged version before it is installable
 #
 # release and publish take the tarball from the gate job and compare its SHA-256 with the gate's
 # output before using it; neither packs. The package version moves on its own; a release here
@@ -130,6 +131,15 @@ jobs:
           pattern: directories-*
           merge-multiple: true
           path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
       - name: Stage the verified core for tests and pack checks
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
@@ -214,6 +224,15 @@ jobs:
           pattern: directories-*
           merge-multiple: true
           path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
 
       # The only place a tarball is built. Exit 1 stops the workflow here: no later job runs.
       - name: Pack once and run the release gate on that tarball
@@ -407,6 +426,15 @@ jobs:
           pattern: dry-run-directories-*
           merge-multiple: true
           path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
       # As the sanity job does for a tag: the image runs and its output is compared with the committed files.
       - run: bun run generate:check
 

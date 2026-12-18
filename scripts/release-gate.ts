@@ -21,7 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { stageNpmCore } from "./pack-core.ts";
-import { checkCoreArchive } from "./core-artifact.ts";
+import { checkCoreArchive, checkNativeDirectoryBindings } from "./core-artifact.ts";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
 import { whyNotReleasable } from "./changelog-heading.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
@@ -251,6 +251,13 @@ export function runGate(o: GateOptions): Gate {
           checkCoreArchive(repo, path, pkg.path);
         } catch (error) {
           refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      if (existsSync(join(root, "native/directories.mjs"))) {
+        try {
+          checkNativeDirectoryBindings(root);
+        } catch (error) {
+          refuse("gate.artifact_mismatch", `${basename(path)} failed its native directory binding check: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
       for (const map of ["dependencies", "peerDependencies", "optionalDependencies"] as const)

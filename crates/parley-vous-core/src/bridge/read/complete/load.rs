@@ -29,6 +29,13 @@ fn sidecar(s: SidecarResolution) -> Value {
             json!({"bytes":bytes,"sha256":sha256}),
         );
     }
+    if s.state == crate::read::SidecarState::Intact && !s.matches_record {
+        // Private bridge metadata. The host keeps it separately from a public SidecarResolution.
+        v.insert(String::from("matchesRecord"), Value::Bool(false));
+        if s.disagrees {
+            v.insert(String::from("disagrees"), Value::Bool(true));
+        }
+    }
     Value::Object(v)
 }
 

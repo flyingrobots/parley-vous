@@ -23,6 +23,7 @@ import type { RetainHistoryOutcome, RetainHistoryRequest } from "../bridge.gener
 import { nodePorts } from "../core/node-host.ts";
 import { response } from "../core/opened-run.ts";
 import { loadWriterBridge } from "../core/writer-plan.ts";
+import { exactNoHooks } from "./exact.ts";
 import { sha256 } from "./inv.ts";
 import { stateBase } from "./location.ts";
 import { carriesSecret } from "./redact.ts";
@@ -229,7 +230,7 @@ export function retainHistory(dir: string, days: number, now: number, dryRun = f
     dryRun,
     ...(keep === undefined ? {} : { keep }),
   };
-  const reply = response<RetainHistoryOutcome>(bridge.retainHistory(new TextEncoder().encode(JSON.stringify(request))));
+  const reply = response<RetainHistoryOutcome>(bridge.retainHistory(Buffer.from(exactNoHooks(request))));
   if (reply.outcome.code !== "history.retained" && reply.outcome.code !== "history.planned" && reply.outcome.code !== "history.not_performed") {
     throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
   }

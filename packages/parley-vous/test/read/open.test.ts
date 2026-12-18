@@ -664,4 +664,69 @@ describe("planner strict JS validation, reader clock sanitization, and openOne d
     expect(out.remedy).toContain("line.beyond_reader_limit");
     expect(out.remedy).not.toContain("line.number_unrepresentable");
   });
+
+  test("openOne matches openRecords on intact sidecar disagreement and missing-then-intact sidecar recovery", async () => {
+    // Case A: inline record disagrees with an intact sidecar for the same source seq.
+    {
+      const { dir, env } = scratch();
+      const receipts = repoReceipts(dir);
+      const stored = JSON.stringify(toolResult(RUN_A, 2, { value: 999 }));
+      const rel = `${RUN_A}/2.json`;
+      const storedPath = resolve(receipts, rel);
+      mkdirSync(dirname(storedPath), { recursive: true });
+      writeFileSync(storedPath, stored);
+      const receiptPath = join(receipts, `${RUN_A}.jsonl`);
+      writeReceipt(receipts, RUN_A, [
+        head(RUN_A),
+        toolResult(RUN_A, 2, { value: 1 }),
+        { event: "sidecar", t: T0 + 51, seq: 3, run: RUN_A, source: 2, path: rel, bytes: Buffer.byteLength(stored), sha256: sha(stored), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_A, 4, receiptPath),
+      ]);
+      const load = loadReceipts({ cwd: dir, env });
+      const bundle = load.bundles.find((b) => b.run === RUN_A)!;
+      // Private bridge metadata must never leak onto the public SidecarResolution.
+      expect(Object.hasOwn(bundle.sidecars[0]!, "matchesRecord")).toBe(false);
+      expect(Object.hasOwn(bundle.sidecars[0]!, "disagrees")).toBe(false);
+
+      const standalone = openOne({ run: RUN_A, seq: 3 }, new Map(load.bundles.map((b) => [b.run, b])));
+      const recorded = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 3 }] }, { cwd: dir, env });
+      expect(recorded.refused || recorded.declined).toBe(false);
+      if (recorded.refused || recorded.declined) throw new Error("expected open answer");
+      const fromCore = recorded.opened[0]!;
+      expect(standalone.outcome).toBe("opened");
+      expect(standalone.held).toBeUndefined();
+      expect(fromCore.held).toBeUndefined();
+      expect(standalone.problem).toBe(fromCore.problem);
+      expect(standalone.remedy).toBe(fromCore.remedy);
+    }
+
+    // Case B: first sidecar for source is missing, second sidecar is intact and restores seq 2.
+    {
+      const { dir, env } = scratch();
+      const receipts = repoReceipts(dir);
+      const stored = JSON.stringify(toolResult(RUN_B, 2, { value: 42 }));
+      const relGood = `${RUN_B}/2-good.json`;
+      const storedPath = resolve(receipts, relGood);
+      mkdirSync(dirname(storedPath), { recursive: true });
+      writeFileSync(storedPath, stored);
+      const receiptPath = join(receipts, `${RUN_B}.jsonl`);
+      writeReceipt(receipts, RUN_B, [
+        head(RUN_B),
+        { event: "sidecar", t: T0 + 51, seq: 3, run: RUN_B, source: 2, path: `${RUN_B}/2-missing.json`, bytes: 10, sha256: "0".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        { event: "sidecar", t: T0 + 52, seq: 4, run: RUN_B, source: 2, path: relGood, bytes: Buffer.byteLength(stored), sha256: sha(stored), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_B, 5, receiptPath),
+      ]);
+      const load = loadReceipts({ cwd: dir, env });
+      const standalone = openOne({ run: RUN_B, seq: 2 }, new Map(load.bundles.map((b) => [b.run, b])));
+      const recorded = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_B, seq: 2 }] }, { cwd: dir, env });
+      expect(recorded.refused || recorded.declined).toBe(false);
+      if (recorded.refused || recorded.declined) throw new Error("expected open answer");
+      const fromCore = recorded.opened[0]!;
+      expect(standalone.outcome).toBe("opened");
+      expect(fromCore.outcome).toBe("opened");
+      expect(standalone.record?.record).toEqual(fromCore.record?.record);
+      expect(standalone.sidecar?.seq).toBe(4);
+      expect(fromCore.sidecar?.seq).toBe(4);
+    }
+  });
 });

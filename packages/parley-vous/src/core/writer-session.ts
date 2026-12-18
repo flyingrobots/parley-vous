@@ -3,7 +3,7 @@ import { describeException, describeHandlerException } from "./callback-error.ts
 import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
-import { exactJson, exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
+import { exactNoHooks, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import { isHistorySink, type HistorySink, type HistoryTransform } from "../write/history.ts";
 import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
@@ -19,7 +19,7 @@ interface Hooks {
   history?: { transform: HistoryTransform; name?: string };
 }
 
-const encode = (value: unknown): Uint8Array => Buffer.from(exactJson(value));
+const encode = (value: unknown): Uint8Array => Buffer.from(exactNoHooks(value));
 
 export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks): Uint8Array {
   const request = parseExact(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -39,7 +39,9 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
       reply = { contract, action: "accepted" };
     } else if (slot === 1 && contract === "human_v1" && hooks.human) {
       const text = hooks.human(record);
-      reply = text === null ? { contract, action: "default_prose" } : { contract, action: "render", text };
+      reply = text == null ? { contract, action: "default_prose" }
+        : typeof text === "string" ? { contract, action: "render", text }
+        : { contract, action: "failed" };
     } else if (slot === 2 && contract === "history_v1" && hooks.history) {
       const value = hooks.history.transform(record);
       if (value == null) reply = { contract, action: "withhold" };
@@ -58,7 +60,7 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
         const why = unwritablePlain(body);
         if (why) reply = { contract, action: why === "integer" ? "oversized_integer" : "nonfinite_number" };
         else reply = { contract, action: "project", record: body };
-        return Buffer.from(exactText(reply));
+        return encode(reply);
       }
     } else throw new TypeError("Unregistered callback slot or contract");
     return encode(reply);

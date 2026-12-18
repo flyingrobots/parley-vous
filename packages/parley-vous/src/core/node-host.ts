@@ -393,6 +393,8 @@ export function pathPorts(options: {
     hardLink: (existing, created) =>
       normalised(created)
         ? byPath(existing, () => {
+            checkSecurePath(existing, false);
+            checkSecurePath(created, false);
             linkSync(existing, created);
             return { ok: null };
           })
