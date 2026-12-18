@@ -23,7 +23,11 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- **The reader's eligibility ruling is named for reuse, not replay** (flyingrobots/parley-vous#568, RFC 0001 C6). The type `Replay` is `ReuseEligibility`; `Bundle.replay` and `BundleRuling.replay` are `reuse`; the drill-down step's detail member `replay_unavailable` is `reuse_unavailable`; the generated bridge type `OpenedReplay` is `OpenedReuseEligibility`, with its `OpenedBundle` member `reuse`. The ruling, its reasons and the reason codes are unchanged. Two user-visible messages change: the `sidecar.missing` and `sidecar.digest_mismatch` defect messages now end "the bundle is unavailable for reuse" where they said "for replay". Breaking for a caller of this unreleased package; no alias is kept.
+
 - Directly constructed writers and handlers now share the Rust writer. Standalone ranking and folding use the same event identities as recorded reads. Tree digests refuse symbolic links, and history cleanup preserves recent and active segments (flyingrobots/parley-vous#243).
+
+- A declared file left to settlement without `readInput`, `input` or `inputUnreadable` now emits the `input.digested_at_end` warning to the receipt and stderr unless opted out via `InputDecl.digestAtEnd` (no warning) or `run.digestAtEnd(path)` (receipt-only warning) (flyingrobots/parley-vous#333, flyingrobots/parley-vous#243).
 
 - `loadReceipts`, `readReceiptFile` and `readHistorySegment` now use the shared core. If a receipt contains malformed JSON followed by a valid zero-status `end`, the run reports termination and `reuse.unavailable` is true with the reason `line.quarantined`. Earlier package versions reported reuse available in this case.
 

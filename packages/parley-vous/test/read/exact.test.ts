@@ -1079,6 +1079,41 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     }
   });
 
+  test("#192: uniqueItems validation over bigints and non-safe integer doubles never consults BigInt.prototype.toString", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        items: { type: "array", uniqueItems: true },
+      },
+      required: ["items"],
+    };
+    const check = validator([{ id: "parley-vous.test_unique", version: "1.0.0", schema }]);
+    const proto = BigInt.prototype as unknown as { toString: () => string };
+    const original = proto.toString;
+    let called = 0;
+    proto.toString = function () {
+      called++;
+      throw new Error("BigInt.prototype.toString must not be consulted");
+    };
+    try {
+      const distinct = check.validate({
+        event: "result",
+        _schema: { id: "parley-vous.test_unique", version: "1.0.0" },
+        items: [9007199254740993n, 9007199254740992],
+      });
+      expect(distinct.state).toBe("validated");
+      const duplicate = check.validate({
+        event: "result",
+        _schema: { id: "parley-vous.test_unique", version: "1.0.0" },
+        items: [9007199254740992n, 9007199254740992],
+      });
+      expect(duplicate.state).toBe("invalid");
+      expect(called).toBe(0);
+    } finally {
+      proto.toString = original;
+    }
+  });
+
   test("F-5: digestFor and foldRuns, called as 0.2.0 called them, never fold a run the loader held a line back from", () => {
     const { dir, receipts, env } = scratch();
     receipt(receipts, 1, "0.10000000000000001");

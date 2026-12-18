@@ -68,7 +68,7 @@ function check(cwd: string, s: { stdout: Capture; stderr: Capture }, receiptPath
   return { violations, receipt: receipt ?? "", receiptLines: receipt ? receipt.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>) : [], path };
 }
 
-async function runCount(cwd: string, env: Record<string, string>, argv: string[], body: (run: Run) => Promise<void> | void, over: Partial<ToolSpec> = {}, inputs: { path: string; role?: string }[] = [], extra: Partial<MainOptions> = {}) {
+async function runCount(cwd: string, env: Record<string, string>, argv: string[], body: (run: Run) => Promise<void> | void, over: Partial<ToolSpec> = {}, inputs: { path: string; role?: string; digestAtEnd?: boolean }[] = [], extra: Partial<MainOptions> = {}) {
   const s = streams();
   const status = await main(tool(over), ["t", ...argv], async (run) => { await body(run); }, { cwd, env, inputs: () => inputs, resolved: (args) => ({ command: "count", args }), ...s, ...extra });
   return { ...s, status, ...check(cwd, s) };
@@ -241,6 +241,48 @@ describe("PE-2 inv", () => {
     }, {}, [{ path: "input.txt" }]);
     expect(inputsOf(r).inputs).toEqual([{ path: "input.txt", sha256: digestOf("after") }]);
     expect(r.violations).toEqual([]);
+  });
+
+  test("PE-2l (#333): a declared file digested at settlement warns on receipt and stderr unless opted out", async () => {
+    const { dir, env } = scratch();
+    writeFileSync(join(dir, "input.txt"), "data");
+
+    const warned = await runCount(dir, env, ["count"], () => {}, {}, [{ path: "input.txt" }]);
+    const receiptWarnings = warned.receiptLines.filter((o) => o.event === "warning" && o.code === "input.digested_at_end");
+    const stderrWarnings = warned.stderr.objs.filter((o) => o.event === "warning" && o.code === "input.digested_at_end");
+    expect(receiptWarnings).toHaveLength(1);
+    expect(stderrWarnings).toHaveLength(1);
+    expect(warned.status).toBe(0);
+    expect(warned.violations).toEqual([]);
+
+    const declaredOptOut = await runCount(dir, env, ["count"], () => {}, {}, [{ path: "input.txt", digestAtEnd: true }]);
+    expect(declaredOptOut.receiptLines.filter((o) => o.code === "input.digested_at_end")).toHaveLength(0);
+    expect(declaredOptOut.stderr.objs.filter((o) => o.code === "input.digested_at_end")).toHaveLength(0);
+    expect(declaredOptOut.status).toBe(0);
+    expect(declaredOptOut.violations).toEqual([]);
+
+    const runtimeOptOut = await runCount(dir, env, ["count"], (run) => {
+      run.digestAtEnd("input.txt");
+    }, {}, [{ path: "input.txt" }]);
+    expect(runtimeOptOut.receiptLines.filter((o) => o.event === "warning" && o.code === "input.digested_at_end")).toHaveLength(1);
+    expect(runtimeOptOut.stderr.objs.filter((o) => o.event === "warning" && o.code === "input.digested_at_end")).toHaveLength(0);
+    expect(runtimeOptOut.status).toBe(0);
+    expect(runtimeOptOut.violations).toEqual([]);
+
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "a.txt"), "one");
+    const refused: string[] = [];
+    const attempt = (what: string, f: () => unknown) => { try { f(); } catch (e) { if (e instanceof TypeError) refused.push(what); } };
+    const checked = await runCount(dir, env, ["count"], (run) => {
+      attempt("undeclared", () => run.digestAtEnd("typo.txt"));
+      attempt("stdin", () => run.digestAtEnd("-"));
+      attempt("tree", () => run.digestAtEnd("src"));
+      run.finaliseInputs();
+      attempt("settled", () => run.digestAtEnd("input.txt"));
+    }, {}, [{ path: "input.txt" }, { path: "-", role: "stdin" }, { path: "src", role: "tree" }]);
+    expect(checked.status).toBe(0);
+    expect(refused).toEqual(["undeclared", "stdin", "tree", "settled"]);
+    expect(checked.violations).toEqual([]);
   });
 
   test("readInput on a file that cannot be read throws and records the input unread", async () => {

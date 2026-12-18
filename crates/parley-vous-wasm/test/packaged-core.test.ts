@@ -148,30 +148,35 @@ if (modulePath !== undefined) {
       // Give the extracted package its declared dependencies just as its workspace installation does.
       if (existsSync(join(pkg, "node_modules")))
         symlinkSync(join(pkg, "node_modules"), join(dir, "package/node_modules"), "dir");
+      const home = join(dir, "home");
+      const state = join(dir, "state");
+      mkdirSync(home, { recursive: true });
+      mkdirSync(state, { recursive: true });
+      const hermeticEnv = { ...process.env, HOME: home, XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: "off" };
       const loadConsumer = join(dir, "package/packed-load.mjs");
       cpSync(join(import.meta.dir, "fixtures/packed-load.mjs"), loadConsumer);
-      const loaded = spawnSync(process.execPath, [loadConsumer], {cwd:dir,encoding:"utf8"});
+      const loaded = spawnSync(process.execPath, [loadConsumer], { cwd: dir, encoding: "utf8", env: hermeticEnv });
       expect(loaded.status, loaded.stderr).toBe(0);
       const rankedConsumer = join(dir, "package/packed-ranked.mjs");
       cpSync(join(import.meta.dir, "fixtures/packed-ranked.mjs"), rankedConsumer);
-      const ranking = spawnSync(process.execPath, [rankedConsumer], {cwd:dir,encoding:"utf8"});
-      expect(ranking.status,ranking.stderr).toBe(0);
+      const ranking = spawnSync(process.execPath, [rankedConsumer], { cwd: dir, encoding: "utf8", env: hermeticEnv });
+      expect(ranking.status, ranking.stderr).toBe(0);
       const readerConsumer = join(dir, "package/packed-reader.mjs");
       cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
-      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
+      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8", env: hermeticEnv });
       expect(plan.status, plan.stderr).toBe(0);
-      const session = spawnSync(process.execPath, [consumer], { cwd: dir, encoding: "utf8" });
+      const session = spawnSync(process.execPath, [consumer], { cwd: dir, encoding: "utf8", env: hermeticEnv });
       expect(session.status, session.stderr).toBe(0);
       const pinsPath = join(pkg, "core/identity.json");
       const wrong = { ...JSON.parse(readFileSync(pinsPath, "utf8")), coreSha256: "0".repeat(64) };
       writeFileSync(pinsPath, JSON.stringify(wrong));
       const mismatch = spawnSync(process.execPath, [join(dir, "scripts/pack-core.ts"), "--npm"], {
-        cwd: pkg, encoding: "utf8", env: { ...process.env, PARLEY_VOUS_WASM_MODULE: modulePath },
+        cwd: pkg, encoding: "utf8", env: { ...hermeticEnv, PARLEY_VOUS_WASM_MODULE: modulePath },
       });
       expect(mismatch.status).toBe(1);
       expect(JSON.parse(readFileSync(pinsPath, "utf8"))).toEqual(wrong);
       writeFileSync(join(dir, "package/core/identity.json"), JSON.stringify(wrong));
-      const broken = spawnSync(process.execPath, [readerConsumer, "--mismatch"], { cwd: dir, encoding: "utf8" });
+      const broken = spawnSync(process.execPath, [readerConsumer, "--mismatch"], { cwd: dir, encoding: "utf8", env: hermeticEnv });
       expect(broken.status, broken.stderr).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });

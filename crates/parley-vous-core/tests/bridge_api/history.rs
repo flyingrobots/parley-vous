@@ -210,3 +210,138 @@ fn caller_history_receives_the_exact_receipt_and_closes_once_instead_of_opening_
     assert_eq!(bytes, receipt);
     assert!(w.fs.0.metadata("/work/env-history").is_err());
 }
+
+struct TransientProjectionClock {
+    calls: u32,
+}
+
+impl parley_vous_core::port::Clock for TransientProjectionClock {
+    fn wall(&mut self) -> parley_vous_core::port::UnixMillis {
+        self.calls += 1;
+        // Calls 1..=3: bootstrap, projection announcement, receipt head.
+        // Call 4: refuse during write_head's drain of Pending::Projection.
+        // Calls 5+: recover so note_projection settles Pending::Projection immediately.
+        if self.calls == 4 {
+            parley_vous_core::port::UnixMillis::new(-1)
+        } else {
+            parley_vous_core::port::UnixMillis::new(1_796_181_228_333)
+        }
+    }
+
+    fn monotonic(&mut self) -> parley_vous_core::port::MonotonicNanos {
+        parley_vous_core::port::MonotonicNanos::new(0)
+    }
+}
+
+fn direct_projection_head_op() -> Value {
+    json!({
+        "operation": "head",
+        "record": {
+            "event": "receipt.head",
+            "tool": "direct",
+            "v": "1.0.0",
+            "argv": ["direct", "go"],
+            "resolved": {},
+            "inputs": [],
+            "effects": {
+                "reads": [],
+                "writes": [],
+                "network": false,
+                "idempotent": true,
+                "bookkeeping": [
+                    {"op": "create", "scope": "/work/"},
+                    {"op": "append", "scope": "/work/"},
+                    {"op": "create", "scope": "/hist/"},
+                    {"op": "append", "scope": "/hist/"}
+                ]
+            },
+            "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"}
+        }
+    })
+}
+
+#[test]
+fn direct_note_projection_settles_a_deferred_projection_step() {
+    use parley_vous_core::bridge::Host;
+
+    let receipt_path = "/work/01M81P0Q7R3T5W8Y9Z2B4D6F8H.jsonl";
+    let mut w = World::new();
+    w.fs.0
+        .create_new(receipt_path, b"", parley_vous_core::port::Access::OwnerOnly)
+        .unwrap();
+    let mut b = Bridge::with_callbacks(|slot, bytes| {
+        let request: Value = serde_json::from_slice(bytes).unwrap();
+        let action = if slot == 2 { "keep" } else { "accepted" };
+        json!({"contract": request["contract"], "action": action})
+            .to_string()
+            .into_bytes()
+    });
+    let mut clock = TransientProjectionClock { calls: 0 };
+    let direct_req = json!({
+        "tool": "direct",
+        "version": "1.0.0",
+        "runId": "01M81P0Q7R3T5W8Y9Z2B4D6F8H",
+        "dryRun": false,
+        "cwd": "/work",
+        "receiptPath": receipt_path,
+        "receiptDir": "/work",
+        "command": "go",
+        "resolvedJson": "{}",
+        "inputs": [],
+        "secretValues": [],
+        "headRedacted": false,
+        "schemas": [],
+        "historyProjection": {"kind": "host", "slot": 2, "name": "keep", "source": "keep"},
+        "historySink": {"kind": "host", "slot": 3, "dir": "/hist", "path": "/hist/stream.jsonl"}
+    });
+    let begun = value(b.direct_run(
+        &mut Host {
+            fs: &mut w.fs.0,
+            env: &w.env,
+            clock: &mut clock,
+            randomness: &mut w.randomness,
+            streams: &mut w.streams,
+        },
+        &serde_json::to_vec(&direct_req).unwrap(),
+    ));
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+
+    let op = |b: &mut Bridge, w: &mut World, clock: &mut TransientProjectionClock, req: Value| {
+        value(b.writer_operation(
+            &mut Host {
+                fs: &mut w.fs.0,
+                env: &w.env,
+                clock,
+                randomness: &mut w.randomness,
+                streams: &mut w.streams,
+            },
+            run,
+            &serde_json::to_vec(&req).unwrap(),
+        ))
+    };
+    for req in [
+        json!({"operation": "bootstrap"}),
+        json!({"operation": "declare_projection"}),
+        direct_projection_head_op(),
+    ] {
+        assert_eq!(code(&op(&mut b, &mut w, &mut clock, req)), "write.written");
+    }
+    let before = String::from_utf8(w.fs.0.read(receipt_path).unwrap()).unwrap();
+    assert!(!before.contains("receipt.step"), "{before}");
+
+    assert_eq!(
+        code(&op(
+            &mut b,
+            &mut w,
+            &mut clock,
+            json!({"operation": "note_projection"})
+        )),
+        "write.written"
+    );
+    let after = String::from_utf8(w.fs.0.read(receipt_path).unwrap()).unwrap();
+    assert!(
+        after.contains("\"event\":\"receipt.step\""),
+        "note_projection must flush the pending projection step: {after}"
+    );
+}

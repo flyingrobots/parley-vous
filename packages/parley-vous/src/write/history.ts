@@ -17,7 +17,7 @@
 // than content, so the directory is owner-only, segments are owner-only, a record stored as a
 // sidecar reaches the stream as its `sidecar` event and never as its stored bytes, and nothing
 // is sent anywhere.
-import { closeSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { RetainHistoryOutcome, RetainHistoryRequest } from "../bridge.generated.ts";
 import { nodePorts } from "../core/node-host.ts";
@@ -171,7 +171,15 @@ export function openHistory(plan: HistoryPlan, secrets: ReadonlySet<string> = ne
   let fd: number;
   try {
     if (plan.source === "env") mkdirSync(plan.dir, { recursive: true, mode: DIR_MODE });
-    fd = openSync(plan.path, "a", FILE_MODE);
+    const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT
+      | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+    fd = openSync(plan.path, flags, FILE_MODE);
+    try {
+      if (!fstatSync(fd).isFile()) throw new Error("history segment is not a regular file");
+    } catch (err) {
+      closeSync(fd);
+      throw err;
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { code: "history.unavailable", problem: `the shared history stream at ${plan.path} could not be opened: ${msg}; this run wrote its receipt and nothing else`, remedy: `make the directory writable, point ${HISTORY_ENV} somewhere writable, or set ${HISTORY_ENV}=off` };

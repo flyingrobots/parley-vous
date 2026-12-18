@@ -18,8 +18,8 @@ use crate::messages::{HeadEffects, ReadQuery, ReadQueryView, ReceiptStep, Schema
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     DeclaredSecrets, ERROR_STATUS, HeadInput, Place, Question, Record, Route, Run,
-    SINK_FAILED_STATUS, Scrub, SecretSet, StartConfig, StartError, StartupCode, StartupFailure,
-    build_head, collect_secret_values, reserve_run,
+    SINK_FAILED_STATUS, Scrub, SecretSet, StartConfig, StartError, Started, StartupCode,
+    StartupFailure, build_head, collect_secret_values, reserve_run,
 };
 
 /// The three ports a run writes through.
@@ -245,7 +245,7 @@ where
             argv: &argv,
             resolved,
             inputs: &[],
-            effects: effects(ports.fs, env, cwd, &opts.history, &run.started().place),
+            effects: effects(ports.fs, env, cwd, &opts.history, run.started()),
             dry_run: false,
         },
         &declared,
@@ -374,7 +374,7 @@ fn effects<F: Filesystem, E: Environment>(
     env: &E,
     cwd: &str,
     history: &[String],
-    place: &Place,
+    started: &Started,
 ) -> HeadEffects {
     let mut reads = Vec::new();
     if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
@@ -391,7 +391,10 @@ fn effects<F: Filesystem, E: Environment>(
         }
     }
     let mut extra = Map::new();
-    extra.insert(String::from("bookkeeping"), bookkeeping(place));
+    extra.insert(
+        String::from("bookkeeping"),
+        bookkeeping(&started.place, &started.history_bookkeeping()),
+    );
     HeadEffects {
         reads: Some(reads),
         writes: Some(Vec::new()),
@@ -403,10 +406,11 @@ fn effects<F: Filesystem, E: Environment>(
 
 /// The evidence writes the read's run performs (spec §4.3): it creates its receipt in the
 /// directory placement chose and appends to it (sidecars, under the same directory, included),
-/// and creates `.parley-vous/.gitignore` (§5.2) exactly when placement reports it made it
-/// ([`Place::ignore_created`]), whichever location the receipt took. No read deletes anything: it
+/// creates `.parley-vous/.gitignore` (§5.2) exactly when placement reports it made it
+/// ([`Place::ignore_created`]), whichever location the receipt took, and — when the shared history
+/// stream (§8) is active — creates and appends beneath its directory. No read deletes anything: it
 /// states no retention, so it never expires the history it reads.
-fn bookkeeping(place: &Place) -> Value {
+fn bookkeeping(place: &Place, history: &[crate::write::Bookkeeping]) -> Value {
     let dir = format!("{}/", place.dir);
     let mut entries = vec![
         json!({"op": "create", "scope": dir}),
@@ -414,6 +418,11 @@ fn bookkeeping(place: &Place) -> Value {
     ];
     if let Some(ignore) = &place.ignore_created {
         entries.push(json!({"op": "create", "scope": ignore}));
+    }
+    for entry in history {
+        if entry.op != "delete" {
+            entries.push(json!({"op": entry.op, "scope": entry.scope}));
+        }
     }
     Value::Array(entries)
 }

@@ -77,14 +77,14 @@ impl Run {
 
     pub(crate) fn direct_note_projection<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
-        _fs: &mut F,
-        _clock: &mut C,
-        _streams: &mut S,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
     ) -> Result<(), Refusal> {
         if self.direct.is_none() || !matches!(self.phase, Phase::HeadWritten) {
             return Err(Refusal::OutOfOrder);
         }
-        Ok(())
+        self.settle(fs, clock, streams)
     }
 
     pub(crate) fn flush_direct_bootstrap_failure<F: Filesystem, C: Clock, S: Streams>(
