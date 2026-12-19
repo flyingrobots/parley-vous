@@ -300,7 +300,7 @@ cannot close a run.
 fault, and it is evidence of one thing more: its run has a record the reader could not return. So
 a read never folds that run into another, or another into it; it counts such lines in
 `counts.unrepresentable`; and it reports one `warning` on its own run, code
-`read.number_unrepresentable`, naming how many lines and which runs (the first twenty), because
+`read.number_unrepresentable`, naming how many such lines and which runs hold them (the first twenty), not a run held back only for another reason, because
 `parley-vous.lens` has no field that could say so. The drill-down answers that line's id
 `seq_not_found`, saying that the line is there and where its bytes are.
 
