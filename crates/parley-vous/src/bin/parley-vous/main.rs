@@ -74,7 +74,7 @@ fn command(
         );
     }
     if name == "doctor" {
-        return doctor::run(adapter, rest, process_argv);
+        return doctor::run(adapter, human, rest, process_argv);
     }
     let Some(read) = Read::named(name) else {
         return refuse(adapter, human, StartupFailure::unknown_command(&COMMANDS));

@@ -17,46 +17,30 @@ const FLAGS: [&str; 3] = ["--stdout", "--stderr", "--receipt"];
 
 /// Checks the capture the arguments name and returns the exit status: 0 when it conforms, 1 when
 /// it does not, 3 for arguments the command cannot take, 4 when a sink failed.
-pub(crate) fn run(adapter: &mut Adapter, rest: &[String], process_argv: Vec<String>) -> u8 {
-    let named = match named(rest) {
-        Ok(named) => named,
-        Err(message) => return refuse(adapter, StartupFailure::arguments_invalid(&message)),
+pub(crate) fn run(
+    adapter: &mut Adapter,
+    human: bool,
+    rest: &[String],
+    process_argv: Vec<String>,
+) -> u8 {
+    let files = match read_capture(rest) {
+        Ok(files) => files,
+        Err(message) => return refuse(adapter, human, StartupFailure::arguments_invalid(&message)),
     };
-    let stdout = match read_named(named.stdout.as_deref(), "--stdout") {
-        Ok(bytes) => bytes,
-        Err(message) => return refuse(adapter, StartupFailure::arguments_invalid(&message)),
-    };
-    let stderr = match read_named(named.stderr.as_deref(), "--stderr") {
-        Ok(bytes) => bytes,
-        Err(message) => return refuse(adapter, StartupFailure::arguments_invalid(&message)),
-    };
-    let receipt_bytes;
-    let receipt = match named.receipt.as_deref() {
+    let receipt = match files.receipt.as_deref() {
+        None if files.receipt_named => Receipt::Absent,
         None => Receipt::NotNamed,
-        Some(path) if !Path::new(path).exists() => Receipt::Absent,
-        Some(path) => match fs::read(path) {
-            Ok(bytes) => {
-                receipt_bytes = bytes;
-                Receipt::Present(&receipt_bytes)
-            }
-            Err(error) => {
-                return refuse(
-                    adapter,
-                    StartupFailure::arguments_invalid(&format!(
-                        "--receipt {path} could not be read: {error}"
-                    )),
-                );
-            }
-        },
+        Some(bytes) => Receipt::Present(bytes),
     };
     let report = doctor::check(&Capture {
-        stdout: stdout.as_deref(),
-        stderr: stderr.as_deref(),
+        stdout: files.stdout.as_deref(),
+        stderr: files.stderr.as_deref(),
         receipt,
     });
     let Some(records) = doctor::records(&report) else {
         return refuse(
             adapter,
+            human,
             StartupFailure::arguments_invalid(
                 "a count or a line number is past the largest integer a line may state",
             ),
@@ -155,6 +139,36 @@ fn named(args: &[String]) -> Result<Named, String> {
         ));
     }
     Ok(named)
+}
+
+/// The capture files the arguments name. `receipt_named` distinguishes a receipt path that was
+/// given and is not there, which the doctor reports, from no receipt path at all.
+struct CaptureFiles {
+    stdout: Option<Vec<u8>>,
+    stderr: Option<Vec<u8>>,
+    receipt: Option<Vec<u8>>,
+    receipt_named: bool,
+}
+
+fn read_capture(rest: &[String]) -> Result<CaptureFiles, String> {
+    let named = named(rest)?;
+    let stdout = read_named(named.stdout.as_deref(), "--stdout")?;
+    let stderr = read_named(named.stderr.as_deref(), "--stderr")?;
+    let receipt_named = named.receipt.is_some();
+    let receipt = match named.receipt.as_deref() {
+        None => None,
+        Some(path) if !Path::new(path).exists() => None,
+        Some(path) => Some(
+            fs::read(path)
+                .map_err(|error| format!("--receipt {path} could not be read: {error}"))?,
+        ),
+    };
+    Ok(CaptureFiles {
+        stdout,
+        stderr,
+        receipt,
+        receipt_named,
+    })
 }
 
 fn read_named(path: Option<&str>, flag: &str) -> Result<Option<Vec<u8>>, String> {
