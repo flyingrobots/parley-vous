@@ -229,27 +229,7 @@ pub(crate) fn build_head_with_order(
         || redacted.inputs.is_some()
         || redacted.sources.is_some();
     let redacted = any.then_some(redacted);
-    let message = ReceiptHead {
-        event: String::from("receipt.head"),
-        t: 0,
-        seq: 0,
-        run: String::new(),
-        tool: String::from(input.tool),
-        v: String::from(input.version),
-        inv: input.inv.map(String::from),
-        session: input.session.map(String::from),
-        argv,
-        resolved,
-        inputs,
-        effects: Some(effects),
-        schema: SchemaRef {
-            id: String::from(ReceiptHead::SCHEMA_ID),
-            version: String::from(ReceiptHead::SCHEMA_VERSION),
-        },
-        redacted: redacted.clone(),
-        dry_run: input.dry_run.then_some(true),
-        extra: Map::new(),
-    };
+    let message = head_message(input, argv, resolved, inputs, effects, redacted.clone());
     Ok(Head {
         record: Record::from_message_with_order(&message, source_member_order)?.ordered(&ORDER),
         direct: false,
@@ -257,6 +237,42 @@ pub(crate) fn build_head_with_order(
         effects_redacted: effects_pointers,
         supplied: supplied.clone(),
     })
+}
+
+/// The head record after redaction. Provenance and invocation members stay absent: this writer
+/// does not emit them yet.
+fn head_message(
+    input: &HeadInput<'_>,
+    argv: Vec<String>,
+    resolved: Map<String, Value>,
+    inputs: Vec<InputDescriptor>,
+    effects: HeadEffects,
+    redacted: Option<HeadRedacted>,
+) -> ReceiptHead {
+    ReceiptHead {
+        event: String::from("receipt.head"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        tool: String::from(input.tool),
+        v: String::from(input.version),
+        inv: input.inv.map(String::from),
+        inv_derivation: None,
+        triggered_by: None,
+        session: input.session.map(String::from),
+        argv,
+        resolved,
+        inputs,
+        effects: Some(effects),
+        inputs_complete: None,
+        schema: SchemaRef {
+            id: String::from(ReceiptHead::SCHEMA_ID),
+            version: String::from(ReceiptHead::SCHEMA_VERSION),
+        },
+        redacted,
+        dry_run: input.dry_run.then_some(true),
+        extra: Map::new(),
+    }
 }
 
 /// The input descriptors as JSON, before they are scrubbed: `path` and `role`, which are the

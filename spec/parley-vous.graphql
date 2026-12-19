@@ -93,12 +93,28 @@ type SchemaRef @parley_vous_closed {
   version: String!
 }
 
+type OccurrenceRef @parley_vous_open {
+  run: String! @parley_vous_minLength(value: 1)
+  "The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production."
+  slot: String! @parley_vous_minLength(value: 1)
+  "The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid."
+  seq: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
+}
+
+# from and origin are mutually exclusive (contracts InputDescriptor). wesley-parley-vous
+# 0.1.0-alpha.3 refuses a repeated @parley_vous_exclusive, and the directive renders one `not`
+# of exactly two names, so the pair already used for sha256 and error cannot be joined by a
+# second pair. The OG-01 / OG-02 fixtures pin from beside origin as a contract check.
 type InputDescriptor @parley_vous_open @parley_vous_exclusive(fields: ["sha256", "error"]) {
   path: String! @parley_vous_minLength(value: 1)
   role: String @parley_vous_optional @parley_vous_minLength(value: 1)
   sha256: String @parley_vous_optional @parley_vous_format(name: "parley-vous-sha256")
   "Why the input could not be read; no digest then."
   error: String @parley_vous_optional @parley_vous_format(name: "parley-vous-code")
+  "The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin."
+  from: OccurrenceRef @parley_vous_optional
+  "Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from."
+  origin: String @parley_vous_optional @parley_vous_minLength(value: 1)
 }
 
 enum OutputState { unknown withheld }
@@ -144,6 +160,10 @@ type RunBootstrap @parley_vous_message(id: "parley-vous.run.bootstrap", version:
   v: String! @parley_vous_minLength(value: 1)
   "Content-addressed identity of the question: tool, version, normalised args, and the bytes of every declared input; never a declared secret (spec §2.2, §5.3). Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2)."
   inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5)."
+  inv_derivation: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The record of the explicit request that initiated this run (contracts Table 5, ruled A1)."
+  triggered_by: RecordId @parley_vous_optional
   "Unique, lexicographically sortable identity of this execution."
   run: String! @parley_vous_minLength(value: 1)
   "Working period spanning runs. Supplied by the caller or inherited."
@@ -194,6 +214,10 @@ type ReceiptHead @parley_vous_message(id: "parley-vous.receipt.head", version: "
   v: String! @parley_vous_minLength(value: 1)
   "Content-addressed identity of the question (spec §2.2); never includes a declared secret. Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2)."
   inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5)."
+  inv_derivation: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The record of the explicit request that initiated this run (contracts Table 5, ruled A1)."
+  triggered_by: RecordId @parley_vous_optional
   session: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "As received, after §5.3 redaction: a declared secret appears as the literal [redacted]."
   argv: [String!]!
@@ -202,6 +226,8 @@ type ReceiptHead @parley_vous_message(id: "parley-vous.receipt.head", version: "
   "Every declared input as a descriptor: its path, its role when the tool distinguishes roles, and a content digest once read. A digest that arrives later is carried by receipt.inputs (spec §2.2). Credential files are never inputs (§2.2)."
   inputs: [InputDescriptor!]!
   effects: HeadEffects @parley_vous_optional
+  "The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown."
+  inputs_complete: FootprintComplete @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
   "Present and non-empty whenever a declared secret was supplied to the run; absent otherwise (spec §5.3). Lists where the head carries a replaced value, and which credential sources were present."
   redacted: HeadRedacted @parley_vous_optional @parley_vous_minProperties(value: 1)
@@ -369,6 +395,10 @@ type ReceiptInputs @parley_vous_message(id: "parley-vous.receipt.inputs", versio
   inputs: [InputDescriptor!]!
   "Present when the identity could be computed (spec §2.2)."
   inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5)."
+  inv_derivation: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim."
+  complete: FootprintComplete @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
 }
 
