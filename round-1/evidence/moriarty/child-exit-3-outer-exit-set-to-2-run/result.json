@@ -1,0 +1,23 @@
+{
+  "name": "child-exit-3-outer-exit-set-to-2",
+  "patch_sha256": "34f4d1b4616d41b4fbce1cc824248903a7a13462a8b255fc578b272fa0d3175c",
+  "base_head": "f71a1db779ae6d7027b6e673ee763e71656aed3e",
+  "command": [
+    "cargo",
+    "test",
+    "-p",
+    "parley-vous-core",
+    "--test",
+    "wrapper_recorder",
+    "--locked",
+    "--offline",
+    "--",
+    "--nocapture"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.1811338330153376,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

@@ -1,0 +1,8 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.28s
+     Running tests/wrapper_recorder.rs ($TMPDIR/…)
+
+thread 'child_exit_3_records_child_code_3_a_structured_error_and_end_status_2' (36612733) panicked at crates/parley-vous-core/tests/wrapper_recorder/harness.rs:362:56:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --test wrapper_recorder`
