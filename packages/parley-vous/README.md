@@ -65,7 +65,7 @@ const end: Messages.End = { event: "end", t: 2, seq: 3, run, status: 0, receipt,
 
 The one schema bundle is the reader's: every message's top-level schema and every released
 snapshot of another version of the same message, pinned by commit and digest. Before the merge the
-writer shipped the top-level schemas alone; today the two sets are the same seventeen schemas,
+writer shipped the top-level schemas alone; today the two sets are the same nineteen schemas,
 since no `parley-vous.*` message has a second version yet. `bun run sync-schemas` in this
 directory rewrites it.
 
@@ -76,7 +76,7 @@ everything the protocol asks of a program that is not the program's own result: 
 line, the receipt and where it goes, the single sequence across streams, `inv`, redaction,
 sidecars, retention, discovery, the `--human` renderer, the top-level handler and the exit status.
 
-It stamps the seventeen `parley-vous.*` messages at `1.0.0`, drafts until the next spec release
+It stamps the nineteen `parley-vous.*` messages at `1.0.0`, drafts until the next spec release
 (spec §4.5, flyingrobots/parley-vous#212), and validates against the package's one schema bundle,
 copied from `schemas/` at the commit recorded in `src/schemas.ts`: the same JSON value up to a double's precision, pinned by commit and by each file's digest (spec §4.5; see `copy.inexact` in [Releasing the spec and its schemas](../../docs/workflows/release-spec/README.md)).
 
@@ -1098,7 +1098,7 @@ aborts on the first stray byte is broken by exactly the case the spec admits.
 
 The schemas it resolves against are the package's one bundle: the repository's top-level files
 and every released snapshot of another version of the same message, copied from `schemas/` at the
-commit recorded in `src/schemas.ts`: the same JSON value up to a double's precision, pinned by commit and by each file's digest (spec §4.5; see `copy.inexact` in [Releasing the spec and its schemas](../../docs/workflows/release-spec/README.md)). Today that is the seventeen `parley-vous.*`
+commit recorded in `src/schemas.ts`: the same JSON value up to a double's precision, pinned by commit and by each file's digest (spec §4.5; see `copy.inexact` in [Releasing the spec and its schemas](../../docs/workflows/release-spec/README.md)). Today that is the nineteen `parley-vous.*`
 messages at `1.0.0`, drafts until the next spec release. A schema released under a `parley.*` id is
 not a version of any of them (spec v0.3, History), so a line a pre-rename writer stamped
 `parley.*` is a tool's line to this reader, passed through `unvalidated` (flyingrobots/parley-vous#212).
@@ -1610,7 +1610,7 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | `receiptLocations(opts)`, `repoReceiptDir`, `stateReceiptDir` | Where receipts are, present or absent; creates nothing |
 | `LineBuffer`, `splitLines`, `readFileLines` | Newline buffering: bytes in, complete lines out, the unterminated tail kept apart (§1.4, §5.4) |
 | `validator(schemas?)`, `schemaRef`, `envelopeGaps` | Exact-pair validation and the version-independent core (§4.5, §4.6) |
-| `SCHEMAS`, `SCHEMA_SOURCE` | The seventeen schemas this reader ships: each of the seventeen messages at its current released version, with the commit and digest of each |
+| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas this reader ships: each of the nineteen messages at its current released version, with the commit and digest of each |
 | `QUARANTINE_CODES` | Which defect codes are a kept line rather than a judgement about a record |
 | `exactText(value)` | The writer's, re-exported: the JSON text of a record the reader returned, with no `toJSON` hook asked, which is what the reader itself compares and measures with |
 | `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | The writer's, re-exported. `JSON.stringify` for a record that may hold a `bigint`, which it writes as the JSON number it is; the most digits an integer may have and still be held exactly (4096); the type of a value a record can hold |
