@@ -1,0 +1,20 @@
+bash5 receipts rows=40 mismatches=0
+  bytes-unpaired-surrogate-run: framing=framed validity=undecided reuse=False
+  bytes-1e400: framing=framed validity=valid reuse=True
+bash32 receipts rows=40 mismatches=0
+  bytes-unpaired-surrogate-run: framing=framed validity=undecided reuse=False
+  bytes-1e400: framing=framed validity=valid reuse=True
+ts receipts rows=40 mismatches=0
+  bytes-unpaired-surrogate-run: framing=framed validity=undecided reuse=False
+  bytes-1e400: framing=framed validity=valid reuse=True
+py receipts rows=40 mismatches=0
+  bytes-unpaired-surrogate-run: framing=framed validity=undecided reuse=False
+  bytes-1e400: framing=framed validity=valid reuse=True
+bash5 manifests rows=26 mismatches=0
+bash32 manifests rows=26 mismatches=0
+ts manifests rows=26 mismatches=0
+py manifests rows=26 mismatches=0
+ts --no-lone-surrogates: framing=undecided validity=undecided reuse=False
+py --no-lone-surrogates: framing=undecided validity=undecided reuse=False
+py ascii locale rows=26 utf8 rows=26 equal=True
+slashless rows=40

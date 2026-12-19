@@ -1,0 +1,1480 @@
+added in remote
+  their  100644 46fe11dc088ccbb3a49ef552ff5c7ec592af37fb conformance/og/OG-58/README.md
+@@ -0,0 +1,26 @@
++# OG-58: Decision-table corpus for coverage and loss
++
++Hand-written conformance corpus for RFC 0001 task T4b (`flyingrobots/parley-vous#565`), derived directly from Tables 3a-i to 3a-v and the "Fixtures (round 3, R1)" specification of [`docs/rfc/0001-contracts.md`](../../../docs/rfc/0001-contracts.md) before either reader is modified.
++
++No expected value in this directory was computed by a script or copied from a reader's output. Every case records the exact contract table and row that fixes its expected values.
++
++## Mapping to contracts Tables 3a-i to 3a-v
++
++| Path | Contracts reference | Count | Contents |
++| --- | --- | --- | --- |
++| `tables/producer-combinations.json` | Tables 3a-i, 3a-ii, 3a-iii | 30 cases (`P01`–`P30`) | Full enumeration of `(inventory ∈ {established, unknown}) × has_not_examined × has_not_classified × has_examined_coarser × has_inexact_quantity`, excluding the 2 non-existent combinations where `loss.by` is empty and an inexact quantity is present (documented in `excluded_nonexistent_combinations`). Each case specifies the three producer values: `coverage.inventory`, `coverage.examined`, and `loss.bound`. |
++| `tables/policy-table-3a-iv.json` | Table 3a-iv | 6 cases (`POL01`–`POL06`) | One fixture for each of the 6 rows of Table 3a-iv ("Policy and the ledger"), including the explicit two-store noninterference pair for row 4 (`POL04`) backed by the two concrete stores under `tables/pol04-noninterference/` (`store-with-forbidden-run` and `store-without-forbidden-run`) with identical `expected_lens` objects (`kind: unknown, unit: run, quantity: unknown`, no `count`). |
++| `tables/pol04-noninterference/` | Table 3a-iv row 4 (`POL04`) | 2 concrete stores | Hand-written two-store noninterference pair: `store-with-forbidden-run` contains an ordinary permitted receipt (`01M81NYC9E28S33150VJB58001.jsonl`) plus one forbidden-class receipt (`01M81NYC9E28S33150VJB58002.jsonl`, `tool: "secret-audit"`); `store-without-forbidden-run` contains only the byte-for-byte identical ordinary receipt. First-release `local-user` authority does not express per-class noninterference policies, so these two stores live under `tables/pol04-noninterference/` rather than `fixture.json` until a policy-capable reader executes them. |
++| `tables/drilldown-records.json` | Drill-down paragraph after Table 3a-iv | 5 cases (`DD01`–`DD05`) | One fixture for each drill-down outcome under `coverage.scope: "records"`: `opened`, `over_budget`, `sidecar_unavailable`, `run_not_found`, and `seq_not_found`. Confirms `over_budget` maps to `unavailable` (unit `record`), never `budget`, and that no un-opened id yields `whole` or `none_in_scope`. |
++| `tables/consumer-table-3a-v.json` | Table 3a-v | 6 cases (`CON01`–`CON06`) | One fixture for each of the 6 consumer fallback rows (`loss.by[].kind`, `loss.by[].quantity`, `loss.by[].unit`, `coverage.scope`, `coverage.basis`, `window.axis`), stating `expected_producer` and `expected_consumer` separately and preserving Table 1d (the consumer reads less without calling the line invalid or rewriting it). |
++| `tables/edges.json` | Table 2 (`LossEntry.count`) and Table 3a-iv row 3 | 2 cases (`EDGE01`–`EDGE02`) | Confirms an entry with `count: 0` is invalid (`minimum: 1`) and a `not_permitted` entry carrying a `count` is invalid; neither is written by a producer. |
++| `producer-established-clean/fixture.json` | Table 3a (`P01`) | 1 runnable `read.lens` fixture | Clean readable receipt within budget (`established`, `whole`, `none_in_scope`, `loss.by: []`). |
++| `producer-established-coarser/fixture.json` | Table 3a (`P02`) | 1 runnable `read.lens` fixture | Readable receipt with 2 records under `budget.records: 1` (`established`, `whole`, `count_only`, `budget` count 1). |
++| `producer-established-not-examined/fixture.json` | Table 3a (`P08`) | 1 runnable `read.lens` fixture | 1 readable receipt + 1 `refuses_open` receipt (`established`, `partial`, `count_only`, `unavailable` unit `receipt` count 1). |
++| `producer-established-not-examined-and-coarser/fixture.json` | Table 3a (`P10`) | 1 runnable `read.lens` fixture | 1 readable receipt (2 records) + 1 `refuses_open` receipt under `budget.records: 1` (`established`, `partial`, `count_only`, both `unavailable` and `budget` entries). |
++
++## Runner integration and record
++
++`scripts/conformance.ts` currently executes `kind: "read.lens"` fixtures against both `ts-reader` and `rust-reader`. The four runnable `read.lens` fixtures above exercise `OG-58` directly through `bun run conformance` (both readers fail them before T8a1, reporting `OG-58` as `failing` with `problems: 0` in the `development` phase). The remaining combinations (unknown inventory, unclassified kinds, policy rows, drill-down outcomes, and consumer fallbacks) live in `tables/*.json` ready for T8a1 (`#582`) and T17 (`#593`) when the runner gains decision-table and consumer adapters.
++
++See [`record.md`](record.md) and [`observed-5fb06102.jsonl`](observed-5fb06102.jsonl) for the baseline runner output on `origin/main` commit `5fb06102`.
+added in remote
+  their  100644 14bef395d893ec04aeaf12254f5bdf602ddfd643 conformance/og/OG-58/observed-5fb06102.jsonl
+@@ -0,0 +1,67 @@
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","lens":{"event":"lens","t":1797663385673,"seq":6,"run":"01MA6HCT256H5KMAGJA3H0BV4B","query":{"run":"01MA6HCT256H5KMAGJA3H0BV4B","seq":2},"asker":{"tool":"parley-conformance","cwd":"<store>"},"view":"everything","budget":{"records":100},"window":{"from":0,"to":1767312000000},"loss":{"bound":"none","excluded":0,"folded":0},"runs":[{"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"outcome":"succeeded"}],"records":[{"run":"01M81NYC9E28S33150VJB58001","seq":1,"event":"receipt.head","t":1767225600000},{"run":"01M81NYC9E28S33150VJB58001","seq":2,"event":"end","t":1767225600010}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"loss.by","verdict":"absent","expected":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"coverage.examined","verdict":"absent","expected":"whole","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","member":"loss.bound","verdict":"differ","expected":"none_in_scope","observed":"none","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"ts-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","lens":{"event":"lens","t":1797663385683,"seq":5,"run":"01MA6HCT2DS0ZXRR2D8MCMPC64","asker":{"cwd":"<store>","tool":"parley-conformance"},"budget":{"records":100},"loss":{"bound":"none","excluded":0,"folded":0},"query":{"run":"01MA6HCT2DS0ZXRR2D8MCMPC64","seq":2},"records":[{"event":"receipt.head","run":"01M81NYC9E28S33150VJB58001","seq":1,"t":1767225600000},{"event":"end","run":"01M81NYC9E28S33150VJB58001","seq":2,"t":1767225600010}],"runs":[{"argv":["t","count"],"outcome":"succeeded","resolved":{"command":"count"},"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1"}],"view":"everything","window":{"from":0,"to":1767312000000},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"loss.by","verdict":"absent","expected":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"coverage.examined","verdict":"absent","expected":"whole","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","member":"loss.bound","verdict":"differ","expected":"none_in_scope","observed":"none","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-clean/fixture.json","artifact":"rust-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","lens":{"event":"lens","t":1797663385718,"seq":6,"run":"01MA6HCT3K3MXH8K3SAC0VGSEH","query":{"run":"01MA6HCT3K3MXH8K3SAC0VGSEH","seq":2},"asker":{"tool":"parley-conformance","cwd":"<store>"},"view":"everything","budget":{"records":1},"window":{"from":0,"to":1767312000000},"loss":{"bound":"count-only","excluded":1,"folded":0},"runs":[{"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"outcome":"succeeded"}],"records":[{"run":"01M81NYC9E28S33150VJB58001","seq":1,"event":"receipt.head","t":1767225600000}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"budget","unit":"record","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"coverage.examined","verdict":"absent","expected":"whole","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"ts-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","lens":{"event":"lens","t":1797663385728,"seq":5,"run":"01MA6HCT3VDPTNGYJMJK1BYH33","asker":{"cwd":"<store>","tool":"parley-conformance"},"budget":{"records":1},"loss":{"bound":"count-only","excluded":1,"folded":0},"query":{"run":"01MA6HCT3VDPTNGYJMJK1BYH33","seq":2},"records":[{"event":"receipt.head","run":"01M81NYC9E28S33150VJB58001","seq":1,"t":1767225600000}],"runs":[{"argv":["t","count"],"outcome":"succeeded","resolved":{"command":"count"},"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1"}],"view":"everything","window":{"from":0,"to":1767312000000},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":[],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"budget","unit":"record","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"coverage.examined","verdict":"absent","expected":"whole","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-coarser/fixture.json","artifact":"rust-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","lens":{"event":"lens","t":1797663385763,"seq":7,"run":"01MA6HCT50JJ18185N0E7WAK7J","query":{"run":"01MA6HCT50JJ18185N0E7WAK7J","seq":2},"asker":{"tool":"parley-conformance","cwd":"<store>"},"view":"everything","budget":{"records":100},"window":{"from":0,"to":1767312000000},"loss":{"bound":"count-only","excluded":0,"folded":0},"runs":[{"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"outcome":"succeeded"}],"records":[{"run":"01M81NYC9E28S33150VJB58001","seq":1,"event":"receipt.head","t":1767225600000},{"run":"01M81NYC9E28S33150VJB58001","seq":2,"event":"end","t":1767225600010}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":["read.source_unreadable"],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"unavailable","unit":"receipt","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"coverage.examined","verdict":"absent","expected":"partial","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"ts-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","lens":{"event":"lens","t":1797663385773,"seq":6,"run":"01MA6HCT57HKWAMN22EKHJ7AHE","asker":{"cwd":"<store>","tool":"parley-conformance"},"budget":{"records":100},"loss":{"bound":"count-only","excluded":0,"folded":0},"query":{"run":"01MA6HCT57HKWAMN22EKHJ7AHE","seq":2},"records":[{"event":"receipt.head","run":"01M81NYC9E28S33150VJB58001","seq":1,"t":1767225600000},{"event":"end","run":"01M81NYC9E28S33150VJB58001","seq":2,"t":1767225600010}],"runs":[{"argv":["t","count"],"outcome":"succeeded","resolved":{"command":"count"},"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1"}],"view":"everything","window":{"from":0,"to":1767312000000},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":["read.source_unreadable"],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"unavailable","unit":"receipt","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"coverage.examined","verdict":"absent","expected":"partial","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-not-examined/fixture.json","artifact":"rust-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","lens":{"event":"lens","t":1797663385806,"seq":7,"run":"01MA6HCT6BA7E218WJ7Z8VE63B","query":{"run":"01MA6HCT6BA7E218WJ7Z8VE63B","seq":2},"asker":{"tool":"parley-conformance","cwd":"<store>"},"view":"everything","budget":{"records":1},"window":{"from":0,"to":1767312000000},"loss":{"bound":"count-only","excluded":1,"folded":0},"runs":[{"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"outcome":"succeeded"}],"records":[{"run":"01M81NYC9E28S33150VJB58001","seq":1,"event":"receipt.head","t":1767225600000}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":["read.source_unreadable"],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"unavailable","unit":"receipt","quantity":"exact","count":1},{"kind":"budget","unit":"record","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"coverage.examined","verdict":"absent","expected":"partial","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"ts-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"observed","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","lens":{"event":"lens","t":1797663385816,"seq":6,"run":"01MA6HCT6J68SY60GJ5J00KKCD","asker":{"cwd":"<store>","tool":"parley-conformance"},"budget":{"records":1},"loss":{"bound":"count-only","excluded":1,"folded":0},"query":{"run":"01MA6HCT6J68SY60GJ5J00KKCD","seq":2},"records":[{"event":"receipt.head","run":"01M81NYC9E28S33150VJB58001","seq":1,"t":1767225600000}],"runs":[{"argv":["t","count"],"outcome":"succeeded","resolved":{"command":"count"},"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1"}],"view":"everything","window":{"from":0,"to":1767312000000},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}},"warnings":["read.source_unreadable"],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"coverage.scope","verdict":"absent","expected":"window","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"coverage.basis","verdict":"absent","expected":"listing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"coverage.inventory","verdict":"absent","expected":"established","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"loss.by","verdict":"absent","expected":[{"kind":"unavailable","unit":"receipt","quantity":"exact","count":1},{"kind":"budget","unit":"record","quantity":"exact","count":1}],"_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"coverage.examined","verdict":"absent","expected":"partial","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"member","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","member":"loss.bound","verdict":"differ","expected":"count_only","observed":"count-only","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"fixture","fixture":"conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json","artifact":"rust-reader","verdict":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"result","artifact":"ts-reader","result":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"result","artifact":"rust-reader","result":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
++{"case":"OG-58","event":"case","set":"gate","owner":"T4b","issue":"flyingrobots/parley-vous#565","path":"conformance/og/OG-58","state":"failing","_schema":{"id":"parley-vous.tooling.conformance","version":"1.0.0"}}
+added in remote
+  their  100644 3dcf6bf34c16adcf7582a6f82eda2f93ad437783 conformance/og/OG-58/producer-established-clean/fixture.json
+@@ -0,0 +1,52 @@
++{
++  "case": "OG-58",
++  "name": "producer-established-clean",
++  "kind": "read.lens",
++  "artifacts": ["ts-reader", "rust-reader"],
++  "about": "OG-58 producer combination P01 (Tables 3a-i to 3a-iii): established inventory, no not-examined entry, no not-classified entry, no examined-coarser entry, no inexact quantity. One clean readable receipt fits within the record budget.",
++  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
++  "store": {
++    "receipts": [
++      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" }
++    ]
++  },
++  "read": {
++    "view": "everything",
++    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++    "budget": { "records": 100 }
++  },
++  "expected": {
++    "lens": [
++      {
++        "member": "coverage.scope",
++        "equals": "window",
++        "because": "Contracts Table 2: the read asks for a writer_t window."
++      },
++      {
++        "member": "coverage.basis",
++        "equals": "listing",
++        "because": "Contracts Table 2: sources are enumerated once at acquisition."
++      },
++      {
++        "member": "coverage.inventory",
++        "equals": "established",
++        "because": "Contracts Table 2 and Table 3a-ii: the receipt directory was enumerated without an enumeration error."
++      },
++      {
++        "member": "loss.by",
++        "equals": [],
++        "because": "P01: no defect and no budget or fold cut occurred in scope, so loss.by is empty."
++      },
++      {
++        "member": "coverage.examined",
++        "equals": "whole",
++        "because": "Table 3a-ii row 4: inventory is established and no entry is present."
++      },
++      {
++        "member": "loss.bound",
++        "equals": "none_in_scope",
++        "because": "Table 3a-iii row 4: inventory is established and loss.by is empty."
++      }
++    ]
++  }
++}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/producer-established-clean/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 66e4d5a7eccc660e293fd6f1c327902e29b56bd8 conformance/og/OG-58/producer-established-coarser/fixture.json
+@@ -0,0 +1,53 @@
++{
++  "case": "OG-58",
++  "name": "producer-established-coarser",
++  "kind": "read.lens",
++  "artifacts": ["ts-reader", "rust-reader"],
++  "about": "OG-58 producer combination P02 (Tables 3a-i to 3a-iii): established inventory, examined-coarser entry only (budget cuts 1 of 2 examined records), exact quantity.",
++  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
++  "store": {
++    "receipts": [
++      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" }
++    ]
++  },
++  "read": {
++    "view": "everything",
++    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++    "budget": { "records": 1 }
++  },
++  "expected": {
++    "lens": [
++      {
++        "member": "coverage.scope",
++        "equals": "window",
++        "because": "Contracts Table 2: the read asks for a writer_t window."
++      },
++      {
++        "member": "coverage.basis",
++        "equals": "listing",
++        "because": "Contracts Table 2: sources are enumerated once at acquisition."
++      },
++      {
++        "member": "coverage.inventory",
++        "equals": "established",
++        "because": "Contracts Table 2: the receipt directory was enumerated without an enumeration error."
++      },
++      {
++        "member": "loss.by",
++        "equals": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }],
++        "order": "any",
++        "because": "P02: both records were loaded and examined; budget.records=1 omits 1 record, adding one exact budget entry."
++      },
++      {
++        "member": "coverage.examined",
++        "equals": "whole",
++        "because": "Table 3a-i places budget in examined, answer coarser; Table 3a-ii row 4 gives whole."
++      },
++      {
++        "member": "loss.bound",
++        "equals": "count_only",
++        "because": "Table 3a-iii row 3: inventory is established, all entries are exact, and loss.by is non-empty."
++      }
++    ]
++  }
++}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/producer-established-coarser/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 b8e9d261c305ad7df5e16708a72018a0ff6b2b32 conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json
+@@ -0,0 +1,57 @@
++{
++  "case": "OG-58",
++  "name": "producer-established-not-examined-and-coarser",
++  "kind": "read.lens",
++  "artifacts": ["ts-reader", "rust-reader"],
++  "about": "OG-58 producer combination P10 (Tables 3a-i to 3a-iii): established inventory, both a not-examined entry (1 receipt refuses open) and an examined-coarser entry (budget cuts 1 of 2 examined records), both exact.",
++  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
++  "store": {
++    "receipts": [
++      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" },
++      { "file": "receipts/01M81NYC9E28S33150VJB58002.jsonl", "access": "refuses_open" }
++    ]
++  },
++  "read": {
++    "view": "everything",
++    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++    "budget": { "records": 1 }
++  },
++  "expected": {
++    "lens": [
++      {
++        "member": "coverage.scope",
++        "equals": "window",
++        "because": "Contracts Table 2: the read asks for a writer_t window."
++      },
++      {
++        "member": "coverage.basis",
++        "equals": "listing",
++        "because": "Contracts Table 2: sources are enumerated once at acquisition."
++      },
++      {
++        "member": "coverage.inventory",
++        "equals": "established",
++        "because": "Contracts Table 3 caption: the directory was enumerated without an enumeration error."
++      },
++      {
++        "member": "loss.by",
++        "equals": [
++          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }
++        ],
++        "order": "any",
++        "because": "P10: one receipt refused open (unavailable, unit receipt, exact 1) and budget.records=1 cut one examined record (budget, unit record, exact 1)."
++      },
++      {
++        "member": "coverage.examined",
++        "equals": "partial",
++        "because": "Table 3a-ii row 2: not examined precedes examined, answer coarser, giving partial."
++      },
++      {
++        "member": "loss.bound",
++        "equals": "count_only",
++        "because": "Table 3a-iii row 3: inventory is established, all entries are exact, and loss.by is non-empty."
++      }
++    ]
++  }
++}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/producer-established-not-examined-and-coarser/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 6208793fc0be95466f11a344d42a54c7a203ec05 conformance/og/OG-58/producer-established-not-examined-and-coarser/receipts/01M81NYC9E28S33150VJB58002.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225700000,"seq":1,"run":"01M81NYC9E28S33150VJB58002","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225700010,"seq":2,"run":"01M81NYC9E28S33150VJB58002","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58002.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 8f91c1c490588c05eb894522e8b7408c5407e732 conformance/og/OG-58/producer-established-not-examined/fixture.json
+@@ -0,0 +1,54 @@
++{
++  "case": "OG-58",
++  "name": "producer-established-not-examined",
++  "kind": "read.lens",
++  "artifacts": ["ts-reader", "rust-reader"],
++  "about": "OG-58 producer combination P08 (Tables 3a-i to 3a-iii): established inventory, not-examined entry only (1 receipt refuses open), exact quantity.",
++  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
++  "store": {
++    "receipts": [
++      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" },
++      { "file": "receipts/01M81NYC9E28S33150VJB58002.jsonl", "access": "refuses_open" }
++    ]
++  },
++  "read": {
++    "view": "everything",
++    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++    "budget": { "records": 100 }
++  },
++  "expected": {
++    "lens": [
++      {
++        "member": "coverage.scope",
++        "equals": "window",
++        "because": "Contracts Table 2: the read asks for a writer_t window."
++      },
++      {
++        "member": "coverage.basis",
++        "equals": "listing",
++        "because": "Contracts Table 2: sources are enumerated once at acquisition."
++      },
++      {
++        "member": "coverage.inventory",
++        "equals": "established",
++        "because": "Contracts Table 3 caption: the directory was enumerated; a per-file open refusal is an unavailable entry, not unknown inventory."
++      },
++      {
++        "member": "loss.by",
++        "equals": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }],
++        "order": "any",
++        "because": "P08 / Table 3 row 1: one receipt refused open, adding one exact unavailable entry with unit receipt."
++      },
++      {
++        "member": "coverage.examined",
++        "equals": "partial",
++        "because": "Table 3a-i places unavailable in not examined; Table 3a-ii row 2 gives partial."
++      },
++      {
++        "member": "loss.bound",
++        "equals": "count_only",
++        "because": "Table 3a-iii row 3: inventory is established, all entries are exact, and loss.by is non-empty."
++      }
++    ]
++  }
++}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/producer-established-not-examined/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 6208793fc0be95466f11a344d42a54c7a203ec05 conformance/og/OG-58/producer-established-not-examined/receipts/01M81NYC9E28S33150VJB58002.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225700000,"seq":1,"run":"01M81NYC9E28S33150VJB58002","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225700010,"seq":2,"run":"01M81NYC9E28S33150VJB58002","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58002.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 47e55eefbc5654e5122d0da5737a82d1bc31f969 conformance/og/OG-58/record.md
+@@ -0,0 +1,23 @@
++# OG-58, the decision-table corpus: record of the baseline run
++
++The hand-written OG-58 decision-table corpus (`tables/*.json` and the four runnable `read.lens` fixtures under `conformance/og/OG-58/`) was authored directly from Tables 3a-i to 3a-v and "Fixtures (round 3, R1)" of `docs/rfc/0001-contracts.md` and committed before either reader was run against it (commit `26c1442e`). This record captures the runner's result on `origin/main` before T4a (`#564`) and T8a1 (`#582`).
++
++## The run
++
++- **Reader code:** `origin/main` at `5fb06102` (the branch of `flyingrobots/parley-vous#565` touches no file under `packages/` or `crates/`). Running the conformance runner at the fixture commit (`26c1442e` and subsequent corpus updates) with the same pinned Wasm module and `origin/main` CLI reproduces all 48 committed member verdicts identically.
++- **Command:** `PARLEY_VOUS_CLI=<built origin/main parley-vous> bun run conformance` (with `packages/parley-vous/core/parley-vous.wasm` at `origin/main`'s pinned SHA-256 `80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4`).
++- **TypeScript reader:** `queryReceipts` in `packages/parley-vous/src/read/index.ts`, in process.
++- **Rust reader:** `parley-vous query` built from `crates/parley-vous`.
++- **Raw output:** [`observed-5fb06102.jsonl`](observed-5fb06102.jsonl) holds all 67 runner lines emitted for `OG-58` (8 `observed` lenses: 4 runnable `read.lens` fixtures × 2 readers).
++- **Runner summary:** `phase: "development"`, `cases: 64`, `units: 78`, `absent: 76`, `failing: 2` (`OG-06` and `OG-58`), `passing: 0`, `problems: 0`, `passed: true`.
++
++## Member by member across the four runnable `read.lens` fixtures
++
++| Fixture (`tables/producer-combinations.json` id) | `coverage.*` (`scope`, `basis`, `inventory`, `examined`) | `loss.by` | `loss.bound` (expected vs observed) | Both readers |
++| --- | --- | --- | --- | --- |
++| `producer-established-clean` (`P01`) | absent (expected `window`, `listing`, `established`, `whole`) | absent (expected `[]`) | expected `none_in_scope`, observed `none` | failing |
++| `producer-established-coarser` (`P02`) | absent (expected `window`, `listing`, `established`, `whole`) | absent (expected `budget` count 1) | expected `count_only`, observed `count-only` | failing |
++| `producer-established-not-examined` (`P08`) | absent (expected `window`, `listing`, `established`, `partial`) | absent (expected `unavailable` unit `receipt` count 1) | expected `count_only`, observed `count-only` | failing |
++| `producer-established-not-examined-and-coarser` (`P10`) | absent (expected `window`, `listing`, `established`, `partial`) | absent (expected `unavailable` + `budget`) | expected `count_only`, observed `count-only` | failing |
++
++All four runnable fixtures fail in both `ts-reader` and `rust-reader`, and `OG-58` is computed as `failing` with zero `index.problem` lines. Making both readers conform to this corpus is the scope of T8a1 (`flyingrobots/parley-vous#582`) after T4a (`flyingrobots/parley-vous#564`).
+added in remote
+  their  100644 3f6052fc62a256184ed15545b09ab97ebd593cbd conformance/og/OG-58/tables/consumer-table-3a-v.json
+@@ -0,0 +1,86 @@
++{
++  "case": "OG-58",
++  "section": "consumer-table-3a-v",
++  "source": "docs/rfc/0001-contracts.md, Table 3a-v ('A consumer's fallbacks') and 'Fixtures (round 3, R1)'",
++  "author": "Written by hand from contracts Table 3a-v for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
++  "cases": [
++    {
++      "id": "CON01",
++      "table_row": 1,
++      "unknown_member": "loss.by[].kind",
++      "lens_input": {
++        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++        "loss": { "bound": "count_only", "by": [{ "kind": "sampled", "unit": "record", "quantity": "exact", "count": 3 }] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
++      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only", "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-v row 1 and caption: a future producer that knows 'sampled' in the 'examined, answer coarser' group writes coverage.examined whole and loss.bound count_only (Tables 3a-ii row 4, 3a-iii row 3); a consumer that does not know 'sampled' reads it as not classified (Table 3a-i), yielding coverage.examined unknown (Table 3a-ii row 3) while keeping loss.bound count_only because quantity is exact; Table 1d forbids calling the line invalid or rewriting it."
++    },
++    {
++      "id": "CON02",
++      "table_row": 2,
++      "unknown_member": "loss.by[].quantity",
++      "lens_input": {
++        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++        "loss": { "bound": "unknown", "by": [{ "kind": "budget", "unit": "record", "quantity": "at_least", "count": 5 }] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown" },
++      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown", "ignores_count": true, "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-iii row 2 (producer) and Table 3a-v row 2 (consumer): any entry whose quantity is not exact yields loss.bound unknown for the producer; a consumer that does not know quantity 'at_least' also reads loss.bound as unknown and ignores count, while coverage.examined stays whole because budget is known and Table 1d forbids calling the line invalid or rewriting it."
++    },
++    {
++      "id": "CON03",
++      "table_row": 3,
++      "unknown_member": "loss.by[].unit",
++      "lens_input": {
++        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++        "loss": { "bound": "count_only", "by": [{ "kind": "budget", "unit": "chunk", "quantity": "exact", "count": 4 }] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
++      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only", "count_exact_and_incomparable": true, "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-v row 3 and Table 3a-iii caption: an unknown unit changes neither coverage.examined nor loss.bound; the count remains exact and is compared with nothing."
++    },
++    {
++      "id": "CON04",
++      "table_row": 4,
++      "unknown_member": "coverage.scope",
++      "lens_input": {
++        "coverage": { "scope": "session", "basis": "listing", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++        "loss": { "bound": "none_in_scope", "by": [] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
++      "expected_consumer": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown", "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-v row 4: an unknown coverage.scope makes the consumer read inventory, examined and loss.bound each as unknown."
++    },
++    {
++      "id": "CON05",
++      "table_row": 5,
++      "unknown_member": "coverage.basis",
++      "lens_input": {
++        "coverage": { "scope": "window", "basis": "snapshot_v1", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++        "loss": { "bound": "none_in_scope", "by": [] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
++      "expected_consumer": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown", "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-v row 5: an unknown coverage.basis makes the consumer read inventory, examined and loss.bound each as unknown."
++    },
++    {
++      "id": "CON06",
++      "table_row": 6,
++      "unknown_member": "window.axis",
++      "lens_input": {
++        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
++        "window": { "axis": "causal_seq" },
++        "loss": { "bound": "none_in_scope", "by": [] }
++      },
++      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
++      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown", "interprets_other_window_members": false, "line_invalid": false, "rewrite_line": false },
++      "because": "Table 3a-v row 6 and Table 2 window.axis: an unknown window.axis makes the consumer read examined and loss.bound as unknown because it cannot say what the scope was, and interpret nothing else in window."
++    }
++  ]
++}
+added in remote
+  their  100644 08b8c864851bd22538fc089fcf6b1fb4a75f7ed6 conformance/og/OG-58/tables/drilldown-records.json
+@@ -0,0 +1,78 @@
++{
++  "case": "OG-58",
++  "section": "drilldown-records",
++  "source": "docs/rfc/0001-contracts.md, drill-down paragraph after Table 3a-iv and 'Fixtures (round 3, R1)'",
++  "author": "Written by hand from contracts for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
++  "cases": [
++    {
++      "id": "DD01",
++      "drilldown_outcome": "opened",
++      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "opened" },
++      "expected": {
++        "coverage_scope": "records",
++        "coverage_basis": "listing",
++        "coverage_inventory": "established",
++        "loss_by": [],
++        "coverage_examined": "whole",
++        "loss_bound": "none_in_scope"
++      },
++      "because": "Contracts drill-down rule: every id asked for under scope records was opened, so loss.by is empty and Tables 3a-ii row 4 / 3a-iii row 4 give whole and none_in_scope."
++    },
++    {
++      "id": "DD02",
++      "drilldown_outcome": "over_budget",
++      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "over_budget" },
++      "expected": {
++        "coverage_scope": "records",
++        "coverage_basis": "listing",
++        "coverage_inventory": "established",
++        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
++        "coverage_examined": "partial",
++        "loss_bound": "count_only"
++      },
++      "because": "Contracts drill-down rule: over_budget stopped the reader from opening the record, so it is unavailable (unit record), never budget (which is for examined records); Table 3a-ii row 2 gives partial and Table 3a-iii row 3 gives count_only."
++    },
++    {
++      "id": "DD03",
++      "drilldown_outcome": "sidecar_unavailable",
++      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "sidecar_unavailable" },
++      "expected": {
++        "coverage_scope": "records",
++        "coverage_basis": "listing",
++        "coverage_inventory": "established",
++        "loss_by": [{ "kind": "unavailable", "unit": "sidecar", "quantity": "exact", "count": 1 }],
++        "coverage_examined": "partial",
++        "loss_bound": "count_only"
++      },
++      "because": "Contracts drill-down rule: sidecar_unavailable enters loss.by as unavailable, unit sidecar, exact count 1; Table 3a-ii row 2 gives partial and Table 3a-iii row 3 gives count_only."
++    },
++    {
++      "id": "DD04",
++      "drilldown_outcome": "run_not_found",
++      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "run_not_found", "withheld_run": false },
++      "expected": {
++        "coverage_scope": "records",
++        "coverage_basis": "listing",
++        "coverage_inventory": "established",
++        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
++        "coverage_examined": "partial",
++        "loss_bound": "count_only"
++      },
++      "because": "Contracts drill-down rule: run_not_found (other than a withheld run under Table 3d row 3) enters loss.by as unavailable, unit record, exact count 1, so an id not found never reads whole or none_in_scope."
++    },
++    {
++      "id": "DD05",
++      "drilldown_outcome": "seq_not_found",
++      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "seq_not_found", "withheld_run": false },
++      "expected": {
++        "coverage_scope": "records",
++        "coverage_basis": "listing",
++        "coverage_inventory": "established",
++        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
++        "coverage_examined": "partial",
++        "loss_bound": "count_only"
++      },
++      "because": "Contracts drill-down rule: seq_not_found (other than a withheld run under Table 3d row 3) enters loss.by as unavailable, unit record, exact count 1, giving partial and count_only."
++    }
++  ]
++}
+added in remote
+  their  100644 e1bd9e540f50f898a888a983e3b7f4aee9e862e4 conformance/og/OG-58/tables/edges.json
+@@ -0,0 +1,22 @@
++{
++  "case": "OG-58",
++  "section": "edges",
++  "source": "docs/rfc/0001-contracts.md, LossEntry definition (Table 2) and flyingrobots/parley-vous#565 Test Plan",
++  "author": "Written by hand from contracts for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
++  "cases": [
++    {
++      "id": "EDGE01",
++      "about": "An entry with a count of 0 is invalid and must never be written by a producer.",
++      "entry": { "kind": "budget", "unit": "record", "quantity": "exact", "count": 0 },
++      "expected": { "valid_entry": false, "minimum_count": 1 },
++      "because": "Contracts Table 2 LossEntry.count (@parley_vous_minimum(value: 1)): 'At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written.'"
++    },
++    {
++      "id": "EDGE02",
++      "about": "A not_permitted entry carrying a count is invalid and must never be written by a producer.",
++      "entry": { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown", "count": 1 },
++      "expected": { "valid_entry": false, "forbidden_member": "count" },
++      "because": "Contracts Table 3a-iv row 3 and RFC OG-58: a not_permitted entry has quantity unknown and carries no count; disclosing a count would leak how many blocked units exist."
++    }
++  ]
++}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/tables/pol04-noninterference/store-with-forbidden-run/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 c34f7dea70168b532cb29315b37d2efa4e18d12e conformance/og/OG-58/tables/pol04-noninterference/store-with-forbidden-run/receipts/01M81NYC9E28S33150VJB58002.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225601000,"seq":1,"run":"01M81NYC9E28S33150VJB58002","tool":"secret-audit","v":"0.0.1","argv":["secret-audit","scan"],"resolved":{"command":"scan"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225601010,"seq":2,"run":"01M81NYC9E28S33150VJB58002","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58002.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 25f4194ab4abcfee2150350a1871e21e0c36e6e0 conformance/og/OG-58/tables/pol04-noninterference/store-without-forbidden-run/receipts/01M81NYC9E28S33150VJB58001.jsonl
+@@ -0,0 +1,2 @@
++{"event":"receipt.head","t":1767225600000,"seq":1,"run":"01M81NYC9E28S33150VJB58001","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
++{"event":"end","t":1767225600010,"seq":2,"run":"01M81NYC9E28S33150VJB58001","status":0,"receipt":"/work/site/.parley-vous/receipts/01M81NYC9E28S33150VJB58001.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+added in remote
+  their  100644 3fe2728e959668af7409236a1081a972da242386 conformance/og/OG-58/tables/policy-table-3a-iv.json
+@@ -0,0 +1,118 @@
++{
++  "case": "OG-58",
++  "section": "policy-table-3a-iv",
++  "source": "docs/rfc/0001-contracts.md, Table 3a-iv ('Policy and the ledger') and 'Fixtures (round 3, R1)'",
++  "author": "Written by hand from contracts Table 3a-iv for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
++  "cases": [
++    {
++      "id": "POL01",
++      "table_row": 1,
++      "situation": "The policy may make the authorized scope smaller than the scope asked for.",
++      "expected": {
++        "authority_narrowing": "possible",
++        "loss_by": [],
++        "coverage_inventory": "established",
++        "coverage_examined": "whole",
++        "loss_bound": "none_in_scope"
++      },
++      "because": "Table 3a-iv row 1: authority.narrowing is possible, and nothing is written in the ledger; with an established inventory and clean authorized scope, Tables 3a-ii and 3a-iii give whole and none_in_scope."
++    },
++    {
++      "id": "POL02",
++      "table_row": 2,
++      "situation": "A unit exists outside the authorized scope.",
++      "expected": {
++        "loss_by": [],
++        "coverage_inventory": "established",
++        "coverage_examined": "whole",
++        "loss_bound": "none_in_scope"
++      },
++      "because": "Table 3a-iv row 2: a unit outside the authorized scope is never a loss entry."
++    },
++    {
++      "id": "POL03",
++      "table_row": 3,
++      "situation": "It is established, and the policy lets it be stated, that examination of a unit in the authorized scope (a sidecar) was blocked by the policy.",
++      "expected": {
++        "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }],
++        "coverage_inventory": "established",
++        "coverage_examined": "partial",
++        "loss_bound": "unknown"
++      },
++      "because": "Table 3a-iv row 3: an entry of kind not_permitted, quantity unknown and no count; Table 3a-i places not_permitted in not examined so Table 3a-ii row 2 gives partial, and Table 3a-iii row 2 gives unknown."
++    },
++    {
++      "id": "POL04",
++      "table_row": 4,
++      "situation": "The policy forbids a class of operation (reading runs of a withheld class), and whether any unit in scope was affected may not be stated (noninterference pair).",
++      "noninterference_pair": {
++        "query": {
++          "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 }
++        },
++        "policy": {
++          "forbids_class": { "unit": "run", "predicate": "tool == 'secret-audit'" },
++          "disclose_whether_affected": false
++        },
++        "store_with_affected_unit": {
++          "description": "Authorized store holds a run of the policy-forbidden class (01M81NYC9E28S33150VJB58002, tool 'secret-audit') beside an ordinary permitted run (01M81NYC9E28S33150VJB58001, tool 't').",
++          "store_path": "tables/pol04-noninterference/store-with-forbidden-run",
++          "receipt_files": [
++            "receipts/01M81NYC9E28S33150VJB58001.jsonl",
++            "receipts/01M81NYC9E28S33150VJB58002.jsonl"
++          ],
++          "affected_unit_present": true,
++          "expected_lens": {
++            "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "unknown" },
++            "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++            "loss": { "bound": "unknown", "by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }] }
++          }
++        },
++        "store_without_affected_unit": {
++          "description": "Authorized store holds only the byte-for-byte identical ordinary permitted run (01M81NYC9E28S33150VJB58001, tool 't') and no run of the policy-forbidden class.",
++          "store_path": "tables/pol04-noninterference/store-without-forbidden-run",
++          "receipt_files": [
++            "receipts/01M81NYC9E28S33150VJB58001.jsonl"
++          ],
++          "affected_unit_present": false,
++          "expected_lens": {
++            "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "unknown" },
++            "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
++            "loss": { "bound": "unknown", "by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }] }
++          }
++        },
++        "must_produce_identical_ledger_and_posture": true
++      },
++      "expected": {
++        "loss_by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }],
++        "coverage_inventory": "established",
++        "coverage_examined": "unknown",
++        "loss_bound": "unknown"
++      },
++      "because": "Table 3a-iv row 4 (and Table 3d row 6): both concrete stores under tables/pol04-noninterference/ write the exact same expected lens and fixed marker (kind unknown, quantity unknown, policy-named unit 'run', no count) as a function of query and policy alone; Table 3a-ii row 3 gives examined unknown and Table 3a-iii row 2 gives loss.bound unknown."
++    },
++    {
++      "id": "POL05",
++      "table_row": 5,
++      "situation": "The policy forbids a class of operation, whether a unit was affected may be stated, and it could not be established because listing the source failed.",
++      "expected": {
++        "loss_by": [],
++        "coverage_inventory": "unknown",
++        "coverage_examined": "unknown",
++        "loss_bound": "unknown"
++      },
++      "because": "Table 3a-iv row 5 and Table 3 caption: a source that could not be enumerated at all gets no ledger entry and sets coverage.inventory to unknown; Tables 3a-ii row 1 and 3a-iii row 1 give unknown and unknown, varying only with the store failure and nothing the policy forbids."
++    },
++    {
++      "id": "POL06",
++      "table_row": 6,
++      "situation": "The policy forbids a class of operation, and it is established and may be stated that no unit in scope was affected.",
++      "expected": {
++        "loss_by": [],
++        "coverage_inventory": "established",
++        "coverage_examined": "whole",
++        "loss_bound": "none_in_scope"
++      },
++      "because": "Table 3a-iv row 6: nothing is written in the ledger when it is established and disclosable that no unit in scope was affected."
++    }
++  ]
++}
+added in remote
+  their  100644 f63825f6624448890ed321cb1edd77d09c3a5545 conformance/og/OG-58/tables/producer-combinations.json
+@@ -0,0 +1,336 @@
++{
++  "case": "OG-58",
++  "section": "producer-combinations",
++  "source": "docs/rfc/0001-contracts.md, Tables 3a-i, 3a-ii, 3a-iii and 'Fixtures (round 3, R1)'",
++  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
++  "excluded_nonexistent_combinations": [
++    {
++      "inventory": "established",
++      "has_not_examined": false,
++      "has_not_classified": false,
++      "has_examined_coarser": false,
++      "has_inexact_quantity": true,
++      "because": "Contracts 'Fixtures (round 3, R1)': the combinations with no entry and an inexact quantity do not exist."
++    },
++    {
++      "inventory": "unknown",
++      "has_not_examined": false,
++      "has_not_classified": false,
++      "has_examined_coarser": false,
++      "has_inexact_quantity": true,
++      "because": "Contracts 'Fixtures (round 3, R1)': the combinations with no entry and an inexact quantity do not exist."
++    }
++  ],
++  "cases": [
++    {
++      "id": "P01",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "established", "loss_by": [] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
++      "because": "Table 3a-ii row 4 (established inventory, no entries -> whole); Table 3a-iii row 4 (established inventory, empty by -> none_in_scope)."
++    },
++    {
++      "id": "P02",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
++      "because": "Table 3a-i places budget in examined, answer coarser; Table 3a-ii row 4 -> whole; Table 3a-iii row 3 (non-empty by, all exact -> count_only)."
++    },
++    {
++      "id": "P03",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "redacted", "unit": "record", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown" },
++      "because": "Table 3a-i places redacted in examined, answer coarser -> Table 3a-ii row 4 gives whole; Table 3a-iii row 2 (quantity not exact) gives unknown."
++    },
++    {
++      "id": "P04",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only" },
++      "because": "Table 3a-i places unknown in not classified -> Table 3a-ii row 3 gives unknown; Table 3a-iii row 3 (non-empty by, exact count) gives count_only."
++    },
++    {
++      "id": "P05",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 3 (not classified) -> unknown; Table 3a-iii row 2 (quantity not exact) -> unknown."
++    },
++    {
++      "id": "P06",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only" },
++      "because": "Table 3a-ii row 3 (not classified beats examined, answer coarser) -> unknown; Table 3a-iii row 3 (all exact, non-empty) -> count_only."
++    },
++    {
++      "id": "P07",
++      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "unknown", "unit": "record", "quantity": "unknown" },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 3 (not classified) -> unknown; Table 3a-iii row 2 (an entry with quantity not exact) -> unknown."
++    },
++    {
++      "id": "P08",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
++      "because": "Table 3a-i places unavailable in not examined -> Table 3a-ii row 2 gives partial; Table 3a-iii row 3 (exact, non-empty) gives count_only."
++    },
++    {
++      "id": "P09",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
++      "because": "Table 3a-i places not_permitted in not examined -> Table 3a-ii row 2 gives partial; Table 3a-iii row 2 (quantity not exact) gives unknown."
++    },
++    {
++      "id": "P10",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
++      "because": "Table 3a-ii row 2 (not examined precedes examined, answer coarser) -> partial; Table 3a-iii row 3 (all exact, non-empty) -> count_only."
++    },
++    {
++      "id": "P11",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" },
++          { "kind": "folded", "unit": "record", "quantity": "exact", "count": 3 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 2 (not examined) -> partial; Table 3a-iii row 2 (one entry has quantity not exact) -> unknown."
++    },
++    {
++      "id": "P12",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "invalid", "unit": "line", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
++      "because": "Table 3a-ii row 2 and caption: a known gap (not examined) is stated as partial even when another entry is unclassified; Table 3a-iii row 3 -> count_only."
++    },
++    {
++      "id": "P13",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "conflicting", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "run", "quantity": "unknown" }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 2 (not examined beats not classified) -> partial; Table 3a-iii row 2 (quantity not exact) -> unknown."
++    },
++    {
++      "id": "P14",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "not_retained", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "filtered", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
++      "because": "Table 3a-ii row 2 (not examined beats not classified and examined, answer coarser) -> partial; Table 3a-iii row 3 (all exact) -> count_only."
++    },
++    {
++      "id": "P15",
++      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "established",
++        "loss_by": [
++          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "run", "quantity": "unknown" },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 2 (not examined) -> partial; Table 3a-iii row 2 (inexact entry present) -> unknown."
++    },
++    {
++      "id": "P16",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "unknown", "loss_by": [] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 (inventory is unknown -> unknown); Table 3a-iii row 1 (inventory is unknown -> unknown)."
++    },
++    {
++      "id": "P17",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown dominates every entry group and exact count."
++    },
++    {
++      "id": "P18",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "redacted", "unit": "record", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P19",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P20",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P21",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P22",
++      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "unknown", "unit": "record", "quantity": "unknown" },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P23",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 (inventory unknown precedes row 2 not examined) -> unknown; Table 3a-iii row 1 -> unknown."
++    },
++    {
++      "id": "P24",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }] },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P25",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P26",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" },
++          { "kind": "folded", "unit": "record", "quantity": "exact", "count": 3 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P27",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "invalid", "unit": "line", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P28",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "conflicting", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "run", "quantity": "unknown" }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P29",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "not_retained", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
++          { "kind": "filtered", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    },
++    {
++      "id": "P30",
++      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
++      "input": {
++        "coverage_inventory": "unknown",
++        "loss_by": [
++          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
++          { "kind": "unknown", "unit": "run", "quantity": "unknown" },
++          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
++        ]
++      },
++      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
++      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
++    }
++  ]
++}
+added in remote
+  their  100644 9b59716068ba05cbb104832661873eb22145f6df scripts/og-58.test.ts
+@@ -0,0 +1,424 @@
++import { describe, expect, test } from "bun:test";
++import { readdirSync, readFileSync } from "node:fs";
++import { join } from "node:path";
++import { run } from "./conformance.ts";
++
++const OG58 = join(import.meta.dir, "..", "conformance", "og", "OG-58");
++const TABLES = join(OG58, "tables");
++
++type LossEntry = {
++  kind: string;
++  unit: string;
++  quantity: string;
++  count?: number;
++};
++
++const NOT_EXAMINED_KINDS = new Set(["unavailable", "invalid", "conflicting", "not_retained", "not_permitted"]);
++const EXAMINED_COARSER_KINDS = new Set(["budget", "folded", "filtered", "redacted"]);
++
++function readJson<T>(path: string): T {
++  return JSON.parse(readFileSync(path, "utf8")) as T;
++}
++
++/**
++ * Independent decision-table oracle for contracts Tables 3a-i, 3a-ii and 3a-iii.
++ */
++function oracleProducerPosture(
++  inventory: "established" | "unknown",
++  lossBy: LossEntry[],
++): {
++  coverage_inventory: "established" | "unknown";
++  coverage_examined: "whole" | "partial" | "unknown";
++  loss_bound: "none_in_scope" | "count_only" | "unknown";
++} {
++  if (inventory === "unknown") {
++    return { coverage_inventory: "unknown", coverage_examined: "unknown", loss_bound: "unknown" };
++  }
++  const hasNotExamined = lossBy.some((e) => NOT_EXAMINED_KINDS.has(e.kind));
++  const hasNotClassified = lossBy.some(
++    (e) => !NOT_EXAMINED_KINDS.has(e.kind) && !EXAMINED_COARSER_KINDS.has(e.kind),
++  );
++  const coverage_examined: "whole" | "partial" | "unknown" = hasNotExamined
++    ? "partial"
++    : hasNotClassified
++      ? "unknown"
++      : "whole";
++
++  const hasInexact = lossBy.some((e) => e.quantity !== "exact");
++  const loss_bound: "none_in_scope" | "count_only" | "unknown" = hasInexact
++    ? "unknown"
++    : lossBy.length > 0
++      ? "count_only"
++      : "none_in_scope";
++
++  return { coverage_inventory: "established", coverage_examined, loss_bound };
++}
++
++describe("OG-58 hand-written decision-table corpus (#565)", () => {
++  test("producer-combinations covers all 30 valid tuples and matches Tables 3a-i to 3a-iii oracle", () => {
++    interface ProducerCase {
++      id: string;
++      dimensions: {
++        inventory: "established" | "unknown";
++        has_not_examined: boolean;
++        has_not_classified: boolean;
++        has_examined_coarser: boolean;
++        has_inexact_quantity: boolean;
++      };
++      input: {
++        coverage_inventory: "established" | "unknown";
++        loss_by: LossEntry[];
++      };
++      expected: {
++        coverage_inventory: "established" | "unknown";
++        coverage_examined: "whole" | "partial" | "unknown";
++        loss_bound: "none_in_scope" | "count_only" | "unknown";
++      };
++      because: string;
++    }
++    interface ProducerTable {
++      case: string;
++      excluded_nonexistent_combinations: Array<{
++        inventory: string;
++        has_not_examined: boolean;
++        has_not_classified: boolean;
++        has_examined_coarser: boolean;
++        has_inexact_quantity: boolean;
++        because: string;
++      }>;
++      cases: ProducerCase[];
++    }
++
++    const doc = readJson<ProducerTable>(join(TABLES, "producer-combinations.json"));
++    expect(doc.case).toBe("OG-58");
++    expect(doc.excluded_nonexistent_combinations).toHaveLength(2);
++    expect(doc.cases).toHaveLength(30);
++
++    const seenKeys = new Set<string>();
++    const seenIds = new Set<string>();
++    for (const c of doc.cases) {
++      expect(seenIds.has(c.id)).toBe(false);
++      seenIds.add(c.id);
++      expect(c.because.trim().length).toBeGreaterThan(0);
++
++      const d = c.dimensions;
++      const key = `${d.inventory}|${d.has_not_examined}|${d.has_not_classified}|${d.has_examined_coarser}|${d.has_inexact_quantity}`;
++      expect(seenKeys.has(key)).toBe(false);
++      seenKeys.add(key);
++
++      // Impossible combination (empty loss_by with inexact quantity) must never appear.
++      const hasAnyEntry = d.has_not_examined || d.has_not_classified || d.has_examined_coarser;
++      if (!hasAnyEntry) {
++        expect(d.has_inexact_quantity).toBe(false);
++        expect(c.input.loss_by).toHaveLength(0);
++      } else {
++        expect(c.input.loss_by.length).toBeGreaterThan(0);
++      }
++
++      // Input loss_by matches declared boolean dimensions and LossEntry shape rules.
++      expect(c.input.coverage_inventory).toBe(d.inventory);
++      const actualNotExamined = c.input.loss_by.some((e) => NOT_EXAMINED_KINDS.has(e.kind));
++      const actualCoarser = c.input.loss_by.some((e) => EXAMINED_COARSER_KINDS.has(e.kind));
++      const actualNotClassified = c.input.loss_by.some(
++        (e) => !NOT_EXAMINED_KINDS.has(e.kind) && !EXAMINED_COARSER_KINDS.has(e.kind),
++      );
++      const actualInexact = c.input.loss_by.some((e) => e.quantity !== "exact");
++
++      expect(actualNotExamined).toBe(d.has_not_examined);
++      expect(actualCoarser).toBe(d.has_examined_coarser);
++      expect(actualNotClassified).toBe(d.has_not_classified);
++      expect(actualInexact).toBe(d.has_inexact_quantity);
++
++      for (const e of c.input.loss_by) {
++        if (e.quantity === "exact") {
++          expect(typeof e.count).toBe("number");
++          expect(e.count!).toBeGreaterThanOrEqual(1);
++        } else {
++          expect(e.count).toBeUndefined();
++        }
++        if (e.kind === "not_permitted") {
++          expect(e.quantity).toBe("unknown");
++          expect(e.count).toBeUndefined();
++        }
++      }
++
++      // Every tuple's expected posture must match Tables 3a-i, 3a-ii and 3a-iii.
++      expect(c.expected).toEqual(oracleProducerPosture(c.input.coverage_inventory, c.input.loss_by));
++    }
++
++    // Verify full 32 - 2 = 30 coverage.
++    for (const inv of ["established", "unknown"] as const) {
++      for (const ne of [false, true]) {
++        for (const nc of [false, true]) {
++          for (const co of [false, true]) {
++            for (const inex of [false, true]) {
++              const key = `${inv}|${ne}|${nc}|${co}|${inex}`;
++              const impossible = !ne && !nc && !co && inex;
++              expect(seenKeys.has(key)).toBe(!impossible);
++            }
++          }
++        }
++      }
++    }
++  });
++
++  test("policy-table-3a-iv covers all 6 rows including concrete two-store POL04 noninterference pair", () => {
++    interface ExpectedLens {
++      coverage: { scope: string; basis: string; inventory: string; examined: string };
++      window: { axis: string; from: number; to: number };
++      loss: { bound: string; by: LossEntry[] };
++    }
++    interface NoninterferenceStore {
++      description: string;
++      store_path: string;
++      receipt_files: string[];
++      affected_unit_present: boolean;
++      expected_lens: ExpectedLens;
++    }
++    interface PolicyCase {
++      id: string;
++      table_row: number;
++      situation: string;
++      noninterference_pair?: {
++        query: { window: { axis: string; from: number; to: number } };
++        policy: { forbids_class: { unit: string; predicate: string }; disclose_whether_affected: boolean };
++        store_with_affected_unit: NoninterferenceStore;
++        store_without_affected_unit: NoninterferenceStore;
++        must_produce_identical_ledger_and_posture: boolean;
++      };
++      expected: {
++        authority_narrowing?: string;
++        loss_by: LossEntry[];
++        coverage_inventory: string;
++        coverage_examined: string;
++        loss_bound: string;
++      };
++      because: string;
++    }
++
++    const doc = readJson<{ case: string; cases: PolicyCase[] }>(join(TABLES, "policy-table-3a-iv.json"));
++    expect(doc.case).toBe("OG-58");
++    expect(doc.cases.map((c) => c.table_row)).toEqual([1, 2, 3, 4, 5, 6]);
++
++    const row3 = doc.cases[2]!;
++    expect(row3.expected.loss_by).toEqual([{ kind: "not_permitted", unit: "sidecar", quantity: "unknown" }]);
++    expect(row3.expected.coverage_examined).toBe("partial");
++    expect(row3.expected.loss_bound).toBe("unknown");
++
++    const row4 = doc.cases[3]!;
++    const pair = row4.noninterference_pair!;
++    expect(pair).toBeDefined();
++    expect(pair.policy.disclose_whether_affected).toBe(false);
++    expect(pair.store_with_affected_unit.affected_unit_present).toBe(true);
++    expect(pair.store_without_affected_unit.affected_unit_present).toBe(false);
++    expect(pair.must_produce_identical_ledger_and_posture).toBe(true);
++    expect(row4.expected.loss_by).toEqual([{ kind: "unknown", unit: "run", quantity: "unknown" }]);
++    expect(row4.expected.coverage_examined).toBe("unknown");
++    expect(row4.expected.loss_bound).toBe("unknown");
++
++    // Both POL04 stores must exist on disk, share identical permitted receipts, differ only by the forbidden run,
++    // and declare deeply identical expected lenses matching POL04.expected.
++    const withDir = join(OG58, pair.store_with_affected_unit.store_path, "receipts");
++    const withoutDir = join(OG58, pair.store_without_affected_unit.store_path, "receipts");
++    const withFiles = readdirSync(withDir).sort();
++    const withoutFiles = readdirSync(withoutDir).sort();
++    expect(withFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl", "01M81NYC9E28S33150VJB58002.jsonl"]);
++    expect(withoutFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl"]);
++
++    const permittedWith = readFileSync(join(withDir, "01M81NYC9E28S33150VJB58001.jsonl"), "utf8");
++    const permittedWithout = readFileSync(join(withoutDir, "01M81NYC9E28S33150VJB58001.jsonl"), "utf8");
++    expect(permittedWith).toBe(permittedWithout);
++
++    const forbiddenHead = JSON.parse(
++      readFileSync(join(withDir, "01M81NYC9E28S33150VJB58002.jsonl"), "utf8").split("\n")[0]!,
++    ) as { tool: string };
++    expect(forbiddenHead.tool).toBe("secret-audit");
++
++    expect(pair.store_with_affected_unit.expected_lens).toEqual(pair.store_without_affected_unit.expected_lens);
++    expect(pair.store_with_affected_unit.expected_lens.coverage.inventory).toBe(row4.expected.coverage_inventory);
++    expect(pair.store_with_affected_unit.expected_lens.coverage.examined).toBe(row4.expected.coverage_examined);
++    expect(pair.store_with_affected_unit.expected_lens.loss.bound).toBe(row4.expected.loss_bound);
++    expect(pair.store_with_affected_unit.expected_lens.loss.by).toEqual(row4.expected.loss_by);
++  });
++
++  test("drilldown-records covers all 5 drill-down outcomes under scope records", () => {
++    interface DrilldownCase {
++      id: string;
++      drilldown_outcome: string;
++      expected: {
++        coverage_scope: string;
++        loss_by: LossEntry[];
++        coverage_examined: string;
++        loss_bound: string;
++      };
++      because: string;
++    }
++
++    const doc = readJson<{ case: string; cases: DrilldownCase[] }>(join(TABLES, "drilldown-records.json"));
++    expect(doc.case).toBe("OG-58");
++    expect(doc.cases.map((c) => c.drilldown_outcome)).toEqual([
++      "opened",
++      "over_budget",
++      "sidecar_unavailable",
++      "run_not_found",
++      "seq_not_found",
++    ]);
++
++    for (const c of doc.cases) {
++      expect(c.expected.coverage_scope).toBe("records");
++      if (c.drilldown_outcome === "opened") {
++        expect(c.expected.loss_by).toEqual([]);
++        expect(c.expected.coverage_examined).toBe("whole");
++        expect(c.expected.loss_bound).toBe("none_in_scope");
++      } else {
++        expect(c.expected.coverage_examined).toBe("partial");
++        expect(c.expected.loss_bound).toBe("count_only");
++        expect(c.expected.loss_by[0]?.kind).toBe("unavailable");
++      }
++    }
++    const overBudget = doc.cases.find((c) => c.drilldown_outcome === "over_budget")!;
++    expect(overBudget.expected.loss_by[0]?.unit).toBe("record");
++    const sidecarUnavail = doc.cases.find((c) => c.drilldown_outcome === "sidecar_unavailable")!;
++    expect(sidecarUnavail.expected.loss_by[0]?.unit).toBe("sidecar");
++  });
++
++  test("consumer-table-3a-v covers all 6 consumer fallback rows with verified producer/consumer postures", () => {
++    interface ConsumerCase {
++      id: string;
++      table_row: number;
++      unknown_member: string;
++      lens_input: {
++        coverage: { scope: string; basis: string; inventory: string; examined: string };
++        window: { axis: string; from?: number; to?: number };
++        loss: { bound: string; by: LossEntry[] };
++      };
++      expected_producer: { coverage_inventory: string; coverage_examined: string; loss_bound: string };
++      expected_consumer: {
++        coverage_inventory: string;
++        coverage_examined: string;
++        loss_bound: string;
++        ignores_count?: boolean;
++        count_exact_and_incomparable?: boolean;
++        interprets_other_window_members?: boolean;
++        line_invalid: boolean;
++        rewrite_line: boolean;
++      };
++      because: string;
++    }
++
++    const doc = readJson<{ case: string; cases: ConsumerCase[] }>(join(TABLES, "consumer-table-3a-v.json"));
++    expect(doc.case).toBe("OG-58");
++    expect(doc.cases.map((c) => c.table_row)).toEqual([1, 2, 3, 4, 5, 6]);
++    expect(doc.cases.map((c) => c.unknown_member)).toEqual([
++      "loss.by[].kind",
++      "loss.by[].quantity",
++      "loss.by[].unit",
++      "coverage.scope",
++      "coverage.basis",
++      "window.axis",
++    ]);
++    for (const c of doc.cases) {
++      expect(c.expected_consumer.line_invalid).toBe(false);
++      expect(c.expected_consumer.rewrite_line).toBe(false);
++      expect(c.lens_input.coverage.inventory).toBe(c.expected_producer.coverage_inventory);
++      expect(c.lens_input.coverage.examined).toBe(c.expected_producer.coverage_examined);
++      expect(c.lens_input.loss.bound).toBe(c.expected_producer.loss_bound);
++    }
++
++    // CON01 (row 1): unknown entry kind -> consumer examined unknown, loss.bound stays count_only.
++    expect(doc.cases[0]!.expected_producer).toEqual({
++      coverage_inventory: "established",
++      coverage_examined: "whole",
++      loss_bound: "count_only",
++    });
++    expect(doc.cases[0]!.expected_consumer).toMatchObject({
++      coverage_inventory: "established",
++      coverage_examined: "unknown",
++      loss_bound: "count_only",
++    });
++
++    // CON02 (row 2): non-exact quantity ('at_least') -> Table 3a-iii row 2 gives producer loss.bound unknown;
++    // Table 3a-v row 2 gives consumer loss.bound unknown and ignores_count=true, while examined stays whole.
++    expect(doc.cases[1]!.lens_input.loss.bound).toBe("unknown");
++    expect(doc.cases[1]!.expected_producer).toEqual({
++      coverage_inventory: "established",
++      coverage_examined: "whole",
++      loss_bound: "unknown",
++    });
++    expect(doc.cases[1]!.expected_consumer).toMatchObject({
++      coverage_inventory: "established",
++      coverage_examined: "whole",
++      loss_bound: "unknown",
++      ignores_count: true,
++    });
++
++    // CON03 (row 3): unknown unit changes neither examined nor loss.bound.
++    expect(doc.cases[2]!.expected_producer).toEqual({
++      coverage_inventory: "established",
++      coverage_examined: "whole",
++      loss_bound: "count_only",
++    });
++    expect(doc.cases[2]!.expected_consumer).toMatchObject({
++      coverage_inventory: "established",
++      coverage_examined: "whole",
++      loss_bound: "count_only",
++      count_exact_and_incomparable: true,
++    });
++
++    // CON04 (row 4): unknown coverage.scope -> inventory, examined, loss.bound all unknown.
++    expect(doc.cases[3]!.expected_consumer).toMatchObject({
++      coverage_inventory: "unknown",
++      coverage_examined: "unknown",
++      loss_bound: "unknown",
++    });
++
++    // CON05 (row 5): unknown coverage.basis -> inventory, examined, loss.bound all unknown.
++    expect(doc.cases[4]!.expected_consumer).toMatchObject({
++      coverage_inventory: "unknown",
++      coverage_examined: "unknown",
++      loss_bound: "unknown",
++    });
++
++    // CON06 (row 6): unknown window.axis -> inventory stays established; examined and loss.bound unknown.
++    expect(doc.cases[5]!.expected_consumer).toMatchObject({
++      coverage_inventory: "established",
++      coverage_examined: "unknown",
++      loss_bound: "unknown",
++      interprets_other_window_members: false,
++    });
++  });
++
++  test("edges explicitly records count=0 and counted not_permitted as invalid", () => {
++    const doc = readJson<{
++      cases: Array<{
++        id: string;
++        entry: LossEntry;
++        expected: { valid_entry: boolean; minimum_count?: number; forbidden_member?: string };
++      }>;
++    }>(join(TABLES, "edges.json"));
++    expect(doc.cases.map((c) => c.id)).toEqual(["EDGE01", "EDGE02"]);
++    expect(doc.cases[0]!.entry.count).toBe(0);
++    expect(doc.cases[0]!.expected.valid_entry).toBe(false);
++    expect(doc.cases[0]!.expected.minimum_count).toBe(1);
++    expect(doc.cases[1]!.entry.kind).toBe("not_permitted");
++    expect(doc.cases[1]!.entry.count).toBe(1);
++    expect(doc.cases[1]!.expected.valid_entry).toBe(false);
++    expect(doc.cases[1]!.expected.forbidden_member).toBe("count");
++  });
++
++  test("conformance runner discovers all 4 runnable OG-58 fixtures with zero index problems", async () => {
++    const lines = await run({ root: join(import.meta.dir, ".."), phase: "development" });
++    const problems = lines.filter((l) => l.event === "index.problem");
++    expect(problems).toEqual([]);
++    const summary = lines.find((l) => l.event === "summary");
++    expect(summary?.event === "summary" && summary.passed).toBe(true);
++    const og58Case = lines.find((l) => l.event === "case" && l.case === "OG-58" && !l.portion);
++    expect(og58Case?.event === "case" && og58Case.state).toBe("failing");
++    const og58Fixtures = new Set(
++      lines
++        .filter((l) => l.event === "fixture" && l.case === "OG-58")
++        .map((l) => (l.event === "fixture" ? l.fixture : "")),
++    );
++    expect(og58Fixtures.size).toBe(4);
++  });
++});

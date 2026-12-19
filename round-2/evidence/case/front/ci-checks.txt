@@ -1,0 +1,5 @@
+directory-build (ubuntu-latest)	pass	59s	https://github.com/flyingrobots/parley-vous/actions/runs/50461354163/job/155701447885	
+generate	pass	1m55s	https://github.com/flyingrobots/parley-vous/actions/runs/50461354163/job/155701448164	
+cargo	pending	0	https://github.com/flyingrobots/parley-vous/actions/runs/50461354163/job/155701448157	
+CodeRabbit	skipping	0	https://coderabbit.ai?utm_source=cr_app&utm_medium=github	
+directory-build (macos-latest)	pass	1m16s	https://github.com/flyingrobots/parley-vous/actions/runs/50461354163/job/155701448252	

@@ -1,0 +1,43 @@
+spec(identity): fix receipt, artifact and evidence-set identity encodings with independent vectors (#561)
+## Summary
+
+Closes flyingrobots/parley-vous#561
+
+**Change kind:** New feature (RFC 0001 task `T15a`, gate rows `F2`, `F5`, and `F6` under ADR 0010).
+
+Specifies the `receipt-bytes/1`, `artifact-bytes/1`, and `evidence-set/1` identity encodings normatively in `spec/parley-vous-v0.3.md` without reference to any implementation, lands hand-written identity conformance vectors under `conformance/identity/` and case fixtures for `OG-14`, `OG-24`, `OG-25`, and `OG-45` under `conformance/og/`, and verifies every vector with three independent test oracles (`oracle.sh`, `oracle.ts`, `oracle.py`). No schema version moves and no production code changes.
+
+## Delivery sequence
+
+1. **Commit 1 (`2d76d33a`, RED):** Hand-written raw byte files (`conformance/identity/files/`, 39 files), `conformance/identity/receipt-vectors.jsonl` (39 vectors), `conformance/identity/manifest-vectors.jsonl` (26 vectors, including round-2 V3–V5, manifest string escapes, membership/source rules, sidecar defect and unusable `path` rules), hand-written fixtures for `OG-14`, `OG-24`, `OG-25`, and `OG-45`, and `scripts/identity-vectors.test.ts`.
+2. **Commit 2 (spec + docs + changelog):** Normative `§2.4` and `§2.5` in `spec/parley-vous-v0.3.md`, `conformance/identity/README.md`, `conformance/README.md`, and `CHANGELOG.md` (Unreleased).
+3. **Commit 3 (GREEN):** Three independent test oracles built from `spec/parley-vous-v0.3.md`:
+   - `conformance/identity/oracles/oracle.sh` (Bash 3.2+, using only `printf`, `shasum`, `cat`, and Bash builtins)
+   - `conformance/identity/oracles/oracle.ts` (TypeScript, iterative byte-level RFC 8259 scanner and manifest encoder)
+   - `conformance/identity/oracles/oracle.py` (Python 3.9+, iterative byte-level RFC 8259 scanner and manifest encoder)
+
+## Commit 1 RED evidence (`2d76d33a`)
+
+Command:
+
+```sh
+bun test scripts/identity-vectors.test.ts
+```
+
+Observed output (3 pass on hand-written corpus invariants; 6 fail because `spec/parley-vous-v0.3.md` normative identity sections and all three oracles are not yet written):
+
+```text
+(pass) raw vector files preserve exact byte invariants on disk without pre-decoding or normalisation
+(pass) manifest vectors cover every required acceptance edge and unusable sidecar path rule
+(pass) OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-check cleanly
+(fail) spec/parley-vous-v0.3.md states the three domains, framing grammar with Table 7a, and canonical manifest encoding
+(fail) the bash oracle is executable and uses only printf, shasum, cat and bash builtins
+(fail) all three independent oracles agree on every receipt vector (default catalog)
+(fail) M2 schema-catalog independence: different schema catalogs agree on framing and digest while diverging on validity and reuse
+(fail) limit-bound implementations report undecided rather than not_framed on byte-level stress inputs
+(fail) all three independent oracles agree on every manifest vector
+
+ 3 pass
+ 6 fail
+```
+
