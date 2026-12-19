@@ -181,6 +181,48 @@ fn rd_6c_a_copy_may_carry_a_field_another_omits_and_a_disagreement_is_a_defect()
 }
 
 #[test]
+fn a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source() {
+    // Spec §1.3: a later copy adds the fields it alone carries, and a disagreement names
+    // what each copy stated and which copy stands. The standing value of a field the first
+    // copy omitted came from the copy that supplied it, not from the first copy's line.
+    let (mut fs, env) = world_with_home();
+    let path = format!("{RECEIPTS}/{RUN}.jsonl");
+    put(
+        &mut fs,
+        &path,
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            rec(RUN, 1, 1, ",\"body\":\"kept-from-second\""),
+            rec(RUN, 1, 1, ",\"body\":\"later-conflict\""),
+        ]),
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.records[0].value["body"], "kept-from-second");
+    assert_eq!(
+        b.records[0].line, 1,
+        "the record keeps the first copy's line"
+    );
+    let [d] = b.defects.as_slice() else {
+        panic!("{:?}", b.defects)
+    };
+    assert_eq!(
+        (d.code, d.section, d.run.as_deref()),
+        (DefectCode::CopiesDisagree, "§1.3", Some(RUN))
+    );
+    let stood = format!("the copy at line 2 of {path} stands and states \"kept-from-second\"");
+    let ignored = "the copy at line 3 states \"later-conflict\"";
+    assert!(d.problem.contains(&stood), "{}", d.problem);
+    assert!(d.problem.contains(ignored), "{}", d.problem);
+    assert!(
+        !d.problem.contains("line 1 of")
+            || !d.problem.contains("stands and states \"kept-from-second\""),
+        "the first copy did not state the retained body: {}",
+        d.problem
+    );
+}
+
+#[test]
 fn copies_agree_when_they_state_one_value_however_it_is_written() {
     let (mut fs, env) = world_with_home();
     put(

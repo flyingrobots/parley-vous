@@ -267,6 +267,18 @@ struct Held {
     violations: Vec<Violation>,
     pair: PairStatus,
     only_openers: bool,
+    /// The file and line of the copy that supplied each retained field.
+    field_at: BTreeMap<String, (String, usize)>,
+}
+
+fn field_sources(
+    obj: &Map<String, Value>,
+    file: &str,
+    line: usize,
+) -> BTreeMap<String, (String, usize)> {
+    obj.keys()
+        .map(|key| (key.clone(), (file.to_owned(), line)))
+        .collect()
 }
 
 const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
@@ -373,6 +385,7 @@ fn fold(
                 violations: copy.violations.to_vec(),
                 pair: copy.pair,
                 only_openers: copy.opener,
+                field_at: field_sources(copy.obj, copy.file, copy.line),
             },
         );
         return;
@@ -386,9 +399,17 @@ fn fold(
         match seen.base.get(key) {
             None => {
                 seen.base.insert(key.clone(), value.clone());
+                seen.field_at
+                    .insert(key.clone(), (copy.file.to_owned(), copy.line));
             }
             Some(have) if values_equal(have, value) => {}
             Some(have) => {
+                let (stood_file, stood_line) = seen
+                    .field_at
+                    .get(key)
+                    .map_or((seen.file.as_str(), seen.line), |(file, line)| {
+                        (file.as_str(), *line)
+                    });
                 let mut d = defect(
                     DefectCode::CopiesDisagree,
                     "§1.3",
@@ -397,8 +418,8 @@ fn fold(
                     run,
                     format!(
                         "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
-                        seen.line,
-                        seen.file,
+                        stood_line,
+                        stood_file,
                         quote(have),
                         copy.line,
                         quote(value)
@@ -501,6 +522,7 @@ fn fold_projections(
                     violations: r.record.violations.clone(),
                     pair: r.record.pair,
                     only_openers: is_opener(r, t),
+                    field_at: field_sources(r.obj, r.file, r.line),
                 },
             );
             continue;
@@ -530,6 +552,8 @@ fn fold_projections(
             match seen.base.get(key) {
                 None => {
                     seen.base.insert(key.clone(), value.clone());
+                    seen.field_at
+                        .insert(key.clone(), (r.file.to_owned(), r.line));
                 }
                 Some(have) if values_equal(have, value) => {}
                 Some(_) if ENVELOPE.contains(&key.as_str()) => {
