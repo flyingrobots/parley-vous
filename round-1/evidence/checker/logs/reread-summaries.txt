@@ -1,0 +1,72 @@
+=== porcelain ===
+porcelain_done
+=== bun test summary holmes ===
+(fail) an intact sidecar is still restored [0.40ms]
+
+ 1064 pass
+ 11 skip
+ 1068 fail
+ 2 errors
+ 58929 expect() calls
+Ran 2143 tests across 66 files. [135.21s]
+--- moriarty bun test tail ---
+(fail) an intact sidecar is still restored [0.22ms]
+
+ 1064 pass
+ 11 skip
+ 1068 fail
+ 2 errors
+ 58929 expect() calls
+Ran 2143 tests across 66 files. [126.44s]
+=== comments CI lines ===
+--- 7867462499 flyingrobots 2026-12-19T13:00:04Z
+Pushed `76e5d1f225f0d9edd623205c69a1d2e9f92f3177`.
+
+The sanity checkout already fetches full history. This commit adds a fixture that requires that history for the pin ancestry check, and a comment on the checkout that says why.
+
+`bun test scripts/release.test.ts` passed 21 tests. `bun run typecheck` and `bun run check` passed. The new test passed on the starting commit because `fetch-depth` is already 0, so no red commit was pushed. Removing the sanity `fetch-depth` failed the test with `Expected: 0` and `Received: undefined`. The workflow was restored and the test passed again.
+
+The pull request stays a draft until CI on this head finishes.
+
+
+--- 7867483784 flyingrobots 2026-12-19T13:01:33Z
+<!-- footprint:report -->
+# Footprint
+
+## 🦶 Treads lightly
+
+Evaluated head `76e5d1f225f0d9edd623205c69a1d2e9f92f3177` · `2026-12-19T13:00:59.784Z`
+
+The available evidence surfaced no higher-priority status.
+
+🐣 Draft
+
+Test results were unavailable.
+
+**2 files, +37/-0** · `origin/main...origin/feat/470-sanity-fetch-depth`
+
+## Intersecting work
+
+The listing shows no required stack order for this pull request.
+
+**None of the 12 other open pull requests touch a file this change touches.**
+
+<details>
+<summary>See Overlap among other PRs (6 waves).</summary>
+
+**Wave 1** — #363, #447, #670, #680
+
+**Wave 2** — #657, #660, #666, #675, #678, after wave 1
+
+**Wave 3** — #668, after wave 2
+
+- #363 and #447 both change `CHANGELOG.md`, and git merge-tree merges them cleanly (textually: not a guarantee the
+
+--- 7867637907 flyingrobots 2026-12-19T13:12:12Z
+CI on `76e5d1f225f0d9edd623205c69a1d2e9f92f3177` passed. gh-wait observed 12 checks, pending 0, exit 0.
+
+The acceptance witness passed again on this head: `bun test scripts/release.test.ts`, 21 pass, including `the TypeScript release sanity job checks out the history the pin ancestry check needs`.
+
+The pull request is ready for review. It is not merged.
+
+

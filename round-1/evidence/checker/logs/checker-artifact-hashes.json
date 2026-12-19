@@ -1,0 +1,57 @@
+[
+  {
+    "path": "logs/identity.txt",
+    "sha256": "52a19ff2cba0f11a4eb875191fef91496483dc7c5a8a220162b40b955d151ea2",
+    "bytes": 1738
+  },
+  {
+    "path": "logs/release-test.stderr",
+    "sha256": "d277dbef81efa6ca24869c23026d310deb8a5a893c2070f181145c7670b25a8b",
+    "bytes": 3076
+  },
+  {
+    "path": "logs/new-fixture.stderr",
+    "sha256": "93a1957e47656cf82d0082e3c466d0b6ad97fe4edd4dc889e191e90473dc1837",
+    "bytes": 250
+  },
+  {
+    "path": "logs/rlc18b-full.stderr",
+    "sha256": "f3fb8a14e8bfcf1ec5efda826ff77a5d42a876fac888b10bbda0bdc44af09d7b",
+    "bytes": 303
+  },
+  {
+    "path": "logs/rlc18b-shallow.stderr",
+    "sha256": "d6451a5252e2dd56a275cc2df08449181cf3fefabf878bbf17def3c884c4f235",
+    "bytes": 1282
+  },
+  {
+    "path": "logs/mut-omit-new-test.stderr",
+    "sha256": "77222ab3fe9d20f3351500e962236f145cc72071d5fa3b5c1092839fc946e16b",
+    "bytes": 1043
+  },
+  {
+    "path": "logs/mut-depth1-new-test.stderr",
+    "sha256": "8c287d932eddec928ff23e9620e6eb9a7bca41a7e3eff08d91424bb74eac7302",
+    "bytes": 1037
+  },
+  {
+    "path": "logs/pin-ancestry.stdout",
+    "sha256": "63c32102b1393e58e76ae58e822fe4df3fc1cd2b3d7ac30a3a061877006b1091",
+    "bytes": 203
+  },
+  {
+    "path": "logs/gh-pr-checks.stdout",
+    "sha256": "83eef30c7f4aa59dcd33bd3574d5ae98f107ac5f49c991e5aacf8f9753b9f624",
+    "bytes": 1496
+  },
+  {
+    "path": "logs/gh-check-runs.json",
+    "sha256": "d6a6b70638a0ce94957b740ee92bd30b811bba677ca38f293a3b1ac2208e101d",
+    "bytes": 1704
+  },
+  {
+    "path": "logs/gh-pr-view.json",
+    "sha256": "90954ba98597c50f35784fa722263b6785e59f72c237dd8131d9f59edff542df",
+    "bytes": 234
+  }
+]

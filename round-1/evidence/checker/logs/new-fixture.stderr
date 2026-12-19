@@ -1,0 +1,9 @@
+
+scripts/release.test.ts:
+(pass) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [177.10ms]
+
+ 1 pass
+ 20 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 1 test across 1 file. [197.00ms]

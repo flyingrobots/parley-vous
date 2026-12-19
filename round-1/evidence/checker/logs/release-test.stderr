@@ -1,0 +1,28 @@
+
+scripts/release.test.ts:
+(pass) REL-2 publishable manifests > a publishable manifest has its fields and no workspace range [0.16ms]
+(pass) REL-2 publishable manifests > a dependency on a package here admits its own version, and parley-vous depends on none [0.08ms]
+(pass) REL-3 versions and changelogs > every package version has a dated or a pending changelog heading, or the package is unreleased at 0.1.0 [1.24ms]
+(pass) REL-3a a pending changelog heading > a manifest version with the pending form passes the changelog test and is refused by the tag check [0.08ms]
+(pass) REL-3a a pending changelog heading > a dated heading passes both, and a version with no heading at all fails both [0.04ms]
+(pass) REL-3a a pending changelog heading > a pending heading for a version other than the manifest's is refused, as are two headings for one version and an unknown form [0.13ms]
+(pass) REL-3a a pending changelog heading > a heading inside a fenced code block is an example, not a heading: it neither blocks a real one nor stands for one [0.12ms]
+(pass) REL-3a a pending changelog heading > CRLF line endings do not hide a heading, and a line that cannot open or close a fence does not change it [0.05ms]
+(pass) REL-3a a pending changelog heading > U+2028 and U+2029 are ordinary characters of a line: they do not end a fence delimiter's info string or a heading [0.05ms]
+(pass) REL-3a a pending changelog heading > a bare CR ends a line too: CR, LF and CRLF all separate lines [0.02ms]
+(pass) REL-3a a pending changelog heading > the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one [87.21ms]
+(pass) REL-4 RELEASE.md > RELEASE.md declares steps footprint can read and names real tags [0.59ms]
+(pass) REL-9 one spec version > every package that states the spec version states the spec's own [0.41ms]
+(pass) REL-8 the release workflows > each release workflow is triggered by its tag and runs the gate as a job before any job that makes something public [0.89ms]
+(pass) REL-8 the release workflows > each release workflow runs generate:check before its gate, and in its dry run [0.45ms]
+(pass) REL-8 the release workflows > every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs [0.61ms]
+(pass) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [175.12ms]
+(pass) REL-8 the release workflows > the checks workflow's generate job runs the version cases after generate:check, on every pull request [0.43ms]
+(pass) REL-8 the release workflows > each release workflow has a dry run that reaches the artifact hand-off and makes nothing public [0.69ms]
+(pass) REL-8 the release workflows > the npm workflow packs nowhere but in the gate and stages the gate's tarball by path [0.88ms]
+(pass) REL-8 the release workflows > RELEASE.md and the release pages say the tag is pushed only after the gate exits 0 [0.23ms]
+
+ 21 pass
+ 0 fail
+ 299 expect() calls
+Ran 21 tests across 1 file. [290.00ms]

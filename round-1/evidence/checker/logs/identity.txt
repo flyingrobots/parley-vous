@@ -1,0 +1,38 @@
+=== identity ===
+76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+7243fc48b55b0362a180f760a442feb9ad91cd95
+=== hashes ===
+9580f1310618fd678f3551bec4867ba18fde914380232f8e83ac1ba0eabf87fe  $TMPDIR/…
+fdc4c01551687e8130e7d26b73219b057f3dc2f18aa1ae357723050b05c69d51  $TMPDIR/…
+51191a74f2043db867e8bfcf8d2a2d8166fecaacb32d876bee25ee769e721141  $TMPDIR/…
+10648a204b538030407a7679340caadb8695a5cf8af35160092fa61d7e18461a  $TMPDIR/…
+51191a74f2043db867e8bfcf8d2a2d8166fecaacb32d876bee25ee769e721141  $TMPDIR/…
+10648a204b538030407a7679340caadb8695a5cf8af35160092fa61d7e18461a  $TMPDIR/…
+6c934dfa4c4dff3305be4f259408864d72b6180c
+04f516247dea1a09f12c78e04bfad2ca57ca8675
+f60dadd012d25bf75e222c6a59c42fca9d2bc8dd
+dde865921fbb2e7f296b411d994ca3ddc0efa621
+=== diff stat ===
+ .github/workflows/release-parley-vous.yml |  2 ++
+ scripts/release.test.ts                   | 35 +++++++++++++++++++++++++++++++
+ 2 files changed, 37 insertions(+)
+=== base sanity checkout ===
+  sanity:
+    # Not on a dry run: every job below needs this one, directly or through another.
+    if: github.event_name == 'push'
+    needs: [core-build, directory-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Verify the tag matches the package version
+        run: |
+=== pin ancestor ===
+ancestor_exit=0
+76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+commit
