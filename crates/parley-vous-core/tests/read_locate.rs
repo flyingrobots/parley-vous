@@ -726,6 +726,55 @@ fn no_state_base_is_a_named_problem_and_the_repo_location_is_still_read() {
 }
 
 #[test]
+fn a_missing_state_base_says_xdg_state_home_is_unset_empty_or_not_absolute() {
+    // Oracle: spec §5 takes XDG_STATE_HOME only when it is set, non-empty and absolute.
+    // The problem is raised only when that setting is unusable and there is no home directory.
+    for xdg in [None, Some(""), Some("relative")] {
+        let (fs, mut env) = world(); // no home directory
+        if let Some(value) = xdg {
+            env.set_var("XDG_STATE_HOME", value);
+        }
+        let placed = receipt_locations(&fs, &env, Some("/work")).unwrap();
+        let [problem] = placed.problems.as_slice() else {
+            panic!("{xdg:?}: {:?}", placed.problems)
+        };
+        assert_eq!(problem.code, DefectCode::StateBaseUnavailable, "{xdg:?}");
+        assert!(
+            problem.problem.contains("not set, empty or not absolute"),
+            "{xdg:?}: {}",
+            problem.problem
+        );
+        assert!(
+            !problem.problem.contains("empty or absolute"),
+            "{xdg:?}: an absolute value is usable, so the diagnostic must not call it the reason: {}",
+            problem.problem
+        );
+    }
+
+    let (fs, mut env) = world();
+    env.set_var("XDG_STATE_HOME", "/xdg");
+    let placed = receipt_locations(&fs, &env, Some("/work")).unwrap();
+    assert!(
+        placed.problems.is_empty(),
+        "an absolute XDG_STATE_HOME needs no home directory: {:?}",
+        placed.problems
+    );
+    assert_eq!(
+        placed.locations.iter().map(|l| l.kind).collect::<Vec<_>>(),
+        vec![Where::Repo, Where::State]
+    );
+
+    let (fs, mut env) = world_with_home();
+    env.set_var("XDG_STATE_HOME", "relative");
+    let placed = receipt_locations(&fs, &env, Some("/work")).unwrap();
+    assert!(
+        placed.problems.is_empty(),
+        "a relative value falls back to the home directory: {:?}",
+        placed.problems
+    );
+}
+
+#[test]
 fn an_environment_that_cannot_give_the_state_base_loses_only_the_state_location() {
     for fault in ["xdg-not-unicode", "home-not-unicode", "home-relative"] {
         let (mut fs, mut env) = world();

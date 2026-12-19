@@ -127,7 +127,7 @@ fn locations_for(
             "§5",
             cwd,
             None,
-            String::from("no state directory: XDG_STATE_HOME is not set, empty or absolute and there is no home directory; receipts there were not looked for"),
+            String::from("no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for"),
         )),
         Err(e) => problems.push(problem(
             DefectCode::StateBaseUnavailable,
