@@ -1,0 +1,101 @@
+[
+  {
+    "probe": "arith-sanitized-not-sum",
+    "schema": "parley_runner.artifact",
+    "contract": "RFC §5: for fully processed stream sanitized_bytes = retained_bytes + omitted_bytes",
+    "oracleExpectValid": false,
+    "schemaValid": false,
+    "mismatch": "ALIGNED",
+    "errors": [
+      {
+        "instancePath": "",
+        "schemaPath": "#/allOf/1/then/required",
+        "keyword": "required",
+        "params": {
+          "missingProperty": "loss_reasons"
+        },
+        "message": "must have required property 'loss_reasons'"
+      },
+      {
+        "instancePath": "",
+        "schemaPath": "#/allOf/1/if",
+        "keyword": "if",
+        "params": {
+          "failingKeyword": "then"
+        },
+        "message": "must match \"then\" schema"
+      }
+    ]
+  },
+  {
+    "probe": "arith-artifact-bytes-mismatch",
+    "schema": "parley_runner.artifact",
+    "contract": "RFC §5: artifact.bytes matches retained_bytes in finalized artifact",
+    "oracleExpectValid": false,
+    "schemaValid": true,
+    "mismatch": "SCHEMA_ACCEPTS_CONTRACT_VIOLATION",
+    "errors": []
+  },
+  {
+    "probe": "arith-gap-count-mismatch",
+    "schema": "parley_runner.artifact",
+    "contract": "RFC §5: gap.omitted_bytes consistent with counts.omitted_bytes and span",
+    "oracleExpectValid": false,
+    "schemaValid": true,
+    "mismatch": "SCHEMA_ACCEPTS_CONTRACT_VIOLATION",
+    "errors": []
+  },
+  {
+    "probe": "arith-ranges-sum-not-retained",
+    "schema": "parley_runner.artifact",
+    "contract": "RFC §5: retained_ranges byte span sum equals retained_bytes",
+    "oracleExpectValid": false,
+    "schemaValid": true,
+    "mismatch": "SCHEMA_ACCEPTS_CONTRACT_VIOLATION",
+    "errors": []
+  },
+  {
+    "probe": "digest-sha-on-discarded",
+    "schema": "parley_runner.artifact",
+    "contract": "RFC §7: digest and artifact object only when retained",
+    "oracleExpectValid": false,
+    "schemaValid": false,
+    "mismatch": "ALIGNED",
+    "errors": [
+      {
+        "instancePath": "/artifact",
+        "schemaPath": "#/allOf/0/else/properties/artifact/not",
+        "keyword": "not",
+        "params": {},
+        "message": "must NOT be valid"
+      },
+      {
+        "instancePath": "",
+        "schemaPath": "#/allOf/0/if",
+        "keyword": "if",
+        "params": {
+          "failingKeyword": "else"
+        },
+        "message": "must match \"else\" schema"
+      }
+    ]
+  },
+  {
+    "probe": "completed-interrupt-unobserved-drain-truncated",
+    "schema": "parley_runner.completed",
+    "contract": "RFC §4: unobserved interruption must not claim post-interrupt effects",
+    "oracleExpectValid": false,
+    "schemaValid": true,
+    "mismatch": "SCHEMA_ACCEPTS_CONTRACT_VIOLATION",
+    "errors": []
+  },
+  {
+    "probe": "artifact-omitted-zero-with-loss-reasons-only",
+    "schema": "parley_runner.artifact",
+    "contract": "#628: loss_reasons when omitted_bytes > 0 (not when zero omission)",
+    "oracleExpectValid": true,
+    "schemaValid": true,
+    "mismatch": "ALIGNED",
+    "errors": []
+  }
+]

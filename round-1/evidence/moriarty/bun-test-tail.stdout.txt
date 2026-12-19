@@ -1,0 +1,30 @@
+(fail) line vectors through the reader (spec 1.5) > 2: repeat-in-a-free-value [0.14ms]
+(fail) line vectors through the reader (spec 1.5) > 2: repeat-in-the-schema-stamp [0.14ms]
+(fail) line vectors through the reader (spec 1.5) > 2: repeat-with-a-solidus-escape [0.15ms]
+(fail) line vectors through the reader (spec 1.5) > 2: repeat-with-a-surrogate-pair-escape [0.15ms]
+(fail) line vectors through the reader (spec 1.5) > 2: the-same-name-in-two-objects [0.13ms]
+(fail) line vectors through the reader (spec 1.5) > 2: the-same-name-in-two-array-items [0.12ms]
+(fail) line vectors through the reader (spec 1.5) > 2: names-that-differ-only-by-normalisation [0.12ms]
+(fail) line vectors through the reader (spec 1.5) > 2: names-that-differ-only-by-case [0.12ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-a-required-boolean [0.11ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-a-required-string [0.11ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-a-required-integer [0.10ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-the-envelope-t [0.10ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-an-optional-string [0.12ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-an-optional-boolean [0.10ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-a-free-value-field [0.10ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-a-nested-free-value [0.12ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-an-unnamed-member [0.10ms]
+(fail) line vectors through the reader (spec 1.5) > 3: null-in-an-unnamed-nested-member [0.09ms]
+(fail) line vectors through the reader (spec 1.5) > limits: nesting-arrays-at-the-minimum [0.09ms]
+(fail) line vectors through the reader (spec 1.5) > limits: nesting-objects-at-the-minimum [0.09ms]
+(fail) a stored record that is not the event's record is not restored [0.52ms]
+(fail) a symbolic link out of the receipt's directory is never read [0.39ms]
+(fail) an intact sidecar is still restored [0.25ms]
+
+ 1045 pass
+ 11 skip
+ 1067 fail
+ 2 errors
+ 58073 expect() calls
+Ran 2123 tests across 62 files. [86.02s]

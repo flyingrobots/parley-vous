@@ -1,0 +1,15 @@
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1214,"schema":"parley-vous.history.transform","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1221,"schema":"parley-vous.receipt.step","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1222,"schema":"parley-vous.receipt.step","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.skipped","file":"packages/parley-vous/README.md","line":1230,"reason":"illustrative","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.skipped","file":"packages/parley-vous/README.md","line":1292,"reason":"illustrative","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1402,"schema":"parley-vous.query","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.skipped","file":"packages/parley-vous/README.md","line":1411,"reason":"illustrative","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.skipped","file":"packages/parley-vous/README.md","line":1441,"reason":"illustrative","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1452,"schema":"parley-vous.query","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.skipped","file":"packages/parley-vous/README.md","line":1460,"reason":"illustrative","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1506,"schema":"parley-vous.query","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1507,"schema":"parley-vous.lens","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1551,"schema":"parley-vous.query","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.ok","file":"packages/parley-vous/README.md","line":1552,"schema":"parley-vous.lens","version":"1.0.0","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
+{"event":"summary","files":65,"examples":184,"ok":62,"skipped":122,"invalid":0,"passed":true,"_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}

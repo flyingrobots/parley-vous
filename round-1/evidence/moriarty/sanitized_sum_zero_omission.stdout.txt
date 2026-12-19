@@ -1,0 +1,4 @@
+ajv true null
+checkRecord {
+  ok: true,
+}
