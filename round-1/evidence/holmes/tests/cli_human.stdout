@@ -1,0 +1,16 @@
+
+running 11 tests
+test query_human_with_dry_run_refuses_in_prose_and_exits_3 ... ok
+test the_seed_child_writes_one_sample_run ... ok
+test query_human_startup_refusal_renders_prose_on_stderr_and_exits_3_or_4_on_broken_pipe ... ok
+test open_human_broken_stdout_pipe_exits_with_sink_failure_status_4 ... ok
+test open_human_over_budget_renders_over_budget_outcome_in_prose ... ok
+test query_humanize_alias_renders_identical_prose_shape ... ok
+test query_human_declined_on_budget_renders_prose_error_and_exits_2 ... ok
+test open_human_renders_opened_and_missing_records_as_prose_with_canonical_receipt ... ok
+test query_human_broken_stdout_pipe_exits_with_sink_failure_status_4 ... ok
+test query_human_renders_prose_and_keeps_canonical_json_receipt ... ok
+test discovery_help_with_human_renders_prose_and_exits_0 ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+

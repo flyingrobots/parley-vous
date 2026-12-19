@@ -1,0 +1,22 @@
+
+running 17 tests
+test an_unknown_flag_is_the_cores_arguments_invalid_startup_failure ... ok
+test a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser ... ok
+test a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag ... ok
+test an_id_without_a_seq_is_refused_before_the_bootstrap_line ... ok
+test a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure ... ok
+test a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it ... ok
+test no_command_is_the_cores_unknown_command_startup_failure ... ok
+test open_with_no_ids_is_the_drill_downs_refusal ... ok
+test the_seed_child_writes_one_sample_run ... ok
+test a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status ... ok
+test a_read_declined_on_its_budget_exits_with_the_reads_status ... ok
+test open_opens_the_named_ids_through_the_drill_down ... ok
+test query_passes_the_window_budget_fold_note_and_task_to_the_read ... ok
+test query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_status ... ok
+test help_describes_each_command_through_the_cores_discovery ... ok
+test schema_declares_every_line_query_and_open_print ... ok
+test every_line_the_command_prints_validates_against_its_published_schema ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
