@@ -1,0 +1,5 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running tests/messages.rs (target/debug/build/parley-vous-core/1297679e28eec450/out/messages-1297679e28eec450)
+     Running tests/read_bounds.rs (target/debug/build/parley-vous-core/bed8b940e7e5c63f/out/read_bounds-bed8b940e7e5c63f)
+     Running tests/read_validate.rs (target/debug/build/parley-vous-core/d7d4be91d9f806c6/out/read_validate-d7d4be91d9f806c6)
+     Running tests/write_shape.rs (target/debug/build/parley-vous-core/a23d026122da279f/out/write_shape-a23d026122da279f)

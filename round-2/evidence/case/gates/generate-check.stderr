@@ -1,0 +1,102 @@
+$ bun run scripts/generate.ts --check
+#0 building with "orbstack" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 7.34kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#2 DONE 1.2s
+
+#3 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#3 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.1s done
+#3 DONE 0.1s
+
+#3 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#3 CACHED
+
+#4 [context spec] load .dockerignore
+#4 transferring spec: 2B 0.0s done
+#4 DONE 0.2s
+
+#5 [context released] load .dockerignore
+#5 transferring released: 2B 0.0s done
+#5 DONE 0.2s
+
+#6 [internal] load metadata for docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+#6 DONE 0.7s
+
+#7 [internal] load .dockerignore
+#7 transferring context: 2B done
+#7 DONE 0.0s
+
+#8 [fetch 2/3] RUN --network=none test -n "0.3.0-alpha.4" && test -n "0.1.0-alpha.3" && test -n "0.1.0a3" && test -n "0.1.0a1"
+#8 CACHED
+
+#9 [fetch 3/3] RUN cargo install wesley-cli --locked --version "=0.3.0-alpha.4" --root /opt/generators  && cargo install wesley-parley-vous --locked --version "=0.1.0-alpha.3" --root /opt/generators  && mkdir -p /opt/pygen  && for wheel in "wesley-parley-vous wesley_parley_vous-0.1.0a3-py3-none-any.whl 04a94c37421db2313f0700aba6189adc68ea6240f59371b859c20e1661097480"                  "wesley-python wesley_python-0.1.0a1-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do       set -- ${wheel};       curl --fail --silent --show-error --location --output "$TMPDIR/…" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1;       echo "$3  $TMPDIR/…" | sha256sum --check --strict - || exit 1;       python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$TMPDIR/…" /opt/pygen || exit 1;     done
+#9 CACHED
+
+#10 [fetch 1/3] FROM docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+#10 resolve docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 0.1s done
+#10 CACHED
+
+#11 [context spec] load from client
+#11 transferring spec: 53.98kB 0.0s done
+#11 DONE 0.1s
+
+#12 [context spec] load from client
+#12 transferring spec: 47.84kB done
+#12 DONE 0.1s
+
+#13 [context released] load from client
+#13 transferring released: 2B done
+#13 DONE 0.1s
+
+#14 [generate 2/9] COPY --from=fetch /opt/generators/bin/wesley /opt/generators/bin/wesley-parley-vous /usr/local/bin/
+#14 DONE 0.2s
+
+#15 [generate 3/9] COPY --from=fetch /opt/pygen /opt/pygen
+#15 DONE 0.2s
+
+#16 [generate 4/9] RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
+#16 DONE 0.5s
+
+#17 [generate 5/9] WORKDIR /work
+#17 DONE 0.2s
+
+#18 [generate 6/9] COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+#18 DONE 0.1s
+
+#19 [generate 7/9] COPY --from=spec --chown=generate parley-vous-bridge.graphql spec/parley-vous-bridge.graphql
+#19 DONE 0.2s
+
+#20 [generate 8/9] COPY --from=released --chown=generate . released
+#20 DONE 0.1s
+
+#21 [generate 9/9] RUN --network=none test "$(ls /sys/class/net)" = lo  && mkdir -p out/schemas out/generated out/bridge/schemas  && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json  && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json  && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs  && wesley-parley-vous typescript --ir ir.json --out out/generated/messages.ts  && wesley-parley-vous model --ir ir.json > model.json  && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model model.json --out out/generated/messages.py  && wesley-parley-vous versions --ir ir.json --released released  && wesley schema lower --schema spec/parley-vous-bridge.graphql --json > bridge-ir.json  && wesley-parley-vous json-schema --ir bridge-ir.json --out out/bridge/schemas  && wesley-parley-vous rust --ir bridge-ir.json --out out/bridge/payloads.rs  && wesley-parley-vous typescript --ir bridge-ir.json --out out/bridge/payloads.ts  && wesley-parley-vous model --ir bridge-ir.json > bridge-model.json  && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model bridge-model.json --out out/bridge/payloads.py
+#21 0.288 parley-vous.cache.hit 1.0.0: New
+#21 0.289 parley-vous.command 1.0.0: New
+#21 0.289 parley-vous.end 1.0.0: New
+#21 0.289 parley-vous.error 1.0.0: New
+#21 0.289 parley-vous.history.transform 1.0.0: New
+#21 0.289 parley-vous.lens 1.0.0: New
+#21 0.289 parley-vous.schema 1.0.0: New
+#21 0.289 parley-vous.page 1.0.0: New
+#21 0.289 parley-vous.query 1.0.0: New
+#21 0.289 parley-vous.receipt.head 1.0.0: New
+#21 0.289 parley-vous.receipt.inputs 1.0.0: New
+#21 0.289 parley-vous.receipt.outputs 1.0.0: New
+#21 0.289 parley-vous.receipt.step 1.0.0: New
+#21 0.289 parley-vous.redaction 1.0.0: New
+#21 0.289 parley-vous.run.bootstrap 1.0.0: New
+#21 0.289 parley-vous.sidecar 1.0.0: New
+#21 0.289 parley-vous.startup.failed 1.0.0: New
+#21 0.289 parley-vous.warning 1.0.0: New
+#21 DONE 0.5s
+
+#22 [out 1/1] COPY --from=generate /work/out/ /
+#22 CACHED
+
+#23 exporting to client directory
+#23 copying files 654.42kB 0.1s done
+#23 DONE 0.1s

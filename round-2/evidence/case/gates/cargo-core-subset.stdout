@@ -1,0 +1,85 @@
+
+running 16 tests
+test calibration_a_type_that_drops_a_field_is_caught ... ok
+test calibration_the_oracle_does_not_read_a_line_the_types_read_differently ... ok
+test a_null_in_an_optional_free_value_is_kept_and_an_absent_one_stays_absent ... ok
+test a_schema_document_a_message_carries_keeps_its_numbers ... ok
+test calibration_a_reader_that_loses_a_value_is_caught ... ok
+test a_number_beyond_a_double_s_range_keeps_its_value ... ok
+test calibration_a_reader_that_drops_an_unknown_field_is_caught ... ok
+test calibration_a_reader_that_puts_a_named_field_in_extra_is_caught ... ok
+test an_unknown_field_inside_a_schema_reference_is_refused ... ok
+test the_registry_holds_exactly_the_messages_of_schemas ... ok
+test a_free_value_keeps_a_number_a_double_cannot_hold ... ok
+test only_these_messages_reach_the_tests_as_program_output ... ok
+test every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in_extra ... ok
+test every_line_of_the_writer_and_the_doctor_round_trips_with_no_field_in_extra ... ok
+test every_message_of_schemas_is_read_by_a_line ... ok
+test an_unknown_field_is_kept_in_every_type_that_has_extra ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 4 tests
+test the_reader_states_its_limits ... ok
+test the_walk_sees_an_integer_declared_with_an_array_type ... ok
+test every_text_of_the_number_corpus_survives_a_line_as_written ... ok
+test the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 42 tests
+test a_size_bound_fault_is_found_inside_a_combinator_too ... ok
+test a_pattern_at_every_table_position_is_refused_through_validate_against ... ok
+test an_unknown_format_is_a_named_error_never_silently_accepted ... ok
+test a_schema_with_pattern_is_refused_as_unsupported_whatever_the_value ... ok
+test a_prohibited_keyword_is_a_schema_error_no_combinator_can_invert_or_hide ... ok
+test additional_properties_stays_undecided_when_a_pattern_properties_decides_coverage ... ok
+test a_format_or_pattern_inside_an_annotation_is_data_not_a_keyword ... ok
+test a_malformed_prefix_items_is_a_schema_fault_whatever_wraps_it ... ok
+test a_size_bound_is_decided_by_its_exact_value_whatever_its_spelling ... ok
+test every_table_position_must_hold_the_shape_the_table_declares ... ok
+test a_run_with_a_record_that_failed_validation_still_folds_and_carries_the_defect ... ok
+test flyingrobots_parley_vous_200_an_inherited_name_is_not_a_present_member ... ok
+test flyingrobots_parley_vous_204_two_subschemas_with_one_relative_id_do_not_make_a_failure_undecidable ... ok
+test items_applies_only_after_the_prefix ... ok
+test items_as_a_tuple_is_undecided_and_as_one_schema_is_decided ... ok
+test every_keyword_of_the_shipped_schemas_is_one_the_evaluator_decides_and_none_is_a_pattern ... ok
+test rd_10b_every_shipped_schema_is_a_protocol_message ... ok
+test rd_121a_an_end_whose_status_is_beyond_the_range_is_invalid_not_undecided ... ok
+test flyingrobots_parley_vous_172_a_record_holding_an_integer_beyond_the_range_is_evaluated_not_set_aside ... ok
+test rd_10a_the_shipped_schemas_are_the_repositorys ... ok
+test rd_121d_a_callers_schema_is_decided_exactly_with_the_validators_messages ... ok
+test rd_121e_anyof_not_oneof_if_and_allof_over_an_integer_with_branches_that_pass_fail_or_are_undecided ... ok
+test rd_121f_what_cannot_be_decided_stays_undecided_and_never_hides_a_failure ... ok
+test rd_121g_a_value_with_no_such_integer_is_decided_as_before ... ok
+test rd_12b_a_record_restored_from_a_sidecar_is_validated_as_its_own_pair ... ok
+test rd_7a_a_line_is_validated_against_the_schema_for_its_exact_pair ... ok
+test rd_7c_a_tool_owned_line_is_passed_through_as_unvalidated ... ok
+test rd_12a_the_lines_a_writer_leaves_behind_validate ... ok
+test rd_121c_t_beyond_the_range_or_below_zero_is_invalid_on_every_pair ... ok
+test the_bots_exact_examples_at_the_current_head ... ok
+test rd_7b_a_parley_line_of_a_version_the_core_does_not_ship_is_partial_never_validated ... ok
+test rd_121b_an_unrelated_integer_beyond_the_range_never_erases_an_ordinary_failure ... ok
+test rd_7e_a_line_with_no_schema_is_unvalidated ... ok
+test then_and_else_are_rows_of_the_table_that_descend ... ok
+test the_table_says_exactly_what_the_evaluator_does_with_each_position ... ok
+test the_exact_value_of_an_integer_decides_a_bound_whatever_its_spelling_or_size ... ok
+test rd_7d_a_line_that_breaks_its_schema_is_invalid_with_the_validators_message ... ok
+test rd_120h_the_digits_that_went_in_come_out_unquoted ... ok
+test every_conformance_format_case_is_decided_by_the_validation_of_a_real_record_field ... ok
+test rd_124_the_numeric_corpus_is_held_as_the_corpus_pins ... ok
+test rd_120i_a_number_of_any_size_is_judged_in_bounded_time ... ok
+test large_numbers_are_decided_by_numeric_constraints_in_bounded_time ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.60s
+
+
+running 3 tests
+test a_pair_the_table_has_no_shape_for_is_held_to_what_binds_without_a_schema ... ok
+test the_repository_pairs_other_than_end_and_error_are_held_too ... ok
+test every_schema_is_held_to_its_integer_fields_and_its_non_null_members ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
