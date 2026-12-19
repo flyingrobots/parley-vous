@@ -1,0 +1,13 @@
+cwd=$TMPDIR/…
+HEAD=4fd72e9b83c6aa71165293650f31c25a1d1483a9
+start_utc=2026-12-19T08:13:45Z
+check_exit:0
+typecheck_exit:0
+bun_test_exit:1
+bun_test_end_utc=2026-12-19T08:17:12Z
+bun_test_rerun_exit:1
+bun_test_rerun_end_utc=2026-12-19T08:21:58Z
+pack_core_exit:1
+pack_core_ci_exit:0
+bun_test_staged_exit:1
+bun_test_staged_end_utc=2026-12-19T08:27:21Z

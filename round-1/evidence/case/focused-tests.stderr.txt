@@ -1,0 +1,38 @@
+
+scripts/check-examples.test.ts:
+(pass) check-examples > every example in the repository is valid or labeled [144.69ms]
+(pass) check-examples > the pre-fix README bootstrap shape fails on paths [18.70ms]
+(pass) check-examples > a conforming bootstrap passes and a tool-owned result is skipped [15.43ms]
+(pass) check-examples > an unlabeled abridged example is a parse failure [5.30ms]
+(pass) check-examples > a labeled abridged example is skipped, not failed [2.88ms]
+(pass) check-examples > an illustrative example must parse but is not validated [2.77ms]
+(pass) check-examples > a schema version that does not exist is a failure [2.67ms]
+(pass) check-examples > an unlabeled example with no _schema is a failure [2.69ms]
+(pass) check-examples > every output line validates against the checker's own schema [129.93ms]
+
+scripts/spec-rfc0001.test.ts:
+(pass) §1.2a holds the Law and the substitution rule as RFC 0001 C10 adopts them [0.17ms]
+(pass) §1.2a holds Table 0b's substitutions and a row for every vocabulary of Table 0a [0.19ms]
+(pass) §1.2a states the three obligations the Law is read as, and that unknown is a claim [0.06ms]
+(pass) §1.3 states C7's rule for `seq` and `t` and no longer lets `t` order runs [0.03ms]
+(pass) §3.3 holds the two sentences the owner approved after contracts Table 3c, unchanged [0.18ms]
+(pass) the specification calls the cached-answer operation reuse, and says replay only to say it is not that [0.98ms]
+(pass) §5.3 limits equivalence across secret values to a computed invocation identity [0.14ms]
+(pass) each paragraph or list item this revision edited is on one source line [0.44ms]
+(pass) §9 names asker, principal, view, budget, authority, evidence and scope apart [0.06ms]
+(pass) §9 illustrates a view with a token from the query schema [0.04ms]
+(pass) §9 makes no same-answer promise from asker, view, budget and window alone [0.02ms]
+(pass) §9 says what an excluded count counts, and never counts a withheld run's records [0.06ms]
+(pass) §9 leaves the disposition of an unloaded unit to contracts Tables 3 and 3d, and a withheld unit only its marker [0.04ms]
+(pass) §9's scope is the window on a digest read and the records asked for on a drill-down [0.03ms]
+(pass) §9 never says the task id is inferred [0.03ms]
+(pass) §9 says a lens names the window or the records a drill-down asked for [0.02ms]
+(pass) §9 keeps the related-work note informative and links to the source comparison [0.06ms]
+(pass) §10 questions 3 and 4 are closed, each pointing at a heading that exists [1.34ms]
+(pass) §10 question 3 links to the contract that separates the asker and principal [0.07ms]
+(pass) the anchor helper follows GitHub's rule on the headings these references use [0.05ms]
+
+ 29 pass
+ 0 fail
+ 262 expect() calls
+Ran 29 tests across 2 files. [450.00ms]

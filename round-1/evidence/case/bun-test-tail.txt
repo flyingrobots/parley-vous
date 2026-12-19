@@ -1,0 +1,30 @@
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret boom: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0 [82.19ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception [79.29ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: the writer's retention step is written with its field names intact, and the run ends with status 0 [147.66ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0 [75.96ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception [71.30ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: the writer's retention step is written with its field names intact, and the run ends with status 0 [120.66ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0 [66.42ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception [77.50ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: the writer's retention step is written with its field names intact, and the run ends with status 0 [170.53ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0 [79.96ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception [74.51ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: the writer's retention step is written with its field names intact, and the run ends with status 0 [136.88ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0 [75.60ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: the projection step and the history-retention step are written, and the run ends with status 0 [87.03ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: the projection step and the history-retention step are written, and the run ends with status 0 [91.52ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: the projection step and the history-retention step are written, and the run ends with status 0 [90.90ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret segments: the projection step and the history-retention step are written, and the run ends with status 0 [119.83ms]
+(fail) PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: the projection step and the history-retention step are written, and the run ends with status 0 [90.32ms]
+(fail) PE-40 Parley-vous names > a tree digest skips a .parley-vous directory [49.17ms]
+(fail) PE-40 Parley-vous names > a tree digest counts a .parley directory as content [59.96ms]
+(fail) RD-12 writer-produced receipts > a writer run whose result went to a sidecar loads with the record restored [121.30ms]
+(fail) RD-19 ranking reorders and never filters > the golden case on receipts a real tool wrote [456.35ms]
+(fail) RD-22 a digest never reads as complete > the digest on receipts a real tool wrote validates against its schema [442.16ms]
+(fail) RD-50 a lens names each record with a summary of it > a lens names each real record with the event and t the loader reports [476.58ms]
+
+ 2380 pass
+ 3 skip
+ 89 fail
+ 98371 expect() calls
+Ran 2472 tests across 64 files. [291.58s]
