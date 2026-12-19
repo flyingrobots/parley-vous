@@ -1,0 +1,13 @@
+{
+  "recorded_at": "2026-12-19T13:16:04Z",
+  "subject_head": "8e4a58cf14d6510fe1af9a06123cd6b4a3240e25",
+  "wasm_worktree_sha256": "308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9",
+  "wasm_worktree_bytes": 2187390,
+  "wasm_runtime_sha256": "308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9",
+  "identity": {
+    "core": "0.0.0",
+    "coreSha256": "308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9",
+    "schemaSetDigest": "854d78a4b6f72d5d47ce39146dede3f431c5520c99cfae254d2c7aca72c5bd23",
+    "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+  }
+}

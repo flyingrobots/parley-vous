@@ -1,0 +1,11 @@
+{
+  "mutant": "truncated-restores-newline",
+  "quarantined": [
+    "line.quarantined"
+  ],
+  "loadDefects": [],
+  "bundleDefects": [
+    "line.quarantined"
+  ],
+  "oracleWouldFail": true
+}

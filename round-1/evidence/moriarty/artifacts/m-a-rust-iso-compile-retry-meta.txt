@@ -1,0 +1,6 @@
+cwd=$TMPDIR/…
+command=python3 $TMPDIR/…
+note=retry after adding --extern for every pipelined rlib; earlier rustc found parley_vous_core only when --extern named the rlib path, then failed on missing serde_json
+started=2026-12-19T13:21:57Z
+exit=1
+finished=2026-12-19T13:21:57Z

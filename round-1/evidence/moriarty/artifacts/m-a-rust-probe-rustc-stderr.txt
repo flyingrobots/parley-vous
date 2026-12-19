@@ -1,0 +1,14 @@
+error: extern location for parley_vous_core does not exist: 
+ --> src/main.rs:6:5
+  |
+6 | use parley_vous_core::memory::{MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams};
+  |     ^^^^^^^^^^^^^^^^
+
+error: extern location for serde_json does not exist: 
+  --> src/main.rs:14:5
+   |
+14 | use serde_json::{json, Value};
+   |     ^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

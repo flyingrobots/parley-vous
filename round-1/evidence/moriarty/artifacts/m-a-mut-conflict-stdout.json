@@ -1,0 +1,6 @@
+{
+  "mutant": "conflict-agreeing-copies",
+  "runFound": true,
+  "defects": [],
+  "oracleWouldFail": true
+}

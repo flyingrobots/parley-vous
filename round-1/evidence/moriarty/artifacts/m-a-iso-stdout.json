@@ -1,0 +1,334 @@
+{
+  "missing": {
+    "load": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "lines": 0
+        }
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundles": []
+    },
+    "query": {
+      "kind": "answered",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRuns": [],
+      "digestEvents": [],
+      "loadFiles": [
+        "$TMPDIR/…",
+        "$TMPDIR/…"
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA779370R4Z1B8Z5S0XC93Z0",
+          "defects": []
+        }
+      ],
+      "warnings": [
+        "read.source_unreadable"
+      ]
+    }
+  },
+  "truncated": {
+    "load": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        "line.unterminated"
+      ],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley_runner.completed",
+            "parley-vous.end"
+          ],
+          "defects": [
+            "line.unterminated"
+          ]
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "$TMPDIR/…",
+        "$TMPDIR/…"
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        "line.unterminated"
+      ],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "line.unterminated"
+          ]
+        },
+        {
+          "run": "01MA7793BRPYENHC6JMB2EETB1",
+          "defects": []
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "conflict": {
+    "load": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley-vous.end"
+          ],
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ]
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "$TMPDIR/…",
+        "$TMPDIR/…"
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ]
+        },
+        {
+          "run": "01MA7793G2FBYQ6XVKB4RKT58Z",
+          "defects": []
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "completeHistory": {
+    "load": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "lines": 5
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley_runner.artifact",
+            "parley_runner.completed",
+            "parley-vous.end"
+          ],
+          "defects": []
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 3,
+          "event": "runner.artifact"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "$TMPDIR/…",
+        "$TMPDIR/…"
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": []
+        },
+        {
+          "run": "01MA7793MA7C17XX2Q2Y9J58JA",
+          "defects": []
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "namedGoldenBesideMissingHistory": {
+    "namedIds": [
+      "parley-vous.receipt.head",
+      "parley_runner.started",
+      "parley_runner.artifact",
+      "parley_runner.completed",
+      "parley-vous.end"
+    ],
+    "load": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "lines": 0
+        }
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundles": []
+    },
+    "query": {
+      "kind": "answered",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRuns": [],
+      "digestEvents": [],
+      "loadFiles": [
+        "$TMPDIR/…",
+        "$TMPDIR/…"
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA7793TG0PBD3BDG3N1XAX7F",
+          "defects": []
+        }
+      ],
+      "warnings": [
+        "read.source_unreadable"
+      ]
+    }
+  }
+}

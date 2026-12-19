@@ -1,0 +1,386 @@
+{
+  "namedGolden": {
+    "defects": [],
+    "records": [
+      {
+        "seq": 1,
+        "id": "parley-vous.receipt.head",
+        "pair": "Shipped"
+      },
+      {
+        "seq": 2,
+        "id": "parley_runner.started",
+        "pair": "ToolOwned"
+      },
+      {
+        "seq": 3,
+        "id": "parley_runner.artifact",
+        "pair": "ToolOwned"
+      },
+      {
+        "seq": 4,
+        "id": "parley_runner.completed",
+        "pair": "ToolOwned"
+      },
+      {
+        "seq": 5,
+        "id": "parley-vous.end",
+        "pair": "Shipped"
+      }
+    ]
+  },
+  "defaultLocateFiles": [],
+  "projectCwdLocateFiles": [],
+  "projectCwdLocations": [
+    {
+      "kind": "Repo",
+      "dir": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/.parley-vous/receipts",
+      "presence": "Absent"
+    },
+    {
+      "kind": "State",
+      "dir": "/state/parley-vous/62e7079baec9909e/receipts",
+      "presence": "Absent"
+    }
+  ],
+  "namedHistory": {
+    "files": [
+      {
+        "file": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/2026-12-18.jsonl",
+        "kind": "History",
+        "run": null,
+        "lines": 5
+      }
+    ],
+    "loadDefects": [],
+    "quarantined": [],
+    "bundles": [
+      {
+        "run": "01MA6E00000000000000000001",
+        "ids": [
+          "parley-vous.receipt.head",
+          "parley_runner.started",
+          "parley_runner.artifact",
+          "parley_runner.completed",
+          "parley-vous.end"
+        ],
+        "defects": []
+      }
+    ]
+  },
+  "mixed": {
+    "defects": [],
+    "ids": [
+      "parley-vous.receipt.head",
+      "parley_runner.started",
+      "parley-vous.warning",
+      "parley_runner.artifact",
+      "parley-vous.error",
+      "parley_runner.completed",
+      "parley-vous.end"
+    ]
+  },
+  "missing": {
+    "load": {
+      "files": [],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundles": []
+    },
+    "query": {
+      "kind": "answered",
+      "bound": "CountOnly",
+      "boundIsNone": false,
+      "excluded": 0,
+      "digestRuns": [],
+      "digestEvents": [],
+      "loadFiles": [
+        "/native/.parley-vous/receipts/01M8TBWYSDQDJS41B3W6WMQWC4.jsonl"
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01M8TBWYSDQDJS41B3W6WMQWC4",
+          "defects": []
+        }
+      ],
+      "stderr": "{\"event\":\"warning\",\"t\":1796181228333,\"seq\":4,\"run\":\"01M8TBWYSDQDJS41B3W6WMQWC4\",\"code\":\"read.source_unreadable\",\"detail\":{\"codes\":[\"history.unreadable\"],\"runs\":[],\"runs_total\":0,\"sources\":1},\"problem\":\"1 source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read\",\"remedy\":\"make each source readable and read again: a load names each one, its file and why, as a defect\",\"_schema\":{\"id\":\"parley-vous.warning\",\"version\":\"1.0.0\"}}\n",
+      "nativeParleyVous": true
+    }
+  },
+  "truncated": {
+    "load": {
+      "files": [
+        {
+          "file": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/truncated-2026-12-18.jsonl",
+          "kind": "History",
+          "run": null,
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        "line.unterminated"
+      ],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley_runner.completed",
+            "parley-vous.end"
+          ],
+          "defects": [
+            "line.unterminated"
+          ]
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "bound": "None",
+      "boundIsNone": true,
+      "excluded": 0,
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "/native/.parley-vous/receipts/01M8TBWYSDQDJS41B3W6WMQWC4.jsonl",
+        "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/truncated-2026-12-18.jsonl"
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        "line.unterminated"
+      ],
+      "bundleDefects": [
+        {
+          "run": "01M8TBWYSDQDJS41B3W6WMQWC4",
+          "defects": []
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "line.unterminated"
+          ]
+        }
+      ],
+      "stderr": "",
+      "nativeParleyVous": true
+    }
+  },
+  "conflict": {
+    "load": {
+      "files": [
+        {
+          "file": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/conflict-2026-12-18.jsonl",
+          "kind": "History",
+          "run": null,
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley-vous.end"
+          ],
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ]
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "bound": "None",
+      "boundIsNone": true,
+      "excluded": 0,
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "/native/.parley-vous/receipts/01M8TBWYSDQDJS41B3W6WMQWC4.jsonl",
+        "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/conflict-2026-12-18.jsonl"
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01M8TBWYSDQDJS41B3W6WMQWC4",
+          "defects": []
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ]
+        }
+      ],
+      "stderr": "",
+      "nativeParleyVous": true
+    }
+  },
+  "completeHistory": {
+    "load": {
+      "files": [
+        {
+          "file": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/2026-12-18.jsonl",
+          "kind": "History",
+          "run": null,
+          "lines": 5
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "ids": [
+            "parley-vous.receipt.head",
+            "parley_runner.started",
+            "parley_runner.artifact",
+            "parley_runner.completed",
+            "parley-vous.end"
+          ],
+          "defects": []
+        }
+      ]
+    },
+    "query": {
+      "kind": "answered",
+      "bound": "None",
+      "boundIsNone": true,
+      "excluded": 0,
+      "digestRuns": [
+        "01MA6E00000000000000000001"
+      ],
+      "digestEvents": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 3,
+          "event": "runner.artifact"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed"
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end"
+        }
+      ],
+      "loadFiles": [
+        "/native/.parley-vous/receipts/01M8TBWYSDQDJS41B3W6WMQWC4.jsonl",
+        "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/history/2026-12-18.jsonl"
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01M8TBWYSDQDJS41B3W6WMQWC4",
+          "defects": []
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": []
+        }
+      ],
+      "stderr": "",
+      "nativeParleyVous": true
+    }
+  },
+  "invalidToolRecord": {
+    "defects": [],
+    "records": [
+      {
+        "id": "parley-vous.receipt.head",
+        "pair": "Shipped",
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.started",
+        "pair": "ToolOwned",
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.artifact",
+        "pair": "ToolOwned",
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.completed",
+        "pair": "ToolOwned",
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley-vous.end",
+        "pair": "Shipped",
+        "hasCapturePolicy": false
+      }
+    ]
+  },
+  "historyUnreadableCode": "history.unreadable"
+}

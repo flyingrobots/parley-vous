@@ -1,0 +1,14 @@
+{
+  "mutant": "golden-drops-completed",
+  "loaded": [
+    "parley-vous.receipt.head",
+    "parley_runner.started",
+    "parley_runner.artifact",
+    "parley-vous.end"
+  ],
+  "missing": [
+    "parley_runner.completed"
+  ],
+  "defects": [],
+  "oracleWouldFail": true
+}

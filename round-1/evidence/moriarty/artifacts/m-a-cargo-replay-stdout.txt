@@ -1,0 +1,14 @@
+
+running 9 tests
+test writing_runner_receipts_to_an_explicit_project_directory_writes_nothing_under_dot_parley_vous ... ok
+test native_writer_still_places_receipts_under_dot_parley_vous_after_an_explicit_project_write ... ok
+test rust_reader_loads_error_and_warning_beside_the_runner_tool_records ... ok
+test rust_reader_loads_a_named_project_receipt_containing_the_three_runner_tool_records ... ok
+test default_locate_does_not_discover_receipts_in_the_explicit_project_directory ... ok
+test rust_reader_treats_runner_tool_records_as_unvalidated_tool_owned_pairs ... ok
+test missing_project_history_segment_is_unreadable_and_the_read_does_not_claim_complete_coverage ... ok
+test conflicting_duplicate_run_seq_in_project_history_surfaces_copies_disagree ... ok
+test truncated_project_history_line_is_unterminated_and_the_bound_stays_none ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

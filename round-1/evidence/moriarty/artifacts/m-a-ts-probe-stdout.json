@@ -1,0 +1,1909 @@
+{
+  "wasmSha256": "308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9",
+  "identityCoreSha256": "308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9",
+  "wasmMatchesIdentity": true,
+  "golden": {
+    "named": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "other",
+          "run": "01MA6E00000000000000000001",
+          "lines": 5
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley_runner.started",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.started",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley_runner.artifact",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.artifact",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley_runner.completed",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.completed",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        }
+      ],
+      "locations": []
+    },
+    "defaultLoad": {
+      "files": [],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": false
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "projectCwdLoad": {
+      "files": [],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": false
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "namedHistory": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 5
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley_runner.started",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.started",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley_runner.artifact",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.artifact",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley_runner.completed",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.completed",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        }
+      ],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": false
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "historyAsReceipt": {
+      "records": [
+        "parley-vous.receipt.head",
+        "parley_runner.started",
+        "parley_runner.artifact",
+        "parley_runner.completed",
+        "parley-vous.end"
+      ],
+      "defects": []
+    },
+    "nativeParleyVousAfterCopy": false,
+    "endReceiptPath": "/state/parley-vous/projects/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/receipts/01MA6E00000000000000000001.jsonl",
+    "actualReceiptPath": "$TMPDIR/…"
+  },
+  "mixed": {
+    "records": [
+      {
+        "seq": 1,
+        "id": "parley-vous.receipt.head",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.receipt.head",
+            "version": "1.0.0"
+          }
+        }
+      },
+      {
+        "seq": 2,
+        "id": "parley_runner.started",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.started",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        }
+      },
+      {
+        "seq": 3,
+        "id": "parley-vous.warning",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.warning",
+            "version": "1.0.0"
+          }
+        }
+      },
+      {
+        "seq": 4,
+        "id": "parley_runner.artifact",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.artifact",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        }
+      },
+      {
+        "seq": 5,
+        "id": "parley-vous.error",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.error",
+            "version": "1.0.0"
+          }
+        }
+      },
+      {
+        "seq": 6,
+        "id": "parley_runner.completed",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.completed",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        }
+      },
+      {
+        "seq": 7,
+        "id": "parley-vous.end",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.end",
+            "version": "1.0.0"
+          }
+        }
+      }
+    ],
+    "defects": []
+  },
+  "coverage": {
+    "missingLoad": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 0
+        }
+      ],
+      "loadDefects": [
+        {
+          "code": "history.unreadable",
+          "file": "$TMPDIR/…",
+          "problem": "the file could not be read (NotFound)"
+        }
+      ],
+      "quarantined": [],
+      "bundles": [],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": false
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "missingQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [
+        {
+          "code": "read.source_unreadable",
+          "problem": "1 source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read",
+          "detail": {
+            "codes": [
+              "history.unreadable"
+            ],
+            "runs": [],
+            "runs_total": 0,
+            "sources": 1
+          }
+        }
+      ],
+      "nativeParleyVous": true
+    },
+    "truncatedLoad": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "repo",
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "lines": 8
+        },
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        {
+          "code": "line.unterminated",
+          "file": "$TMPDIR/…",
+          "line": 5
+        }
+      ],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley_runner.started",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.started",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley_runner.completed",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.completed",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [
+            "line.unterminated"
+          ],
+          "quarantined": [
+            "line.unterminated"
+          ]
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley-vous.query",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.query",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley-vous.warning",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.warning",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 6,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 7,
+              "id": "parley-vous.lens",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.lens",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 8,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        }
+      ],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": true
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "truncatedQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1766091600000
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started",
+          "t": 1766091600100
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed",
+          "t": 1766091600300
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end",
+          "t": 1766091600400
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292749
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 4,
+          "event": "warning",
+          "t": 1797686292751,
+          "code": "read.source_unreadable"
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 6,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 7,
+          "event": "lens",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 8,
+          "event": "end",
+          "t": 1797686292753
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [
+        "line.unterminated"
+      ],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "line.unterminated"
+          ]
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "defects": []
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [],
+      "nativeParleyVous": true
+    },
+    "conflictLoad": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "repo",
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "lines": 8
+        },
+        {
+          "file": "$TMPDIR/…",
+          "where": "repo",
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "lines": 7
+        },
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 4
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley_runner.started",
+              "validation": {
+                "state": "unvalidated",
+                "schema": {
+                  "id": "parley_runner.started",
+                  "version": "1.0.0"
+                },
+                "why": "tool_owned"
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ],
+          "quarantined": []
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley-vous.query",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.query",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley-vous.warning",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.warning",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 6,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 7,
+              "id": "parley-vous.lens",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.lens",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 8,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley-vous.query",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.query",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 6,
+              "id": "parley-vous.lens",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.lens",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 7,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        }
+      ],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": true
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "conflictQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1766091600000
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started",
+          "t": 1766091600100
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end",
+          "t": 1766091600400
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292749
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 4,
+          "event": "warning",
+          "t": 1797686292751,
+          "code": "read.source_unreadable"
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 6,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 7,
+          "event": "lens",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 8,
+          "event": "end",
+          "t": 1797686292753
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292819
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292822
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292823
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": [
+            "copies.disagree",
+            "copies.disagree"
+          ]
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "defects": []
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "defects": []
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [],
+      "nativeParleyVous": true
+    },
+    "completeHistoryQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "none",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1766091600000
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started",
+          "t": 1766091600100
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 3,
+          "event": "runner.artifact",
+          "t": 1766091600200
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed",
+          "t": 1766091600300
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end",
+          "t": 1766091600400
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292749
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 4,
+          "event": "warning",
+          "t": 1797686292751,
+          "code": "read.source_unreadable"
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 6,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 7,
+          "event": "lens",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 8,
+          "event": "end",
+          "t": 1797686292753
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292819
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292822
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292823
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292885
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292885
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292886
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292887
+        }
+      ],
+      "loadDefects": [],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": []
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "defects": []
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "defects": []
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "defects": []
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [],
+      "nativeParleyVous": true
+    },
+    "missingPlusGoldenHistoryQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1766091600000
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 2,
+          "event": "runner.started",
+          "t": 1766091600100
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 3,
+          "event": "runner.artifact",
+          "t": 1766091600200
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 4,
+          "event": "runner.completed",
+          "t": 1766091600300
+        },
+        {
+          "run": "01MA6E00000000000000000001",
+          "seq": 5,
+          "event": "end",
+          "t": 1766091600400
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292749
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292750
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 4,
+          "event": "warning",
+          "t": 1797686292751,
+          "code": "read.source_unreadable"
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 6,
+          "event": "receipt.step",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 7,
+          "event": "lens",
+          "t": 1797686292752
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "seq": 8,
+          "event": "end",
+          "t": 1797686292753
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292818
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292819
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292821
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292822
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292823
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292882
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292885
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292885
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292886
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292887
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292912
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292912
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292912
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 4,
+          "event": "receipt.step",
+          "t": 1797686292915
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 6,
+          "event": "lens",
+          "t": 1797686292915
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686292917
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "seq": 7,
+          "event": "end",
+          "t": 1797686292917
+        }
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA6E00000000000000000001",
+          "defects": []
+        },
+        {
+          "run": "01MA777W8BV7G79KZ63HMS16BS",
+          "defects": []
+        },
+        {
+          "run": "01MA777WAH9RA5WKCAHBKK3YAZ",
+          "defects": []
+        },
+        {
+          "run": "01MA777WCHD38BCR23M961EB2Y",
+          "defects": []
+        },
+        {
+          "run": "01MA777WDFTQAC7NP2J536N4B1",
+          "defects": []
+        },
+        {
+          "run": "01MA777WEE6760E2W4RA0MSJC8",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [
+        {
+          "code": "read.source_unreadable",
+          "problem": "1 source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read",
+          "detail": {
+            "codes": [
+              "history.unreadable"
+            ],
+            "runs": [],
+            "runs_total": 0,
+            "sources": 1
+          }
+        }
+      ],
+      "nativeParleyVous": true
+    }
+  },
+  "unreadable": {
+    "chmodLoad": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 0
+        }
+      ],
+      "loadDefects": [
+        {
+          "code": "history.unreadable",
+          "file": "$TMPDIR/…",
+          "problem": "the file could not be read (Other)"
+        }
+      ],
+      "quarantined": [],
+      "bundles": [],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": false
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "chmodQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [
+        {
+          "code": "read.source_unreadable",
+          "problem": "1 source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read",
+          "detail": {
+            "codes": [
+              "history.unreadable"
+            ],
+            "runs": [],
+            "runs_total": 0,
+            "sources": 1
+          }
+        }
+      ],
+      "nativeParleyVous": true
+    },
+    "dirLoad": {
+      "files": [
+        {
+          "file": "$TMPDIR/…",
+          "where": "repo",
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "lines": 8
+        },
+        {
+          "file": "$TMPDIR/…",
+          "where": "history",
+          "run": null,
+          "lines": 0
+        }
+      ],
+      "loadDefects": [
+        {
+          "code": "history.unreadable",
+          "file": "$TMPDIR/…",
+          "problem": "the file could not be read (Other)"
+        }
+      ],
+      "quarantined": [],
+      "bundles": [
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "records": [
+            {
+              "seq": 1,
+              "id": "parley-vous.receipt.head",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.head",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 2,
+              "id": "parley-vous.query",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.query",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 3,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 4,
+              "id": "parley-vous.warning",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.warning",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 5,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 6,
+              "id": "parley-vous.receipt.step",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.receipt.step",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 7,
+              "id": "parley-vous.lens",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.lens",
+                  "version": "1.0.0"
+                }
+              }
+            },
+            {
+              "seq": 8,
+              "id": "parley-vous.end",
+              "validation": {
+                "state": "validated",
+                "schema": {
+                  "id": "parley-vous.end",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          ],
+          "defects": [],
+          "quarantined": []
+        }
+      ],
+      "locations": [
+        {
+          "where": "repo",
+          "dir": "$TMPDIR/…",
+          "present": true
+        },
+        {
+          "where": "state",
+          "dir": "$TMPDIR/…",
+          "present": false
+        }
+      ]
+    },
+    "dirQuery": {
+      "kind": "answered",
+      "status": 0,
+      "receipt": "$TMPDIR/…",
+      "loss": {
+        "bound": "count-only",
+        "excluded": 0,
+        "folded": 0
+      },
+      "digestRecords": [
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 1,
+          "event": "receipt.head",
+          "t": 1797686292999
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 2,
+          "event": "query",
+          "t": 1797686292999
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 3,
+          "event": "receipt.step",
+          "t": 1797686292999
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 4,
+          "event": "warning",
+          "t": 1797686293000,
+          "code": "read.source_unreadable"
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 5,
+          "event": "receipt.step",
+          "t": 1797686293000
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 6,
+          "event": "receipt.step",
+          "t": 1797686293000
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 7,
+          "event": "lens",
+          "t": 1797686293000
+        },
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "seq": 8,
+          "event": "end",
+          "t": 1797686293001
+        }
+      ],
+      "loadDefects": [
+        "history.unreadable"
+      ],
+      "quarantined": [],
+      "bundleDefects": [
+        {
+          "run": "01MA777WG6EST40BP72HY9GK5A",
+          "defects": []
+        },
+        {
+          "run": "01MA777WHRVFJ4RZZCKY9R1RZQ",
+          "defects": []
+        }
+      ],
+      "stderrWarnings": [
+        {
+          "code": "read.source_unreadable",
+          "problem": "1 source(s) of the history could not be read; their records may be in the window, so this answer may be missing evidence, the lens says count-only, and its excluded count covers only the records that were read",
+          "detail": {
+            "codes": [
+              "history.unreadable"
+            ],
+            "runs": [],
+            "runs_total": 0,
+            "sources": 1
+          }
+        }
+      ],
+      "nativeParleyVous": true
+    },
+    "receiptRead": {
+      "threw": "Error: EACCES: permission denied, open '$TMPDIR/…'"
+    }
+  },
+  "invalidToolRecordStillLoads": {
+    "records": [
+      {
+        "id": "parley-vous.receipt.head",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.receipt.head",
+            "version": "1.0.0"
+          }
+        },
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.started",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.started",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        },
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.artifact",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.artifact",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        },
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley_runner.completed",
+        "validation": {
+          "state": "unvalidated",
+          "schema": {
+            "id": "parley_runner.completed",
+            "version": "1.0.0"
+          },
+          "why": "tool_owned"
+        },
+        "hasCapturePolicy": false
+      },
+      {
+        "id": "parley-vous.end",
+        "validation": {
+          "state": "validated",
+          "schema": {
+            "id": "parley-vous.end",
+            "version": "1.0.0"
+          }
+        },
+        "hasCapturePolicy": false
+      }
+    ],
+    "defects": []
+  },
+  "missingNamedReceipt": {
+    "threw": "Error: ENOENT: no such file or directory, open '$TMPDIR/…'"
+  }
+}

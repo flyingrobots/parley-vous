@@ -1,0 +1,168 @@
+{
+  "golden.jsonl": [
+    {
+      "line": 1,
+      "id": "parley-vous.receipt.head",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 2,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 3,
+      "id": "parley_runner.artifact",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 4,
+      "id": "parley_runner.completed",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 5,
+      "id": "parley-vous.end",
+      "ok": true,
+      "errors": []
+    }
+  ],
+  "mixed.jsonl": [
+    {
+      "line": 1,
+      "id": "parley-vous.receipt.head",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 2,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 3,
+      "id": "parley-vous.warning",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 4,
+      "id": "parley_runner.artifact",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 5,
+      "id": "parley-vous.error",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 6,
+      "id": "parley_runner.completed",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 7,
+      "id": "parley-vous.end",
+      "ok": true,
+      "errors": []
+    }
+  ],
+  "history.jsonl": [
+    {
+      "line": 1,
+      "id": "parley-vous.receipt.head",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 2,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 3,
+      "id": "parley_runner.artifact",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 4,
+      "id": "parley_runner.completed",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 5,
+      "id": "parley-vous.end",
+      "ok": true,
+      "errors": []
+    }
+  ],
+  "truncated.jsonl": [
+    {
+      "line": 1,
+      "id": "parley-vous.receipt.head",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 2,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 3,
+      "id": "parley_runner.completed",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 4,
+      "id": "parley-vous.end",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 5,
+      "unterminated": true,
+      "parseable": false,
+      "text": "{\"event\":\"runner.artifact\",\"t\":1766091600200,\"seq\":3,\"run\":\"01MA6E00000000000000000001\""
+    }
+  ],
+  "conflict.jsonl": [
+    {
+      "line": 1,
+      "id": "parley-vous.receipt.head",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 2,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 3,
+      "id": "parley_runner.started",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "line": 4,
+      "id": "parley-vous.end",
+      "ok": true,
+      "errors": []
+    }
+  ]
+}

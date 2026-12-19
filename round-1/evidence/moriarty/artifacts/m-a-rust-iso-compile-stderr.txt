@@ -1,0 +1,10 @@
+COMMAND rustc $TMPDIR/… --edition 2021 -o $TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… --extern parley_vous_core=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/… --extern serde_json=$TMPDIR/… -L dependency=$TMPDIR/… -L dependency=$TMPDIR/…
+error[E0463]: can't find crate for `parley_vous_core`
+ --> $TMPDIR/…
+  |
+6 | use parley_vous_core::memory::{MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams};
+  |     ^^^^^^^^^^^^^^^^ can't find crate
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0463`.

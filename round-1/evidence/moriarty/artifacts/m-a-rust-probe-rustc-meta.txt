@@ -1,0 +1,3 @@
+cwd=$TMPDIR/…
+command=rustc src/main.rs --edition 2021 -L dependency=$TMPDIR/… --extern parley_vous_core= --extern serde_json= -o bin/moriarty-probe
+exit=1

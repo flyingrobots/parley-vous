@@ -1,0 +1,9 @@
+[package]
+name = "moriarty-explicit-project-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+parley-vous-core = { path = "$TMPDIR/…" }
+serde_json = "1"

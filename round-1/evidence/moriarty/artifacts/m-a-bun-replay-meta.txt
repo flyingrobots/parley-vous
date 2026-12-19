@@ -1,0 +1,7 @@
+cwd=$TMPDIR/…
+command=bun test packages/parley-vous/test/read/explicit-project.test.ts
+TMPDIR=$TMPDIR/…
+started=2026-12-19T13:16:32Z
+note=replay after first run completed but wrapper failed to record exit because zsh status is readonly
+exit=0
+finished=2026-12-19T13:16:32Z

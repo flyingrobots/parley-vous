@@ -1,0 +1,10 @@
+COMMAND rustc $TMPDIR/… --edition 2021 -o $TMPDIR/… -L dependency=$TMPDIR/… --extern block_buffer=$TMPDIR/… -L dependency=$TMPDIR/… --extern cfg_if=$TMPDIR/… -L dependency=$TMPDIR/… --extern cpufeatures=$TMPDIR/… -L dependency=$TMPDIR/… --extern crypto_common=$TMPDIR/… -L dependency=$TMPDIR/… --extern digest=$TMPDIR/… -L dependency=$TMPDIR/… --extern equivalent=$TMPDIR/… -L dependency=$TMPDIR/… --extern foldhash=$TMPDIR/… -L dependency=$TMPDIR/… --extern generic_array=$TMPDIR/… -L dependency=$TMPDIR/… --extern hashbrown=$TMPDIR/… -L dependency=$TMPDIR/… --extern indexmap=$TMPDIR/… -L dependency=$TMPDIR/… --extern itoa=$TMPDIR/… -L dependency=$TMPDIR/… --extern libc=$TMPDIR/… -L dependency=$TMPDIR/… --extern memchr=$TMPDIR/… -L dependency=$TMPDIR/… --extern parley_vous_core=$TMPDIR/… -L dependency=$TMPDIR/… --extern proc_macro2=$TMPDIR/… -L dependency=$TMPDIR/… --extern quote=$TMPDIR/… -L dependency=$TMPDIR/… --extern serde=$TMPDIR/… -L dependency=$TMPDIR/… --extern serde_core=$TMPDIR/… -L dependency=$TMPDIR/… --extern serde_json=$TMPDIR/… -L dependency=$TMPDIR/… --extern sha2=$TMPDIR/… -L dependency=$TMPDIR/… --extern syn=$TMPDIR/… -L dependency=$TMPDIR/… --extern typenum=$TMPDIR/… -L dependency=$TMPDIR/… --extern unicode_ident=$TMPDIR/… -L dependency=$TMPDIR/… --extern version_check=$TMPDIR/… -L dependency=$TMPDIR/… --extern zmij=$TMPDIR/…
+error[E0463]: can't find crate for `parley_vous_core`
+ --> $TMPDIR/…
+  |
+6 | use parley_vous_core::memory::{MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams};
+  |     ^^^^^^^^^^^^^^^^ can't find crate
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0463`.
