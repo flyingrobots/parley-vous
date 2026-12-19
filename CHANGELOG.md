@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to examples
+
+- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`.
+
 ### Added to the Rust adapter
 
 - **The `parley-vous` command, `query` and `open`** (part of [#138](https://github.com/flyingrobots/parley-vous/issues/138)). The crate builds a `parley-vous` binary that reads the working directory's receipts from a shell: `query --asker TOOL --view VIEW` answers with the core's digest, over the whole history unless `--from` and `--to` say otherwise, and `open RUN:SEQ...` is the core's drill-down. Each is the bridge's read, recorded under `parley-vous` and the crate's version. Every line it prints is the core's: `--schema` and `--help` are the core's discovery, and a bad argument or a question the core refuses is the core's `startup.failed` with status 3. `open` prints no line carrying the opened records, which the core does not write yet; `doctor` and `--human` are not built. See [the command's reference](docs/topics/parley-read/core-cli.md).

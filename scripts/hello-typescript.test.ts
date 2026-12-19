@@ -244,7 +244,8 @@ describe("examples/hello/typescript (#217)", () => {
       expect(schemaLines).toContainEqual(
         expect.objectContaining({
           event: "schema",
-          describes: { id: "hello.greeting", version: "1.0.0" },
+          id: "hello.greeting",
+          version: "1.0.0",
         }),
       );
       const discoveryReceipt = (schemaLines[0] as { paths?: { receipt?: string } }).paths?.receipt;
