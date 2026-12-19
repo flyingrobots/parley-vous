@@ -1,0 +1,11 @@
+
+running 1 test
+test a_missing_state_base_says_xdg_state_home_is_unset_empty_or_not_absolute ... FAILED
+
+failures:
+
+failures:
+    a_missing_state_base_says_xdg_state_home_is_unset_empty_or_not_absolute
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+

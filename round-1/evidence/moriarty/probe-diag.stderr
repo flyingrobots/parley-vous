@@ -1,0 +1,36 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/bs_probe_state_diag.rs ($TMPDIR/…)
+CASE absent-nohome xdg=None home=None
+  locations=[(Repo, "/work/.parley-vous/receipts")]
+  code=receipt.state_base_unavailable text=no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for
+CASE empty-nohome xdg=Some("") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts")]
+  code=receipt.state_base_unavailable text=no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for
+CASE relative-nohome xdg=Some("relative") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts")]
+  code=receipt.state_base_unavailable text=no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for
+CASE absolute-nohome xdg=Some("/xdg") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/xdg/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]
+CASE relative-home xdg=Some("relative") home=Some("/fixture-home/u")
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/fixture-home/u/.local/state/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]
+CASE empty-home xdg=Some("") home=Some("/fixture-home/u")
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/fixture-home/u/.local/state/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]
+CASE absent-home xdg=None home=Some("/fixture-home/u")
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/fixture-home/u/.local/state/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]
+CASE space-abs-nohome xdg=Some(" /xdg") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts")]
+  code=receipt.state_base_unavailable text=no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for
+CASE tilde-nohome xdg=Some("~/state") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts")]
+  code=receipt.state_base_unavailable text=no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for
+CASE slash-nohome xdg=Some("/") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]
+CASE dotdot-nohome xdg=Some("/a/../b") home=None
+  locations=[(Repo, "/work/.parley-vous/receipts"), (State, "/b/parley-vous/0c9a453fad615c83/receipts")]
+  problems=[]

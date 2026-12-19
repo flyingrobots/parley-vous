@@ -1,0 +1,42 @@
+
+running 37 tests
+test a_component_the_port_cannot_inspect_is_still_unknown ... ok
+test a_location_the_port_cannot_inspect_is_unknown_not_absent ... ok
+test a_lost_working_directory_matters_only_when_something_relative_needs_it ... ok
+test a_missing_state_base_says_xdg_state_home_is_unset_empty_or_not_absolute ... ok
+test a_directory_that_cannot_be_listed_is_a_problem_and_the_other_location_is_still_read ... ok
+test a_bare_dot_jsonl_is_a_receipt_with_no_run_and_a_named_segment_may_repeat_a_receipt ... ok
+test a_file_where_a_directory_of_the_path_would_be_makes_the_location_absent ... ok
+test a_history_name_that_cannot_be_resolved_is_a_problem_and_loses_no_other_file ... ok
+test a_name_that_is_not_unicode_makes_its_directory_a_problem_not_a_missing_one ... ok
+test a_file_the_port_cannot_inspect_is_a_problem_naming_its_run ... ok
+test a_nul_in_the_cwd_is_refused ... ok
+test an_absolute_history_name_is_normalised_in_the_located_path ... ok
+test a_receipt_that_is_a_link_to_a_file_elsewhere_is_read_through_and_its_text_is_kept ... ok
+test a_symlink_in_the_working_directory_is_kept_for_the_walk_and_resolved_for_the_key ... ok
+test an_error_probing_for_dot_git_at_one_level_is_the_same_as_no_dot_git_there ... ok
+test failures_probing_for_dot_git_or_canonicalizing_fall_back_as_the_writers_do ... ok
+test no_state_base_is_a_named_problem_and_the_repo_location_is_still_read ... ok
+test rd_15f_a_read_that_states_no_cwd_uses_and_reports_the_environments ... ok
+test rd_1b_the_state_dir_is_keyed_as_the_writer_keys_it ... ok
+test rd_1a_a_working_directory_with_no_parley_vous_has_two_absent_locations_and_nothing_is_created ... ok
+test rd_1c_a_missing_location_is_absent_not_an_error_and_a_file_in_its_place_is_absent_too ... ok
+test an_environment_that_cannot_give_the_state_base_loses_only_the_state_location ... ok
+test rd_23i_a_segment_the_caller_names_and_the_reader_cannot_open_is_a_history_defect ... ok
+test nothing_is_created_whatever_is_read ... ok
+test rd_2c_what_is_not_a_receipt_file_is_ignored ... ok
+test rd_2d_an_empty_receipts_directory_is_present_with_no_files_and_no_defects ... ok
+test the_environment_failing_is_an_error_not_a_missing_location ... ok
+test rd_23k_named_segments_are_read_after_the_receipts_in_the_order_named_with_no_run_in_their_name ... ok
+test the_repo_dir_is_under_the_working_directory_resolved_by_the_core ... ok
+test rd_2e_one_receipt_that_cannot_be_read_does_not_lose_the_others ... ok
+test rd_2a_every_receipt_under_both_locations_is_found_repo_first_each_sorted_by_name ... ok
+test the_history_file_a_caller_names_is_resolved_against_the_stated_cwd_not_the_processs ... ok
+test the_root_is_canonical_through_symlinks ... ok
+test the_repo_hash_keys_the_worktree_root_found_by_walking_up_to_a_dot_git ... ok
+test with_no_state_base_there_is_no_state_location ... ok
+test the_worktree_root_may_be_any_number_of_levels_up ... ok
+test xdg_state_home_is_honoured_only_when_set_non_empty_and_absolute ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

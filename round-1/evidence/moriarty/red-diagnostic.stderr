@@ -1,0 +1,33 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling generic-array v0.14.7
+   Compiling memchr v2.8.3
+   Compiling indexmap v2.14.2
+   Compiling itoa v1.0.19
+   Compiling foldhash v0.2.0
+   Compiling cfg-if v1.0.5
+   Compiling syn v3.0.10
+   Compiling cpufeatures v0.2.17
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling serde_derive v1.0.229
+   Compiling sha2 v0.10.9
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.74s
+     Running tests/read_locate.rs ($TMPDIR/…)
+
+thread 'a_missing_state_base_says_xdg_state_home_is_unset_empty_or_not_absolute' (37949575) panicked at crates/parley-vous-core/tests/read_locate.rs:742:9:
+None: no state directory: XDG_STATE_HOME is not set, empty or absolute and there is no home directory; receipts there were not looked for
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --test read_locate`

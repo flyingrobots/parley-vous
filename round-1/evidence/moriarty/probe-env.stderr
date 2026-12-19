@@ -1,0 +1,4 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests/bs_probe_env.rs ($TMPDIR/…)
+ENV code=receipt.state_base_unavailable text=no state directory: not valid UTF-8: XDG_STATE_HOME is not UTF-8; receipts there were not looked for
