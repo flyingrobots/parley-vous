@@ -1,0 +1,1 @@
+cd ~/.cursor/skills/baker-street && python3.12 -m scripts.prepare_header --repository $TMPDIR/… --header $TMPDIR/… --case-root $TMPDIR/… --tier standard

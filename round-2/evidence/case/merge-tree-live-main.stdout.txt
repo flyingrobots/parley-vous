@@ -1,0 +1,12 @@
+b9151d1059faaf4e6ad7c2808f10f9fb6a145a0d
+100644 c4abd3310afc2c26a41a50204f52c233edbd0b9c 1	CHANGELOG.md
+100644 6c84aa1b04f1266d8e8f97f3f3560c8d1bd438d5 2	CHANGELOG.md
+100644 d2ce66e815b96c2bc5340bc01f9aa268b6080156 3	CHANGELOG.md
+100644 19f32c88a09b9b7f85aea843d5e47734df9bc879 1	packages/parley-vous/core/identity.json
+100644 58eb231248a81f13b6e7989661f1ed14c6224f2d 2	packages/parley-vous/core/identity.json
+100644 d9e0f888e10655acba5b2885312b1595252847bb 3	packages/parley-vous/core/identity.json
+
+Auto-merging CHANGELOG.md
+CONFLICT (content): Merge conflict in CHANGELOG.md
+Auto-merging packages/parley-vous/core/identity.json
+CONFLICT (content): Merge conflict in packages/parley-vous/core/identity.json

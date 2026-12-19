@@ -1,0 +1,56 @@
+{
+  "holmes/HOLMES.md": {
+    "sha256": "2d6939ed2e2c7f6e7e8a792934f91c0e182cfb342783f2af11dfa301360c09e9",
+    "bytes": 25509
+  },
+  "watson/WATSON_FIRST.md": {
+    "sha256": "0651e3b4989e983f461835572267796c16146e33e4c8f3603d454d83608bdde2",
+    "bytes": 26531
+  },
+  "watson/WATSON_REPAIRS.md": {
+    "sha256": "1f6d5d2acdb5d3f2a3fb9a650f98691656ebba4919536b9339771426c53390b3",
+    "bytes": 46226
+  },
+  "moriarty/MORIARTY.md": {
+    "sha256": "9dffa568e94c4dd21045718ea77900b760c564f5c05860e848f20ce37b2db2a9",
+    "bytes": 25013
+  },
+  "blind_pass/BLIND_PASS.md": {
+    "sha256": "7afe45ef841aa8b75fdfc90098ea2295d88c801ebdf2f619f9dea11dc1cdb190",
+    "bytes": 38882
+  },
+  "header.json": {
+    "sha256": "5d7ae4cbea8ccc1dfee4047c33c139a4dc02478d773c7746d84d7d1b33f6a7e8",
+    "bytes": 6676
+  },
+  "FINDINGS_PROVISIONAL.md": {
+    "sha256": "d139d5050953558b605b7cee56c064ca4dcb9bdb7dc52c3c47bd5b5f9a209206",
+    "bytes": 2907
+  },
+  "evidence/front/issue-572.json": {
+    "sha256": "491f9ae7390dfa1e9a555fc51a3bdfd5f6ab8d1cd3fd30817cd1052b3346d16c",
+    "bytes": 6472
+  },
+  "evidence/front/pr-668.json": {
+    "sha256": "fe6918d2690443de8aa5d86db68738953e48e194b733834c902c55877ca6982e",
+    "bytes": 2075
+  },
+  "evidence/front/pr-668-body.md": {
+    "sha256": "4781f3af5dba2c5cb2e059d8bb9959c6b0e32168b5bf3ce5e512b84b41a9c126",
+    "bytes": 1586
+  },
+  "evidence/front/generate-job.log": {
+    "sha256": "3289abed6db15dd66dd3cbd861f3df2be50f37bd9cb89ca6223d09ed8e761e35",
+    "bytes": 103212
+  },
+  "evidence/front/checks-job.log": {
+    "sha256": "1568497f25a790e669275ccacbb4dc8c5d7bc27253528eae223e6992ec54bea2",
+    "bytes": 627084
+  },
+  "evidence/front/provenance-suite-reconfirm.stderr.txt": {
+    "sha256": "9eb38cc942267cd0a2073ad377e047819a3e5304dd0655204bc6cef76a2d042e",
+    "bytes": 736
+  },
+  "measured_at": "2026-12-19T10:21:14Z",
+  "head": "e62919104c83f00baa8238bac55e3179c31a4f83"
+}

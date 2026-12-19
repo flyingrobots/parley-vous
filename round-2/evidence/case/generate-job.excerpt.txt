@@ -1,0 +1,857 @@
+generate	Set up job	﻿2026-12-19T09:40:09.9030968Z Current runner version: '2.338.2'
+generate	Set up job	2026-12-19T09:40:09.9047275Z ##[group]Runner Image Provisioner
+generate	Set up job	2026-12-19T09:40:09.9047978Z Hosted Compute Agent
+generate	Set up job	2026-12-19T09:40:09.9048381Z Version: 20261207.648
+generate	Set up job	2026-12-19T09:40:09.9048828Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+generate	Set up job	2026-12-19T09:40:09.9049335Z Build Date: 2026-12-07T12:11:09Z
+generate	Set up job	2026-12-19T09:40:09.9049839Z Worker ID: {6e66d195-1474-437f-8971-08d0701912dc}
+generate	Set up job	2026-12-19T09:40:09.9050291Z Region: centralus
+generate	Set up job	2026-12-19T09:40:09.9050738Z Cloud: Azure
+generate	Set up job	2026-12-19T09:40:09.9051098Z ##[endgroup]
+generate	Set up job	2026-12-19T09:40:09.9052287Z ##[group]Operating System
+generate	Set up job	2026-12-19T09:40:09.9052721Z Ubuntu
+generate	Set up job	2026-12-19T09:40:09.9053124Z 26.04.1
+generate	Set up job	2026-12-19T09:40:09.9053528Z LTS
+generate	Set up job	2026-12-19T09:40:09.9053871Z ##[endgroup]
+generate	Set up job	2026-12-19T09:40:09.9054242Z ##[group]Runner Image
+generate	Set up job	2026-12-19T09:40:09.9054644Z Image: ubuntu-26.04
+generate	Set up job	2026-12-19T09:40:09.9055064Z Version: 20261214.36.1
+generate	Set up job	2026-12-19T09:40:09.9055804Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+generate	Set up job	2026-12-19T09:40:09.9057077Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+generate	Set up job	2026-12-19T09:40:09.9057757Z ##[endgroup]
+generate	Set up job	2026-12-19T09:40:09.9058627Z ##[group]GITHUB_TOKEN Permissions
+generate	Set up job	2026-12-19T09:40:09.9060141Z Contents: read
+generate	Set up job	2026-12-19T09:40:09.9060540Z Metadata: read
+generate	Set up job	2026-12-19T09:40:09.9060951Z Packages: read
+generate	Set up job	2026-12-19T09:40:09.9061318Z ##[endgroup]
+generate	Set up job	2026-12-19T09:40:09.9062695Z Secret source: Actions
+generate	Set up job	2026-12-19T09:40:09.9063314Z Cache mode: write
+generate	Set up job	2026-12-19T09:40:09.9063799Z Prepare workflow directory
+generate	Set up job	2026-12-19T09:40:09.9296157Z Prepare all required actions
+generate	Set up job	2026-12-19T09:40:09.9346632Z Getting action download info
+generate	Set up job	2026-12-19T09:40:10.2703438Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+generate	Set up job	2026-12-19T09:40:10.3905092Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+generate	Set up job	2026-12-19T09:40:10.5220345Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+generate	Set up job	2026-12-19T09:40:10.7079029Z Complete job name: generate
+generate	Run actions/checkout@v4	﻿2026-12-19T09:40:10.7647759Z ##[group]Run actions/checkout@v4
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7648398Z with:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7648753Z   fetch-depth: 0
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7649159Z   repository: flyingrobots/parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7651755Z   token: ***
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7652116Z   ssh-strict: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7652468Z   ssh-user: git
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7652853Z   persist-credentials: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7653261Z   clean: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7653623Z   sparse-checkout-cone-mode: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7654040Z   fetch-tags: false
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7654396Z   show-progress: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7654733Z   lfs: false
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7655099Z   submodules: false
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7655460Z   set-safe-directory: true
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7655854Z   allow-unsafe-pr-checkout: false
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.7656623Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8431421Z Syncing repository: flyingrobots/parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8433688Z ##[group]Getting Git version info
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8435816Z [command]/usr/bin/git version
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8438231Z git version 2.56.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8451235Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8461880Z Adding repository directory to the temporary git global config as a safe directory
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8518736Z ##[group]Initializing the repository
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8620904Z hint: Using 'master' as the name for the initial branch. This default branch name
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8622487Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8623645Z hint: to use in all of your new repositories, which will suppress this warning,
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8624814Z hint: call:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8625568Z hint:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8626563Z hint: 	git config --global init.defaultBranch <name>
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8627472Z hint:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8628278Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8629684Z hint: 'development'. The just-created branch can be renamed via this command:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8632256Z hint:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8632854Z hint: 	git branch -m <name>
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8633779Z hint:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8634627Z hint: Disable this message with "git config set advice.defaultBranchName false"
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8638374Z [command]/usr/bin/git remote add origin https://github.com/flyingrobots/parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8697368Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8699659Z ##[group]Disabling automatic garbage collection
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8705776Z [command]/usr/bin/git config --local gc.auto 0
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8731806Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8732834Z ##[group]Setting up auth
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8736511Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.8779395Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9129786Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9161734Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9336561Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9360105Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9532400Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9617631Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9618258Z ##[group]Fetching the repository
+generate	Run actions/checkout@v4	2026-12-19T09:40:10.9627294Z [command]/usr/bin/git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +81b258eebef1b06a61b822ba737d859ddd8a89c2:refs/remotes/pull/668/merge
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2985982Z From https://github.com/flyingrobots/parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2989135Z  * [new branch]        advisory-policy                          -> origin/advisory-policy
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2990348Z  * [new branch]        baker-street/pr-657                      -> origin/baker-street/pr-657
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2991532Z  * [new branch]        baker-street/pr-658                      -> origin/baker-street/pr-658
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2992576Z  * [new branch]        baker-street/pr-659                      -> origin/baker-street/pr-659
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2993626Z  * [new branch]        baker-street/pr-661                      -> origin/baker-street/pr-661
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2995110Z  * [new branch]        baker-street/pr-662                      -> origin/baker-street/pr-662
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2996596Z  * [new branch]        baker-street/pr-663                      -> origin/baker-street/pr-663
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2997837Z  * [new branch]        baker-street/pr-664                      -> origin/baker-street/pr-664
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.2999005Z  * [new branch]        baker-street/pr-665                      -> origin/baker-street/pr-665
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3000715Z  * [new branch]        baker-street/pr-667                      -> origin/baker-street/pr-667
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3001846Z  * [new branch]        baker-street/pr-668                      -> origin/baker-street/pr-668
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3002896Z  * [new branch]        baker-street/pr-669                      -> origin/baker-street/pr-669
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3004108Z  * [new branch]        baker-street/pr-671                      -> origin/baker-street/pr-671
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3005628Z  * [new branch]        baker-street/pr-672                      -> origin/baker-street/pr-672
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3007411Z  * [new branch]        baker-street/pr-673                      -> origin/baker-street/pr-673
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3008742Z  * [new branch]        bridge-started-leftovers                 -> origin/bridge-started-leftovers
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3009987Z  * [new branch]        build/311-generate-bridge                -> origin/build/311-generate-bridge
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3011152Z  * [new branch]        build/392-generate-bridge                -> origin/build/392-generate-bridge
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3012701Z  * [new branch]        bun12-boxed-bigint                       -> origin/bun12-boxed-bigint
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3014158Z  * [new branch]        decision-parley-vous                     -> origin/decision-parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3015737Z  * [new branch]        delete-parley-snapshots                  -> origin/delete-parley-snapshots
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3017617Z  * [new branch]        feat/221-hello-rust-roundtrip            -> origin/feat/221-hello-rust-roundtrip
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3019416Z  * [new branch]        feat/314-package-responsibility-check    -> origin/feat/314-package-responsibility-check
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3020984Z  * [new branch]        feat/436-cli-doctor                      -> origin/feat/436-cli-doctor
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3022464Z  * [new branch]        feat/449-bundle-field-provenance         -> origin/feat/449-bundle-field-provenance
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3024165Z  * [new branch]        feat/452-receipt-location-failures       -> origin/feat/452-receipt-location-failures
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3025822Z  * [new branch]        feat/455-state-directory-diagnostic      -> origin/feat/455-state-directory-diagnostic
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3028046Z  * [new branch]        feat/461-pending-read-failure            -> origin/feat/461-pending-read-failure
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3029863Z  * [new branch]        feat/561-identity-encodings-and-vectors  -> origin/feat/561-identity-encodings-and-vectors
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3031624Z  * [new branch]        feat/571-core-writer-outputs             -> origin/feat/571-core-writer-outputs
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3033226Z  * [new branch]        feat/572-schema-provenance-members       -> origin/feat/572-schema-provenance-members
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3034801Z  * [new branch]        feat/580-host-authority-context          -> origin/feat/580-host-authority-context
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3036460Z  * [new branch]        feat/585-spec-extension-table            -> origin/feat/585-spec-extension-table
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3038266Z  * [new branch]        feat/630-explicit-project-placement-fixtures -> origin/feat/630-explicit-project-placement-fixtures
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3039747Z  * [new branch]        fix-186                                  -> origin/fix-186
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3040828Z  * [new branch]        fix-189                                  -> origin/fix-189
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3041845Z  * [new branch]        fix-190                                  -> origin/fix-190
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3042931Z  * [new branch]        fix-extra-130                            -> origin/fix-extra-130
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3044072Z  * [new branch]        fix-fold-133                             -> origin/fix-fold-133
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3045385Z  * [new branch]        fix-input-read-132                       -> origin/fix-input-read-132
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3046944Z  * [new branch]        fix-load-sensitive-timeouts              -> origin/fix-load-sensitive-timeouts
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3048697Z  * [new branch]        fix-redaction-131                        -> origin/fix-redaction-131
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3050063Z  * [new branch]        fix-sdl-review-125                       -> origin/fix-sdl-review-125
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3051870Z  * [new branch]        fix-secret-collision-142                 -> origin/fix-secret-collision-142
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3053479Z  * [new branch]        human-verbatim                           -> origin/human-verbatim
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3055147Z  * [new branch]        ids-parley-vous                          -> origin/ids-parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3056546Z  * [new branch]        ignore-pycache                           -> origin/ignore-pycache
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3057853Z  * [new branch]        main                                     -> origin/main
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3059278Z  * [new branch]        one-package-parley-vous                  -> origin/one-package-parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3060770Z  * [new branch]        ops/mac-desk-runner-check                -> origin/ops/mac-desk-runner-check
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3062190Z  * [new branch]        parley-read-0.1.1                        -> origin/parley-read-0.1.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3063494Z  * [new branch]        pe22-timeout                             -> origin/pe22-timeout
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3064705Z  * [new branch]        plan/parley-vous                         -> origin/plan/parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3066868Z  * [new branch]        prefreeze-review-146                     -> origin/prefreeze-review-146
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3068248Z  * [new branch]        reader-exact-numbers-159                 -> origin/reader-exact-numbers-159
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3069767Z  * [new branch]        reader-receipt-retention                 -> origin/reader-receipt-retention
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3071322Z  * [new branch]        readme-reading-status                    -> origin/readme-reading-status
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3072524Z  * [new branch]        release-0.2.1                            -> origin/release-0.2.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3073821Z  * [new branch]        release-check-145                        -> origin/release-check-145
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3075224Z  * [new branch]        release-check-gaps                       -> origin/release-check-gaps
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3076691Z  * [new branch]        release-review-policy-168                -> origin/release-review-policy-168
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3078001Z  * [new branch]        release-wesley                           -> origin/release-wesley
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3079209Z  * [new branch]        release-workflow-gates                   -> origin/release-workflow-gates
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3080601Z  * [new branch]        release/parley-vous-0.1.0                -> origin/release/parley-vous-0.1.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3081959Z  * [new branch]        retention-incomplete-exempt              -> origin/retention-incomplete-exempt
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3083895Z  * [new branch]        review-repairs-writer                    -> origin/review-repairs-writer
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3085323Z  * [new branch]        review-repairs-writer-2                  -> origin/review-repairs-writer-2
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3086814Z  * [new branch]        rfc-0001-task-drafts                     -> origin/rfc-0001-task-drafts
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3088258Z  * [new branch]        runtime-paths-parley-vous                -> origin/runtime-paths-parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3093564Z  * [new branch]        scrub-tojson-178                         -> origin/scrub-tojson-178
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3094590Z  * [new branch]        spec-parley-vous                         -> origin/spec-parley-vous
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3095452Z  * [new branch]        stage-publish                            -> origin/stage-publish
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3096578Z  * [new branch]        subprocess-test-timeouts                 -> origin/subprocess-test-timeouts
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3097795Z  * [new branch]        wesley-sdl                               -> origin/wesley-sdl
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3098637Z  * [new branch]        workflow-dry-run                         -> origin/workflow-dry-run
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3099778Z  * [new branch]        writer-exact-integers-171                -> origin/writer-exact-integers-171
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3100792Z  * [new branch]        writer-nonfinite-177                     -> origin/writer-nonfinite-177
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3101691Z  * [new branch]        writer-review-fixes                      -> origin/writer-review-fixes
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3102574Z  * [new tag]           parley-emit-py-v0.1.0                    -> parley-emit-py-v0.1.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3103536Z  * [new tag]           parley-emit-py-v0.1.1                    -> parley-emit-py-v0.1.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3104579Z  * [new tag]           parley-emit-py-v0.1.2                    -> parley-emit-py-v0.1.2
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3105735Z  * [new tag]           parley-emit-py-v0.2.0                    -> parley-emit-py-v0.2.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3107101Z  * [new tag]           parley-emit-py-v0.3.0                    -> parley-emit-py-v0.3.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3108042Z  * [new tag]           parley-emit-v0.1.0                       -> parley-emit-v0.1.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3108901Z  * [new tag]           parley-emit-v0.2.0                       -> parley-emit-v0.2.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3109736Z  * [new tag]           parley-emit-v0.2.1                       -> parley-emit-v0.2.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3110640Z  * [new tag]           parley-emit-v0.2.2                       -> parley-emit-v0.2.2
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3111554Z  * [new tag]           parley-emit-v0.2.3                       -> parley-emit-v0.2.3
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3112462Z  * [new tag]           parley-emit-v0.2.4                       -> parley-emit-v0.2.4
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3113326Z  * [new tag]           parley-emit-v0.3.0                       -> parley-emit-v0.3.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3114178Z  * [new tag]           parley-emit-v0.4.0                       -> parley-emit-v0.4.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3115082Z  * [new tag]           parley-read-v0.1.0                       -> parley-read-v0.1.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3115935Z  * [new tag]           parley-read-v0.1.1                       -> parley-read-v0.1.1
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3117062Z  * [new tag]           parley-read-v0.2.0                       -> parley-read-v0.2.0
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3117934Z  * [new ref]           81b258eebef1b06a61b822ba737d859ddd8a89c2 -> pull/668/merge
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3119763Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3120409Z ##[group]Determining the checkout info
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3121133Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3121746Z [command]/usr/bin/git sparse-checkout disable
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3122983Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3124421Z ##[group]Checking out the ref
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3125090Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/668/merge
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3786124Z Note: switching to 'refs/remotes/pull/668/merge'.
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3786904Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3787410Z You are in 'detached HEAD' state. You can look around, make experimental
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3788327Z changes and commit them, and you can discard any commits you make in this
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3789144Z state without impacting any branches by switching back to a branch.
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3789655Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3790001Z If you want to create a new branch to retain commits you create, you may
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3790812Z do so (now or later) by using -c with the switch command. Example:
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3791246Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3791446Z   git switch -c <new-branch-name>
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3791771Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3791935Z Or undo this operation with:
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3792227Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3792374Z   git switch -
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3792628Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3793051Z Turn off this advice by setting config variable advice.detachedHead to false
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3793610Z 
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3794241Z HEAD is now at 81b258ee Merge e62919104c83f00baa8238bac55e3179c31a4f83 into b2ec5a11757bf459e7c2fec9ff84401bbc6fe3bb
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3799655Z ##[endgroup]
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3834596Z [command]/usr/bin/git log -1 --format=%H
+generate	Run actions/checkout@v4	2026-12-19T09:40:12.3853575Z 81b258eebef1b06a61b822ba737d859ddd8a89c2
+generate	Run oven-sh/setup-bun@v2	﻿2026-12-19T09:40:12.4085455Z ##[group]Run oven-sh/setup-bun@v2
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.4085966Z with:
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.4086536Z   bun-version: latest
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.4086975Z   no-cache: false
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.4090551Z   token: ***
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.4090925Z ##[endgroup]
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:12.9218790Z Downloading a new version of Bun: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
+generate	Run oven-sh/setup-bun@v2	2026-12-19T09:40:14.5218445Z 1.5.0+9749a871a
+generate	Check generated schemas	﻿2026-12-19T09:40:14.5340570Z ##[group]Run mkdir -p "$RUNNER_TEMP/schema-image"
+generate	Check generated schemas	2026-12-19T09:40:14.5341038Z ^[[36;1mmkdir -p "$RUNNER_TEMP/schema-image"^[[0m
+generate	Check generated schemas	2026-12-19T09:40:14.5341522Z ^[[36;1mTMPDIR="$RUNNER_TEMP/schema-image" bun run generate:check^[[0m
+generate	Check generated schemas	2026-12-19T09:40:14.5368559Z shell: /usr/bin/bash -e {0}
+generate	Check generated schemas	2026-12-19T09:40:14.5368930Z ##[endgroup]
+generate	Check generated schemas	2026-12-19T09:40:14.5461573Z $ bun run scripts/generate.ts --check
+generate	Check generated schemas	2026-12-19T09:40:18.2348988Z #0 building with "default" instance using docker driver
+generate	Check generated schemas	2026-12-19T09:40:18.2349787Z 
+generate	Check generated schemas	2026-12-19T09:40:18.2350058Z #1 [internal] load build definition from Dockerfile
+generate	Check generated schemas	2026-12-19T09:40:18.2350772Z #1 transferring dockerfile: 7.34kB 0.0s done
+generate	Check generated schemas	2026-12-19T09:40:18.2351431Z #1 DONE 0.1s
+generate	Check generated schemas	2026-12-19T09:40:18.2351635Z 
+generate	Check generated schemas	2026-12-19T09:40:18.2351846Z #2 [auth] docker/dockerfile:pull token for registry-1.docker.io
+generate	Check generated schemas	2026-12-19T09:40:18.3852506Z #2 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:18.3853043Z 
+generate	Check generated schemas	2026-12-19T09:40:18.3853622Z #3 resolve image config for docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+generate	Check generated schemas	2026-12-19T09:40:18.7606736Z #3 DONE 0.7s
+generate	Check generated schemas	2026-12-19T09:40:18.9360676Z 
+generate	Check generated schemas	2026-12-19T09:40:18.9361649Z #4 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+generate	Check generated schemas	2026-12-19T09:40:18.9362499Z #4 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.0s done
+generate	Check generated schemas	2026-12-19T09:40:18.9396805Z #4 sha256:96918c57e42509b97f10c074d80672ecdbd3bb7dcd38c1bd95960cf291207416 11.98MB / 11.98MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:19.1184367Z #4 sha256:96918c57e42509b97f10c074d80672ecdbd3bb7dcd38c1bd95960cf291207416 11.98MB / 11.98MB 0.2s done
+generate	Check generated schemas	2026-12-19T09:40:19.1185239Z #4 extracting sha256:96918c57e42509b97f10c074d80672ecdbd3bb7dcd38c1bd95960cf291207416 0.1s done
+generate	Check generated schemas	2026-12-19T09:40:19.1185732Z #4 DONE 0.4s
+generate	Check generated schemas	2026-12-19T09:40:19.2918763Z 
+generate	Check generated schemas	2026-12-19T09:40:19.2919646Z #5 [context spec] load .dockerignore
+generate	Check generated schemas	2026-12-19T09:40:19.2920267Z #5 transferring spec: 2B done
+generate	Check generated schemas	2026-12-19T09:40:19.2920592Z #5 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:19.2920737Z 
+generate	Check generated schemas	2026-12-19T09:40:19.2921040Z #6 [context released] load .dockerignore
+generate	Check generated schemas	2026-12-19T09:40:19.2921343Z #6 transferring released: 2B done
+generate	Check generated schemas	2026-12-19T09:40:19.2921583Z #6 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:19.2921694Z 
+generate	Check generated schemas	2026-12-19T09:40:19.2921880Z #7 [auth] library/rust:pull token for registry-1.docker.io
+generate	Check generated schemas	2026-12-19T09:40:19.4424534Z #7 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:19.4424886Z 
+generate	Check generated schemas	2026-12-19T09:40:19.4425377Z #8 [internal] load metadata for docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+generate	Check generated schemas	2026-12-19T09:40:19.7336370Z #8 DONE 0.5s
+generate	Check generated schemas	2026-12-19T09:40:19.8936697Z 
+generate	Check generated schemas	2026-12-19T09:40:19.8937240Z #9 [internal] load .dockerignore
+generate	Check generated schemas	2026-12-19T09:40:19.8938193Z #9 transferring context: 2B done
+generate	Check generated schemas	2026-12-19T09:40:19.8938592Z #9 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:22.9444124Z 
+generate	Check generated schemas	2026-12-19T09:40:22.9445116Z #10 [context spec] load from client
+generate	Check generated schemas	2026-12-19T09:40:22.9445867Z #10 transferring spec: 56.76kB done
+generate	Check generated schemas	2026-12-19T09:40:22.9446171Z #10 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:22.9446623Z 
+generate	Check generated schemas	2026-12-19T09:40:22.9446778Z #11 [context spec] load from client
+generate	Check generated schemas	2026-12-19T09:40:22.9447223Z #11 transferring spec: 47.84kB done
+generate	Check generated schemas	2026-12-19T09:40:22.9447897Z #11 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:22.9448034Z 
+generate	Check generated schemas	2026-12-19T09:40:22.9448140Z #12 [context released] load from client
+generate	Check generated schemas	2026-12-19T09:40:22.9448459Z #12 transferring released: 2B done
+generate	Check generated schemas	2026-12-19T09:40:22.9448877Z #12 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:40:22.9448987Z 
+generate	Check generated schemas	2026-12-19T09:40:22.9449353Z #13 [fetch 1/3] FROM docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+generate	Check generated schemas	2026-12-19T09:40:22.9449973Z #13 resolve docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 done
+generate	Check generated schemas	2026-12-19T09:40:22.9480070Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 4.19MB / 224.06MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:23.0999067Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 18.87MB / 224.06MB 0.3s
+generate	Check generated schemas	2026-12-19T09:40:23.1000398Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 0B / 211.88MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:23.1001718Z #13 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 0B / 64.43MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:23.1002515Z #13 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 0B / 23.87MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:23.2500561Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 49.28MB / 224.06MB 0.5s
+generate	Check generated schemas	2026-12-19T09:40:23.2501926Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 19.92MB / 211.88MB 0.3s
+generate	Check generated schemas	2026-12-19T09:40:23.2502764Z #13 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 14.68MB / 64.43MB 0.3s
+generate	Check generated schemas	2026-12-19T09:40:23.2503719Z #13 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 15.73MB / 23.87MB 0.3s
+generate	Check generated schemas	2026-12-19T09:40:23.3984951Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 79.69MB / 224.06MB 0.6s
+generate	Check generated schemas	2026-12-19T09:40:23.3986603Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 49.28MB / 211.88MB 0.5s
+generate	Check generated schemas	2026-12-19T09:40:23.3992189Z #13 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 44.04MB / 64.43MB 0.5s
+generate	Check generated schemas	2026-12-19T09:40:23.4007739Z #13 sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 23.87MB / 23.87MB 0.5s done
+generate	Check generated schemas	2026-12-19T09:40:23.5485037Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 112.20MB / 224.06MB 0.8s
+generate	Check generated schemas	2026-12-19T09:40:23.5486053Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 80.74MB / 211.88MB 0.6s
+generate	Check generated schemas	2026-12-19T09:40:23.5487111Z #13 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 64.43MB / 64.43MB 0.6s
+generate	Check generated schemas	2026-12-19T09:40:23.7001150Z #13 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 15.73MB / 48.53MB 0.2s
+generate	Check generated schemas	2026-12-19T09:40:23.7002263Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 148.90MB / 224.06MB 0.9s
+generate	Check generated schemas	2026-12-19T09:40:23.7003483Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 110.10MB / 211.88MB 0.8s
+generate	Check generated schemas	2026-12-19T09:40:23.7004452Z #13 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 48.23MB / 48.53MB 0.3s
+generate	Check generated schemas	2026-12-19T09:40:23.8479403Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 184.55MB / 224.06MB 1.1s
+generate	Check generated schemas	2026-12-19T09:40:23.8480063Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 144.70MB / 211.88MB 0.9s
+generate	Check generated schemas	2026-12-19T09:40:23.9981486Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 179.31MB / 211.88MB 1.1s
+generate	Check generated schemas	2026-12-19T09:40:24.1483669Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 224.06MB / 224.06MB 1.4s
+generate	Check generated schemas	2026-12-19T09:40:24.1485683Z #13 sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 64.43MB / 64.43MB 1.1s done
+generate	Check generated schemas	2026-12-19T09:40:24.1486567Z #13 sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 48.53MB / 48.53MB 0.7s done
+generate	Check generated schemas	2026-12-19T09:40:24.1487308Z #13 extracting sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b
+generate	Check generated schemas	2026-12-19T09:40:24.2984804Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 211.88MB / 211.88MB 1.4s
+generate	Check generated schemas	2026-12-19T09:40:25.9057472Z #13 extracting sha256:1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b 1.9s done
+generate	Check generated schemas	2026-12-19T09:40:26.0981773Z #13 extracting sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67
+generate	Check generated schemas	2026-12-19T09:40:26.3568545Z #13 sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 211.88MB / 211.88MB 3.6s done
+generate	Check generated schemas	2026-12-19T09:40:26.5168739Z #13 sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 224.06MB / 224.06MB 3.6s done
+generate	Check generated schemas	2026-12-19T09:40:26.5955588Z #13 extracting sha256:bdae095a5e1967682906bd4de72089b39695c9f840e0639c2cae2c959288ec67 0.7s done
+generate	Check generated schemas	2026-12-19T09:40:26.5956392Z #13 DONE 3.9s
+generate	Check generated schemas	2026-12-19T09:40:26.7456431Z 
+generate	Check generated schemas	2026-12-19T09:40:26.7457673Z #13 [fetch 1/3] FROM docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+generate	Check generated schemas	2026-12-19T09:40:26.7458667Z #13 extracting sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8
+generate	Check generated schemas	2026-12-19T09:40:27.4193853Z #13 extracting sha256:db1d5603818e4025d8c8e4b5578914535e7e3466d860768e69f957f49fc5fac8 0.8s done
+generate	Check generated schemas	2026-12-19T09:40:27.4194695Z #13 DONE 4.7s
+generate	Check generated schemas	2026-12-19T09:40:27.5697101Z 
+generate	Check generated schemas	2026-12-19T09:40:27.5698302Z #13 [fetch 1/3] FROM docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+generate	Check generated schemas	2026-12-19T09:40:27.5699347Z #13 extracting sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430
+generate	Check generated schemas	2026-12-19T09:40:29.7776475Z #13 extracting sha256:0db1ede1885b185de542c8de726f000ae4285b7f766859ee4e398a0c5ae4f430 2.4s done
+generate	Check generated schemas	2026-12-19T09:40:29.7777100Z #13 DONE 7.0s
+generate	Check generated schemas	2026-12-19T09:40:29.9279871Z 
+generate	Check generated schemas	2026-12-19T09:40:29.9281083Z #13 [fetch 1/3] FROM docker.io/library/rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+generate	Check generated schemas	2026-12-19T09:40:29.9281955Z #13 extracting sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e
+generate	Check generated schemas	2026-12-19T09:40:31.9404107Z #13 extracting sha256:9a86c1d9ab4d82ed9bf67b98583200372f35b139a62be2cfbdc8ed2696f7294e 2.2s done
+generate	Check generated schemas	2026-12-19T09:40:31.9404794Z #13 DONE 9.2s
+generate	Check generated schemas	2026-12-19T09:40:32.0917606Z 
+generate	Check generated schemas	2026-12-19T09:40:32.0918495Z #14 [fetch 2/3] RUN --network=none test -n "0.3.0-alpha.4" && test -n "0.1.0-alpha.3" && test -n "0.1.0a3" && test -n "0.1.0a1"
+generate	Check generated schemas	2026-12-19T09:40:40.9831160Z #14 DONE 9.0s
+generate	Check generated schemas	2026-12-19T09:40:41.1064077Z 
+generate	Check generated schemas	2026-12-19T09:40:41.1067564Z #15 [fetch 3/3] RUN cargo install wesley-cli --locked --version "=0.3.0-alpha.4" --root /opt/generators  && cargo install wesley-parley-vous --locked --version "=0.1.0-alpha.3" --root /opt/generators  && mkdir -p /opt/pygen  && for wheel in "wesley-parley-vous wesley_parley_vous-0.1.0a3-py3-none-any.whl 04a94c37421db2313f0700aba6189adc68ea6240f59371b859c20e1661097480"                  "wesley-python wesley_python-0.1.0a1-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do       set -- ${wheel};       curl --fail --silent --show-error --location --output "$TMPDIR/…" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1;       echo "$3  $TMPDIR/…" | sha256sum --check --strict - || exit 1;       python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$TMPDIR/…" /opt/pygen || exit 1;     done
+generate	Check generated schemas	2026-12-19T09:40:41.1070633Z #15 0.122     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:40:41.3636124Z #15 0.380  Downloading crates ...
+generate	Check generated schemas	2026-12-19T09:40:41.4751919Z #15 0.491   Downloaded wesley-cli v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:41.6644191Z #15 0.529   Installing wesley-cli v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:41.6644606Z #15 0.530     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:40:42.1639906Z #15 1.180 warning: package `pin-project-lite v0.2.17` in Cargo.lock is yanked in registry `crates-io`
+generate	Check generated schemas	2026-12-19T09:40:42.2671557Z #15 1.196     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:40:42.2672156Z #15 1.283  Downloading crates ...
+generate	Check generated schemas	2026-12-19T09:40:42.3672391Z #15 1.300   Downloaded arraydeque v0.5.1
+generate	Check generated schemas	2026-12-19T09:40:42.3673015Z #15 1.315   Downloaded block-buffer v0.10.4
+generate	Check generated schemas	2026-12-19T09:40:42.3673563Z #15 1.325   Downloaded autocfg v1.5.0
+generate	Check generated schemas	2026-12-19T09:40:42.3673841Z #15 1.326   Downloaded async-trait v0.1.89
+generate	Check generated schemas	2026-12-19T09:40:42.3674114Z #15 1.328   Downloaded cfg-if v1.0.4
+generate	Check generated schemas	2026-12-19T09:40:42.3674376Z #15 1.329   Downloaded apollo-parser v0.8.6
+generate	Check generated schemas	2026-12-19T09:40:42.3674675Z #15 1.341   Downloaded futures-task v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3674939Z #15 1.342   Downloaded futures-sink v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3675188Z #15 1.342   Downloaded equivalent v1.0.2
+generate	Check generated schemas	2026-12-19T09:40:42.3675557Z #15 1.343   Downloaded hex v0.4.3
+generate	Check generated schemas	2026-12-19T09:40:42.3675805Z #15 1.344   Downloaded foldhash v0.2.0
+generate	Check generated schemas	2026-12-19T09:40:42.3676084Z #15 1.345   Downloaded byteorder v1.5.0
+generate	Check generated schemas	2026-12-19T09:40:42.3676503Z #15 1.346   Downloaded crypto-common v0.1.7
+generate	Check generated schemas	2026-12-19T09:40:42.3676773Z #15 1.346   Downloaded futures-executor v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3677080Z #15 1.347   Downloaded hashlink v0.11.0
+generate	Check generated schemas	2026-12-19T09:40:42.3677540Z #15 1.348   Downloaded cpufeatures v0.2.17
+generate	Check generated schemas	2026-12-19T09:40:42.3677815Z #15 1.349   Downloaded generic-array v0.14.7
+generate	Check generated schemas	2026-12-19T09:40:42.3678095Z #15 1.350   Downloaded countme v3.0.1
+generate	Check generated schemas	2026-12-19T09:40:42.3678354Z #15 1.351   Downloaded bytes v1.11.1
+generate	Check generated schemas	2026-12-19T09:40:42.3678639Z #15 1.353   Downloaded rustc-hash v1.1.0
+generate	Check generated schemas	2026-12-19T09:40:42.3678915Z #15 1.354   Downloaded futures-core v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3679175Z #15 1.355   Downloaded tower-layer v0.3.3
+generate	Check generated schemas	2026-12-19T09:40:42.3679443Z #15 1.355   Downloaded futures-io v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3679694Z #15 1.356   Downloaded sync_wrapper v1.0.2
+generate	Check generated schemas	2026-12-19T09:40:42.3679968Z #15 1.356   Downloaded tower-service v0.3.3
+generate	Check generated schemas	2026-12-19T09:40:42.3680245Z #15 1.357   Downloaded version_check v0.9.5
+generate	Check generated schemas	2026-12-19T09:40:42.3680490Z #15 1.358   Downloaded futures-macro v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.3680797Z #15 1.359   Downloaded text-size v1.1.1
+generate	Check generated schemas	2026-12-19T09:40:42.3681045Z #15 1.360   Downloaded digest v0.10.7
+generate	Check generated schemas	2026-12-19T09:40:42.3681303Z #15 1.361   Downloaded itoa v1.0.18
+generate	Check generated schemas	2026-12-19T09:40:42.3681565Z #15 1.363   Downloaded rand_chacha v0.9.0
+generate	Check generated schemas	2026-12-19T09:40:42.3681803Z #15 1.363   Downloaded slab v0.4.12
+generate	Check generated schemas	2026-12-19T09:40:42.3682097Z #15 1.364   Downloaded ppv-lite86 v0.2.21
+generate	Check generated schemas	2026-12-19T09:40:42.3682340Z #15 1.365   Downloaded sha2 v0.10.9
+generate	Check generated schemas	2026-12-19T09:40:42.3682589Z #15 1.366   Downloaded thiserror-impl v1.0.69
+generate	Check generated schemas	2026-12-19T09:40:42.3682908Z #15 1.367   Downloaded wesley-emit-codec v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:42.3683207Z #15 1.368   Downloaded thiserror-impl v2.0.18
+generate	Check generated schemas	2026-12-19T09:40:42.3683523Z #15 1.369   Downloaded wesley-emit-typescript v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:42.3684089Z #15 1.370   Downloaded wesley-emit-rust v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:42.3684573Z #15 1.370   Downloaded pin-project-lite v0.2.17
+generate	Check generated schemas	2026-12-19T09:40:42.3685060Z #15 1.374   Downloaded quote v1.0.45
+generate	Check generated schemas	2026-12-19T09:40:42.3685415Z #15 1.376   Downloaded thiserror v2.0.18
+generate	Check generated schemas	2026-12-19T09:40:42.3685919Z #15 1.379   Downloaded thiserror v1.0.69
+generate	Check generated schemas	2026-12-19T09:40:42.3686384Z #15 1.382   Downloaded rand_core v0.9.5
+generate	Check generated schemas	2026-12-19T09:40:42.3686638Z #15 1.382   Downloaded zmij v1.0.21
+generate	Check generated schemas	2026-12-19T09:40:42.3686978Z #15 1.383   Downloaded once_cell v1.21.4
+generate	Check generated schemas	2026-12-19T09:40:42.4858587Z #15 1.385   Downloaded tokio-macros v2.6.1
+generate	Check generated schemas	2026-12-19T09:40:42.4859000Z #15 1.386   Downloaded futures-channel v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.4859381Z #15 1.387   Downloaded rowan v0.16.1
+generate	Check generated schemas	2026-12-19T09:40:42.4859694Z #15 1.388   Downloaded tracing-attributes v0.1.31
+generate	Check generated schemas	2026-12-19T09:40:42.4859970Z #15 1.390   Downloaded getrandom v0.3.4
+generate	Check generated schemas	2026-12-19T09:40:42.4860275Z #15 1.391   Downloaded unicode-ident v1.0.24
+generate	Check generated schemas	2026-12-19T09:40:42.4860543Z #15 1.393   Downloaded serde_derive v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:42.4860813Z #15 1.395   Downloaded futures v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.4861102Z #15 1.397   Downloaded serde_core v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:42.4861384Z #15 1.399   Downloaded num-traits v0.2.19
+generate	Check generated schemas	2026-12-19T09:40:42.4861657Z #15 1.400   Downloaded ninelives v0.2.0
+generate	Check generated schemas	2026-12-19T09:40:42.4861912Z #15 1.402   Downloaded tracing-core v0.1.36
+generate	Check generated schemas	2026-12-19T09:40:42.4862205Z #15 1.404   Downloaded proc-macro2 v1.0.106
+generate	Check generated schemas	2026-12-19T09:40:42.4862489Z #15 1.405   Downloaded serde v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:42.4862948Z #15 1.407   Downloaded yaml-rust2 v0.11.0
+generate	Check generated schemas	2026-12-19T09:40:42.4863214Z #15 1.409   Downloaded memchr v2.8.0
+generate	Check generated schemas	2026-12-19T09:40:42.4863458Z #15 1.412   Downloaded rand v0.9.4
+generate	Check generated schemas	2026-12-19T09:40:42.4863691Z #15 1.414   Downloaded typenum v1.20.0
+generate	Check generated schemas	2026-12-19T09:40:42.4864014Z #15 1.416   Downloaded hashbrown v0.14.5
+generate	Check generated schemas	2026-12-19T09:40:42.4864270Z #15 1.419   Downloaded tower v0.5.3
+generate	Check generated schemas	2026-12-19T09:40:42.4864539Z #15 1.425   Downloaded wesley-core v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:42.4864822Z #15 1.427   Downloaded hashbrown v0.16.1
+generate	Check generated schemas	2026-12-19T09:40:42.4865494Z #15 1.430   Downloaded indexmap v2.14.0
+generate	Check generated schemas	2026-12-19T09:40:42.4865806Z #15 1.432   Downloaded tokio-util v0.7.18
+generate	Check generated schemas	2026-12-19T09:40:42.4866063Z #15 1.437   Downloaded hashbrown v0.17.0
+generate	Check generated schemas	2026-12-19T09:40:42.4866524Z #15 1.440   Downloaded futures-util v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.4866832Z #15 1.446   Downloaded serde_json v1.0.150
+generate	Check generated schemas	2026-12-19T09:40:42.4867213Z #15 1.450   Downloaded hdrhistogram v7.5.4
+generate	Check generated schemas	2026-12-19T09:40:42.4867517Z #15 1.455   Downloaded zerocopy v0.8.48
+generate	Check generated schemas	2026-12-19T09:40:42.4867761Z #15 1.466   Downloaded syn v2.0.118
+generate	Check generated schemas	2026-12-19T09:40:42.4868009Z #15 1.472   Downloaded tracing v0.1.44
+generate	Check generated schemas	2026-12-19T09:40:42.4868261Z #15 1.481   Downloaded libc v0.2.186
+generate	Check generated schemas	2026-12-19T09:40:42.4868497Z #15 1.502   Downloaded tokio v1.48.0
+generate	Check generated schemas	2026-12-19T09:40:42.5949757Z #15 1.577    Compiling proc-macro2 v1.0.106
+generate	Check generated schemas	2026-12-19T09:40:42.5950249Z #15 1.577    Compiling unicode-ident v1.0.24
+generate	Check generated schemas	2026-12-19T09:40:42.5950736Z #15 1.577    Compiling quote v1.0.45
+generate	Check generated schemas	2026-12-19T09:40:42.5951072Z #15 1.577    Compiling pin-project-lite v0.2.17
+generate	Check generated schemas	2026-12-19T09:40:42.5951416Z #15 1.611    Compiling memchr v2.8.0
+generate	Check generated schemas	2026-12-19T09:40:42.7585986Z #15 1.620    Compiling futures-core v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.7587170Z #15 1.672    Compiling serde_core v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:42.7587583Z #15 1.695    Compiling version_check v0.9.5
+generate	Check generated schemas	2026-12-19T09:40:42.8969004Z #15 1.775    Compiling futures-sink v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:42.8975081Z #15 1.819    Compiling libc v0.2.186
+generate	Check generated schemas	2026-12-19T09:40:42.8975747Z #15 1.846    Compiling generic-array v0.14.7
+generate	Check generated schemas	2026-12-19T09:40:43.0014000Z #15 1.913    Compiling getrandom v0.3.4
+generate	Check generated schemas	2026-12-19T09:40:43.0037656Z #15 1.968    Compiling zerocopy v0.8.48
+generate	Check generated schemas	2026-12-19T09:40:43.1078469Z #15 2.017    Compiling cfg-if v1.0.4
+generate	Check generated schemas	2026-12-19T09:40:43.1079814Z #15 2.124    Compiling autocfg v1.5.0
+generate	Check generated schemas	2026-12-19T09:40:43.2984641Z #15 2.164    Compiling syn v2.0.118
+generate	Check generated schemas	2026-12-19T09:40:43.3238210Z #15 2.339    Compiling num-traits v0.2.19
+generate	Check generated schemas	2026-12-19T09:40:43.6626638Z #15 2.528    Compiling futures-channel v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:43.6681419Z #15 2.682    Compiling typenum v1.20.0
+generate	Check generated schemas	2026-12-19T09:40:44.0369908Z #15 2.874    Compiling futures-task v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:44.0370858Z #15 2.958    Compiling futures-io v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:44.1879718Z #15 3.053    Compiling slab v0.4.12
+generate	Check generated schemas	2026-12-19T09:40:44.7182081Z #15 3.599    Compiling once_cell v1.21.4
+generate	Check generated schemas	2026-12-19T09:40:44.8971271Z #15 3.734    Compiling equivalent v1.0.2
+generate	Check generated schemas	2026-12-19T09:40:44.8972551Z #15 3.762    Compiling hashbrown v0.17.0
+generate	Check generated schemas	2026-12-19T09:40:45.3046435Z #15 4.217    Compiling tracing-core v0.1.36
+generate	Check generated schemas	2026-12-19T09:40:45.3047507Z #15 4.320    Compiling indexmap v2.14.0
+generate	Check generated schemas	2026-12-19T09:40:46.1236145Z #15 5.004    Compiling rand_core v0.9.5
+generate	Check generated schemas	2026-12-19T09:40:46.2357710Z #15 5.140    Compiling foldhash v0.2.0
+generate	Check generated schemas	2026-12-19T09:40:46.3859288Z #15 5.251    Compiling byteorder v1.5.0
+generate	Check generated schemas	2026-12-19T09:40:46.5068581Z #15 5.406    Compiling zmij v1.0.21
+generate	Check generated schemas	2026-12-19T09:40:46.5079710Z #15 5.450    Compiling futures-macro v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:46.6638976Z #15 5.523    Compiling tokio-macros v2.6.1
+generate	Check generated schemas	2026-12-19T09:40:46.6639783Z #15 5.529    Compiling tracing-attributes v0.1.31
+generate	Check generated schemas	2026-12-19T09:40:46.9929922Z #15 5.858    Compiling tokio v1.48.0
+generate	Check generated schemas	2026-12-19T09:40:46.9931365Z #15 5.859    Compiling futures-util v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:47.3914190Z #15 6.292    Compiling thiserror v2.0.18
+generate	Check generated schemas	2026-12-19T09:40:47.5643900Z #15 6.407    Compiling ppv-lite86 v0.2.21
+generate	Check generated schemas	2026-12-19T09:40:47.5644927Z #15 6.430    Compiling bytes v1.11.1
+generate	Check generated schemas	2026-12-19T09:40:47.7860472Z #15 6.651    Compiling rand_chacha v0.9.0
+generate	Check generated schemas	2026-12-19T09:40:48.2130494Z #15 7.012    Compiling tracing v0.1.44
+generate	Check generated schemas	2026-12-19T09:40:48.2131603Z #15 7.104    Compiling thiserror-impl v2.0.18
+generate	Check generated schemas	2026-12-19T09:40:48.3638497Z #15 7.229    Compiling hdrhistogram v7.5.4
+generate	Check generated schemas	2026-12-19T09:40:48.5225427Z #15 7.388    Compiling hashbrown v0.16.1
+generate	Check generated schemas	2026-12-19T09:40:48.9256994Z #15 7.828    Compiling tokio-util v0.7.18
+generate	Check generated schemas	2026-12-19T09:40:49.0331796Z #15 7.942    Compiling block-buffer v0.10.4
+generate	Check generated schemas	2026-12-19T09:40:49.0342133Z #15 8.002    Compiling crypto-common v0.1.7
+generate	Check generated schemas	2026-12-19T09:40:49.1831681Z #15 8.048    Compiling hashbrown v0.14.5
+generate	Check generated schemas	2026-12-19T09:40:49.2998682Z #15 8.202    Compiling futures-executor v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:49.4075013Z #15 8.315    Compiling thiserror v1.0.69
+generate	Check generated schemas	2026-12-19T09:40:49.5441317Z #15 8.423    Compiling sync_wrapper v1.0.2
+generate	Check generated schemas	2026-12-19T09:40:49.5442137Z #15 8.453    Compiling text-size v1.1.1
+generate	Check generated schemas	2026-12-19T09:40:49.5443062Z #15 8.499    Compiling tower-layer v0.3.3
+generate	Check generated schemas	2026-12-19T09:40:49.5443588Z #15 8.514    Compiling serde_json v1.0.150
+generate	Check generated schemas	2026-12-19T09:40:49.6604804Z #15 8.560    Compiling countme v3.0.1
+generate	Check generated schemas	2026-12-19T09:40:49.6605479Z #15 8.567    Compiling serde v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:49.6605859Z #15 8.613    Compiling rustc-hash v1.1.0
+generate	Check generated schemas	2026-12-19T09:40:49.6606413Z #15 8.654    Compiling tower-service v0.3.3
+generate	Check generated schemas	2026-12-19T09:40:49.6606813Z #15 8.676    Compiling tower v0.5.3
+generate	Check generated schemas	2026-12-19T09:40:49.8439347Z #15 8.681    Compiling rowan v0.16.1
+generate	Check generated schemas	2026-12-19T09:40:49.8440924Z #15 8.718    Compiling futures v0.3.32
+generate	Check generated schemas	2026-12-19T09:40:49.8441626Z #15 8.745    Compiling digest v0.10.7
+generate	Check generated schemas	2026-12-19T09:40:49.9952909Z #15 8.860    Compiling hashlink v0.11.0
+generate	Check generated schemas	2026-12-19T09:40:50.5073807Z #15 9.361    Compiling rand v0.9.4
+generate	Check generated schemas	2026-12-19T09:40:50.5074824Z #15 9.372    Compiling serde_derive v1.0.228
+generate	Check generated schemas	2026-12-19T09:40:50.8454531Z #15 9.861    Compiling thiserror-impl v1.0.69
+generate	Check generated schemas	2026-12-19T09:40:51.0156490Z #15 9.881    Compiling async-trait v0.1.89
+generate	Check generated schemas	2026-12-19T09:40:51.4954107Z #15 10.36    Compiling cpufeatures v0.2.17
+generate	Check generated schemas	2026-12-19T09:40:51.4955000Z #15 10.39    Compiling arraydeque v0.5.1
+generate	Check generated schemas	2026-12-19T09:40:51.4955672Z #15 10.42    Compiling itoa v1.0.18
+generate	Check generated schemas	2026-12-19T09:40:51.4956144Z #15 10.51    Compiling yaml-rust2 v0.11.0
+generate	Check generated schemas	2026-12-19T09:40:51.7013774Z #15 10.57    Compiling sha2 v0.10.9
+generate	Check generated schemas	2026-12-19T09:40:52.8457563Z #15 11.86    Compiling ninelives v0.2.0
+generate	Check generated schemas	2026-12-19T09:40:52.9972160Z #15 11.86    Compiling apollo-parser v0.8.6
+generate	Check generated schemas	2026-12-19T09:40:53.7308357Z #15 12.60    Compiling hex v0.4.3
+generate	Check generated schemas	2026-12-19T09:40:53.9147946Z #15 12.78    Compiling wesley-core v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:56.8661099Z #15 15.88    Compiling wesley-emit-codec v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:57.4827814Z #15 16.35    Compiling wesley-emit-typescript v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:40:59.2029950Z #15 18.22    Compiling wesley-emit-rust v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:41:02.8933363Z #15 21.91    Compiling wesley-cli v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:41:05.0710714Z #15 24.09     Finished `release` profile [optimized] target(s) in 23.97s
+generate	Check generated schemas	2026-12-19T09:41:05.2276921Z #15 24.09   Installing /opt/generators/bin/wesley
+generate	Check generated schemas	2026-12-19T09:41:05.2277420Z #15 24.09    Installed package `wesley-cli v0.3.0-alpha.4` (executable `wesley`)
+generate	Check generated schemas	2026-12-19T09:41:05.2893553Z #15 24.31 warning: be sure to add `/opt/generators/bin` to your PATH to be able to run the installed binaries
+generate	Check generated schemas	2026-12-19T09:41:05.4453558Z #15 24.33     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:41:05.4454026Z #15 24.46  Downloading crates ...
+generate	Check generated schemas	2026-12-19T09:41:05.5993689Z #15 24.62   Downloaded wesley-parley-vous v0.1.0-alpha.3
+generate	Check generated schemas	2026-12-19T09:41:05.8059477Z #15 24.67   Installing wesley-parley-vous v0.1.0-alpha.3
+generate	Check generated schemas	2026-12-19T09:41:05.8059913Z #15 24.67     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:41:06.1334132Z #15 25.15 warning: package `pin-project-lite v0.2.18` in Cargo.lock is yanked in registry `crates-io`
+generate	Check generated schemas	2026-12-19T09:41:06.3170170Z #15 25.15 warning: package `serde v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+generate	Check generated schemas	2026-12-19T09:41:06.3171006Z #15 25.15 warning: package `serde_core v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+generate	Check generated schemas	2026-12-19T09:41:06.3172052Z #15 25.15 warning: package `serde_derive v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+generate	Check generated schemas	2026-12-19T09:41:06.3172620Z #15 25.19     Updating crates.io index
+generate	Check generated schemas	2026-12-19T09:41:06.3172961Z #15 25.33  Downloading crates ...
+generate	Check generated schemas	2026-12-19T09:41:06.4183018Z #15 25.35   Downloaded allocator-api2 v0.2.22
+generate	Check generated schemas	2026-12-19T09:41:06.4192913Z #15 25.36   Downloaded equivalent v1.0.3
+generate	Check generated schemas	2026-12-19T09:41:06.4193434Z #15 25.36   Downloaded form_urlencoded v1.2.3
+generate	Check generated schemas	2026-12-19T09:41:06.4194210Z #15 25.37   Downloaded aho-corasick v1.1.5
+generate	Check generated schemas	2026-12-19T09:41:06.4196430Z #15 25.37   Downloaded either v1.19.0
+generate	Check generated schemas	2026-12-19T09:41:06.4197238Z #15 25.39   Downloaded from_variant v4.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4197858Z #15 25.39   Downloaded new_debug_unreachable v1.0.6
+generate	Check generated schemas	2026-12-19T09:41:06.4198314Z #15 25.39   Downloaded icu_locale_core v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.4201095Z #15 25.39   Downloaded heck v0.5.0
+generate	Check generated schemas	2026-12-19T09:41:06.4201866Z #15 25.40   Downloaded zerofrom v0.1.8
+generate	Check generated schemas	2026-12-19T09:41:06.4202344Z #15 25.40   Downloaded par-core v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4202713Z #15 25.40   Downloaded potential_utf v0.1.6
+generate	Check generated schemas	2026-12-19T09:41:06.4203141Z #15 25.40   Downloaded ast_node v8.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4203494Z #15 25.40   Downloaded bytes-str v0.2.9
+generate	Check generated schemas	2026-12-19T09:41:06.4203887Z #15 25.40   Downloaded percent-encoding v2.3.2
+generate	Check generated schemas	2026-12-19T09:41:06.4204302Z #15 25.40   Downloaded is-macro v0.3.8
+generate	Check generated schemas	2026-12-19T09:41:06.4204657Z #15 25.40   Downloaded rustc-hash v2.1.3
+generate	Check generated schemas	2026-12-19T09:41:06.4204994Z #15 25.41   Downloaded writeable v0.6.4
+generate	Check generated schemas	2026-12-19T09:41:06.4205402Z #15 25.41   Downloaded swc_eq_ignore_macros v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4205827Z #15 25.41   Downloaded swc_atoms v11.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4206179Z #15 25.41   Downloaded stable_deref_trait v1.2.1
+generate	Check generated schemas	2026-12-19T09:41:06.4206749Z #15 25.41   Downloaded swc_visit v3.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4207120Z #15 25.41   Downloaded wesley-rust-syntax v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:06.4208486Z #15 25.41   Downloaded better_scoped_tls v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4208949Z #15 25.42   Downloaded castaway v0.2.4
+generate	Check generated schemas	2026-12-19T09:41:06.4209504Z #15 25.42   Downloaded string_enum v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4209973Z #15 25.42   Downloaded swc_macros_common v1.0.2
+generate	Check generated schemas	2026-12-19T09:41:06.4210824Z #15 25.42   Downloaded swc_ecma_codegen_macros v3.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.4211343Z #15 25.42   Downloaded itoa v1.0.19
+generate	Check generated schemas	2026-12-19T09:41:06.4211744Z #15 25.42   Downloaded phf_generator v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:06.4212327Z #15 25.42   Downloaded phf_shared v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:06.4212727Z #15 25.42   Downloaded utf8_iter v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:06.4213314Z #15 25.42   Downloaded cfg-if v1.0.5
+generate	Check generated schemas	2026-12-19T09:41:06.4213684Z #15 25.42   Downloaded num_cpus v1.17.0
+generate	Check generated schemas	2026-12-19T09:41:06.4214061Z #15 25.42   Downloaded hashlink v0.11.1
+generate	Check generated schemas	2026-12-19T09:41:06.4214509Z #15 25.42   Downloaded scoped-tls v1.0.1
+generate	Check generated schemas	2026-12-19T09:41:06.4214875Z #15 25.42   Downloaded autocfg v1.5.1
+generate	Check generated schemas	2026-12-19T09:41:06.4215254Z #15 25.43   Downloaded displaydoc v0.2.7
+generate	Check generated schemas	2026-12-19T09:41:06.4215659Z #15 25.43   Downloaded litemap v0.8.3
+generate	Check generated schemas	2026-12-19T09:41:06.4216130Z #15 25.43   Downloaded yoke-derive v0.8.4
+generate	Check generated schemas	2026-12-19T09:41:06.4216757Z #15 25.43   Downloaded zerofrom-derive v0.1.8
+generate	Check generated schemas	2026-12-19T09:41:06.4217146Z #15 25.43   Downloaded synstructure v0.14.0
+generate	Check generated schemas	2026-12-19T09:41:06.4217479Z #15 25.43   Downloaded quote v1.0.47
+generate	Check generated schemas	2026-12-19T09:41:06.4217919Z #15 25.43   Downloaded utf_types v1.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.5194032Z #15 25.44   Downloaded num-integer v0.1.47
+generate	Check generated schemas	2026-12-19T09:41:06.5194607Z #15 25.44   Downloaded siphasher v1.0.4
+generate	Check generated schemas	2026-12-19T09:41:06.5194993Z #15 25.44   Downloaded static_assertions v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:06.5195434Z #15 25.44   Downloaded wesley-json-schema v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:06.5195839Z #15 25.44   Downloaded swc_allocator v6.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.5196173Z #15 25.44   Downloaded tinystr v0.8.5
+generate	Check generated schemas	2026-12-19T09:41:06.5196585Z #15 25.44   Downloaded yaml-rust2 v0.11.1
+generate	Check generated schemas	2026-12-19T09:41:06.5196950Z #15 25.45   Downloaded rand_core v0.6.4
+generate	Check generated schemas	2026-12-19T09:41:06.5197340Z #15 25.45   Downloaded idna_adapter v1.2.2
+generate	Check generated schemas	2026-12-19T09:41:06.5197657Z #15 25.45   Downloaded thiserror v2.0.21
+generate	Check generated schemas	2026-12-19T09:41:06.5198150Z #15 25.45   Downloaded thiserror-impl v2.0.21
+generate	Check generated schemas	2026-12-19T09:41:06.5198413Z #15 25.45   Downloaded phf_macros v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:06.5198740Z #15 25.45   Downloaded pin-project-lite v0.2.18
+generate	Check generated schemas	2026-12-19T09:41:06.5199032Z #15 25.45   Downloaded smallvec v1.16.6
+generate	Check generated schemas	2026-12-19T09:41:06.5199294Z #15 25.46   Downloaded swc_ecma_ast v31.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.5199564Z #15 25.46   Downloaded rustversion v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:06.5199837Z #15 25.46   Downloaded zerovec-derive v0.11.7
+generate	Check generated schemas	2026-12-19T09:41:06.5200147Z #15 25.46   Downloaded ascii v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:06.5200415Z #15 25.46   Downloaded triomphe v0.1.17
+generate	Check generated schemas	2026-12-19T09:41:06.5200665Z #15 25.46   Downloaded phf v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:06.5200922Z #15 25.46   Downloaded yoke v0.8.4
+generate	Check generated schemas	2026-12-19T09:41:06.5201168Z #15 25.46   Downloaded unicode-ident v1.0.27
+generate	Check generated schemas	2026-12-19T09:41:06.5201549Z #15 25.47   Downloaded anyhow v1.0.105
+generate	Check generated schemas	2026-12-19T09:41:06.5201794Z #15 25.47   Downloaded bitflags v2.13.2
+generate	Check generated schemas	2026-12-19T09:41:06.5202030Z #15 25.47   Downloaded ryu v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:06.5202299Z #15 25.47   Downloaded icu_provider v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.5202582Z #15 25.47   Downloaded serde_core v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:06.5202868Z #15 25.47   Downloaded serde_derive v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:06.5203122Z #15 25.48   Downloaded compact_str v0.7.1
+generate	Check generated schemas	2026-12-19T09:41:06.5203371Z #15 25.48   Downloaded dragonbox_ecma v0.1.12
+generate	Check generated schemas	2026-12-19T09:41:06.5203662Z #15 25.48   Downloaded swc_ecma_utils v37.0.1
+generate	Check generated schemas	2026-12-19T09:41:06.5203915Z #15 25.48   Downloaded hstr v5.1.0
+generate	Check generated schemas	2026-12-19T09:41:06.5204153Z #15 25.48   Downloaded proc-macro2 v1.0.107
+generate	Check generated schemas	2026-12-19T09:41:06.5204451Z #15 25.48   Downloaded icu_normalizer_data v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.5204729Z #15 25.49   Downloaded swc_ecma_codegen v34.0.1
+generate	Check generated schemas	2026-12-19T09:41:06.5205044Z #15 25.49   Downloaded unicode-id-start v1.5.0
+generate	Check generated schemas	2026-12-19T09:41:06.5205508Z #15 25.49   Downloaded wesley-typescript-syntax v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:06.5205928Z #15 25.49   Downloaded rand v0.8.8
+generate	Check generated schemas	2026-12-19T09:41:06.5206339Z #15 25.49   Downloaded zmij v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:06.5206627Z #15 25.49   Downloaded bytes v1.12.2
+generate	Check generated schemas	2026-12-19T09:41:06.5206896Z #15 25.49   Downloaded indexmap v2.14.2
+generate	Check generated schemas	2026-12-19T09:41:06.5207144Z #15 25.50   Downloaded prettyplease v0.2.37
+generate	Check generated schemas	2026-12-19T09:41:06.5207390Z #15 25.50   Downloaded url v2.5.9
+generate	Check generated schemas	2026-12-19T09:41:06.5207679Z #15 25.50   Downloaded zerotrie v0.2.5
+generate	Check generated schemas	2026-12-19T09:41:06.5207951Z #15 25.50   Downloaded serde v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:06.5208206Z #15 25.51   Downloaded typenum v1.20.1
+generate	Check generated schemas	2026-12-19T09:41:06.5208449Z #15 25.51   Downloaded bumpalo v3.20.4
+generate	Check generated schemas	2026-12-19T09:41:06.5208709Z #15 25.51   Downloaded icu_properties v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.5208991Z #15 25.51   Downloaded memchr v2.8.3
+generate	Check generated schemas	2026-12-19T09:41:06.5209242Z #15 25.51   Downloaded icu_collections v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.5209504Z #15 25.52   Downloaded num-bigint v0.4.8
+generate	Check generated schemas	2026-12-19T09:41:06.5209767Z #15 25.52   Downloaded hashbrown v0.17.2
+generate	Check generated schemas	2026-12-19T09:41:06.5210043Z #15 25.52   Downloaded apollo-parser v0.8.7
+generate	Check generated schemas	2026-12-19T09:41:06.5210593Z #15 25.54   Downloaded swc_common v28.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.6570281Z #15 25.54   Downloaded zerovec v0.11.9
+generate	Check generated schemas	2026-12-19T09:41:06.6570985Z #15 25.54   Downloaded idna v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:06.6571302Z #15 25.54   Downloaded regex v1.13.2
+generate	Check generated schemas	2026-12-19T09:41:06.6571568Z #15 25.55   Downloaded serde_json v1.0.154
+generate	Check generated schemas	2026-12-19T09:41:06.6571872Z #15 25.55   Downloaded unicode-width v0.2.3
+generate	Check generated schemas	2026-12-19T09:41:06.6572167Z #15 25.55   Downloaded icu_properties_data v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.6572447Z #15 25.56   Downloaded syn v2.0.119
+generate	Check generated schemas	2026-12-19T09:41:06.6572730Z #15 25.57   Downloaded swc_ecma_visit v31.0.0
+generate	Check generated schemas	2026-12-19T09:41:06.6572992Z #15 25.57   Downloaded syn v3.0.10
+generate	Check generated schemas	2026-12-19T09:41:06.6573247Z #15 25.58   Downloaded regex-syntax v0.8.12
+generate	Check generated schemas	2026-12-19T09:41:06.6573560Z #15 25.58   Downloaded icu_normalizer v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:06.6573834Z #15 25.59   Downloaded regex-automata v0.4.19
+generate	Check generated schemas	2026-12-19T09:41:06.6574146Z #15 25.60   Downloaded libc v0.2.191
+generate	Check generated schemas	2026-12-19T09:41:06.6574605Z #15 25.67    Compiling proc-macro2 v1.0.107
+generate	Check generated schemas	2026-12-19T09:41:06.8583057Z #15 25.67    Compiling quote v1.0.47
+generate	Check generated schemas	2026-12-19T09:41:06.8584990Z #15 25.67    Compiling unicode-ident v1.0.27
+generate	Check generated schemas	2026-12-19T09:41:06.8627608Z #15 25.67    Compiling stable_deref_trait v1.2.1
+generate	Check generated schemas	2026-12-19T09:41:06.8628571Z #15 25.70    Compiling serde_core v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:06.8629075Z #15 25.73    Compiling allocator-api2 v0.2.22
+generate	Check generated schemas	2026-12-19T09:41:06.8629587Z #15 25.77    Compiling serde v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:06.8630046Z #15 25.87    Compiling writeable v0.6.4
+generate	Check generated schemas	2026-12-19T09:41:07.0262902Z #15 26.04    Compiling hashbrown v0.14.5
+generate	Check generated schemas	2026-12-19T09:41:07.1831785Z #15 26.05    Compiling utf_types v1.0.0
+generate	Check generated schemas	2026-12-19T09:41:07.2428038Z #15 26.26    Compiling litemap v0.8.3
+generate	Check generated schemas	2026-12-19T09:41:07.3548008Z #15 26.33    Compiling syn v3.0.10
+generate	Check generated schemas	2026-12-19T09:41:07.3548500Z #15 26.37    Compiling syn v2.0.119
+generate	Check generated schemas	2026-12-19T09:41:07.5526993Z #15 26.57    Compiling utf8_iter v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:07.7202166Z #15 26.66    Compiling icu_properties_data v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:07.7203375Z #15 26.74    Compiling icu_normalizer_data v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:07.9439023Z #15 26.81    Compiling autocfg v1.5.1
+generate	Check generated schemas	2026-12-19T09:41:08.0301374Z #15 27.04    Compiling num-traits v0.2.19
+generate	Check generated schemas	2026-12-19T09:41:08.2177887Z #15 27.23    Compiling smallvec v1.16.6
+generate	Check generated schemas	2026-12-19T09:41:08.5678301Z #15 27.43    Compiling version_check v0.9.5
+generate	Check generated schemas	2026-12-19T09:41:08.6758396Z #15 27.58    Compiling rand_core v0.6.4
+generate	Check generated schemas	2026-12-19T09:41:08.6759394Z #15 27.60    Compiling siphasher v1.0.4
+generate	Check generated schemas	2026-12-19T09:41:08.6759955Z #15 27.67    Compiling rustc-hash v2.1.3
+generate	Check generated schemas	2026-12-19T09:41:08.7930533Z #15 27.69    Compiling once_cell v1.21.4
+generate	Check generated schemas	2026-12-19T09:41:08.7931202Z #15 27.72    Compiling phf_shared v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:08.7931745Z #15 27.81    Compiling rand v0.8.8
+generate	Check generated schemas	2026-12-19T09:41:08.9780313Z #15 27.84    Compiling synstructure v0.14.0
+generate	Check generated schemas	2026-12-19T09:41:09.3332451Z #15 28.13    Compiling generic-array v0.14.7
+generate	Check generated schemas	2026-12-19T09:41:09.3333385Z #15 28.20    Compiling anyhow v1.0.105
+generate	Check generated schemas	2026-12-19T09:41:09.5506067Z #15 28.41    Compiling percent-encoding v2.3.2
+generate	Check generated schemas	2026-12-19T09:41:09.5507102Z #15 28.50    Compiling zerofrom-derive v0.1.8
+generate	Check generated schemas	2026-12-19T09:41:09.7012781Z #15 28.57    Compiling yoke-derive v0.8.4
+generate	Check generated schemas	2026-12-19T09:41:09.8637962Z #15 28.73    Compiling zerovec-derive v0.11.7
+generate	Check generated schemas	2026-12-19T09:41:09.9606057Z #15 28.98    Compiling zerofrom v0.1.8
+generate	Check generated schemas	2026-12-19T09:41:10.1313081Z #15 28.99    Compiling displaydoc v0.2.7
+generate	Check generated schemas	2026-12-19T09:41:10.1313584Z #15 29.04    Compiling yoke v0.8.4
+generate	Check generated schemas	2026-12-19T09:41:10.2823211Z #15 29.15    Compiling serde_derive v1.0.229
+generate	Check generated schemas	2026-12-19T09:41:10.4883846Z #15 29.34    Compiling zerotrie v0.2.5
+generate	Check generated schemas	2026-12-19T09:41:10.4884895Z #15 29.35    Compiling zerovec v0.11.9
+generate	Check generated schemas	2026-12-19T09:41:10.7872096Z #15 29.65    Compiling swc_macros_common v1.0.2
+generate	Check generated schemas	2026-12-19T09:41:10.9288404Z #15 29.83    Compiling tinystr v0.8.5
+generate	Check generated schemas	2026-12-19T09:41:11.0427791Z #15 29.94    Compiling icu_locale_core v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:11.0428696Z #15 29.95    Compiling potential_utf v0.1.6
+generate	Check generated schemas	2026-12-19T09:41:11.0429402Z #15 30.03    Compiling icu_collections v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:11.2235126Z #15 30.06    Compiling new_debug_unreachable v1.0.6
+generate	Check generated schemas	2026-12-19T09:41:11.2236786Z #15 30.09    Compiling triomphe v0.1.17
+generate	Check generated schemas	2026-12-19T09:41:11.2769035Z #15 30.29    Compiling tracing-attributes v0.1.31
+generate	Check generated schemas	2026-12-19T09:41:11.6987315Z #15 30.56    Compiling num-integer v0.1.47
+generate	Check generated schemas	2026-12-19T09:41:12.1396763Z #15 30.94    Compiling icu_provider v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:12.1398026Z #15 31.00    Compiling form_urlencoded v1.2.3
+generate	Check generated schemas	2026-12-19T09:41:12.2932060Z #15 31.16    Compiling icu_properties v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:12.3870996Z #15 31.40    Compiling icu_normalizer v2.4.0
+generate	Check generated schemas	2026-12-19T09:41:12.7408306Z #15 31.61    Compiling hstr v5.1.0
+generate	Check generated schemas	2026-12-19T09:41:13.3391245Z #15 32.24    Compiling idna_adapter v1.2.2
+generate	Check generated schemas	2026-12-19T09:41:13.3392439Z #15 32.30    Compiling idna v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:13.4735155Z #15 32.36    Compiling phf_generator v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:13.4736864Z #15 32.38    Compiling typenum v1.20.1
+generate	Check generated schemas	2026-12-19T09:41:13.4737521Z #15 32.44    Compiling pin-project-lite v0.2.18
+generate	Check generated schemas	2026-12-19T09:41:13.6382859Z #15 32.49    Compiling tracing-core v0.1.36
+generate	Check generated schemas	2026-12-19T09:41:13.6384574Z #15 32.50    Compiling hashbrown v0.17.2
+generate	Check generated schemas	2026-12-19T09:41:14.0826963Z #15 32.91    Compiling equivalent v1.0.3
+generate	Check generated schemas	2026-12-19T09:41:14.0827746Z #15 32.95    Compiling bytes v1.12.2
+generate	Check generated schemas	2026-12-19T09:41:14.2315262Z #15 33.10    Compiling scoped-tls v1.0.1
+generate	Check generated schemas	2026-12-19T09:41:14.2316878Z #15 33.11    Compiling either v1.19.0
+generate	Check generated schemas	2026-12-19T09:41:14.2317638Z #15 33.15    Compiling better_scoped_tls v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:14.2318133Z #15 33.18    Compiling indexmap v2.14.2
+generate	Check generated schemas	2026-12-19T09:41:14.2318608Z #15 33.25    Compiling swc_visit v3.0.0
+generate	Check generated schemas	2026-12-19T09:41:14.6938547Z #15 33.71    Compiling bytes-str v0.2.9
+generate	Check generated schemas	2026-12-19T09:41:14.9477362Z #15 33.83    Compiling tracing v0.1.44
+generate	Check generated schemas	2026-12-19T09:41:14.9478318Z #15 33.92    Compiling url v2.5.9
+generate	Check generated schemas	2026-12-19T09:41:15.0961815Z #15 33.96    Compiling phf_macros v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:15.0962951Z #15 34.00    Compiling swc_atoms v11.0.0
+generate	Check generated schemas	2026-12-19T09:41:15.0963734Z #15 34.11    Compiling num-bigint v0.4.8
+generate	Check generated schemas	2026-12-19T09:41:15.2938266Z #15 34.31    Compiling from_variant v4.0.0
+generate	Check generated schemas	2026-12-19T09:41:15.4578046Z #15 34.47    Compiling ast_node v8.0.0
+generate	Check generated schemas	2026-12-19T09:41:15.6728205Z #15 34.54    Compiling swc_eq_ignore_macros v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:15.8789073Z #15 34.89    Compiling itoa v1.0.19
+generate	Check generated schemas	2026-12-19T09:41:16.1449120Z #15 35.05    Compiling heck v0.5.0
+generate	Check generated schemas	2026-12-19T09:41:16.2963393Z #15 35.16    Compiling memchr v2.8.3
+generate	Check generated schemas	2026-12-19T09:41:16.3188413Z #15 35.33    Compiling foldhash v0.2.0
+generate	Check generated schemas	2026-12-19T09:41:16.4472175Z #15 35.46    Compiling rustversion v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:16.7407477Z #15 35.61    Compiling thiserror v2.0.21
+generate	Check generated schemas	2026-12-19T09:41:16.9203731Z #15 35.76    Compiling cfg-if v1.0.5
+generate	Check generated schemas	2026-12-19T09:41:16.9204569Z #15 35.79    Compiling libc v0.2.191
+generate	Check generated schemas	2026-12-19T09:41:17.1818054Z #15 36.01    Compiling unicode-width v0.2.3
+generate	Check generated schemas	2026-12-19T09:41:17.1819162Z #15 36.10    Compiling swc_common v28.0.0
+generate	Check generated schemas	2026-12-19T09:41:17.3156734Z #15 36.20    Compiling is-macro v0.3.8
+generate	Check generated schemas	2026-12-19T09:41:17.3158182Z #15 36.25    Compiling phf v0.11.3
+generate	Check generated schemas	2026-12-19T09:41:17.3158964Z #15 36.33    Compiling string_enum v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:17.5906203Z #15 36.46    Compiling thiserror-impl v2.0.21
+generate	Check generated schemas	2026-12-19T09:41:17.7617788Z #15 36.63    Compiling bitflags v2.13.2
+generate	Check generated schemas	2026-12-19T09:41:18.0488136Z #15 36.91    Compiling unicode-id-start v1.5.0
+generate	Check generated schemas	2026-12-19T09:41:18.0488912Z #15 36.96    Compiling zmij v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:18.2008057Z #15 37.06    Compiling dragonbox_ecma v0.1.12
+generate	Check generated schemas	2026-12-19T09:41:18.6415412Z #15 37.51    Compiling swc_ecma_ast v31.0.0
+generate	Check generated schemas	2026-12-19T09:41:19.6038874Z #15 38.62    Compiling hashbrown v0.16.1
+generate	Check generated schemas	2026-12-19T09:41:20.0392269Z #15 38.92    Compiling block-buffer v0.10.4
+generate	Check generated schemas	2026-12-19T09:41:20.0393471Z #15 38.99    Compiling crypto-common v0.1.7
+generate	Check generated schemas	2026-12-19T09:41:20.0393924Z #15 39.06    Compiling rustc-hash v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:20.1469010Z #15 39.09    Compiling countme v3.0.1
+generate	Check generated schemas	2026-12-19T09:41:20.2545617Z #15 39.16    Compiling serde_json v1.0.154
+generate	Check generated schemas	2026-12-19T09:41:20.2546558Z #15 39.20    Compiling text-size v1.1.1
+generate	Check generated schemas	2026-12-19T09:41:20.2547300Z #15 39.23    Compiling thiserror v1.0.69
+generate	Check generated schemas	2026-12-19T09:41:20.2547750Z #15 39.27    Compiling regex-syntax v0.8.12
+generate	Check generated schemas	2026-12-19T09:41:20.4905383Z #15 39.36    Compiling rowan v0.16.1
+generate	Check generated schemas	2026-12-19T09:41:22.0868492Z #15 41.10    Compiling regex-automata v0.4.19
+generate	Check generated schemas	2026-12-19T09:41:23.5943925Z #15 42.61    Compiling swc_ecma_visit v31.0.0
+generate	Check generated schemas	2026-12-19T09:41:26.4088100Z #15 45.42    Compiling hashlink v0.11.1
+generate	Check generated schemas	2026-12-19T09:41:27.1921786Z #15 46.08    Compiling digest v0.10.7
+generate	Check generated schemas	2026-12-19T09:41:27.1923316Z #15 46.16    Compiling num_cpus v1.17.0
+generate	Check generated schemas	2026-12-19T09:41:27.3436559Z #15 46.21    Compiling castaway v0.2.4
+generate	Check generated schemas	2026-12-19T09:41:27.7181581Z #15 46.61    Compiling thiserror-impl v1.0.69
+generate	Check generated schemas	2026-12-19T09:41:27.7182674Z #15 46.70    Compiling par-core v2.0.0
+generate	Check generated schemas	2026-12-19T09:41:27.7183245Z #15 46.73    Compiling bumpalo v3.20.4
+generate	Check generated schemas	2026-12-19T09:41:27.8867380Z #15 46.90    Compiling cpufeatures v0.2.17
+generate	Check generated schemas	2026-12-19T09:41:28.0054937Z #15 46.93    Compiling ryu v1.0.23
+generate	Check generated schemas	2026-12-19T09:41:28.0055843Z #15 46.93    Compiling static_assertions v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:28.0057185Z #15 46.96    Compiling prettyplease v0.2.37
+generate	Check generated schemas	2026-12-19T09:41:28.0057688Z #15 47.02    Compiling arraydeque v0.5.1
+generate	Check generated schemas	2026-12-19T09:41:28.1319413Z #15 47.11    Compiling compact_str v0.7.1
+generate	Check generated schemas	2026-12-19T09:41:28.2833107Z #15 47.15    Compiling yaml-rust2 v0.11.1
+generate	Check generated schemas	2026-12-19T09:41:28.4820423Z #15 47.35    Compiling sha2 v0.10.9
+generate	Check generated schemas	2026-12-19T09:41:28.7361093Z #15 47.56    Compiling swc_allocator v6.0.0
+generate	Check generated schemas	2026-12-19T09:41:28.7361925Z #15 47.60    Compiling swc_ecma_utils v37.0.1
+generate	Check generated schemas	2026-12-19T09:41:31.3582663Z #15 50.22    Compiling regex v1.13.2
+generate	Check generated schemas	2026-12-19T09:41:31.9148046Z #15 50.78    Compiling apollo-parser v0.8.7
+generate	Check generated schemas	2026-12-19T09:41:32.3157895Z #15 51.18    Compiling swc_ecma_codegen_macros v3.0.0
+generate	Check generated schemas	2026-12-19T09:41:32.7437061Z #15 51.61    Compiling ascii v1.1.0
+generate	Check generated schemas	2026-12-19T09:41:32.9724957Z #15 51.84    Compiling hex v0.4.3
+generate	Check generated schemas	2026-12-19T09:41:33.1671842Z #15 52.03    Compiling wesley-core v0.3.0-alpha.4
+generate	Check generated schemas	2026-12-19T09:41:34.3007630Z #15 53.17    Compiling swc_ecma_codegen v34.0.1
+generate	Check generated schemas	2026-12-19T09:41:38.4608541Z #15 57.32    Compiling wesley-json-schema v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:39.6587881Z #15 58.52    Compiling wesley-rust-syntax v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:41.4121067Z #15 60.28    Compiling wesley-typescript-syntax v0.1.0-alpha.1
+generate	Check generated schemas	2026-12-19T09:41:41.8667920Z #15 60.73    Compiling wesley-parley-vous v0.1.0-alpha.3
+generate	Check generated schemas	2026-12-19T09:41:54.8051214Z #15 73.82     Finished `release` profile [optimized] target(s) in 49.50s
+generate	Check generated schemas	2026-12-19T09:41:54.9668957Z #15 73.83   Installing /opt/generators/bin/wesley-parley-vous
+generate	Check generated schemas	2026-12-19T09:41:54.9669542Z #15 73.83    Installed package `wesley-parley-vous v0.1.0-alpha.3` (executable `wesley-parley-vous`)
+generate	Check generated schemas	2026-12-19T09:41:55.2002737Z #15 74.22 warning: be sure to add `/opt/generators/bin` to your PATH to be able to run the installed binaries
+generate	Check generated schemas	2026-12-19T09:41:55.3793782Z #15 74.31 $TMPDIR/… OK
+generate	Check generated schemas	2026-12-19T09:41:55.3794282Z #15 74.40 $TMPDIR/… OK
+generate	Check generated schemas	2026-12-19T09:41:55.4887091Z #15 DONE 74.5s
+generate	Check generated schemas	2026-12-19T09:41:55.4887616Z 
+generate	Check generated schemas	2026-12-19T09:41:55.4888157Z #16 [generate 2/9] COPY --from=fetch /opt/generators/bin/wesley /opt/generators/bin/wesley-parley-vous /usr/local/bin/
+generate	Check generated schemas	2026-12-19T09:41:55.6301155Z #16 DONE 0.1s
+generate	Check generated schemas	2026-12-19T09:41:55.6301490Z 
+generate	Check generated schemas	2026-12-19T09:41:55.6301709Z #17 [generate 3/9] COPY --from=fetch /opt/pygen /opt/pygen
+generate	Check generated schemas	2026-12-19T09:41:55.6302232Z #17 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.6302384Z 
+generate	Check generated schemas	2026-12-19T09:41:55.6302767Z #18 [generate 4/9] RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
+generate	Check generated schemas	2026-12-19T09:41:55.6303352Z #18 DONE 0.1s
+generate	Check generated schemas	2026-12-19T09:41:55.7918594Z 
+generate	Check generated schemas	2026-12-19T09:41:55.7919644Z #19 [generate 5/9] WORKDIR /work
+generate	Check generated schemas	2026-12-19T09:41:55.7920433Z #19 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.7920721Z 
+generate	Check generated schemas	2026-12-19T09:41:55.7921415Z #20 [generate 6/9] COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+generate	Check generated schemas	2026-12-19T09:41:55.7922132Z #20 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.7922509Z 
+generate	Check generated schemas	2026-12-19T09:41:55.7922953Z #21 [generate 7/9] COPY --from=spec --chown=generate parley-vous-bridge.graphql spec/parley-vous-bridge.graphql
+generate	Check generated schemas	2026-12-19T09:41:55.7923612Z #21 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.7924025Z 
+generate	Check generated schemas	2026-12-19T09:41:55.7924316Z #22 [generate 8/9] COPY --from=released --chown=generate . released
+generate	Check generated schemas	2026-12-19T09:41:55.7924849Z #22 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.7925159Z 
+generate	Check generated schemas	2026-12-19T09:41:55.7929825Z #23 [generate 9/9] RUN --network=none test "$(ls /sys/class/net)" = lo  && mkdir -p out/schemas out/generated out/bridge/schemas  && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json  && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json  && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs  && wesley-parley-vous typescript --ir ir.json --out out/generated/messages.ts  && wesley-parley-vous model --ir ir.json > model.json  && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model model.json --out out/generated/messages.py  && wesley-parley-vous versions --ir ir.json --released released  && wesley schema lower --schema spec/parley-vous-bridge.graphql --json > bridge-ir.json  && wesley-parley-vous json-schema --ir bridge-ir.json --out out/bridge/schemas  && wesley-parley-vous rust --ir bridge-ir.json --out out/bridge/payloads.rs  && wesley-parley-vous typescript --ir bridge-ir.json --out out/bridge/payloads.ts  && wesley-parley-vous model --ir bridge-ir.json > bridge-model.json  && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model bridge-model.json --out out/bridge/payloads.py
+generate	Check generated schemas	2026-12-19T09:41:55.7935147Z #23 0.104 parley-vous.cache.hit 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7935730Z #23 0.104 parley-vous.command 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7936374Z #23 0.104 parley-vous.end 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7936960Z #23 0.104 parley-vous.error 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7937637Z #23 0.104 parley-vous.history.transform 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7938288Z #23 0.104 parley-vous.lens 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7939032Z #23 0.104 parley-vous.schema 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7939457Z #23 0.104 parley-vous.page 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7939750Z #23 0.104 parley-vous.query 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7940029Z #23 0.104 parley-vous.receipt.head 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7940337Z #23 0.104 parley-vous.receipt.inputs 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7940659Z #23 0.104 parley-vous.receipt.outputs 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7940963Z #23 0.104 parley-vous.receipt.step 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7941229Z #23 0.104 parley-vous.redaction 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7941502Z #23 0.104 parley-vous.run.bootstrap 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7941781Z #23 0.104 parley-vous.sidecar 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.7942075Z #23 0.104 parley-vous.startup.failed 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.8929893Z #23 0.104 parley-vous.warning 1.0.0: New
+generate	Check generated schemas	2026-12-19T09:41:55.8930448Z #23 DONE 0.2s
+generate	Check generated schemas	2026-12-19T09:41:55.8930647Z 
+generate	Check generated schemas	2026-12-19T09:41:55.8930925Z #24 [out 1/1] COPY --from=generate /work/out/ /
+generate	Check generated schemas	2026-12-19T09:41:55.8931349Z #24 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.8931487Z 
+generate	Check generated schemas	2026-12-19T09:41:55.8931709Z #25 exporting to client directory
+generate	Check generated schemas	2026-12-19T09:41:55.8932097Z #25 copying files 676.31kB done
+generate	Check generated schemas	2026-12-19T09:41:55.9140692Z #25 DONE 0.0s
+generate	Check generated schemas	2026-12-19T09:41:55.9319135Z {"event":"generate.result","mode":"check","docker":true,"ok":true,"problems":[],"_schema":{"id":"parley-vous.tooling.generate","version":"1.0.0"}}
+generate	Run bun run generate:versions-cases	﻿2026-12-19T09:41:55.9384074Z ##[group]Run bun run generate:versions-cases
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:55.9384411Z ^[[36;1mbun run generate:versions-cases^[[0m
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:55.9405798Z shell: /usr/bin/bash -e {0}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:55.9406165Z ##[endgroup]
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:55.9461515Z $ bun run scripts/generate-versions-cases.ts
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:56.6312084Z {"case":"changed-released-version","mode":"check","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.0: ChangedAfterRelease"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:57.2877740Z {"case":"changed-released-version","mode":"generate","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.0: ChangedAfterRelease"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:58.0067824Z {"case":"released-version-unchanged","mode":"generate","role":"control for changed-released-version","expect":{"versions":"parley-vous.end 1.0.0: Released"},"status":0,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:58.6455982Z {"case":"too-small-bump","mode":"check","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.1: BumpTooSmall { from: \"1.0.0\", needed: Major, given: Patch }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:59.2588020Z {"case":"too-small-bump","mode":"generate","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.1: BumpTooSmall { from: \"1.0.0\", needed: Major, given: Patch }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:41:59.9748293Z {"case":"adequate-bump","mode":"generate","role":"control for too-small-bump","expect":{"versions":"parley-vous.end 2.0.0: Draft { from: \"1.0.0\", needed: Major }"},"status":0,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:00.6244888Z {"case":"candidate-adds-its-own-snapshot","mode":"check","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.1: BumpTooSmall { from: \"1.0.0\", needed: Major, given: Patch }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:01.2329475Z {"case":"candidate-adds-its-own-snapshot","mode":"generate","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.1: BumpTooSmall { from: \"1.0.0\", needed: Major, given: Patch }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:01.8454564Z {"case":"below-the-latest","mode":"check","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.0: BelowLatestRelease { latest: \"2.0.0\" }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:02.5072748Z {"case":"below-the-latest","mode":"generate","role":"must be refused","expect":{"versions":"parley-vous.end 1.0.0: BelowLatestRelease { latest: \"2.0.0\" }"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.2453672Z {"case":"above-the-latest","mode":"generate","role":"control for below-the-latest","expect":{"versions":"parley-vous.end 3.0.0: Draft { from: \"2.0.0\", needed: None }"},"status":0,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.3370069Z {"case":"history-folder-missing","mode":"check","role":"must be refused","expect":{"code":"generate.released_missing"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.4231674Z {"case":"history-folder-missing","mode":"generate","role":"must be refused","expect":{"code":"generate.released_missing"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.5123690Z {"case":"history-file-deleted","mode":"check","role":"must be refused","expect":{"code":"generate.released_missing"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.6026433Z {"case":"history-file-deleted","mode":"generate","role":"must be refused","expect":{"code":"generate.released_missing"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.7005117Z {"case":"history-file-edited","mode":"check","role":"must be refused","expect":{"code":"generate.released_modified"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:03.7859373Z {"case":"history-file-edited","mode":"generate","role":"must be refused","expect":{"code":"generate.released_modified"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:04.5590989Z {"case":"history-present","mode":"generate","role":"control for history-file-deleted","expect":{"versions":"parley-vous.end 1.0.0: Released"},"status":0,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:04.6366511Z {"case":"baseline-unresolved","mode":"check","role":"must be refused","expect":{"code":"generate.released_baseline_unresolved"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:04.7142773Z {"case":"baseline-unresolved","mode":"generate","role":"must be refused","expect":{"code":"generate.released_baseline_unresolved"},"status":2,"ok":true}
+generate	Run bun run generate:versions-cases	2026-12-19T09:42:05.4174151Z {"case":"no-release-history","mode":"generate","role":"control for baseline-unresolved","expect":{"versions":"parley-vous.end 1.0.0: New"},"status":0,"ok":true}
+generate	Post Run oven-sh/setup-bun@v2	﻿2026-12-19T09:42:05.4289190Z Post job cleanup.
+generate	Post Run actions/checkout@v4	﻿2026-12-19T09:42:05.5588258Z Post job cleanup.
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6251179Z [command]/usr/bin/git version
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6282072Z git version 2.56.1
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6308166Z Adding repository directory to the temporary git global config as a safe directory
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6342168Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6367615Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6570312Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6603847Z http.https://github.com/.extraheader
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6606516Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6628837Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6843632Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+generate	Post Run actions/checkout@v4	2026-12-19T09:42:05.6867541Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+generate	Complete job	﻿2026-12-19T09:42:05.7181491Z Cleaning up orphan processes
+generate	Complete job	2026-12-19T09:42:05.7461435Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
