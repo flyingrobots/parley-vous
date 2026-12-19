@@ -59,11 +59,25 @@ _Listing 3. Run `greet` and read the receipt path from the bootstrap line._
 
 A successful `greet --name world` writes three stdout lines and an empty stderr: a `run` bootstrap, one `hello.greeting` result whose `greeting` is `hello, world` and whose `target` is `world`, and an `end` with status `0`. The receipt path is an absolute path under the run's receipt directory.
 
-The tool checks `greet` arguments before the bootstrap line. An unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
+The tool checks `greet` arguments before the bootstrap line, unless the call is discovery. `--help` and `--schema` are read first: `greet --nope --help` and `greet --nope --schema` each exit 0 and write a receipt, and the unrecognised argument is not checked. Without a discovery flag, an unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
+
+## Invocation identity
+
+This tool supplies `inv` on every receipt it writes, so this page documents the derivation and the scope. Spec [§2.2](../../../spec/parley-vous-v0.3.md) requires that of a program that supplies `inv`. The derivation is the one `parley-vous` documents in [its package README](../../../packages/parley-vous/README.md). This example does not define another one.
+
+`inv` is SHA-256, in lowercase hex, over the canonical JSON of one preimage. Canonical JSON here means keys sorted, no whitespace, and UTF-8. Listing 4 is that preimage.
+
+```text
+{ tool, v, command, resolved, inputs: [{ path, role?, sha256 }] }
+```
+
+_Listing 4. The preimage `parley-vous` hashes to produce this tool's `inv`._
+
+The scope is this tool, `hello-typescript` version `0.1.0`. The tool has no declared inputs, so `inputs` is `[]` and `inv` covers the tool, the version, the command, and `resolved` only. It identifies the question, not the state of any file. The run id, the receipt path, the working directory, the session, and the clock are not in the preimage. A successful `greet`, with `--name world` or with the default target, resolves to `{"command":"greet","target":"world"}`. The compact preimage is `{"command":"greet","inputs":[],"resolved":{"command":"greet","target":"world"},"tool":"hello-typescript","v":"0.1.0"}`, and `inv` is `b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b`. A `--help` run resolves to `{"command":"greet","discovery":"help"}` and has `inv` `a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca`. A `--schema` run resolves to `{"command":"greet","discovery":"schema"}` and has `inv` `3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354`. A rejected `greet` writes no receipt and omits `inv`. A reader can recompute each identity from the tool name, the version, the command, and the resolved interpretation on that run's receipt.
 
 ## Check the captured run
 
-Listing 4 runs the repository doctor from the checkout root. The last line is the summary. A conforming run prints `"passed":true`, `"violations":0`, and `"status":0`. The `run` value changes on every execution.
+Listing 5 runs the repository doctor from the checkout root. The last line is the summary. A conforming run prints `"passed":true`, `"violations":0`, and `"status":0`. The `run` value changes on every execution.
 
 ```sh
 cd "$REPO"
@@ -73,6 +87,6 @@ bun run scripts/doctor.ts \
   --receipt "$RECEIPT"
 ```
 
-_Listing 4. Ask the repository doctor whether the captured stdout, stderr, and receipt conform._
+_Listing 5. Ask the repository doctor whether the captured stdout, stderr, and receipt conform._
 
-`scripts/hello-typescript.test.ts` automates the install, build, run, and doctor path in `bun test`, after the checkout has already staged the pinned core. It packs both packages, installs them outside the workspace, builds, runs `greet` and `--schema`, and checks both runs with the doctor.
+`scripts/hello-typescript.test.ts` automates the install, build, run, and doctor path in `bun test`, after the checkout has already staged the pinned core. It packs both packages, installs them outside the workspace, builds, runs `greet`, runs `greet --nope`, runs `--schema`, and checks the successful `greet` and the `--schema` run with the doctor.
