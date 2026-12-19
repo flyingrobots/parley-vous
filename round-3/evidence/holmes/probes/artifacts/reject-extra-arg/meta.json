@@ -1,0 +1,36 @@
+{
+  "id": "reject-extra-arg",
+  "args": [
+    "greet",
+    "--name",
+    "world",
+    "extra"
+  ],
+  "status": 3,
+  "error": null,
+  "stdout_events": [],
+  "stderr_events": [
+    "startup.failed"
+  ],
+  "stdout_line_count": 0,
+  "stderr_line_count": 1,
+  "new_receipts": [],
+  "receipt_heads": [],
+  "doctor_summary": null,
+  "first_stdout": null,
+  "first_stderr": {
+    "event": "startup.failed",
+    "t": 1797667483530,
+    "seq": 0,
+    "run": "01MA6N9VW759HC0RAPP5TY81NN",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "code": "startup.arguments_invalid",
+    "problem": "the arguments could not be interpreted: unrecognised argument \"extra\"",
+    "remedy": "fix the arguments; see the command's --help",
+    "_schema": {
+      "id": "parley-vous.startup.failed",
+      "version": "1.0.0"
+    }
+  }
+}

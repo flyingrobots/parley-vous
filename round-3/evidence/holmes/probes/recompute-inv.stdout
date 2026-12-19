@@ -1,0 +1,71 @@
+{
+  "command_field_from_resolved": true,
+  "rows": [
+    {
+      "id": "success-name-world",
+      "recorded_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inputs": []
+    },
+    {
+      "id": "success-default",
+      "recorded_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inputs": []
+    },
+    {
+      "id": "success-equals-world",
+      "recorded_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inputs": []
+    },
+    {
+      "id": "success-name-ada",
+      "recorded_inv": "583e57fe36ec15f0155f0c77772f7edcab5a1112729ccc1a8870934fd5a19a8a",
+      "recomputed_inv": "583e57fe36ec15f0155f0c77772f7edcab5a1112729ccc1a8870934fd5a19a8a",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "Ada"
+      },
+      "inputs": []
+    },
+    {
+      "id": "success-omitted-command",
+      "recorded_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inputs": []
+    },
+    {
+      "id": "success-no-args",
+      "recorded_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "match": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inputs": []
+    }
+  ]
+}

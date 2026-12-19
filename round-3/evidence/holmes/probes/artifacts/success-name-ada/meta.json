@@ -1,0 +1,102 @@
+{
+  "id": "success-name-ada",
+  "args": [
+    "greet",
+    "--name",
+    "Ada"
+  ],
+  "status": 0,
+  "error": null,
+  "stdout_events": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderr_events": [],
+  "stdout_line_count": 3,
+  "stderr_line_count": 0,
+  "new_receipts": [
+    "$TMPDIR/…"
+  ],
+  "receipt_heads": [
+    {
+      "path": "$TMPDIR/…",
+      "bytes": 2058,
+      "head": {
+        "event": "receipt.head",
+        "t": 1797667482705,
+        "seq": 1,
+        "run": "01MA6N9V2BY8RGEW4SC32NG5WK",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inv": "583e57fe36ec15f0155f0c77772f7edcab5a1112729ccc1a8870934fd5a19a8a",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name",
+          "Ada"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "Ada"
+        },
+        "inputs": [],
+        "effects": {
+          "reads": [],
+          "writes": [],
+          "network": false,
+          "idempotent": true,
+          "bookkeeping": [
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "delete",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "delete",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "append",
+              "scope": "$TMPDIR/…"
+            }
+          ]
+        },
+        "_schema": {
+          "id": "parley-vous.receipt.head",
+          "version": "1.0.0"
+        }
+      },
+      "line_count": 4
+    }
+  ],
+  "doctor_summary": null,
+  "first_stdout": {
+    "event": "run",
+    "t": 1797667482703,
+    "seq": 0,
+    "run": "01MA6N9V2BY8RGEW4SC32NG5WK",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "583e57fe36ec15f0155f0c77772f7edcab5a1112729ccc1a8870934fd5a19a8a",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "first_stderr": null
+}

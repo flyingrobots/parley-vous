@@ -1,0 +1,114 @@
+{
+  "id": "success-name-world",
+  "args": [
+    "greet",
+    "--name",
+    "world"
+  ],
+  "status": 0,
+  "error": null,
+  "stdout_events": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderr_events": [],
+  "stdout_line_count": 3,
+  "stderr_line_count": 0,
+  "new_receipts": [
+    "$TMPDIR/…"
+  ],
+  "receipt_heads": [
+    {
+      "path": "$TMPDIR/…",
+      "bytes": 2066,
+      "head": {
+        "event": "receipt.head",
+        "t": 1797667482246,
+        "seq": 1,
+        "run": "01MA6N9TKZESFCD9V5NFMNYXSH",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name",
+          "world"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inputs": [],
+        "effects": {
+          "reads": [],
+          "writes": [],
+          "network": false,
+          "idempotent": true,
+          "bookkeeping": [
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "delete",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "create",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "delete",
+              "scope": "$TMPDIR/…"
+            },
+            {
+              "op": "append",
+              "scope": "$TMPDIR/…"
+            }
+          ]
+        },
+        "_schema": {
+          "id": "parley-vous.receipt.head",
+          "version": "1.0.0"
+        }
+      },
+      "line_count": 4
+    }
+  ],
+  "doctor_summary": {
+    "event": "doctor.summary",
+    "passed": true,
+    "violations": 0,
+    "lines": {
+      "stdout": 3,
+      "stderr": 0,
+      "receipt": 4
+    },
+    "run": "01MA6N9TKZESFCD9V5NFMNYXSH",
+    "status": 0,
+    "partial": 2
+  },
+  "first_stdout": {
+    "event": "run",
+    "t": 1797667482245,
+    "seq": 0,
+    "run": "01MA6N9TKZESFCD9V5NFMNYXSH",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "first_stderr": null
+}

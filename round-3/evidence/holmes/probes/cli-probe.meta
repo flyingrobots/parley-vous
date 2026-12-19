@@ -1,0 +1,7 @@
+COMMAND: bun https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/holmes/probes/cli-probe.ts
+CWD: $TMPDIR/…
+START: 2026-12-19T08:04:38Z
+NETWORK: local pack/install prefer-offline; no public registry intended
+WRITES: scratch mkdtemp holmes-hello-* and evidence/holmes/probes
+EXIT: 0
+END: 2026-12-19T08:04:44Z

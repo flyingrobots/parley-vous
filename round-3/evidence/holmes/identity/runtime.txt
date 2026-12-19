@@ -1,0 +1,8 @@
+date=2026-12-19T08:04:02Z
+cwd=~/git/parley-vous
+bun=1.4.5
+python=Python 3.13.15
+git=git version 2.56.1
+scratch_head=074d2cec515db44add2aae53e4872553f93bcc68
+scratch_status=0
+wasm_sha256=80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4

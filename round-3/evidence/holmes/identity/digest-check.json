@@ -1,0 +1,254 @@
+[
+  {
+    "path": "examples/hello/typescript/src/index.ts",
+    "expected_sha256": "98d9f909d6f98353168092693d369d564f350b655c30e977824250ddf469257f",
+    "expected_bytes": 2980,
+    "sealed": {
+      "present": true,
+      "sha256": "98d9f909d6f98353168092693d369d564f350b655c30e977824250ddf469257f",
+      "bytes": 2980,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "98d9f909d6f98353168092693d369d564f350b655c30e977824250ddf469257f",
+      "bytes": 2980,
+      "match": true
+    }
+  },
+  {
+    "path": "examples/hello/typescript/README.md",
+    "expected_sha256": "2bc48594f695986eeebed092c58ea77e69310519d3e3ca69b39b037b7d12c1cb",
+    "expected_bytes": 5297,
+    "sealed": {
+      "present": true,
+      "sha256": "2bc48594f695986eeebed092c58ea77e69310519d3e3ca69b39b037b7d12c1cb",
+      "bytes": 5297,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "2bc48594f695986eeebed092c58ea77e69310519d3e3ca69b39b037b7d12c1cb",
+      "bytes": 5297,
+      "match": true
+    }
+  },
+  {
+    "path": "examples/hello/typescript/package.json",
+    "expected_sha256": "c3b4272789b23ab93e9b31582e0d695cf40a1179360ee741bd5107b6bf54e094",
+    "expected_bytes": 430,
+    "sealed": {
+      "present": true,
+      "sha256": "c3b4272789b23ab93e9b31582e0d695cf40a1179360ee741bd5107b6bf54e094",
+      "bytes": 430,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "c3b4272789b23ab93e9b31582e0d695cf40a1179360ee741bd5107b6bf54e094",
+      "bytes": 430,
+      "match": true
+    }
+  },
+  {
+    "path": "examples/hello/typescript/schema/hello.graphql",
+    "expected_sha256": "6f7fed28366b3335c7a1abd110ffec749b5cea2ec66b92a43e5d802b189d0eec",
+    "expected_bytes": 1700,
+    "sealed": {
+      "present": true,
+      "sha256": "6f7fed28366b3335c7a1abd110ffec749b5cea2ec66b92a43e5d802b189d0eec",
+      "bytes": 1700,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "6f7fed28366b3335c7a1abd110ffec749b5cea2ec66b92a43e5d802b189d0eec",
+      "bytes": 1700,
+      "match": true
+    }
+  },
+  {
+    "path": "examples/hello/typescript/src/greeting.schema.json",
+    "expected_sha256": "b86716e55292b1c6076b14541e0b5334d7ce282890407d83d183eafddcc9679d",
+    "expected_bytes": 944,
+    "sealed": {
+      "present": true,
+      "sha256": "b86716e55292b1c6076b14541e0b5334d7ce282890407d83d183eafddcc9679d",
+      "bytes": 944,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "b86716e55292b1c6076b14541e0b5334d7ce282890407d83d183eafddcc9679d",
+      "bytes": 944,
+      "match": true
+    }
+  },
+  {
+    "path": "examples/hello/typescript/tsconfig.json",
+    "expected_sha256": "03bb47ad1e24d0a1c8323d7c9e478a76c999c159fb2cc171f5f29a692b50fb58",
+    "expected_bytes": 338,
+    "sealed": {
+      "present": true,
+      "sha256": "03bb47ad1e24d0a1c8323d7c9e478a76c999c159fb2cc171f5f29a692b50fb58",
+      "bytes": 338,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "03bb47ad1e24d0a1c8323d7c9e478a76c999c159fb2cc171f5f29a692b50fb58",
+      "bytes": 338,
+      "match": true
+    }
+  },
+  {
+    "path": "scripts/hello-typescript.test.ts",
+    "expected_sha256": "eb6b5ef3a44a70ff40208160b8d1f51e8b2841e3a118cd543b5595e01716f7d0",
+    "expected_bytes": 12581,
+    "sealed": {
+      "present": true,
+      "sha256": "eb6b5ef3a44a70ff40208160b8d1f51e8b2841e3a118cd543b5595e01716f7d0",
+      "bytes": 12581,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "eb6b5ef3a44a70ff40208160b8d1f51e8b2841e3a118cd543b5595e01716f7d0",
+      "bytes": 12581,
+      "match": true
+    }
+  },
+  {
+    "path": "CHANGELOG.md",
+    "expected_sha256": "28c8addb65b9d42ef53496390880ef604880dfd77e3a24a4e78387ede856fc6e",
+    "expected_bytes": 234440,
+    "sealed": {
+      "present": true,
+      "sha256": "28c8addb65b9d42ef53496390880ef604880dfd77e3a24a4e78387ede856fc6e",
+      "bytes": 234440,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "28c8addb65b9d42ef53496390880ef604880dfd77e3a24a4e78387ede856fc6e",
+      "bytes": 234440,
+      "match": true
+    }
+  },
+  {
+    "path": "spec/parley-vous-v0.3.md",
+    "expected_sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+    "expected_bytes": 103072,
+    "sealed": {
+      "present": true,
+      "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+      "bytes": 103072,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+      "bytes": 103072,
+      "match": true
+    }
+  },
+  {
+    "path": "packages/parley-vous/src/core/writer-session.ts",
+    "expected_sha256": "85d4c1d6e006fd05d2d8efd7ca0820d474217fcaff4cab493de2ac20283ca2fd",
+    "expected_bytes": 13333,
+    "sealed": {
+      "present": true,
+      "sha256": "85d4c1d6e006fd05d2d8efd7ca0820d474217fcaff4cab493de2ac20283ca2fd",
+      "bytes": 13333,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "85d4c1d6e006fd05d2d8efd7ca0820d474217fcaff4cab493de2ac20283ca2fd",
+      "bytes": 13333,
+      "match": true
+    }
+  },
+  {
+    "path": "packages/parley-vous/examples/count.ts",
+    "expected_sha256": "b6e2214359bcd4d90a1c999e39be3df7f5f7862731fd86306481912288942d5e",
+    "expected_bytes": 2173,
+    "sealed": {
+      "present": true,
+      "sha256": "b6e2214359bcd4d90a1c999e39be3df7f5f7862731fd86306481912288942d5e",
+      "bytes": 2173,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "b6e2214359bcd4d90a1c999e39be3df7f5f7862731fd86306481912288942d5e",
+      "bytes": 2173,
+      "match": true
+    }
+  },
+  {
+    "path": "packages/parley-vous/core/identity.json",
+    "expected_sha256": "1c88c96a5c420e7f9e31b8ebb348c71c5dfb1d0250d8cb6dacc45168484655dd",
+    "expected_bytes": 284,
+    "sealed": {
+      "present": true,
+      "sha256": "1c88c96a5c420e7f9e31b8ebb348c71c5dfb1d0250d8cb6dacc45168484655dd",
+      "bytes": 284,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "1c88c96a5c420e7f9e31b8ebb348c71c5dfb1d0250d8cb6dacc45168484655dd",
+      "bytes": 284,
+      "match": true
+    }
+  },
+  {
+    "path": "bun.lock",
+    "expected_sha256": "f6f9dc35bfc2cb9c9653065d2d26dc5bf9ce134ea526458569799625d3088faa",
+    "expected_bytes": 8343,
+    "sealed": {
+      "present": true,
+      "sha256": "f6f9dc35bfc2cb9c9653065d2d26dc5bf9ce134ea526458569799625d3088faa",
+      "bytes": 8343,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "f6f9dc35bfc2cb9c9653065d2d26dc5bf9ce134ea526458569799625d3088faa",
+      "bytes": 8343,
+      "match": true
+    }
+  },
+  {
+    "path": "package.json",
+    "expected_sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344",
+    "expected_bytes": 1193,
+    "sealed": {
+      "present": true,
+      "sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344",
+      "bytes": 1193,
+      "match": true
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344",
+      "bytes": 1193,
+      "match": true
+    }
+  },
+  {
+    "path": "packages/parley-vous/core/parley-vous.wasm",
+    "expected_sha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+    "expected_bytes": 2176110,
+    "sealed": {
+      "present": false
+    },
+    "scratch": {
+      "present": true,
+      "sha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+      "bytes": 2176110,
+      "match": true
+    }
+  }
+]

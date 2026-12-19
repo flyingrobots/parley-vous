@@ -1,0 +1,4 @@
+COMMAND: bun test scripts/hello-typescript.test.ts
+CWD: $TMPDIR/…
+TIMEOUT_BOUND: test file 90s inner; PROCESS_TEST_TIMEOUT 60s; outer wait 150s
+START: 2026-12-19T08:04:03Z
