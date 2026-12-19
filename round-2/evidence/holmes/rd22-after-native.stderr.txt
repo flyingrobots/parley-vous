@@ -1,0 +1,9 @@
+
+packages/parley-vous/test/read/parley-read.test.ts:
+(pass) RD-22 a digest never reads as complete > the digest on receipts a real tool wrote validates against its schema [420.32ms]
+
+ 1 pass
+ 166 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 1 test across 1 file. [474.00ms]

@@ -1,0 +1,9 @@
+
+packages/parley-vous/test/write/parley-emit.test.ts:
+(pass) PE-5 retention > retention by count deletes the oldest bundles [301.73ms]
+
+ 1 pass
+ 503 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 1 test across 1 file. [613.00ms]

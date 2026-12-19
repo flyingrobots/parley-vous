@@ -1,0 +1,71 @@
+
+packages/parley-vous/test/bridge.types.test.ts:
+
+packages/parley-vous/test/core-loader.test.ts:
+
+packages/parley-vous/test/direct-run.test.ts:
+
+packages/parley-vous/test/messages.types.test.ts:
+
+packages/parley-vous/test/package.test.ts:
+
+packages/parley-vous/test/core-host.test.ts:
+
+packages/parley-vous/test/write/exact.test.ts:
+
+packages/parley-vous/test/write/interactive.test.ts:
+
+packages/parley-vous/test/write/standalone-files.test.ts:
+
+packages/parley-vous/test/write/relocation.test.ts:
+
+packages/parley-vous/test/write/shared-matcher.test.ts:
+
+packages/parley-vous/test/write/parley-emit.test.ts:
+
+packages/parley-vous/test/write/inv-order.test.ts:
+
+packages/parley-vous/test/write/declared-projection.test.ts:
+
+packages/parley-vous/test/read/reuse-names.test.ts:
+
+packages/parley-vous/test/read/standalone-rank.test.ts:
+
+packages/parley-vous/test/read/depth.test.ts:
+
+packages/parley-vous/test/read/exact.test.ts:
+
+packages/parley-vous/test/read/copies-order.test.ts:
+
+packages/parley-vous/test/read/open.test.ts:
+
+packages/parley-vous/test/read/parley-read.test.ts:
+(pass) RD-22 a digest never reads as complete > a truncated digest says count-only and a nonzero count [204.56ms]
+(pass) RD-22 a digest never reads as complete > the digest's size stays under its bound as history grows [471.99ms]
+1824 |     const window = { from: 0, to: Date.now() };
+1825 |     const answer = answered(await queryReceipts(
+1826 |       { asker: { tool: "t", task: "flyingrobots/parley#50" }, view: "what-changed", window, budget: { records: 2 } },
+1827 |       { cwd: dir, env },
+1828 |     ));
+1829 |     expect(answer.counts.inWindow).toBe(11);
+                                          ^
+error: expect(received).toBe(expected)
+
+Expected: 11
+Received: 14
+
+      at <anonymous> ($TMPDIR/…)
+(fail) RD-22 a digest never reads as complete > the digest on receipts a real tool wrote validates against its schema [354.92ms]
+(pass) RD-22 a digest never reads as complete > an unreadable receipt in scope makes the digest count-only and the read warns [136.14ms]
+
+packages/parley-vous/test/read/locate.test.ts:
+
+packages/parley-vous/test/read/line-vectors.test.ts:
+
+packages/parley-vous/test/read/sidecar-integrity.test.ts:
+
+ 3 pass
+ 1183 filtered out
+ 1 fail
+ 24 expect() calls
+Ran 4 tests across 24 files. [1268.00ms]

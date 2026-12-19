@@ -1,0 +1,13 @@
+
+scripts/og-58.test.ts:
+(pass) OG-58 hand-written decision-table corpus (#565) > producer-combinations covers all 30 valid tuples and matches Tables 3a-i to 3a-iii oracle [0.31ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > policy-table-3a-iv covers all 6 rows including concrete two-store POL04 noninterference pair [0.18ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > drilldown-records covers all 5 drill-down outcomes under scope records [0.07ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > consumer-table-3a-v covers all 6 consumer fallback rows with verified producer/consumer postures [0.07ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > edges explicitly records count=0 and counted not_permitted as invalid [0.04ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > conformance runner discovers all 4 runnable OG-58 fixtures with zero index problems [6.21ms]
+
+ 6 pass
+ 0 fail
+ 528 expect() calls
+Ran 6 tests across 1 file. [33.00ms]

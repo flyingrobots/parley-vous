@@ -1,0 +1,69 @@
+
+packages/parley-vous/test/bridge.types.test.ts:
+
+packages/parley-vous/test/core-loader.test.ts:
+
+packages/parley-vous/test/direct-run.test.ts:
+
+packages/parley-vous/test/messages.types.test.ts:
+
+packages/parley-vous/test/package.test.ts:
+
+packages/parley-vous/test/core-host.test.ts:
+
+packages/parley-vous/test/write/exact.test.ts:
+
+packages/parley-vous/test/write/interactive.test.ts:
+
+packages/parley-vous/test/write/standalone-files.test.ts:
+
+packages/parley-vous/test/write/relocation.test.ts:
+
+packages/parley-vous/test/write/shared-matcher.test.ts:
+
+packages/parley-vous/test/write/parley-emit.test.ts:
+378 |     const { dir, env } = scratch();
+379 |     const paths: string[] = [];
+380 |     for (let i = 0; i < 5; i++) { const r = await runCount(dir, env, ["count"], body, { retention: { count: 3 } }); paths.push(r.path!); }
+381 |     const dirPath = join(dir, ".parley-vous", "receipts");
+382 |     const kept = readdirSync(dirPath).filter((f) => f.endsWith(".jsonl")).sort();
+383 |     expect(kept.length).toBe(3);
+                              ^
+error: expect(received).toBe(expected)
+
+Expected: 3
+Received: 5
+
+      at <anonymous> ($TMPDIR/…)
+(fail) PE-5 retention > retention by count deletes the oldest bundles [387.57ms]
+(pass) PE-5 retention > a dry run deletes nothing and says so [233.89ms]
+
+packages/parley-vous/test/write/inv-order.test.ts:
+
+packages/parley-vous/test/write/declared-projection.test.ts:
+
+packages/parley-vous/test/read/reuse-names.test.ts:
+
+packages/parley-vous/test/read/standalone-rank.test.ts:
+
+packages/parley-vous/test/read/depth.test.ts:
+
+packages/parley-vous/test/read/exact.test.ts:
+
+packages/parley-vous/test/read/copies-order.test.ts:
+
+packages/parley-vous/test/read/open.test.ts:
+
+packages/parley-vous/test/read/parley-read.test.ts:
+
+packages/parley-vous/test/read/locate.test.ts:
+
+packages/parley-vous/test/read/line-vectors.test.ts:
+
+packages/parley-vous/test/read/sidecar-integrity.test.ts:
+
+ 1 pass
+ 1185 filtered out
+ 1 fail
+ 5 expect() calls
+Ran 2 tests across 24 files. [780.00ms]
