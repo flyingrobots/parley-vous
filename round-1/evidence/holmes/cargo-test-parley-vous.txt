@@ -1,0 +1,80 @@
+=== cargo test -p parley-vous --all-features --locked ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running unittests src/lib.rs ($TMPDIR/…)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/parley-vous/main.rs ($TMPDIR/…)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs ($TMPDIR/…)
+
+running 17 tests
+test an_id_without_a_seq_is_refused_before_the_bootstrap_line ... ok
+test a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure ... ok
+test a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag ... ok
+test a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser ... ok
+test an_unknown_flag_is_the_cores_arguments_invalid_startup_failure ... ok
+test a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it ... ok
+test no_command_is_the_cores_unknown_command_startup_failure ... ok
+test open_with_no_ids_is_the_drill_downs_refusal ... ok
+test the_seed_child_writes_one_sample_run ... ok
+test a_read_declined_on_its_budget_exits_with_the_reads_status ... ok
+test a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status ... ok
+test open_opens_the_named_ids_through_the_drill_down ... ok
+test query_passes_the_window_budget_fold_note_and_task_to_the_read ... ok
+test query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_status ... ok
+test help_describes_each_command_through_the_cores_discovery ... ok
+test schema_declares_every_line_query_and_open_print ... ok
+test every_line_the_command_prints_validates_against_its_published_schema ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running tests/filesystem.rs ($TMPDIR/…)
+
+running 8 tests
+test rejects_non_normalised_paths_before_accessing_the_filesystem ... ok
+test a_dangling_link_cannot_create_a_file_or_directory_at_its_target ... ok
+test a_directory_cannot_be_renamed_to_itself_or_beneath_itself ... ok
+test a_trailing_slash_on_a_link_cannot_remove_the_target_tree ... ok
+test rename_reports_a_missing_source_and_preserves_existing_non_directory_names ... ok
+test concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follows_only_existing_files ... ok
+test a_held_directory_survives_a_path_swap_and_never_follows_a_child_link ... ok
+test read_handles_never_write_and_retention_never_overwrites ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/host_context.rs ($TMPDIR/…)
+
+running 5 tests
+test gid_mismatch_and_invalid_home_directory_are_rejected ... ok
+test oversized_config_is_rejected_before_parsing ... ok
+test production_entry_point_ignores_env_and_cwd_decoys ... ok
+test invalid_env_var_and_traversal_sources_and_limits_are_rejected ... ok
+test og51_host_context_corpus_matches_every_hand_authored_case ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/native.rs ($TMPDIR/…)
+
+running 5 tests
+test native_ports_observe_the_process ... ok
+test input_operation_reports_a_typed_core_outcome ... ok
+test typed_operations_return_core_refusals ... ok
+test reader_refusals_and_original_payload_bytes_reach_the_core ... ok
+test native_home_is_absolute_or_absent ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests parley_vous
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit:0

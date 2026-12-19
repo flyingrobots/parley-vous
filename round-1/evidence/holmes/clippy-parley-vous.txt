@@ -1,0 +1,3 @@
+    Checking parley-vous-core v0.0.0 ($TMPDIR/…)
+    Checking parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.53s
