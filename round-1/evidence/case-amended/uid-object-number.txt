@@ -1,0 +1,11 @@
+# UID type-confusion probe at 338debe6
+# Command: cargo run --manifest-path $TMPDIR/.../uid-probe --offline
+# Working directory: uid-probe crate depending on the worktree parley-vous crate
+# Oracle: object-shaped uid matching euid should be config_malformed if decoding is strict
+euid=501
+numeric-match: established
+object-number-match: established
+object-number-mismatch: not_established claimed_identity_mismatch
+plain-object: not_established config_malformed
+string-uid: not_established config_malformed
+enabled-object-number: not_established config_malformed
