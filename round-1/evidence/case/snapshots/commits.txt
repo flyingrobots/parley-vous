@@ -1,0 +1,25 @@
+commit 76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+Author:     James Ross <james@flyingrobots.dev>
+AuthorDate: Sat Dec 19 04:59:32 2026 -0800
+Commit:     James Ross <james@flyingrobots.dev>
+CommitDate: Sat Dec 19 04:59:32 2026 -0800
+
+    test(release): witness the sanity checkout's pin history (#470)
+    
+    The TypeScript release sanity job already checks out full history. This fixture asserts that checkout depth and that a depth-1 clone cannot answer the pin ancestry check a full clone can.
+    
+    The test passed on the starting commit because fetch-depth is already 0. Removing that depth failed the fixture; the workflow was restored. No red commit was pushed.
+    
+    Agent-Session: e2a8a971-3377-42f8-96d6-11a69926a52d
+    Agent-Tool: Grok Build
+
+commit a0f6dec3c75d98063ee88434f0f7574cc21c8439
+Author:     James Ross <james@flyingrobots.dev>
+AuthorDate: Sat Dec 19 04:55:30 2026 -0800
+Commit:     James Ross <james@flyingrobots.dev>
+CommitDate: Sat Dec 19 04:55:30 2026 -0800
+
+    chore: start the sanity checkout history witness (#470)
+    
+    Agent-Session: e2a8a971-3377-42f8-96d6-11a69926a52d
+    Agent-Tool: Grok Build
