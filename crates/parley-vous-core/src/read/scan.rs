@@ -95,6 +95,7 @@ pub(super) struct DeepPaths {
 #[derive(Debug)]
 struct DeepNode {
     seg: Seg,
+    parent: Option<usize>,
     children: Vec<usize>,
     hit: Option<(usize, String)>,
 }
@@ -109,6 +110,7 @@ impl DeepPaths {
                 let id = self.nodes.len();
                 self.nodes.push(DeepNode {
                     seg: seg.clone(),
+                    parent,
                     children: Vec::new(),
                     hit: None,
                 });
@@ -141,43 +143,31 @@ impl DeepPaths {
             .find(|id| self.nodes.get(*id).is_some_and(|node| node.seg == *seg))
     }
 
-    /// Each deep hit, in the order the line wrote it, with its path rebuilt once.
-    pub(super) fn hits(&self) -> Vec<(usize, Vec<Seg>)> {
-        let mut out = Vec::new();
-        let mut stack: Vec<(usize, usize)> = Vec::new();
-        let mut path: Vec<Seg> = Vec::new();
-        let mut roots = self.roots.iter().copied();
-        loop {
-            let next = if let Some((id, child_at)) = stack.last_mut() {
-                let Some(node) = self.nodes.get(*id) else {
-                    break;
-                };
-                if *child_at < node.children.len() {
-                    let child = node.children.get(*child_at).copied();
-                    *child_at = child_at.saturating_add(1);
-                    child
-                } else {
-                    path.pop();
-                    stack.pop();
-                    continue;
-                }
-            } else {
-                roots.next()
-            };
-            let Some(id) = next else {
-                break;
-            };
-            let Some(node) = self.nodes.get(id) else {
-                continue;
-            };
-            path.push(node.seg.clone());
-            if let Some((order, _)) = &node.hit {
-                out.push((*order, path.clone()));
-            }
-            stack.push((id, 0));
-        }
+    /// Each deep hit's order and node, in the order the line wrote it. The path is
+    /// not rebuilt here: a caller that needs one path asks for that path alone.
+    pub(super) fn hit_nodes(&self) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(id, node)| node.hit.as_ref().map(|(order, _)| (*order, id)))
+            .collect();
         out.sort_by_key(|hit| hit.0);
         out
+    }
+
+    /// The path to one deep node, rebuilt from its parents.
+    pub(super) fn path_at(&self, mut id: usize) -> Vec<Seg> {
+        let mut rev = Vec::new();
+        while let Some(node) = self.nodes.get(id) {
+            rev.push(node.seg.clone());
+            let Some(parent) = node.parent else {
+                break;
+            };
+            id = parent;
+        }
+        rev.reverse();
+        rev
     }
 
     #[cfg(test)]

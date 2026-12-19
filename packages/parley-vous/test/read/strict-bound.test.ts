@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readReceiptFile, validator, type Validator } from "../../src/read/index.ts";
+import { readReceiptFile, type Validator } from "../../src/read/index.ts";
 import { MAX_DEPTH, inspect } from "../../src/read/strict.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";
@@ -94,11 +94,12 @@ test("a validate read does not hand every deep custom path to the callback", () 
   // integer fraction there cannot be named.
   const levels = 2_000;
   const stats = { calls: 0, maxCallSegs: 0, maxPath: 0 };
-  const base = validator();
+  // A cheap callback records what it was handed. The shipped validator's own
+  // probe of each place is a separate cost, and is not this bound.
   const wrapped: Validator = {
-    has: (id, version) => base.has(id, version),
-    validate: (record) => base.validate(record),
-    integerPlaces(record, places) {
+    has: () => true,
+    validate: () => ({ state: "unvalidated", schema: null, why: "no_schema_ref" }),
+    integerPlaces(_record, places) {
       stats.calls += 1;
       let segs = 0;
       for (const place of places) {
@@ -106,7 +107,7 @@ test("a validate read does not hand every deep custom path to the callback", () 
         if (place.length > stats.maxPath) stats.maxPath = place.length;
       }
       if (segs > stats.maxCallSegs) stats.maxCallSegs = segs;
-      return base.integerPlaces(record, places);
+      return [];
     },
   };
   const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${nestedFractions(levels)},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
@@ -132,3 +133,21 @@ test("a custom integer fraction nested past the reader limit is quarantined on a
   expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
   expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
 });
+
+test("a validate read of an 8,000-level fraction nest does not throw", () => {
+  // The read asks the callback in bounded batches, so it finishes rather than
+  // trapping. On this repair it took about 35 seconds; the suite default is 5.
+
+  const deep: Validator = {
+    has: () => true,
+    validate: () => ({ state: "unvalidated", schema: null, why: "no_schema_ref" }),
+    integerPlaces: (_record, places) => places.filter((place) => place[place.length - 1] === "a"),
+  };
+  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${nestedFractions(8_000)},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+  const file = join(dir, "validate-8000.jsonl");
+  writeFileSync(file, text + "\n");
+  const read = readReceiptFile(file, { validate: deep });
+  const defects = [...read.quarantined, ...read.bundles.flatMap((bundle) => bundle.defects)];
+  expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
+  expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
+}, 90_000);

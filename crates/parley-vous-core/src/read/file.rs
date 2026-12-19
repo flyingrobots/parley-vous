@@ -491,6 +491,74 @@ fn held_back(file: &str, n: usize, bytes: &[u8], ins: &Inspection, problem: Stri
     d
 }
 
+/// Places the caller's validator names as integer fields written badly.
+/// A path within the reader limit is already kept. A deeper path stays in the
+/// prefix tree until the call that asks about it, and one call is handed no more
+/// path segments than the square of the reader limit, unless one path is itself
+/// longer than that.
+fn custom_integer_places(
+    validator: &dyn super::ReadValidator,
+    text: &str,
+    ins: &Inspection,
+) -> Vec<String> {
+    enum Candidate<'a> {
+        Kept(&'a [Seg]),
+        Deep(usize),
+    }
+    let mut shallow: Vec<(usize, &[Seg])> = ins
+        .hits
+        .iter()
+        .filter(|hit| {
+            hit.token != "null"
+                && !is_plain_integer(&hit.token)
+                && !is_top_level(hit, "t")
+                && !is_top_level(hit, "seq")
+        })
+        .map(|hit| (hit.order, hit.path.as_slice()))
+        .collect();
+    let deep = ins.deep.hit_nodes();
+    if deep.is_empty() {
+        shallow.sort_by_key(|candidate| candidate.0);
+        let candidates: Vec<_> = shallow.into_iter().map(|candidate| candidate.1).collect();
+        if candidates.is_empty() {
+            return Vec::new();
+        }
+        return validator.integer_places(text, &candidates);
+    }
+    let mut ordered: Vec<(usize, Candidate<'_>)> = shallow
+        .into_iter()
+        .map(|(order, path)| (order, Candidate::Kept(path)))
+        .collect();
+    ordered.extend(
+        deep.into_iter()
+            .map(|(order, id)| (order, Candidate::Deep(id))),
+    );
+    ordered.sort_by_key(|candidate| candidate.0);
+    let budget = READER_DEPTH_LIMIT.saturating_mul(READER_DEPTH_LIMIT);
+    let mut selected = Vec::new();
+    let mut batch: Vec<Vec<Seg>> = Vec::new();
+    let mut batch_segs = 0usize;
+    for (_, candidate) in ordered {
+        let path = match candidate {
+            Candidate::Kept(path) => path.to_vec(),
+            Candidate::Deep(id) => ins.deep.path_at(id),
+        };
+        if !batch.is_empty() && batch_segs.saturating_add(path.len()) > budget {
+            let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
+            selected.extend(validator.integer_places(text, &refs));
+            batch.clear();
+            batch_segs = 0;
+        }
+        batch_segs = batch_segs.saturating_add(path.len());
+        batch.push(path);
+    }
+    if !batch.is_empty() {
+        let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
+        selected.extend(validator.integer_places(text, &refs));
+    }
+    selected
+}
+
 fn is_beyond_limit(ins: &Inspection) -> Option<String> {
     if ins.depth > READER_DEPTH_LIMIT {
         return Some(format!(
@@ -541,29 +609,12 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
         &mut why,
     );
     if let Some(validator) = custom {
-        let deep = ins.deep.hits();
-        let mut ordered: Vec<(usize, &[Seg])> = ins
-            .hits
-            .iter()
-            .filter(|hit| {
-                hit.token != "null"
-                    && !is_plain_integer(&hit.token)
-                    && !is_top_level(hit, "t")
-                    && !is_top_level(hit, "seq")
-            })
-            .map(|hit| (hit.order, hit.path.as_slice()))
-            .collect();
-        ordered.extend(deep.iter().map(|(order, path)| (*order, path.as_slice())));
-        ordered.sort_by_key(|candidate| candidate.0);
-        let candidates: Vec<_> = ordered.into_iter().map(|candidate| candidate.1).collect();
-        if !candidates.is_empty() {
-            let selected = validator.integer_places(text, &candidates);
-            if !selected.is_empty() {
-                why.push(format!(
-                    "{} is an integer field written with a fraction, an exponent or -0",
-                    selected.join(", ")
-                ));
-            }
+        let selected = custom_integer_places(validator, text, &ins);
+        if !selected.is_empty() {
+            why.push(format!(
+                "{} is an integer field written with a fraction, an exponent or -0",
+                selected.join(", ")
+            ));
         }
     }
     if !why.is_empty() {
