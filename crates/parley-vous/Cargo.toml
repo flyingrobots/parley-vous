@@ -20,8 +20,9 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs", "process"] }
-# Consume the owned descriptor and report delayed close errors (filesystem port §5.4).
-nix = { version = "0.31", default-features = false }
+# Consume the owned descriptor and report delayed close errors (filesystem port §5.4),
+# and resolve authoritative passwd entries (`getpwuid_r`) independently of `$HOME` (#580).
+nix = { version = "0.31", default-features = false, features = ["user"] }
 
 [dev-dependencies]
 tempfile = "3"
