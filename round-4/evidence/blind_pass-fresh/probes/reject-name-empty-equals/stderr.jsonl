@@ -1,0 +1,1 @@
+{"event":"startup.failed","t":1797671322145,"seq":0,"run":"01MA6RZ0GXTFB8SJT6SW3V63GR","tool":"hello-typescript","v":"0.1.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: --name requires a non-empty target","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}

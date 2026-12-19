@@ -1,0 +1,1 @@
+{"event":"doctor.summary","passed":true,"violations":0,"lines":{"stdout":18,"stderr":0,"receipt":19},"run":"01MA6RZ1D3VKV9S43YQ5XNZ6CB","status":0,"partial":0,"_schema":{"id":"parley-vous.tooling.doctor","version":"1.1.0"}}

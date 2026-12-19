@@ -1,0 +1,3 @@
+{"event":"doctor.violation","rule":"R1.stdout_not_json","section":"§1","stream":"stdout","line":1,"problem":"not a JSON object on stdout: contract failure","_schema":{"id":"parley-vous.tooling.doctor","version":"1.1.0"}}
+{"event":"doctor.violation","rule":"R4.no_bootstrap","section":"§3.1","stream":"stdout","line":0,"problem":"no stdout lines; a run that bootstrapped has at least the bootstrap line and end","_schema":{"id":"parley-vous.tooling.doctor","version":"1.1.0"}}
+{"event":"doctor.summary","passed":false,"violations":2,"lines":{"stdout":1,"stderr":0,"receipt":4},"run":"01MA6RZ32CFYNMRJMNEEW3Y6K6","status":0,"partial":1,"_schema":{"id":"parley-vous.tooling.doctor","version":"1.1.0"}}

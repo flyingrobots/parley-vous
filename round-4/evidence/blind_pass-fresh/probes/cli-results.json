@@ -1,0 +1,1423 @@
+[
+  {
+    "id": "greet-name-world",
+    "argv": [
+      "greet",
+      "--name",
+      "world"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name",
+          "world"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RYZAVQN0N4CR48CVCNPEF",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "greet-default",
+    "argv": [
+      "greet"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RYZFFQKCSEAG3C9FECKA8",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "omit-command-default",
+    "argv": [],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RYZM5GZKP6JC03HWHGVR5",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "omit-command-name",
+    "argv": [
+      "--name",
+      "world"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "--name",
+          "world"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RYZRTDPVMK8HYRWMJB5FX",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "name-equals",
+    "argv": [
+      "greet",
+      "--name=world"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name=world"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RYZY6C3RSTFHN6G701JGC",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "name-alice",
+    "argv": [
+      "greet",
+      "--name",
+      "alice"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name",
+          "alice"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "alice"
+        },
+        "inv": "d64cc2934ec4bc96f7f57a552f2aba393bba0c804b1d0c417f17bf362ee6a73e",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "d64cc2934ec4bc96f7f57a552f2aba393bba0c804b1d0c417f17bf362ee6a73e",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RZ036ZR8PD6WCA4SAZWXH",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "reject-nope",
+    "argv": [
+      "greet",
+      "--nope"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671321863,
+      "seq": 0,
+      "run": "01MA6RZ084C0P8SH4CSBNG0PFK",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"--nope\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ084C0P8SH4CSBNG0PFK",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "reject-name-missing",
+    "argv": [
+      "greet",
+      "--name"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671321999,
+      "seq": 0,
+      "run": "01MA6RZ0CCSWBJNRS3S3SGZ9EC",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: --name requires a non-empty target",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ0CCSWBJNRS3S3SGZ9EC",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "reject-name-empty-equals",
+    "argv": [
+      "greet",
+      "--name="
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671322145,
+      "seq": 0,
+      "run": "01MA6RZ0GXTFB8SJT6SW3V63GR",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: --name requires a non-empty target",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ0GXTFB8SJT6SW3V63GR",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "reject-positional",
+    "argv": [
+      "greet",
+      "world"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671322285,
+      "seq": 0,
+      "run": "01MA6RZ0NA1043W8AR0CG3KNSW",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"world\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ0NA1043W8AR0CG3KNSW",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "reject-unknown-first",
+    "argv": [
+      "nope"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671322431,
+      "seq": 0,
+      "run": "01MA6RZ0SVE172QRCJKKMRX03Y",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"nope\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ0SVE172QRCJKKMRX03Y",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-bare",
+    "argv": [
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "--help"
+        ],
+        "resolved": {
+          "discovery": "help",
+          "command": "greet"
+        },
+        "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 6,
+        "stderr": 0,
+        "receipt": 7
+      },
+      "run": "01MA6RZ0Y71HMXHNZ3MK93DWQJ",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-greet",
+    "argv": [
+      "greet",
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--help"
+        ],
+        "resolved": {
+          "discovery": "help",
+          "command": "greet"
+        },
+        "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 6,
+        "stderr": 0,
+        "receipt": 7
+      },
+      "run": "01MA6RZ1360KYF8125HVPFQ0AM",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-short",
+    "argv": [
+      "greet",
+      "-h"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "-h"
+        ],
+        "resolved": {
+          "discovery": "help",
+          "command": "greet"
+        },
+        "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 6,
+        "stderr": 0,
+        "receipt": 7
+      },
+      "run": "01MA6RZ186V2TT9AMJ95QEGS0V",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "schema-bare",
+    "argv": [
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "--schema"
+        ],
+        "resolved": {
+          "discovery": "schema",
+          "command": "greet"
+        },
+        "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 18,
+        "stderr": 0,
+        "receipt": 19
+      },
+      "run": "01MA6RZ1D3VKV9S43YQ5XNZ6CB",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "schema-greet",
+    "argv": [
+      "greet",
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--schema"
+        ],
+        "resolved": {
+          "discovery": "schema",
+          "command": "greet"
+        },
+        "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 18,
+        "stderr": 0,
+        "receipt": 19
+      },
+      "run": "01MA6RZ1J56SQDMEECKVKMA5W1",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-with-nope",
+    "argv": [
+      "greet",
+      "--nope",
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--nope",
+          "--help"
+        ],
+        "resolved": {
+          "discovery": "help",
+          "command": "greet"
+        },
+        "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 6,
+        "stderr": 0,
+        "receipt": 7
+      },
+      "run": "01MA6RZ1QRE5AY7M091VJ11J8X",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "schema-with-nope",
+    "argv": [
+      "greet",
+      "--nope",
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--nope",
+          "--schema"
+        ],
+        "resolved": {
+          "discovery": "schema",
+          "command": "greet"
+        },
+        "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 18,
+        "stderr": 0,
+        "receipt": 19
+      },
+      "run": "01MA6RZ1XBNEDQ38S42HSR6FV3",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-steals-name-value",
+    "argv": [
+      "greet",
+      "--name",
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--name",
+          "--help"
+        ],
+        "resolved": {
+          "discovery": "help",
+          "command": "greet"
+        },
+        "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 6,
+        "stderr": 0,
+        "receipt": 7
+      },
+      "run": "01MA6RZ23WGW03J156JK7FHPDZ",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "schema-wins-over-help",
+    "argv": [
+      "greet",
+      "--help",
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--help",
+          "--schema"
+        ],
+        "resolved": {
+          "discovery": "schema",
+          "command": "greet"
+        },
+        "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 18,
+        "stderr": 0,
+        "receipt": 19
+      },
+      "run": "01MA6RZ2AY7HBA57XCNC8H9G4D",
+      "status": 0,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "help-after-dashdash",
+    "argv": [
+      "greet",
+      "--",
+      "--help"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671324266,
+      "seq": 0,
+      "run": "01MA6RZ2K3Q61XQ9EB15GAPSQA",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"--help\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ2K3Q61XQ9EB15GAPSQA",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "dry-run-greet",
+    "argv": [
+      "greet",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--dry-run"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 3,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RZ2T22VJR9JKG68DB22JX",
+      "status": 0,
+      "partial": 2,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "human-greet",
+    "argv": [
+      "greet",
+      "--human"
+    ],
+    "exit": 0,
+    "stdout_empty": false,
+    "stderr_empty": true,
+    "stdout_events": [
+      "NON_JSON"
+    ],
+    "stderr_events": [],
+    "stderr_first": null,
+    "receipt_count": 1,
+    "receipts": [
+      {
+        "path": "$TMPDIR/…",
+        "saved": "$TMPDIR/…",
+        "head_event": "receipt.head",
+        "argv": [
+          "hello-typescript",
+          "greet",
+          "--human"
+        ],
+        "resolved": {
+          "command": "greet",
+          "target": "world"
+        },
+        "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "tool": "hello-typescript",
+        "v": "0.1.0",
+        "inputs": [],
+        "command_for_inv": "greet",
+        "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+        "inv_match": true
+      }
+    ],
+    "doctor_exit": 1,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": false,
+      "violations": 2,
+      "lines": {
+        "stdout": 1,
+        "stderr": 0,
+        "receipt": 4
+      },
+      "run": "01MA6RZ32CFYNMRJMNEEW3Y6K6",
+      "status": 0,
+      "partial": 1,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  },
+  {
+    "id": "name-value-dry-run-stolen",
+    "argv": [
+      "greet",
+      "--name",
+      "--dry-run"
+    ],
+    "exit": 3,
+    "stdout_empty": true,
+    "stderr_empty": false,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_first": {
+      "event": "startup.failed",
+      "t": 1797671325014,
+      "seq": 0,
+      "run": "01MA6RZ3AF2JJBR9HXPCN7ZBBP",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: --name requires a non-empty target",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    },
+    "receipt_count": 0,
+    "receipts": [],
+    "doctor_exit": 0,
+    "doctor_summary": {
+      "event": "doctor.summary",
+      "passed": true,
+      "violations": 0,
+      "lines": {
+        "stdout": 0,
+        "stderr": 1,
+        "receipt": 0
+      },
+      "run": "01MA6RZ3AF2JJBR9HXPCN7ZBBP",
+      "status": null,
+      "partial": 0,
+      "_schema": {
+        "id": "parley-vous.tooling.doctor",
+        "version": "1.1.0"
+      }
+    }
+  }
+]
