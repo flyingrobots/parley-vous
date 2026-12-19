@@ -90,6 +90,10 @@ pub(super) struct Inspection {
 pub(super) struct DeepPaths {
     nodes: Vec<DeepNode>,
     roots: Vec<usize>,
+    /// Sibling comparisons performed by [`DeepPaths::child`]. Tests read this to
+    /// see whether a lookup rescans earlier siblings.
+    #[cfg(test)]
+    compares: usize,
 }
 
 #[derive(Debug)]
@@ -133,14 +137,21 @@ impl DeepPaths {
         }
     }
 
-    fn child(&self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
+    fn child(&mut self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
         let ids = match parent {
-            None => self.roots.as_slice(),
-            Some(id) => self.nodes.get(id)?.children.as_slice(),
+            None => self.roots.clone(),
+            Some(id) => self.nodes.get(id)?.children.clone(),
         };
-        ids.iter()
-            .copied()
-            .find(|id| self.nodes.get(*id).is_some_and(|node| node.seg == *seg))
+        for id in ids {
+            #[cfg(test)]
+            {
+                self.compares = self.compares.saturating_add(1);
+            }
+            if self.nodes.get(id).is_some_and(|node| node.seg == *seg) {
+                return Some(id);
+            }
+        }
+        None
     }
 
     /// Each deep hit's order and node, in the order the line wrote it. The path is
@@ -173,6 +184,11 @@ impl DeepPaths {
     #[cfg(test)]
     fn segments(&self) -> usize {
         self.nodes.len()
+    }
+
+    #[cfg(test)]
+    fn compares(&self) -> usize {
+        self.compares
     }
 }
 
@@ -728,7 +744,7 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
 mod tests {
     #![allow(clippy::expect_used, reason = "test code fails loudly")]
 
-    use super::{READER_DEPTH_LIMIT, inspect};
+    use super::{DeepPaths, READER_DEPTH_LIMIT, Seg, inspect};
     use alloc::string::String;
 
     /// An object nested `levels` deep, with a fractional number at every level.
@@ -778,6 +794,28 @@ mod tests {
             kept <= 2_000 * 4,
             "custom inspection kept {kept} deep path segments, more than the line's own nesting"
         );
+    }
+
+    #[test]
+    fn a_deep_prefix_tree_does_not_rescan_earlier_siblings() {
+        // Each new array index currently searches every earlier sibling. A wide
+        // array of fractions past the reader limit then does work that grows with
+        // the square of the width, before the reader refuses the depth.
+        let width = 2_000;
+        let mut tree = DeepPaths::default();
+        for index in 0..width {
+            let path = [Seg::Key(String::from("x")), Seg::Item(index)];
+            tree.insert(&path, index, String::from("0.5"));
+        }
+        let compares = tree.compares();
+        assert!(
+            compares <= width * 4,
+            "prefix-tree lookup compared {compares} siblings for {width} inserts, more than a linear bound"
+        );
+        let hits = tree.hit_nodes();
+        assert_eq!(hits.len(), width);
+        let last = tree.path_at(hits[width - 1].1);
+        assert_eq!(last, [Seg::Key(String::from("x")), Seg::Item(width - 1)]);
     }
 
     #[test]

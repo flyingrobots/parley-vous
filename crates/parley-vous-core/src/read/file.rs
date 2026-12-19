@@ -958,6 +958,105 @@ mod tests {
         )
     }
 
+    /// A line whose only fractions sit in one shallow array, so the deep tree stays empty.
+    fn shallow_fractions(count: usize) -> String {
+        let mut items = String::from("0.5");
+        for _ in 1..count {
+            items.push_str(",0.5");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":[{items}]}}"
+        )
+    }
+
+    #[test]
+    fn a_shallow_custom_read_still_batches_integer_places() {
+        // 8,065 fractions under `x` are 16,130 path segments. None of those paths
+        // is past the reader limit, so the deep tree is empty. One call that
+        // carries every candidate then exceeds the square of the reader limit.
+        let text = shallow_fractions(8_065);
+        let validator = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &validator,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        let calls = validator.calls.borrow();
+        assert!(
+            !calls.is_empty(),
+            "the custom read never asked which places are integers"
+        );
+        let widest = calls.iter().map(|call| call.0).max().unwrap_or(0);
+        assert!(
+            widest <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "one integer_places call was handed {widest} path segments, more than the square of the reader limit"
+        );
+        match outcome {
+            LineOutcome::Record(_) | LineOutcome::Defect(_) => {}
+        }
+    }
+
+    /// Names at most three places, as the bridge does for one `integer_places` call.
+    struct CappedInteger;
+
+    impl ReadValidator for CappedInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            paths
+                .iter()
+                .take(3)
+                .map(|path| alloc::format!("/p{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_batched_custom_read_keeps_at_most_three_diagnostic_pointers() {
+        // The bridge keeps three pointers from one call. A deep nest is asked in
+        // several batches, and joining every batch's pointers grows the quarantine
+        // message with the number of batches.
+        let text = nested_fractions(2_000);
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &CappedInteger,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+                let named = defect.problem.matches("/p").count();
+                assert!(
+                    named <= 3,
+                    "the quarantine message named {named} diagnostic pointers, more than the three one line kept before batching"
+                );
+                assert!(
+                    named > 0,
+                    "the quarantine message named no diagnostic pointer"
+                );
+            }
+            LineOutcome::Record(_) => {
+                panic!("a custom integer fraction past the reader limit was read as a record")
+            }
+        }
+    }
+
     #[test]
     fn a_custom_read_does_not_hand_every_deep_path_to_integer_places() {
         // Nested 2,000 levels, with a fraction at every level. Rebuilding every deep
