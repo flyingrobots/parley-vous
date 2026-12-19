@@ -1,0 +1,13 @@
+{
+  "name": "greet-nope",
+  "events": [
+    "run",
+    "end"
+  ],
+  "exit_file_later": true,
+  "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "receipt": "$TMPDIR/…",
+  "argv": null,
+  "resolved": null,
+  "end_status": 2
+}
