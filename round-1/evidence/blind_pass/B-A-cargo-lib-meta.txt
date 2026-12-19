@@ -1,0 +1,7 @@
+command: cargo test -p parley-vous-core --lib -- scan:: file:: --nocapture
+cwd: $TMPDIR/…
+PATH=~/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:~/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/opt/homebrew/bin:~/.local/bin:/opt/homebrew/sbin:~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:~/Library/Application Support/com.superlogical.rex/RexServer/Versions/2429/Rex Server.app/Contents/MacOS:~/.orbstack/bin:~/.lmstudio/bin:~/.orbstack/bin:~/.lmstudio/bin:~/.grok/runtime/1d9e2df1a9cf089de65271a37490f3b366c8301cbe8dfc2b712a9f52380aa908/host-dist/bin:~/.lmstudio/bin
+CARGO_TARGET_DIR=$TMPDIR/…
+CARGO_INCREMENTAL=0
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)

@@ -1,0 +1,12 @@
+
+running 2 tests
+base inspect levels=127 depth=127 hits=128 retained=8255
+base inspect levels=200 depth=200 hits=201 retained=20300
+base inspect levels=2000 depth=2000 hits=2001 retained=2003000
+base levels=2000 code=Quarantined ms=97
+test read::scan::tests::blind_probe_base_custom_hit_retention ... ok
+base levels=8000 code=Quarantined ms=1317
+test read::file::tests::blind_probe_native_custom_scan_of_deep_nests ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 2.74s
+

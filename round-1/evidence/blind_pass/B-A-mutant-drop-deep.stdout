@@ -1,0 +1,11 @@
+
+running 1 test
+test read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back ... FAILED
+
+failures:
+
+failures:
+    read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+

@@ -1,0 +1,6 @@
+{"label":"default","levels":2000,"threw":false,"records":0,"codes":["line.beyond_reader_limit"],"ms":70,"rssBefore":22119096,"rssAfter":97452848}
+{"label":"cheap","levels":200,"threw":false,"records":0,"codes":["line.quarantined"],"ms":91,"rssBefore":97452848,"rssAfter":112296776}
+{"label":"cheap","levels":500,"threw":false,"records":0,"codes":["line.quarantined"],"ms":273,"rssBefore":112296776,"rssAfter":165987240}
+{"label":"cheap","levels":2000,"threw":false,"records":0,"codes":["line.quarantined"],"ms":3390,"rssBefore":165987240,"rssAfter":1125860936}
+{"label":"ajv","levels":200,"threw":false,"records":0,"codes":["line.quarantined"],"ms":111,"rssBefore":1125860936,"rssAfter":1198573224}
+{"label":"ajv","levels":500,"threw":false,"records":0,"codes":["line.quarantined"],"ms":440,"rssBefore":1198573224,"rssAfter":1305315080}

@@ -1,0 +1,128 @@
+[
+  {
+    "name": "valid-at-limit",
+    "records": 1,
+    "codes": [],
+    "problems": []
+  },
+  {
+    "name": "plain-past",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 128 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "deep-repeat",
+    "records": 0,
+    "codes": [
+      "line.quarantined"
+    ],
+    "problems": [
+      "invalid line: it repeats a member name (\"n\"), so it states no single value; quarantined and kept, never a record and never read as one value"
+    ]
+  },
+  {
+    "name": "deep-fraction-no-schema",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 2001 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "levels": 6,
+    "parse": {
+      "ok": true,
+      "isObject": true
+    },
+    "outcome": {
+      "name": "custom-6",
+      "records": 0,
+      "codes": [
+        "line.quarantined"
+      ],
+      "problems": [
+        "invalid line: /value/n, /value/k/n, /value/k/k/n is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+      ]
+    },
+    "placesWouldMatter": true
+  },
+  {
+    "levels": 127,
+    "parse": {
+      "ok": true,
+      "isObject": true
+    },
+    "outcome": {
+      "name": "custom-127",
+      "records": 0,
+      "codes": [
+        "line.quarantined"
+      ],
+      "problems": [
+        "invalid line: /value/n, /value/k/n, /value/k/k/n is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+      ]
+    },
+    "placesWouldMatter": true
+  },
+  {
+    "levels": 135,
+    "parse": {
+      "ok": true,
+      "isObject": true
+    },
+    "outcome": {
+      "name": "custom-135",
+      "records": 0,
+      "codes": [
+        "line.quarantined"
+      ],
+      "problems": [
+        "invalid line: /value/n, /value/k/n, /value/k/k/n is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+      ]
+    },
+    "placesWouldMatter": true
+  },
+  {
+    "levels": 200,
+    "parse": {
+      "ok": true,
+      "isObject": true
+    },
+    "outcome": {
+      "name": "custom-200",
+      "records": 0,
+      "codes": [
+        "line.quarantined"
+      ],
+      "problems": [
+        "invalid line: /value/n, /value/k/n, /value/k/k/n is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+      ]
+    },
+    "placesWouldMatter": true
+  },
+  {
+    "levels": 500,
+    "parse": {
+      "ok": true,
+      "isObject": true
+    },
+    "outcome": {
+      "name": "custom-500",
+      "records": 0,
+      "codes": [
+        "line.quarantined"
+      ],
+      "problems": [
+        "invalid line: /value/n, /value/k/n, /value/k/k/n is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+      ]
+    },
+    "placesWouldMatter": true
+  }
+]

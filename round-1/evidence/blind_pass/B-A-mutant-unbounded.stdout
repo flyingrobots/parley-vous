@@ -1,0 +1,11 @@
+{
+  "depth": 2000,
+  "retained": 2003000,
+  "bound": 16129,
+  "retainedWithinBound": false,
+  "loose": 2001,
+  "duplicates": 2000,
+  "longest": 4000,
+  "longestBound": 254,
+  "longestWithinBound": false
+}

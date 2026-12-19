@@ -1,0 +1,4 @@
+interrupted: custom-validator read of 2000 then 5000 nested integer fractions
+observed before kill: bun pid 5381 elapsed ~5 min, RSS ~5.7 GiB, CPU ~84%
+stdout was still empty because the script prints only after both reads
+2026-12-19T04:05:46-0800

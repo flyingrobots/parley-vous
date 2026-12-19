@@ -1,0 +1,21 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.01s
+     Running unittests src/lib.rs ($TMPDIR/…)
+       18.56 real        17.15 user         1.26 sys
+          1353302016  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              237904  page reclaims
+                9356  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   2  signals received
+                 642  voluntary context switches
+               32747  involuntary context switches
+           442099826  instructions retired
+           257677948  cycles elapsed
+            20644416  peak memory footprint

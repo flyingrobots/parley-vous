@@ -1,0 +1,3 @@
+command: bun test packages/parley-vous/test/read/strict-bound.test.ts packages/parley-vous/test/read/depth.test.ts
+cwd: $TMPDIR/…
+1.4.5

@@ -1,0 +1,386 @@
+[
+  {
+    "maxDepth": 127,
+    "baseMax": 127
+  },
+  {
+    "kind": "fractions",
+    "levels": 127,
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 128,
+      "retained": 8255,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "base": {
+      "label": "base",
+      "depth": 127,
+      "loose": 128,
+      "retained": 8255,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    }
+  },
+  {
+    "kind": "repeats",
+    "levels": 127,
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 127,
+      "pointerChars": 16256,
+      "longest": 254
+    },
+    "base": {
+      "label": "base",
+      "depth": 127,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 127,
+      "pointerChars": 16256,
+      "longest": 254
+    }
+  },
+  {
+    "kind": "fractions",
+    "levels": 128,
+    "head": {
+      "label": "head",
+      "depth": 128,
+      "loose": 127,
+      "retained": 8128,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "base": {
+      "label": "base",
+      "depth": 128,
+      "loose": 129,
+      "retained": 8384,
+      "maxPath": 128,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    }
+  },
+  {
+    "kind": "repeats",
+    "levels": 128,
+    "head": {
+      "label": "head",
+      "depth": 128,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 127,
+      "pointerChars": 16256,
+      "longest": 254
+    },
+    "base": {
+      "label": "base",
+      "depth": 128,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 128,
+      "pointerChars": 16512,
+      "longest": 256
+    }
+  },
+  {
+    "kind": "fractions",
+    "levels": 200,
+    "head": {
+      "label": "head",
+      "depth": 200,
+      "loose": 127,
+      "retained": 8128,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "base": {
+      "label": "base",
+      "depth": 200,
+      "loose": 201,
+      "retained": 20300,
+      "maxPath": 200,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    }
+  },
+  {
+    "kind": "repeats",
+    "levels": 200,
+    "head": {
+      "label": "head",
+      "depth": 200,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 127,
+      "pointerChars": 16256,
+      "longest": 254
+    },
+    "base": {
+      "label": "base",
+      "depth": 200,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 200,
+      "pointerChars": 40200,
+      "longest": 400
+    }
+  },
+  {
+    "kind": "fractions",
+    "levels": 2000,
+    "head": {
+      "label": "head",
+      "depth": 2000,
+      "loose": 127,
+      "retained": 8128,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "base": {
+      "label": "base",
+      "depth": 2000,
+      "loose": 2001,
+      "retained": 2003000,
+      "maxPath": 2000,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    }
+  },
+  {
+    "kind": "repeats",
+    "levels": 2000,
+    "head": {
+      "label": "head",
+      "depth": 2000,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 127,
+      "pointerChars": 16256,
+      "longest": 254
+    },
+    "base": {
+      "label": "base",
+      "depth": 2000,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 2000,
+      "pointerChars": 4002000,
+      "longest": 4000
+    }
+  },
+  {
+    "kind": "object-loose-boundary",
+    "levels": 126,
+    "head": {
+      "label": "head",
+      "depth": 126,
+      "loose": 1,
+      "retained": 126,
+      "maxPath": 126,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": true
+  },
+  {
+    "kind": "array-loose-boundary",
+    "levels": 126,
+    "head": {
+      "label": "head",
+      "depth": 126,
+      "loose": 1,
+      "retained": 126,
+      "maxPath": 126,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": true
+  },
+  {
+    "kind": "object-repeat-boundary",
+    "levels": 126,
+    "head": {
+      "label": "head",
+      "depth": 126,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 1,
+      "pointerChars": 252,
+      "longest": 252
+    },
+    "reported": 1
+  },
+  {
+    "kind": "object-loose-boundary",
+    "levels": 127,
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 1,
+      "retained": 127,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": true
+  },
+  {
+    "kind": "array-loose-boundary",
+    "levels": 127,
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 1,
+      "retained": 127,
+      "maxPath": 127,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": true
+  },
+  {
+    "kind": "object-repeat-boundary",
+    "levels": 127,
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 1,
+      "pointerChars": 254,
+      "longest": 254
+    },
+    "reported": 1
+  },
+  {
+    "kind": "object-loose-boundary",
+    "levels": 128,
+    "head": {
+      "label": "head",
+      "depth": 128,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": false
+  },
+  {
+    "kind": "array-loose-boundary",
+    "levels": 128,
+    "head": {
+      "label": "head",
+      "depth": 128,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "hasLimitLoose": false
+  },
+  {
+    "kind": "object-repeat-boundary",
+    "levels": 128,
+    "head": {
+      "label": "head",
+      "depth": 128,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "reported": 0
+  },
+  {
+    "kind": "deep-only-repeat",
+    "head": {
+      "label": "head",
+      "depth": 135,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 0,
+      "pointerChars": 0,
+      "longest": 0
+    },
+    "base": {
+      "label": "base",
+      "depth": 135,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 1,
+      "pointerChars": 270,
+      "longest": 270
+    }
+  },
+  {
+    "kind": "escaped-duplicate",
+    "head": {
+      "duplicates": [
+        "/a"
+      ],
+      "loose": [],
+      "depth": 1
+    },
+    "base": {
+      "duplicates": [
+        "/a"
+      ],
+      "loose": [],
+      "depth": 1
+    }
+  },
+  {
+    "kind": "long-key-repeat-at-limit",
+    "head": {
+      "label": "head",
+      "depth": 127,
+      "loose": 0,
+      "retained": 0,
+      "maxPath": 0,
+      "duplicates": 1,
+      "pointerChars": 293,
+      "longest": 293
+    }
+  }
+]

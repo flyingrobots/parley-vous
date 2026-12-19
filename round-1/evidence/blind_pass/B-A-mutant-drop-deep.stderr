@@ -1,0 +1,10 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.13s
+     Running unittests src/lib.rs ($TMPDIR/…)
+
+thread 'read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back' (41368070) panicked at crates/parley-vous-core/src/read/file.rs:861:9:
+assertion `left == right` failed
+  left: BeyondReaderLimit
+ right: Quarantined
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --lib`

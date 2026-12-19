@@ -1,0 +1,9 @@
+
+running 1 test
+levels=200 depth=200 hits=127 hit_entries=8128 deep_hits=74 deep_entries=12172 segments=273 names_kept=true max_deep=200
+levels=2000 depth=2000 hits=127 hit_entries=8128 deep_hits=1874 deep_entries=1994872 segments=3873 names_kept=true max_deep=2000
+levels=8000 depth=8000 hits=127 hit_entries=8128 deep_hits=7874 deep_entries=32003872 segments=15873 names_kept=true max_deep=8000
+test read::scan::tests::blind_probe_deep_hits_are_rematerialized ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 3.74s
+

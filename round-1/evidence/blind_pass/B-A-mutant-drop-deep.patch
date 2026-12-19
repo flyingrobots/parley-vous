@@ -1,0 +1,13 @@
+diff --git a/tmp/parley-462/crates/parley-vous-core/src/read/file.rs b/tmp/baker-street-pr678/scratch/blind/core-clone/crates/parley-vous-core/src/read/file.rs
+index 647b35a4..2a971160 100644
+--- a/tmp/parley-462/crates/parley-vous-core/src/read/file.rs
++++ b/tmp/baker-street-pr678/scratch/blind/core-clone/crates/parley-vous-core/src/read/file.rs
+@@ -541,7 +541,7 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
+         &mut why,
+     );
+     if let Some(validator) = custom {
+-        let deep = ins.deep.hits();
++        let deep: Vec<(usize, Vec<Seg>)> = Vec::new();
+         let mut ordered: Vec<(usize, &[Seg])> = ins
+             .hits
+             .iter()

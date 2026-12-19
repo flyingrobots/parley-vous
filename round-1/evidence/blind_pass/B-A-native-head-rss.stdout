@@ -1,0 +1,8 @@
+
+running 1 test
+head levels=2000 code=Quarantined ms=285
+head levels=8000 code=Quarantined ms=3870
+test read::file::tests::blind_probe_native_custom_scan_of_deep_nests ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 4.17s
+
