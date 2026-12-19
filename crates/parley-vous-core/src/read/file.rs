@@ -1186,5 +1186,101 @@ mod tests {
             "a validator that had not failed was asked only once, so later batches were skipped"
         );
     }
-}
 
+    /// A line nested one level past the reader limit, with `seq` written as `seq`.
+    fn nested_seq(seq: &str) -> String {
+        let levels = READER_DEPTH_LIMIT + 1;
+        let k = levels - 1;
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":{seq},\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{}{}}}",
+            "[".repeat(k),
+            "]".repeat(k)
+        )
+    }
+
+    fn defect_code(outcome: LineOutcome) -> DefectCode {
+        match outcome {
+            LineOutcome::Defect(defect) => defect.code,
+            LineOutcome::Record(_) => panic!("the line was read as a record"),
+        }
+    }
+
+    #[test]
+    fn a_nested_seq_outside_its_range_is_held_back_on_the_javascript_profile() {
+        // Spec §1.5 makes a `seq` above 2^53-1, and a negative `seq`, invalid by the
+        // line's text. The Exact profile quarantines both, nested or not. The
+        // JavaScript profile, which `readReceiptFile` uses, leaves that range to a
+        // later check. A nested line never reaches that check, so the depth limit
+        // holds it back. A nested `1.0` is still quarantined: that spelling is
+        // judged before the depth.
+        let shallow_big = "{\"event\":\"x\",\"t\":1,\"seq\":9007199254740992,\"run\":\"01M81NYC9E28S33150VJB00001\"}";
+        let shallow_neg =
+            "{\"event\":\"x\",\"t\":1,\"seq\":-1,\"run\":\"01M81NYC9E28S33150VJB00001\"}";
+        let nested_big = nested_seq("9007199254740992");
+        let nested_neg = nested_seq("-1");
+        let nested_frac = nested_seq("1.0");
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                shallow_big.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::NumberUnrepresentable
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                shallow_neg.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::NoEnvelope
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_big.as_bytes(),
+                NumberProfile::Exact
+            )),
+            DefectCode::Quarantined
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_neg.as_bytes(),
+                NumberProfile::Exact
+            )),
+            DefectCode::Quarantined
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_big.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::BeyondReaderLimit
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_neg.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::BeyondReaderLimit
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_frac.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::Quarantined
+        );
+    }
+}
