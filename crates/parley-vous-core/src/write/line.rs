@@ -371,7 +371,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
-        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt)
+        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt, &[])
             .map(Copies::into_receipt)
     }
 
@@ -432,12 +432,13 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
         wanted: Wanted,
+        inexact: &[String],
     ) -> Result<Copies, Refusal> {
         self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let parts_scrubbed = self.scrub_parts(record, scrub, check)?;
+        let parts_scrubbed = self.scrub_parts(record, scrub, check, wanted)?;
         let Scrubbed {
             body,
             found,
@@ -463,7 +464,7 @@ impl LineWriter {
         let judged = Check {
             document: check.document,
             receipt_only: match wanted {
-                Wanted::StreamAndReceipt => check.receipt_only,
+                Wanted::StreamAndReceipt | Wanted::WithCapturedTrace => check.receipt_only,
                 Wanted::ReceiptAlone => &[],
             },
         };
@@ -478,7 +479,7 @@ impl LineWriter {
             };
             judge(
                 &self.secrets,
-                &judged,
+                (&judged, inexact),
                 original,
                 &body,
                 &self.envelope_head(record, t, seq),
@@ -493,6 +494,8 @@ impl LineWriter {
             seq,
             run: self.named.text(),
             order: record.order(),
+            nested_order: record.nested_order(),
+            source_member_order: record.source_member_order,
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
         let projection_context =
@@ -502,7 +505,7 @@ impl LineWriter {
         } else {
             let mut stream_body = body.clone();
             for name in &own {
-                stream_body.remove(name);
+                stream_body.shift_remove(name);
             }
             let text = render_checked(
                 &self.secrets,
@@ -544,6 +547,7 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
         check: &Check<'_>,
+        wanted: Wanted,
     ) -> Result<Scrubbed, Refusal> {
         let places = self.honoured_places(record);
         let is_own = |name: &str| check.receipt_only.contains(&name);
@@ -570,8 +574,15 @@ impl LineWriter {
         }
         let (mut body, mut found) =
             scrub_body_pointers_at(&builders, &self.secrets, scrub, &places)?;
+        // Only the core can supply this trace object. Its string is untrusted, while the fixed
+        // detail and stack/traceback keys remain writer-owned. Caller extras always use Tool.
+        let receipt_scrub = if wanted == Wanted::WithCapturedTrace {
+            scrub
+        } else {
+            &Scrub::Tool
+        };
         let (theirs, their_found) =
-            scrub_body_pointers_at(&receipts, &self.secrets, &Scrub::Tool, &[])?;
+            scrub_body_pointers_at(&receipts, &self.secrets, receipt_scrub, &[])?;
         // A writer-built record is judged against its builder's members as scrubbed and the
         // receipt's as handed over, so only what the receipt's scrub changed can withhold it.
         let before = match scrub {
@@ -647,6 +658,8 @@ pub(crate) fn render_record_unchecked(
         seq,
         run,
         order: record.order(),
+        nested_order: record.nested_order(),
+        source_member_order: record.source_member_order,
     };
     render_line(
         &parts,
@@ -675,6 +688,8 @@ fn stamp_of(record: &Record) -> Value {
 pub(crate) enum Wanted {
     /// The receipt's and, when the receipt has members of its own, the stream's.
     StreamAndReceipt,
+    /// Only the receipt carries the core-built exception trace.
+    WithCapturedTrace,
     /// The receipt's alone: the event goes to no stream.
     ReceiptAlone,
 }

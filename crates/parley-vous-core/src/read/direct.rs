@@ -10,7 +10,7 @@
 //!    for it, in either location, holds a record of it. A receipt named for it that holds none
 //!    (its lines are another run's), or that cannot be read, locates nothing.
 //! 2. **A run the names do not locate is looked for everywhere.** When any run named is not
-//!    located, the whole history is loaded as [`load_receipts`] loads it, and the answer says
+//!    located, the whole history is loaded as [`load_receipts`](crate::read::load_receipts) loads it, and the answer says
 //!    which runs were not located and why ([`Resolution::Scanned`]): a renamed receipt, a missing
 //!    one, a run only on the history stream and a run known only by a held-back line are each
 //!    answered exactly as the full load answers them.
@@ -40,10 +40,10 @@ use alloc::vec::Vec;
 
 use super::file::{FileRead, ReadError, run_of_file_name};
 use super::lines::CHUNK_BYTES;
-use super::load::{Load, LoadOptions, assemble, load_receipts};
+use super::load::{Load, LoadOptions, assemble};
 use super::locate::{
     Loaded, LocateError, LocateOptions, LocatedFile, Where, locate_history, locate_named_receipts,
-    locate_receipt_files, read_files, resolve_cwd,
+    locate_receipt_files, read_files_for, resolve_cwd,
 };
 use crate::port::{ByteWindow, Environment, Filesystem};
 
@@ -53,7 +53,7 @@ pub enum Resolution {
     /// Every run named was found by the name of its receipt and confirmed by its contents, and no
     /// receipt named for another run holds its id.
     Direct,
-    /// At least one was not, so the whole history was loaded, as [`load_receipts`] loads it.
+    /// At least one was not, so the whole history was loaded, as [`load_receipts`](crate::read::load_receipts) loads it.
     Scanned(Vec<Unlocated>),
 }
 
@@ -104,7 +104,7 @@ pub fn load_runs(
     opts: &LoadOptions,
     runs: &BTreeSet<String>,
 ) -> Result<RunsLoad, LocateError> {
-    load_runs_writing(fs, env, opts, runs, None)
+    load_runs_writing(fs, env, opts, runs, None, super::NumberProfile::Exact)
 }
 
 /// As [`load_runs`], for a caller writing the receipt of run `writing`, whose lines are that run's
@@ -115,10 +115,11 @@ pub(super) fn load_runs_writing(
     opts: &LoadOptions,
     runs: &BTreeSet<String>,
     writing: Option<&str>,
+    numbers: super::NumberProfile<'_>,
 ) -> Result<RunsLoad, LocateError> {
     let cwd = resolve_cwd(env, opts.locate.cwd.as_deref())?;
     let mut located = locate_named_receipts(fs, env, Some(&cwd), runs)?;
-    let (mut reads, mut unreadable) = read_files(fs, env, &located.files);
+    let (mut reads, mut unreadable) = read_files_for(fs, env, &located.files, numbers);
     let mut unlocated: Vec<Unlocated> = runs
         .iter()
         .filter_map(|run| unlocated(run, &located.files, &reads, &unreadable))
@@ -135,14 +136,14 @@ pub(super) fn load_runs_writing(
             ..opts.clone()
         };
         return Ok(RunsLoad {
-            load: load_receipts(fs, env, &whole)?,
+            load: super::load::load_for(fs, env, &whole, numbers)?,
             resolution: Resolution::Scanned(unlocated),
         });
     }
     let receipts = located.files.len();
     locate_history(env, &opts.locate.history, &mut located);
     let segments = located.files.get(receipts..).unwrap_or_default();
-    let (segment_reads, segment_unreadable) = read_files(fs, env, segments);
+    let (segment_reads, segment_unreadable) = read_files_for(fs, env, segments, numbers);
     reads.extend(segment_reads);
     unreadable.extend(segment_unreadable);
     let loaded = Loaded {
@@ -151,7 +152,7 @@ pub(super) fn load_runs_writing(
         unreadable,
     };
     Ok(RunsLoad {
-        load: assemble(fs, &loaded, opts, Some(runs)),
+        load: assemble(fs, &loaded, opts, Some(runs), numbers),
         resolution: Resolution::Direct,
     })
 }

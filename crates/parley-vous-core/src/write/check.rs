@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use crate::messages::{LineError, from_line};
+use crate::messages::{LineError, sorted_value};
 use crate::write::refusal::{IntegerFault, Refusal, Violation};
 use crate::write::shape::{Kind, Shape, pointer, shape_for};
 
@@ -40,7 +40,7 @@ pub(crate) fn unreadable(error: LineError) -> Refusal {
 /// [`Refusal::Invalid`] with the first rule the line breaks; [`Refusal::Unreadable`] when the
 /// text is not JSON the core reads (a line that is not JSON is not a line at all, §1.4).
 pub fn check_line(text: &str) -> Result<(), Refusal> {
-    let value: Value = from_line(text).map_err(unreadable)?;
+    let value: Value = sorted_value(text).map_err(unreadable)?;
     let stamp = |name: &str| {
         value
             .get("_schema")
@@ -57,7 +57,7 @@ pub fn check_line(text: &str) -> Result<(), Refusal> {
 /// stops at the first; this keeps going, so a refusal can name them all (spec §5.3). A line that
 /// is not readable has none to name.
 pub(crate) fn violations_of(text: &str) -> Vec<String> {
-    let Ok(value) = from_line::<Value>(text) else {
+    let Ok(value) = sorted_value(text) else {
         return Vec::new();
     };
     let stamp = |name: &str| {

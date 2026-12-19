@@ -6,7 +6,7 @@
 // is judged in the directory that holds it and then followed.
 
 import { describe, expect, test } from "bun:test";
-import { secureWalk, type PathEntry, type PathView } from "./node-host.ts";
+import { secureWalk, type PathEntry, type PathView } from "../../../packages/parley-vous/src/core/node-host.ts";
 
 const ME = 501;
 const THEM = 502;
@@ -175,5 +175,11 @@ describe("the secure-path walk", () => {
 
   test("a dangling link on the way is refused, its target being a missing directory", () => {
     expect(refused("/tmp/mine/l/f", false, { ...BASE, "/tmp/mine/l": link(ME, "/tmp/mine/gone") })).toBe("/tmp/mine/gone does not exist");
+  });
+
+  test("a final directory component is checked for ownership and group/other writability", () => {
+    expect(refused("/tmp/mine/open", true, { ...BASE, "/tmp/mine/open": dir(ME, 0o777) })).toBe("/tmp/mine/open is writable by group or other");
+    expect(refused("/srv", true, { "/": dir(ROOT, 0o755), "/srv": dir(THEM, 0o755) })).toBe("/srv belongs to another user");
+    expect(refused("/open", true, { "/": dir(ROOT, 0o755), "/open": dir(ME, 0o777) })).toBe("/open is writable by group or other");
   });
 });

@@ -20,6 +20,19 @@ pub(super) fn write<F: Filesystem, E, C: Clock, R, S: Streams>(
     host: &mut Host<'_, F, E, C, R, S>,
     request: &CaptureRequest,
 ) -> Result<Emitted, Refusal> {
+    let record = record(request)?;
+    run.emit(
+        host.fs,
+        host.clock,
+        host.streams,
+        Route::Receipt,
+        &record,
+        &Scrub::Writer { verbatim: &[] },
+    )
+}
+
+/// Build the same receipt step for a callback inside a recorded read.
+pub(super) fn record(request: &CaptureRequest) -> Result<Record, Refusal> {
     let (decision, because, key, source) = match request.contract {
         CaptureContract::ConsoleV1 => {
             let method = request.method.as_deref().unwrap_or_default();
@@ -65,13 +78,5 @@ pub(super) fn write<F: Filesystem, E, C: Clock, R, S: Streams>(
         },
         extra: Map::new(),
     };
-    let record = Record::from_message(&step)?;
-    run.emit(
-        host.fs,
-        host.clock,
-        host.streams,
-        Route::Receipt,
-        &record,
-        &Scrub::Writer { verbatim: &[] },
-    )
+    Record::from_message(&step)
 }

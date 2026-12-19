@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenPlanRequest",
+  "description": "A drill-down to plan without starting or recording a read. Its incomplete fields belong to the core reader's refusal rules.",
+  "type": "object",
+  "required": [
+    "request"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "request": {
+      "type": "object",
+      "description": "The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing."
+    }
+  }
+}

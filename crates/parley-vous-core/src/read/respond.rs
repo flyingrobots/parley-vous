@@ -122,6 +122,42 @@ pub(super) fn warn_held_back<F: Filesystem, C: Clock, S: Streams>(
     ports.emit(run, Route::Stderr, &record).map(|_| ())
 }
 
+/// Warn when the package's numeric profile could not expose a line without rounding it.
+pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    load: &Load,
+) -> Result<(), QueryError> {
+    let lines = load
+        .quarantined
+        .iter()
+        .filter(|d| d.code == DefectCode::NumberUnrepresentable)
+        .count();
+    if lines == 0 {
+        return Ok(());
+    }
+    let mut runs: BTreeSet<&str> = load
+        .bundles
+        .iter()
+        .filter(|b| b.held_back().next().is_some())
+        .map(|b| b.run.as_str())
+        .collect();
+    runs.extend(
+        load.quarantined
+            .iter()
+            .filter(|d| d.code.is_held_back())
+            .filter_map(|d| d.run.as_deref()),
+    );
+    let record=Record::from_map(object(json!({
+        "event":"warning","code":"read.number_unrepresentable",
+        "problem":format!("{lines} line(s) of {} run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",runs.len()),
+        "remedy":"read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "detail":{"lines":lines,"runs":runs.iter().take(NAMED_RUNS).collect::<Vec<_>>(),"runs_total":runs.len()},
+        "_schema":{"id":"parley-vous.warning","version":"1.0.0"}
+    }))).map_err(QueryError::Write)?;
+    ports.emit(run, Route::Stderr, &record).map(|_| ())
+}
+
 /// Warns of the sources the load could not read, when there are any (`Load::defects`): how many,
 /// their codes, and the runs their files are named for, the first [`NAMED_RUNS`] of them by id in
 /// `runs`; `runs_total` counts them all. Their records may be in the window, so the answer may be
@@ -211,8 +247,18 @@ pub(super) fn emit_lens<F: Filesystem, C: Clock, S: Streams>(
     run: &mut Run,
     lens: &Lens,
     wall: UnixMillis,
+    layout: Option<crate::write::MemberOrder>,
 ) -> Result<(Emitted, usize), QueryError> {
     let record = Record::from_message(lens).map_err(QueryError::Write)?;
+    let record = if let Some(layout) = layout {
+        record
+            .ordered(&[
+                "query", "asker", "view", "budget", "window", "fold", "loss", "runs", "records",
+            ])
+            .with_nested_order(layout)
+    } else {
+        record
+    };
     let mut held = HeldWall {
         clock: &mut *ports.clock,
         wall,

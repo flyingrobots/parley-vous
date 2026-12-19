@@ -1,7 +1,7 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { defineTool, main, type HistoryTransform, type Run, type Sink, type ToolSpec } from "parley-vous/write";
@@ -45,8 +45,8 @@ const RUN_B = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";
 // ---- fixtures ----------------------------------------------------------------------------
 
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "parley-read-"));
-  const state = mkdtempSync(join(tmpdir(), "parley-read-state-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-read-"));
+  const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-read-state-"));
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 

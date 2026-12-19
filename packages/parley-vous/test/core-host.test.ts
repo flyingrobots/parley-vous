@@ -1,0 +1,404 @@
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
+import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
+import { conductCoreWriter } from "../src/core/writer-session.ts";
+import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
+import { isHistoryFailure, openHistory, retainHistory } from "../src/write/history.ts";
+import { defineTool, digestTree, main } from "../src/write/index.ts";
+
+test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const ports = nodePorts({
+    cwd: "/work",
+    stdout: { write: (line) => { out.push(line); } },
+    stderr: { write: (line) => { err.push(line); } },
+  });
+  const bytes = new TextEncoder().encode("\uFEFF東京🚀\n");
+  expect(ports.write("stdout", bytes)).toEqual({ ok: null });
+  expect(ports.write("stderr", new TextEncoder().encode("warning\n"))).toEqual({ ok: null });
+  expect(out).toEqual(["\uFEFF東京🚀\n"]);
+  expect(err).toEqual(["warning\n"]);
+});
+
+test("a refused sink write is returned to the core", () => {
+  const ports = nodePorts({
+    cwd: "/work",
+    stderr: { write() { throw new Error("closed capture"); } },
+  });
+  expect(ports.write("stderr", new TextEncoder().encode("error\n"))).toEqual({ err: "closed capture" });
+});
+
+for (const winner of ["directory", "file"] as const) {
+  test(`receipt directory creation when another writer first creates a ${winner}`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "mkdir-"));
+    const target = join(cwd, "receipts");
+    const ports = nodePorts({
+      cwd,
+      beforeMkdir(path) {
+        expect(path).toBe(target);
+        if (winner === "directory") mkdirSync(path);
+        else writeFileSync(path, "occupied");
+      },
+    });
+    const result = ports.createDirAll(target, "owner-only");
+    if (winner === "directory") {
+      expect(result).toEqual({ ok: null });
+      expect(statSync(target).isDirectory()).toBe(true);
+    } else {
+      expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+      expect(statSync(target).isFile()).toBe(true);
+    }
+  });
+}
+
+for (const [label, makePorts] of [["nodePorts", nodePorts], ["pathPorts", pathPorts]] as const) {
+  test(`${label} refuses unnormalised paths with invalid-path before touching the filesystem`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "parley-host-invalid-"));
+    try {
+      const target = join(cwd, "kept.txt");
+      writeFileSync(target, "kept");
+      const ports = makePorts({ cwd });
+      const badPaths = [
+        "relative/file",
+        ".",
+        "..",
+        `${cwd}/./kept.txt`,
+        `${cwd}/sub/../kept.txt`,
+        `${cwd}//kept.txt`,
+        `${cwd}/kept.txt/`,
+        `${cwd}/`,
+        `${cwd}/bad\0name`,
+      ];
+      const bytes = new TextEncoder().encode("x");
+      for (const bad of badPaths) {
+        expect(ports.read(bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.metadata(bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.listDir(bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.createDirAll(bad, "owner-only")).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.createNew(bad, bytes, "owner-only")).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.append(bad, bytes, { tag: "create", access: "owner-only" })).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.hardLink(bad, join(cwd, "h"))).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.hardLink(target, bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.removeFile(bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+        expect(ports.removeDirAll(bad)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+      }
+      expect(readFileSync(target, "utf8")).toBe("kept");
+      expect(existsSync(join(cwd, "h"))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test(`${label} removeDirAll refuses <dir>/link/ with invalid-path and unlinks <dir>/link without touching its target`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "parley-host-rmdir-"));
+    try {
+      const target = join(cwd, "target");
+      mkdirSync(target);
+      writeFileSync(join(target, "inside.txt"), "safe");
+      const link = join(cwd, "link");
+      symlinkSync(target, link);
+      const ports = makePorts({ cwd });
+
+      expect(ports.removeDirAll(`${link}/`)).toMatchObject({ err: { kind: { tag: "invalid-path" } } });
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(readFileSync(join(target, "inside.txt"), "utf8")).toBe("safe");
+
+      expect(ports.removeDirAll(link)).toEqual({ ok: null });
+      expect(existsSync(link)).toBe(false);
+      expect(readFileSync(join(target, "inside.txt"), "utf8")).toBe("safe");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test(`${label} never creates a dangling symlink's target on createNew or append`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "parley-host-dangling-"));
+    try {
+      const target = join(cwd, "missing-target.jsonl");
+      const link = join(cwd, "dangling.jsonl");
+      symlinkSync(target, link);
+      const ports = makePorts({ cwd });
+      const bytes = new TextEncoder().encode("line\n");
+
+      expect(ports.createNew(link, bytes, "owner-only")).toMatchObject({ err: { kind: { tag: "already-exists" } } });
+      expect(existsSync(target)).toBe(false);
+
+      expect(ports.append(link, bytes, { tag: "fail" })).toMatchObject({ err: { kind: { tag: "not-found" } } });
+      expect(existsSync(target)).toBe(false);
+
+      expect(ports.append(link, bytes, { tag: "create", access: "owner-only" })).toMatchObject({ err: { kind: { tag: "already-exists" } } });
+      expect(existsSync(target)).toBe(false);
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
+
+test("history append helpers refuse a dangling symlink without creating its target", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-host-history-dangling-"));
+  try {
+    const target = join(cwd, "created-through-link.jsonl");
+    const link = join(cwd, "2026-12-18.jsonl");
+    symlinkSync(target, link);
+
+    expect(() => appendHistorySegment(link, "{\"event\":\"x\"}\n", false)).toThrow();
+    expect(existsSync(target)).toBe(false);
+
+    const opened = openHistory({ dir: cwd, path: link, days: 14, source: "env" });
+    expect(isHistoryFailure(opened)).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts refuses FIFOs without hanging on read, readAt, append, receipt read, and sidecar load", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-host-fifo-"));
+  try {
+    const fifo = join(cwd, "pipe.jsonl");
+    const mk = spawnSync("mkfifo", [fifo], { encoding: "utf8" });
+    expect(mk.status, mk.stderr).toBe(0);
+    const ports = pathPorts({ cwd });
+    expect(ports.read(fifo)).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.readAt(fifo, { offset: 0n, maxLen: 64 })).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.append(fifo, new TextEncoder().encode("x\n"), { tag: "fail" })).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(loadReceipts({ cwd, env: { XDG_STATE_HOME: join(cwd, "state") }, history: [fifo] }).defects.length).toBeGreaterThan(0);
+
+    const runId = "01M81NYC9E28S33150VJB8ZP7E";
+    mkdirSync(join(cwd, runId));
+    const sidecarFifo = join(cwd, runId, "2.json");
+    expect(spawnSync("mkfifo", [sidecarFifo]).status).toBe(0);
+    const receiptPath = join(cwd, `${runId}.jsonl`);
+    writeFileSync(
+      receiptPath,
+      [
+        JSON.stringify({
+          event: "receipt.head", t: 1, seq: 1, run: runId, tool: "t", v: "0.1.0",
+          argv: ["t"], resolved: {}, inputs: [],
+          _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
+        }),
+        JSON.stringify({
+          event: "sidecar", t: 2, seq: 3, run: runId, source: 2, path: `${runId}/2.json`,
+          bytes: 10, sha256: "a".repeat(64),
+          _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
+        }),
+      ].join("\n") + "\n",
+    );
+    const loaded = readReceiptFile(receiptPath);
+    expect(loaded.bundles[0]?.sidecars[0]?.state).toBe("unreadable");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.createDirAll refuses an existing symlink to a world-writable directory", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-host-dirlink-"));
+  try {
+    const open = join(cwd, "open");
+    mkdirSync(open, { mode: 0o777 });
+    chmodSync(open, 0o777);
+    const link = join(cwd, "link");
+    symlinkSync(open, link);
+    const ports = pathPorts({ cwd });
+    expect(ports.createDirAll(link, "owner-only")).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(ports.createDirAll(join(link, "child"), "owner-only")).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(open, "child"))).toBe(false);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("bindBridge validates negative run handles before entering Wasm without discarding the instance", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-bridge-handle-"));
+  try {
+    const bridge = loadWriterBridge(pathPorts({ cwd }));
+    const req = new TextEncoder().encode("{}");
+    expect(() => bridge.writerOperation(-1, req)).toThrow("-1 is not a u32 run handle");
+    expect(() => bridge.reserveStart(-1)).toThrow("-1 is not a u32 run handle");
+    expect(() => bridge.runState(-1)).toThrow("-1 is not a u32 run handle");
+    // The Wasm instance must still be usable after bad-handle calls.
+    expect(bridge.identity().length).toBeGreaterThan(0);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("conductCoreWriter preserves a host-port throw during reserveStart instead of masking it in finally", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-writer-trap-"));
+  try {
+    const env = {
+      get XDG_STATE_HOME(): string {
+        throw new Error("host boom during reserveStart");
+      },
+    };
+    await expect(
+      conductCoreWriter(
+        {
+          name: "t",
+          version: "0.1.0",
+          retention: { count: 5 },
+          commands: { run: { intent: "run", effects: { reads: [], writes: [], network: false, idempotent: true }, emits: [] } },
+        },
+        { argv: ["t", "run"] },
+        { cwd, env },
+        async () => {},
+      ),
+    ).rejects.toThrow("host boom during reserveStart");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.hardLink enforces checkSecurePath on existing and created paths", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-hardlink-sec-"));
+  const ww = join(cwd, "world-writable");
+  try {
+    mkdirSync(ww);
+    chmodSync(ww, 0o777);
+    const src = join(cwd, "src.txt");
+    writeFileSync(src, "hello");
+    const ports = pathPorts({ cwd });
+    const intoWw = ports.hardLink(src, join(ww, "dst.txt"));
+    expect(intoWw).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(ww, "dst.txt"))).toBe(false);
+
+    const wwSrc = join(ww, "src.txt");
+    writeFileSync(wwSrc, "hello");
+    const fromWw = ports.hardLink(wwSrc, join(cwd, "dst.txt"));
+    expect(fromWw).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(existsSync(join(cwd, "dst.txt"))).toBe(false);
+  } finally {
+    try { chmodSync(ww, 0o700); } catch { /* ignore */ }
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("human renderer returning undefined falls back to default prose without disabling later events", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-human-undef-"));
+  const state = mkdtempSync(join(tmpdir(), "parley-human-undef-state-"));
+  const seen: string[] = [];
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  try {
+    const tool = defineTool({
+      name: "h",
+      version: "1.0.0",
+      human(record) {
+        seen.push(String(record.event));
+        if (record.event === "hello") return "CUSTOM_HELLO_PROSE";
+        return undefined as unknown as string | null;
+      },
+      commands: {
+        hello: {
+          intent: "hello",
+          effects: { reads: [], writes: [], network: false, idempotent: true },
+          secrets: [],
+          emits: [{ id: "h.hello", version: "1.0.0" }],
+        },
+      },
+      retention: { count: 10 },
+    });
+    const status = await main(tool, ["h", "hello", "--human"], (run) => {
+      run.result({ event: "hello", msg: "hi" }, { id: "h.hello", version: "1.0.0" });
+    }, {
+      cwd,
+      env: { ...process.env, XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: "off" },
+      stdout: { write(line) { stdout.push(line); } },
+      stderr: { write(line) { stderr.push(line); } },
+    });
+    expect(status).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(seen).toContain("hello");
+    expect(stdout.join("")).toContain("CUSTOM_HELLO_PROSE");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test("writer bridge envelopes survive Object.prototype.toJSON and Array.prototype.toJSON pollution", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "parley-writer-tojson-"));
+  const state = mkdtempSync(join(tmpdir(), "parley-writer-tojson-state-"));
+  const histDir = join(cwd, "history");
+  const treeDir = join(cwd, "tree");
+  mkdirSync(histDir, { recursive: true });
+  mkdirSync(treeDir, { recursive: true });
+  writeFileSync(join(treeDir, "a.txt"), "hello");
+  const tool = defineTool({
+    name: "p",
+    version: "1.0.0",
+    commands: {
+      hello: {
+        intent: "hello",
+        effects: { reads: [], writes: [], network: false, idempotent: true },
+        secrets: [],
+        emits: [{
+          id: "p.hello",
+          version: "1.0.0",
+          schema: {
+            type: "object",
+            properties: {
+              event: { const: "hello" },
+              t: { type: "integer" },
+              seq: { type: "integer" },
+              run: { type: "string" },
+              _schema: { type: "object" },
+              msg: { type: "string" },
+            },
+            required: ["event", "msg"],
+          },
+        }],
+      },
+    },
+    retention: { count: 10 },
+  });
+  try {
+    for (const [proto, hook] of [
+      [Object.prototype as unknown as { toJSON?: unknown }, () => ({ polluted: true })],
+      [Array.prototype as unknown as { toJSON?: unknown }, () => "POLLUTED_ARRAY"],
+    ] as const) {
+      const prev = proto.toJSON;
+      proto.toJSON = hook;
+      try {
+        expect(new TextDecoder().decode(declareTool(tool))).not.toContain("polluted");
+        expect(retainHistory(histDir, 7, Date.now(), true)).toEqual([]);
+        expect(digestTree(treeDir)).toMatch(/^[0-9a-f]{64}$/);
+        const stdout: string[] = [];
+        const stderr: string[] = [];
+        const status = await main(tool, ["p", "hello"], (run) => {
+          run.result({ event: "hello", msg: "hi" }, { id: "p.hello", version: "1.0.0" });
+        }, {
+          cwd,
+          env: { ...process.env, XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: "off" },
+          stdout: { write(line) { stdout.push(line); } },
+          stderr: { write(line) { stderr.push(line); } },
+        });
+        expect(status, stderr.join("")).toBe(0);
+        expect(stdout.join("")).toContain('"event":"hello"');
+        expect(stdout.join("")).not.toContain("polluted");
+      } finally {
+        if (prev === undefined) delete proto.toJSON;
+        else proto.toJSON = prev;
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test("loadWriterBridge resolves core directory even when imported with a cache-busting query string", async () => {
+  const url = `${new URL("../src/core/writer-plan.ts", import.meta.url).href}?cachebust=1`;
+  const mod = await import(url) as { loadWriterBridge: typeof loadWriterBridge };
+  const bridge = mod.loadWriterBridge(nodePorts({ cwd: tmpdir() }));
+  const id = JSON.parse(new TextDecoder().decode(bridge.identity())) as { core: string };
+  expect(typeof id.core).toBe("string");
+});

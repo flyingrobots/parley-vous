@@ -83,6 +83,12 @@ pub enum StartupCode {
     /// schema (a bookkeeping operation outside the protocol's three, an emitted version that is
     /// not `SemVer`, an empty intent).
     DeclarationInvalid,
+    /// The terminal application's private capture paths could not be opened.
+    InteractiveSink,
+    /// No controlling terminal could be opened.
+    InteractiveTerminal,
+    /// The host callback receiving the capture paths failed.
+    InteractiveCaptureCallback,
 }
 
 impl StartupCode {
@@ -95,6 +101,9 @@ impl StartupCode {
             Self::ArgumentsInvalid => "startup.arguments_invalid",
             Self::UnknownCommand => "startup.unknown_command",
             Self::DeclarationInvalid => "startup.declaration_invalid",
+            Self::InteractiveSink => "startup.interactive_sink",
+            Self::InteractiveTerminal => "startup.interactive_terminal",
+            Self::InteractiveCaptureCallback => "startup.interactive_capture_callback",
         }
     }
 }

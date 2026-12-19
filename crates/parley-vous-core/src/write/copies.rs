@@ -116,7 +116,7 @@ impl LineWriter {
             document,
             receipt_only: &own,
         };
-        self.copies_checked(clock, &whole, scrub, &check, Wanted::StreamAndReceipt)
+        self.copies_checked(clock, &whole, scrub, &check, Wanted::StreamAndReceipt, &[])
     }
 }
 

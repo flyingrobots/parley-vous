@@ -41,7 +41,7 @@ use core::fmt;
 use serde_json::{Map, Value};
 
 use crate::messages::Error as ErrorMessage;
-use crate::schema::{Declared, evaluate_declared};
+use crate::schema::{Declared, evaluate_with_provenance};
 use crate::write::line::LineWriter;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -181,7 +181,7 @@ impl Withheld {
     }
 
     /// Both pointer lists as `secrets`' writer would write them.
-    fn rendered(&self, secrets: &SecretSet) -> (Rendered, Rendered) {
+    pub(crate) fn rendered(&self, secrets: &SecretSet) -> (Rendered, Rendered) {
         let at = match self {
             Self::Conflict { at, .. } => Rendered::of(at, secrets),
             Self::Unchecked { .. } => Rendered::of(&[], secrets),
@@ -193,7 +193,7 @@ impl Withheld {
     /// scrubbed once, as the line is written. The pointers are in `detail`, where they are written
     /// as they are (already scrubbed): none is embedded in prose, which the line would scrub a
     /// second time.
-    fn problem(&self) -> String {
+    pub(crate) fn problem(&self) -> String {
         let (id, version, _) = self.parts();
         let (Self::Conflict { event, .. } | Self::Unchecked { event, .. }) = self;
         match self {
@@ -523,9 +523,9 @@ fn copies(
         // would scrub to, which may be the name of another member.
         for name in receipt_only {
             if original.contains_key(*name) {
-                stream.0.remove(*name);
+                stream.0.shift_remove(*name);
                 let renamed = secrets.replace(name);
-                stream.1.remove(renamed.as_deref().unwrap_or(name));
+                stream.1.shift_remove(renamed.as_deref().unwrap_or(name));
             }
         }
         all.push(stream);
@@ -545,7 +545,7 @@ fn envelope(body: Map<String, Value>, head: &Map<String, Value>) -> Value {
 /// `_schema`), so each copy is checked as a whole line, as a reader would.
 pub(crate) fn judge(
     secrets: &SecretSet,
-    check: &Check<'_>,
+    (check, inexact): (&Check<'_>, &[String]),
     original: &Map<String, Value>,
     scrubbed: &Map<String, Value>,
     head: &Map<String, Value>,
@@ -567,7 +567,7 @@ pub(crate) fn judge(
     let mut raw_seen: BTreeSet<String> = BTreeSet::new();
     for (before, after) in copies(original, scrubbed, check.receipt_only, secrets) {
         let after = envelope(after, head);
-        match evaluate_declared(document, &after) {
+        match evaluate_with_provenance(document, &after, inexact) {
             Declared::Valid => {}
             Declared::Undecided { gaps } => {
                 return Err(Box::new(Withheld::Unchecked {
@@ -589,7 +589,7 @@ pub(crate) fn judge(
                 // the same place of the schema, in the same words: two keywords that say the
                 // same thing at one pointer are two failures.
                 let was: BTreeSet<(String, String, String)> =
-                    match evaluate_declared(document, &envelope(before, head)) {
+                    match evaluate_with_provenance(document, &envelope(before, head), inexact) {
                         Declared::Invalid {
                             errors,
                             pointers,

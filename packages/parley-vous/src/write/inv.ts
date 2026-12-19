@@ -6,7 +6,7 @@
 //
 // A `bigint` in `resolved` is canonical as its exact digits, the JSON number it is written as
 // (flyingrobots/parley#171), so two questions that differ in an integer beyond the safe range
-// have two identities. Every other value has the canonical form it always had.
+// have two identities. Integer-valued numbers use their shortest JSON decimal expanded to digits.
 //
 // `resolved` is the interpretation after defaults, with every declared secret already replaced by
 // `[redacted]`, so the fact of supply enters by name and the value never does; the input
@@ -16,9 +16,13 @@
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
-import { plain } from "./exact.ts";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { canonicalNumber, exactNoHooks, plain } from "./exact.ts";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import type { DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
+import { nodePorts } from "../core/node-host.ts";
+import { response } from "../core/opened-run.ts";
+import { loadWriterBridge } from "../core/writer-plan.ts";
 import type { InputDescriptor } from "../messages.generated.ts";
 
 /**
@@ -37,15 +41,20 @@ export function canonicalPlain(v: unknown): string {
     return "{" + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalPlain(o[k])).join(",") + "}";
   }
   if (typeof v === "bigint") return String(v); // `String` asks no method of `BigInt.prototype`
-  // `JSON.stringify` writes `null` for these, which would give `NaN` the identity of a real
-  // `null` (flyingrobots/parley#177).
-  if (typeof v === "number" && !Number.isFinite(v)) throw new TypeError("a number that is not finite (NaN or an infinity) has no canonical form");
+  if (typeof v === "number") return canonicalNumber(v);
   return JSON.stringify(v) ?? "null";
 }
 
 export function sha256(bytes: Uint8Array | string): string { return createHash("sha256").update(bytes).digest("hex"); }
 
-export interface InputDecl { path: string; role?: string; /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */ exclude?: readonly string[] }
+export interface InputDecl {
+  path: string;
+  role?: string;
+  /** Ask the core to digest this input at settlement without a fallback acquisition warning. */
+  digestAtEnd?: boolean;
+  /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */
+  exclude?: readonly string[];
+}
 /** One declared input as the head and `receipt.inputs` carry it: the generated message part. */
 export type { InputDescriptor };
 
@@ -60,26 +69,16 @@ export function computeInvPlain(pre: { tool: string; v: string; command: string;
   return sha256(canonicalPlain({ tool: pre.tool, v: pre.v, command: pre.command, resolved: pre.resolved, inputs: pre.inputs.map((i) => ({ path: i.path, role: i.role, sha256: i.sha256 })) }));
 }
 
-function excluded(rel: string, exclude: readonly string[]): boolean {
-  return exclude.some((e) => { const x = e.replace(/\/+$/, ""); return rel === x || rel.startsWith(x + "/"); });
-}
-
-/** Digest of a directory: SHA-256 over `relative-path NUL file-digest LF` for every regular file, sorted by path, skipping `.parley-vous` directories and excluded paths. */
+/** Digest a directory through the core's held-directory walk, with no symbolic links followed. */
 export function digestTree(root: string, exclude: readonly string[] = []): string {
-  const files: string[] = [];
-  const walk = (dir: string, rel: string) => {
-    for (const name of readdirSync(dir).sort()) {
-      if (name === ".parley-vous") continue;
-      const p = join(dir, name), r = rel ? `${rel}/${name}` : name;
-      if (excluded(r, exclude)) continue;
-      const st = statSync(p);
-      if (st.isDirectory()) walk(p, r); else if (st.isFile()) files.push(r);
-    }
-  };
-  walk(root, "");
-  const h = createHash("sha256");
-  for (const r of files) h.update(r + "\0" + sha256(readFileSync(join(root, r))) + "\n");
-  return h.digest("hex");
+  const cwd = process.cwd();
+  const bridge = loadWriterBridge(nodePorts({ cwd }));
+  const request: DigestTreeRequest = { root: resolve(cwd, root), exclude: [...exclude] };
+  const reply = response<DigestTreeOutcome>(bridge.digestTree(Buffer.from(exactNoHooks(request))));
+  if (reply.outcome.code !== "tree.digested" || typeof reply.digest !== "string") {
+    throw new Error(reply.outcome.code);
+  }
+  return reply.digest;
 }
 
 /** Digest a declared input by role; an unreadable input yields an `error` code and no digest. A relative path is resolved against `cwd`; an absolute one stands. */

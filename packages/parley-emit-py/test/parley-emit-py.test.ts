@@ -372,18 +372,25 @@ describe("parley-emit-py: identity and vendoring", () => {
   test("PY-22f both writers end their flags at the first --", () => {
     // flyingrobots/parley#103: one two-command tool written against each writer, run as real processes on the same argv.
     const dir = mkdtempSync(join(tmpdir(), "parley-py-dash-"));
-    const decl = "{'intent': 'x', 'effects': {'reads': [], 'writes': [], 'network': False, 'idempotent': True}, 'secrets': [], 'emits': [{'id': 'sel.args', 'version': '1.0.0'}]}";
+    const argsSchema = JSON.stringify({
+      type: "object",
+      required: ["event", "args"],
+      properties: { event: { const: "result" }, args: { type: "array", items: { type: "string" } } },
+    });
+    const decl = "{'intent': 'x', 'effects': {'reads': [], 'writes': [], 'network': False, 'idempotent': True}, 'secrets': [], 'emits': [{'id': 'sel.args', 'version': '1.0.0', 'schema': args_schema}]}";
     writeFileSync(join(dir, "sel.py"), [
       "import sys",
       `sys.path.insert(0, ${JSON.stringify(PKG)})`,
       "import parley_emit as pe",
+      `args_schema = ${argsSchema}`,
       `tool = pe.define_tool(name='sel', version='0.0.1', commands={'plan': ${decl}, 'edit': ${decl}}, retention={'count': 50})`,
       "sys.exit(pe.main(tool, ['sel', *sys.argv[1:]], lambda run, args: run.result({'event': 'result', 'args': args}, ('sel.args', '1.0.0')), resolved=lambda args, c: {'command': c, 'args': args}))",
       "",
     ].join("\n"));
-    const tsDecl = "{ intent: 'x', effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: 'sel.args', version: '1.0.0' }] }";
+    const tsDecl = "{ intent: 'x', effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: 'sel.args', version: '1.0.0', schema: argsSchema }] }";
     writeFileSync(join(dir, "sel.ts"), [
       `import { defineTool, main } from ${JSON.stringify(join(ROOT, "packages", "parley-vous", "src", "write", "index.ts"))};`,
+      `const argsSchema = ${argsSchema};`,
       `const tool = defineTool({ name: 'sel', version: '0.0.1', commands: { plan: ${tsDecl}, edit: ${tsDecl} }, retention: { count: 50 } });`,
       "process.exitCode = await main(tool, ['sel', ...process.argv.slice(2)], (run, args) => { run.result({ event: 'result', args }, { id: 'sel.args', version: '1.0.0' }); }, { resolved: (args, command) => ({ command, args }) });",
       "",

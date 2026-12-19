@@ -166,6 +166,14 @@ impl Validator {
         Self { schemas }
     }
 
+    /// Loads one embedded schema by its exact pair, without parsing the other documents.
+    pub(crate) fn load_document(id: &str, version: &str) -> Option<Value> {
+        let (_, text) = SHIPPED.iter().find(|(name, _)| *name == id)?;
+        let schema: Value = serde_json::from_str(text).ok()?;
+        let (found_id, found_version) = pair_of_id(&schema)?;
+        (found_id == id && found_version == version).then_some(schema)
+    }
+
     /// The `(id, version)` of each schema shipped.
     pub fn pairs(&self) -> Vec<(String, String)> {
         self.schemas

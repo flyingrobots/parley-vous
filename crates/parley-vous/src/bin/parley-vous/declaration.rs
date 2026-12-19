@@ -28,6 +28,8 @@ fn message(name: &str) -> DeclaredType {
         id: format!("parley-vous.{name}"),
         version: MESSAGE_VERSION.to_owned(),
         schema: None,
+        inexact_numbers: None,
+        schema_unreadable: None,
     }
 }
 

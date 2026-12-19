@@ -251,8 +251,8 @@ impl Adapter {
     /// # Errors
     /// Returns a payload conversion error. A query refusal is an ordinary outcome.
     pub fn read(&mut self, request: &ReadRequest) -> Result<ReadAnswer, AdapterError> {
-        let (_, mut host) = self.wire();
-        decoded(&Bridge::read(&mut host, &serde_json::to_vec(request)?))
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.read_with_callbacks(&mut host, &serde_json::to_vec(request)?))
     }
 
     /// Run a handler only when startup returns a handle, end it, then close the ended handle.

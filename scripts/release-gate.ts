@@ -20,7 +20,8 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { checkCoreArchive } from "./core-artifact.ts";
+import { stageNpmCore } from "./pack-core.ts";
+import { checkCoreArchive, checkNativeDirectoryBindings } from "./core-artifact.ts";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
 import { whyNotReleasable } from "./changelog-heading.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
@@ -215,6 +216,10 @@ export function runGate(o: GateOptions): Gate {
         const build = spawnSync(process.execPath, ["build", "./src/write/index.ts", "--target=node", "--format=esm", "--outfile=dist/write.js"], { cwd: pkg.path, encoding: "utf8" });
         if (build.status !== 0) throw new GateError("release_gate.pack_failed", `writer build in packages/${pkg.dir} failed: ${(build.stderr || build.error?.message || String(build.status)).trim()}`);
       }
+      if (pkg.name === "parley-vous" && pkg.manifest.parleyVousCore === "core") {
+        try { stageNpmCore(repo); }
+        catch (error) { refuse("gate.artifact_mismatch", `cannot stage the pinned npm core: ${error instanceof Error ? error.message : String(error)}`); }
+      }
       const before = new Set(readdirSync(dest));
       const r = spawnSync("npm", ["pack", "--ignore-scripts", "--pack-destination", dest], { cwd: pkg.path, encoding: "utf8" });
       const made = readdirSync(dest).filter((f) => f.endsWith(".tgz") && !before.has(f));
@@ -246,6 +251,13 @@ export function runGate(o: GateOptions): Gate {
           checkCoreArchive(repo, path, pkg.path);
         } catch (error) {
           refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      if (existsSync(join(root, "native/directories.mjs"))) {
+        try {
+          checkNativeDirectoryBindings(root);
+        } catch (error) {
+          refuse("gate.artifact_mismatch", `${basename(path)} failed its native directory binding check: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
       for (const map of ["dependencies", "peerDependencies", "optionalDependencies"] as const)

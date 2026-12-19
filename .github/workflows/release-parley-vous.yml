@@ -1,15 +1,16 @@
 name: Release parley-vous
 
-# A tag `parley-vous-vX.Y.Z` on main releases packages/parley-vous in four jobs, each needing the one
-# before:
+# A tag `parley-vous-vX.Y.Z` on main releases packages/parley-vous in six jobs:
 #
-#   sanity   the tag, the dated changelog heading, the manifest, the whole test gate, the manifest npm would send
-#   gate     packs the tarball ONCE and runs the release gate on that file (scripts/release-gate.ts):
-#            the publication phase of the release-eligibility check, against the package's previous
-#            release tag. It writes the release report. Nothing public exists before it passes.
-#   release  the GitHub release, carrying that tarball, its digest and the report
-#   publish  stages that same tarball on npm, by path, through OIDC trusted publishing (no token in
-#            the repository); the owner approves the staged version before it is installable
+#   core-build       compiles the Linux-pinned parley-vous-wasm core module
+#   directory-build  compiles the darwin-arm64 and linux-x64 native N-API directory bindings
+#   sanity           the tag, the dated changelog heading, the manifest, the whole test gate, the manifest npm would send
+#   gate             packs the tarball ONCE and runs the release gate on that file (scripts/release-gate.ts):
+#                    the publication phase of the release-eligibility check, against the package's previous
+#                    release tag. It writes the release report. Nothing public exists before it passes.
+#   release          the GitHub release, carrying that tarball, its digest and the report
+#   publish          stages that same tarball on npm, by path, through OIDC trusted publishing (no token in
+#                    the repository); the owner approves the staged version before it is installable
 #
 # release and publish take the tarball from the gate job and compare its SHA-256 with the gate's
 # output before using it; neither packs. The package version moves on its own; a release here
@@ -41,9 +42,41 @@ env:
   PACKAGE_DIR: packages/parley-vous
 
 jobs:
+  core-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  directory-build:
+    if: github.event_name == 'push'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: node scripts/build-native-filesystem.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: directories-${{ matrix.os }}
+          path: packages/parley-vous/native/*.node*
+          if-no-files-found: error
+          retention-days: 7
+
   sanity:
     # Not on a dry run: every job below needs this one, directly or through another.
     if: github.event_name == 'push'
+    needs: [core-build, directory-build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +122,28 @@ jobs:
           "
 
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
+      - name: Stage the verified core for tests and pack checks
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - run: bun test
       - run: bun run check
       - run: bun run typecheck
@@ -113,6 +168,8 @@ jobs:
           node-version: 22
 
       - name: Verify the pack contents
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: cd "$PACKAGE_DIR" && npm pack --dry-run
 
       # npm rewrites or removes manifest fields it considers invalid when it publishes, and says so
@@ -121,6 +178,8 @@ jobs:
       # before anything is released. The gate job compares the manifest inside the one tarball it
       # packs with the repository's, and refuses a dependency range npm would send verbatim.
       - name: Verify npm publishes the manifest as written
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: |
           cd "$PACKAGE_DIR"
           set +e
@@ -138,7 +197,7 @@ jobs:
           fi
 
   gate:
-    needs: sanity
+    needs: [sanity, core-build, directory-build]
     runs-on: ubuntu-latest
     outputs:
       tarball: ${{ steps.digest.outputs.file }}
@@ -156,9 +215,29 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
 
       # The only place a tarball is built. Exit 1 stops the workflow here: no later job runs.
       - name: Pack once and run the release gate on that tarball
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release"
 
       - name: Print the release report
@@ -289,8 +368,40 @@ jobs:
   # tagger does before the tag exists (no --tag), and hands the artifact to a second job that checks
   # its digest. It creates no GitHub release, stages nothing and uses no protected environment. A
   # pushed tag cannot be taken back, so this is how the workflow is seen to work before one is pushed.
+  dry-run-core-build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-core-wasm
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          if-no-files-found: error
+          retention-days: 1
+
+  dry-run-directory-build:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: node scripts/build-native-filesystem.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-directories-${{ matrix.os }}
+          path: packages/parley-vous/native/*.node*
+          if-no-files-found: error
+          retention-days: 1
+
   dry-run:
     if: github.event_name == 'workflow_dispatch'
+    needs: [dry-run-core-build, dry-run-directory-build]
     runs-on: ubuntu-latest
     outputs:
       file: ${{ steps.digest.outputs.file }}
@@ -306,10 +417,30 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: dry-run-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dry-run-directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Verify both native directory bindings were downloaded
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
       # As the sanity job does for a tag: the image runs and its output is compared with the committed files.
       - run: bun run generate:check
 
       - name: Run the release gate with no tag
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release"
 
       - name: Print the release report

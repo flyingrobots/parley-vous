@@ -82,6 +82,8 @@ fn command(
             version: VERSION.to_owned(),
         }),
         query,
+        load: None,
+        complete: None,
     };
     match adapter.read(&request) {
         Ok(answer) => finish(adapter, &answer),
@@ -94,6 +96,11 @@ fn command(
 fn discover(adapter: &mut Adapter, argv: Vec<String>) -> u8 {
     let config = StartConfiguration {
         argv,
+        source_member_order: None,
+        interactive_failure: None,
+        capture_directories: None,
+        argument_failure: None,
+        history_sink: None,
         present_sources: None,
         captured: None,
         human_renderer: None,

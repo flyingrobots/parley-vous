@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use super::{POSITIONS, Shape, Verdict, holds, run, size_bound};
+use super::{POSITIONS, Shape, Verdict, holds, run_in, size_bound};
 use crate::format;
 
 /// The keywords the writer decides, or reads as annotations. A keyword outside it is a gap.
@@ -233,12 +233,21 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
 /// subset check. A schema outside the subset is [`Declared::Undecided`] whatever the value is,
 /// even when the value would fail: nothing is established either way.
 pub fn evaluate_declared(schema: &Value, value: &Value) -> Declared {
+    evaluate_with_provenance(schema, value, &[])
+}
+
+/// Holds a value to a schema whose host reported loss of precision at the given pointers.
+pub(crate) fn evaluate_with_provenance(
+    schema: &Value,
+    value: &Value,
+    inexact: &[String],
+) -> Declared {
     if let Some(gap) = subset_gap(schema) {
         return Declared::Undecided {
             gaps: alloc::vec![gap],
         };
     }
-    let out = run(schema, value, "");
+    let out = run_in(schema, value, "", String::new(), inexact);
     if out.invalid() {
         let pointers = out.errors.iter().map(|i| i.about.clone()).collect();
         let locations = out.errors.iter().map(|i| i.location.clone()).collect();
@@ -273,6 +282,39 @@ mod tests {
         assert_eq!(
             subset_gap(&schema).as_deref(),
             Some("enum that is not a list")
+        );
+    }
+    #[test]
+    fn host_numeric_provenance_follows_exact_subschema_and_literal_paths() {
+        use serde_json::json;
+        let big = json!(18_446_744_073_709_551_615u64);
+        let candidate = json!({"a/b~": big, "class": "kept"});
+        let schema = json!({"anyOf": [
+            {"enum": [{"a/b~": big, "class": "kept"}]},
+            {"const": 4}
+        ]});
+        let uncertain = [String::from("/anyOf/0/enum/0/a~1b~0")];
+        assert!(matches!(
+            evaluate_with_provenance(&schema, &candidate, &uncertain),
+            Declared::Undecided { .. }
+        ));
+        assert_eq!(
+            evaluate_with_provenance(&schema, &json!(4), &uncertain),
+            Declared::Valid
+        );
+        assert!(matches!(
+            evaluate_with_provenance(
+                &schema,
+                &json!({"a/b~": big,"class":"different"}),
+                &uncertain
+            ),
+            Declared::Invalid { .. }
+        ));
+        assert_eq!(evaluate_declared(&schema, &candidate), Declared::Valid);
+        let schema = json!({"enum": [[big], [big]]});
+        assert_eq!(
+            evaluate_with_provenance(&schema, &json!([big]), &[String::from("/enum/0/0")]),
+            Declared::Valid
         );
     }
 }

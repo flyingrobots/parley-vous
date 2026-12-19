@@ -75,4 +75,4 @@ _Table 3. Exit statuses._ The status of a read that ran is the read's own, as th
 
 ## What is not done
 
-The `doctor` command is not built: its rules are in the core ([core-doctor.md](core-doctor.md)), and its output lines wait for a decision (flyingrobots/parley-vous#436). `--human` prose is part of flyingrobots/parley-vous#138 and is not built. `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision). 
+The `doctor` command is not built: its rules are in the core ([core-doctor.md](core-doctor.md)), and its output lines wait for a decision (flyingrobots/parley-vous#436). `--human` prose is part of flyingrobots/parley-vous#138 and is not built. `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision).

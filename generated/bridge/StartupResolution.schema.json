@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartupResolution",
+  "description": "The language callbacks’ answers after the core reserved a receipt, before bootstrap. The original invocation, session and declaration remain bound to the pending handle.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "presentSources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The logical credential sources found present, in declaration order."
+    },
+    "argumentFailure": {
+      "type": "string",
+      "description": "A failure raised by argument or input resolution. The core scrubs and reports it, then releases the reservation."
+    },
+    "captured": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "contract",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "enum": [
+              "console_v1",
+              "stdout_v1",
+              "stderr_v1"
+            ],
+            "description": "The capture source selects the fixed receipt.step wording and detail keys."
+          },
+          "method": {
+            "type": "string",
+            "description": "The captured JavaScript console method. Required only for console_v1."
+          },
+          "text": {
+            "type": "string",
+            "description": "The captured text, scrubbed with the run’s declared secrets."
+          }
+        }
+      },
+      "description": "Console output captured before bootstrap, in capture order."
+    },
+    "resolved": {
+      "type": "object",
+      "description": "The actual argument resolution supplied by the caller."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The purpose of the input, including tree or stdin."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to a tree that the digester must leave out."
+          },
+          "digestAtEnd": {
+            "type": "boolean",
+            "description": "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+          }
+        }
+      },
+      "description": "Inputs declared for the invocation."
+    }
+  }
+}

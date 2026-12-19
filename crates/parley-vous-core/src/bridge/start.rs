@@ -8,9 +8,9 @@
 //!    every command and their values from `argv` and the environment, for a discovery run the
 //!    discovery lines once, to refuse a declaration they cannot describe before any receipt exists
 //!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
-//!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
-//! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
-//! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
+//!    [`crate::write::reserve_run_with_output`] as the startup failure it is, after its own checks.
+//! 2. The run id, the receipt and the bootstrap line ([`crate::write::reserve_run_with_output`], `Reserved::bootstrap`).
+//! 3. The head ([`crate::write::build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments. The caller's resolved object defaults to the chosen command and its arguments.
 //!    The head lists declared inputs, whose content identity is determined at settlement.
 //!    Discovery uses its own question, declares no inputs and reads or writes no subject matter.
@@ -25,7 +25,6 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use serde_json::{Map, Value, json};
@@ -34,16 +33,17 @@ use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
 use super::callbacks::Hooks;
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
-use super::once::ReadOnce;
+use super::once::ReadCache;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
 use super::session::{Bridge, Host, OpenRun};
+use crate::location::{Where, repo_receipt_dir, state_receipt_dir};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
-    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
-    reserve_run_with_output,
+    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head_with_order,
+    human_requested, identify_run,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -115,7 +115,12 @@ impl Bridge {
             Ok(hooks) => hooks,
             Err(refused) => return refused_start(*refused),
         };
-        match begin(host, &declaration, &configuration, &spec, hooks) {
+        let begun = begin(host, &declaration, &configuration, &spec, hooks);
+        self.finish_start_outcome(begun, None)
+    }
+
+    fn finish_start_outcome(&mut self, begun: Begun, existing: Option<u32>) -> Vec<u8> {
+        match begun {
             Begun::Invalid(pointers) => {
                 refused_start(outcome::pointing(outcome::PAYLOAD_INVALID, pointers))
             }
@@ -125,10 +130,20 @@ impl Bridge {
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
-                let left = run.run.started().place.left_behind.clone();
+                let started = run.run.started();
+                let left = started.place.left_behind.clone();
+                let run_id = started.writer.id().to_owned();
+                let receipt_path = started.place.path.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
-                    run: self.issue(*run).map(i64::from),
+                    run: if let Some(handle) = existing {
+                        self.runs.insert(handle, *run);
+                        Some(i64::from(handle))
+                    } else {
+                        self.issue(*run).map(i64::from)
+                    },
+                    run_id: Some(run_id),
+                    receipt_path: Some(receipt_path),
                     status: None,
                     line: None,
                     stderr_refused: None,
@@ -142,6 +157,8 @@ impl Bridge {
                 let payload = StartOutcome {
                     outcome: over.outcome,
                     run: None,
+                    run_id: None,
+                    receipt_path: None,
                     status: Some(i64::from(over.status)),
                     line: None,
                     stderr_refused: over.stderr_refused.then_some(true),
@@ -158,6 +175,8 @@ fn refused_start(outcome: Outcome) -> Vec<u8> {
     let payload = StartOutcome {
         outcome,
         run: None,
+        run_id: None,
+        receipt_path: None,
         status: None,
         line: None,
         stderr_refused: None,
@@ -182,7 +201,8 @@ where
     S: Streams,
 {
     // One reading of the environment for the whole start: secrets and placement agree.
-    let env = ReadOnce::new(host.env);
+    let cache = ReadCache::default();
+    let env = cache.reading(host.env);
     let mut asked = Asked::new(&env, declaration, configuration, spec);
     let mut invalid = asked.present_sources(configuration, spec);
     let captured = configuration.captured.as_deref().unwrap_or_default();
@@ -207,21 +227,44 @@ where
     } else {
         OutputMode::default()
     };
-    let started = reserve_run_with_output(
-        host.fs,
-        &env,
-        host.clock,
-        host.randomness,
-        host.streams,
-        &config,
-        output,
-    )
-    .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
-    let mut run = match started {
+    let started = identify_run(host.clock, host.randomness, host.streams, &config, output)
+        .and_then(|identified| {
+            identified.with_history(hooks.history_sink).reserve(
+                host.fs,
+                &env,
+                host.clock,
+                host.randomness,
+                host.streams,
+                &config,
+            )
+        })
+        .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
+    let run = match started {
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),
     };
-    if let Some((identity, transform)) = hooks.projection {
+    opened(
+        host,
+        declaration,
+        configuration,
+        spec,
+        hooks.projection,
+        asked,
+        run,
+    )
+}
+
+fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
+    host: &mut Host<'_, F, E, C, R, S>,
+    declaration: &ToolDeclaration,
+    configuration: &StartConfiguration,
+    spec: &ToolSpec,
+    projection: Option<super::callbacks::Projector>,
+    asked: Asked,
+    mut run: Run,
+) -> Begun {
+    let captured = configuration.captured.as_deref().unwrap_or_default();
+    if let Some((identity, transform)) = projection {
         // A freshly bootstrapped run accepts its transform only before the head.
         if run.project_history(identity, transform).is_err() {
             return Begun::Over(Box::new(given_up(host.fs, run)));
@@ -238,7 +281,17 @@ where
         .and_then(|policy| u64::try_from(policy.count).ok())
         .and_then(core::num::NonZeroU64::new)
         .map(Retention::by_count);
-    let mut bookkeeping = bookkeeping(&run.started().place, retention.is_some());
+    let mut bookkeeping = bookkeeping(host.fs, host.env, &run.started().place, retention.is_some());
+    bookkeeping.extend(
+        configuration
+            .capture_directories
+            .iter()
+            .flatten()
+            .map(|scope| Bookkeeping {
+                op: String::from("create"),
+                scope: scope.clone(),
+            }),
+    );
     bookkeeping.extend(run.started().history_bookkeeping());
     if write_head(
         host,
@@ -252,12 +305,19 @@ where
     {
         return Begun::Over(Box::new(given_up(host.fs, run)));
     }
-    for (_, command) in &spec.commands {
+    for command in &declaration.commands {
         for declared in command.emits.iter().chain(command.errors.iter().flatten()) {
             if let Some(document) = &declared.schema
                 && !declared.id.starts_with(REPOSITORY_PREFIX)
             {
-                run.hold_schema(&declared.id, &declared.version, document.clone());
+                run.hold_schema_with_provenance(
+                    &declared.id,
+                    &declared.version,
+                    crate::schema::HeldSchema {
+                        document: serde_json::Value::Object(document.clone()),
+                        inexact_numbers: declared.inexact_numbers.clone().unwrap_or_default(),
+                    },
+                );
             }
         }
     }
@@ -280,6 +340,7 @@ where
     match invocation.discovery {
         Some(discovery) => {
             let described = Described {
+                unreadable_document: asked.unreadable_discovery,
                 spec,
                 discovery,
                 command: invocation.command.as_deref(),
@@ -340,7 +401,7 @@ where
         effects: head_effects(&effects, bookkeeping),
         dry_run: invocation.dry_run,
     };
-    let head = build_head(&input, &asked.declared, supplied)?;
+    let head = build_head_with_order(&input, &asked.declared, supplied, asked.source_member_order)?;
     run.write_head(host.fs, host.clock, host.streams, &head, supplied)
 }
 
@@ -393,30 +454,51 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
 /// What the run writes of its own (spec §4.3): it creates its receipt in the directory placement
 /// chose and appends to it, and creates `.parley-vous/.gitignore` exactly when placement made it.
 /// A declared retention policy additionally covers deletion in the receipt directory.
-fn bookkeeping(place: &Place, retention: bool) -> Vec<Bookkeeping> {
-    let dir = format!("{}/", place.dir);
-    let mut entries = vec![
-        Bookkeeping {
-            op: "create".to_owned(),
-            scope: dir.clone(),
-        },
-        Bookkeeping {
-            op: "append".to_owned(),
-            scope: dir.clone(),
-        },
-    ];
-    if retention {
+fn bookkeeping(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    place: &Place,
+    retention: bool,
+) -> Vec<Bookkeeping> {
+    // Use the selected location verbatim. The other one is still a possible effect of this
+    // command, even on a run which did not have to relocate or create its ignore file (§4.3).
+    let repo = if place.kind == Where::Repo {
+        Some(place.dir.clone())
+    } else {
+        repo_receipt_dir(env, None).ok()
+    };
+    let state = if place.kind == Where::State {
+        Some(place.dir.clone())
+    } else {
+        state_receipt_dir(fs, env, None).ok().flatten()
+    };
+    let mut entries = Vec::new();
+    let mut add = |op: &str, scope: String| {
         entries.push(Bookkeeping {
-            op: "delete".to_owned(),
-            scope: dir,
+            op: op.into(),
+            scope,
         });
+    };
+    let ignore = place.ignore_created.clone().or_else(|| {
+        let parent = repo.as_deref()?.strip_suffix("/receipts")?;
+        Some(format!("{parent}/.gitignore"))
+    });
+    if let Some(dir) = &repo {
+        add("create", format!("{dir}/"));
     }
-    if let Some(ignore) = &place.ignore_created {
-        entries.push(Bookkeeping {
-            op: "create".to_owned(),
-            scope: ignore.clone(),
-        });
+    if let Some(ignore) = ignore {
+        add("create", ignore);
     }
+    if retention && let Some(dir) = &repo {
+        add("delete", format!("{dir}/"));
+    }
+    if let Some(dir) = &state {
+        add("create", format!("{dir}/"));
+        if retention {
+            add("delete", format!("{dir}/"));
+        }
+    }
+    add("append", format!("{}/", place.dir));
     entries
 }
 
@@ -435,3 +517,6 @@ fn head_effects(effects: &Effects, bookkeeping: &[Bookkeeping]) -> HeadEffects {
         extra,
     }
 }
+
+mod phased;
+pub(super) use phased::Pending;

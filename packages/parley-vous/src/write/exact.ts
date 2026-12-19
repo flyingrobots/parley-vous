@@ -99,6 +99,15 @@ function decimal(token: string): Decimal {
   return { negative: m[1] === "-", digits, exponent: digits === "" ? 0 : exponent };
 }
 
+/** A binary64 value as the core renders its JSON decimal in the identity preimage. */
+export function canonicalNumber(value: number): string {
+  if (!Number.isFinite(value)) throw new TypeError("a number that is not finite (NaN or an infinity) has no canonical form");
+  const text = JSON.stringify(value);
+  if (!Number.isInteger(value) || !text.includes("e")) return text;
+  const at = decimal(text);
+  return (at.negative ? "-" : "") + at.digits + "0".repeat(at.exponent);
+}
+
 /** How a token is held: as the number it parses to, as a `bigint`, or not at all. */
 type Kind = "number" | "bigint" | "none";
 
@@ -287,16 +296,17 @@ export function unwritable(value: unknown, key = ""): "integer" | "number" | und
   return unwritablePlain(plain(value, key));
 }
 
-/** `unwritable` for a value that is plain data already (`plain`'s result): no hook is called. */
-export function unwritablePlain(value: unknown): "integer" | "number" | undefined {
+/** Checks plain data without calling hooks. The bridge can leave JSON integer limits to the core. */
+export function unwritablePlain(value: unknown, checkIntegerLimit = true): "integer" | "number" | undefined {
   if (typeof value === "bigint") {
+    if (!checkIntegerLimit) return undefined;
     pastCap ??= 10n ** BigInt(MAX_EXACT_DIGITS);
     return value >= pastCap || value <= -pastCap ? "integer" : undefined;
   }
   if (typeof value === "number") return Number.isFinite(value) ? undefined : "number";
   if (value === null || typeof value !== "object") return undefined;
-  if (Array.isArray(value)) { for (const item of value) { const why = unwritablePlain(item); if (why) return why; } return undefined; }
-  for (const k of Object.keys(value)) { const why = unwritablePlain((value as Record<string, unknown>)[k]); if (why) return why; }
+  if (Array.isArray(value)) { for (const item of value) { const why = unwritablePlain(item, checkIntegerLimit); if (why) return why; } return undefined; }
+  for (const k of Object.keys(value)) { const why = unwritablePlain((value as Record<string, unknown>)[k], checkIntegerLimit); if (why) return why; }
   return undefined;
 }
 
@@ -327,15 +337,29 @@ export function plain(value: unknown, key = ""): unknown {
   return snapshot(value, key, false, []);
 }
 
+function ownOrClassToJson(value: unknown, boxedBig: boolean): unknown {
+  if (boxedBig) {
+    return Object.prototype.hasOwnProperty.call(value, "toJSON")
+      ? (value as { toJSON?: unknown }).toJSON
+      : undefined;
+  }
+  for (let cur: object | null = value as object; cur !== null; cur = Object.getPrototypeOf(cur)) {
+    if (cur === Object.prototype || cur === Array.prototype || cur === BigInt.prototype) return undefined;
+    if (Object.prototype.hasOwnProperty.call(cur, "toJSON")) return (value as { toJSON?: unknown }).toJSON;
+  }
+  return undefined;
+}
+
 function snapshot(value: unknown, key: string, hooked: boolean, inside: object[]): unknown {
   if (typeof value === "bigint") return value;
   const isObject = value !== null && typeof value === "object";
   if (!isObject && typeof value !== "function") return typeof value === "symbol" ? undefined : value;
   const boxedBig = isObject && isBoxedBigInt(value);
   if (!hooked) {
-    // On a boxed bigint only a hook of its own counts: the one it would inherit is
-    // `BigInt.prototype`'s, which is never asked.
-    const json = !boxedBig || Object.prototype.hasOwnProperty.call(value, "toJSON") ? (value as { toJSON?: unknown }).toJSON : undefined;
+    // Own `toJSON` hooks and class prototypes (`Date.prototype`, `URL.prototype`, user classes)
+    // apply once; a `toJSON` installed on `Object.prototype`, `Array.prototype` or
+    // `BigInt.prototype` is never consulted.
+    const json = ownOrClassToJson(value, boxedBig);
     if (typeof json === "function") return snapshot((json as (key: string) => unknown).call(value, key), key, true, inside);
   }
   if (typeof value === "function") return undefined;
@@ -399,6 +423,15 @@ function write(value: unknown): string | undefined {
  */
 function hookInstalled(): boolean {
   return "toJSON" in Array.prototype || "toJSON" in BigInt.prototype;
+}
+
+/**
+ * Serialize plain data directly via `write`, never invoking `JSON.stringify` (so neither prototype
+ * nor own `toJSON` hooks are consulted and boxed primitives behave identically whether or not a
+ * `bigint` appears elsewhere in the value).
+ */
+export function exactNoHooks(value: unknown): string {
+  return write(value) ?? "null";
 }
 
 /**

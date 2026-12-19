@@ -432,6 +432,18 @@ pub fn discovery_records(
     command: Option<&str>,
     bookkeeping: &[Bookkeeping],
 ) -> Result<Vec<DiscoveryLine>, DiscoveryError> {
+    discovery_preflight(tool, discovery, command, bookkeeping, &[])
+}
+
+/// Check every available document. A host serialization fault is reported by the discovery
+/// run after it opens. An unrelated missing or invalid document still refuses startup.
+pub(crate) fn discovery_preflight(
+    tool: &ToolSpec,
+    discovery: Discovery,
+    command: Option<&str>,
+    bookkeeping: &[Bookkeeping],
+    unreadable: &[(&str, &str)],
+) -> Result<Vec<DiscoveryLine>, DiscoveryError> {
     let which: Vec<&(String, CommandSpec)> = match (discovery, command) {
         (Discovery::Help, Some(name)) => tool.commands.iter().filter(|(n, _)| n == name).collect(),
         _ => tool.commands.iter().collect(),
@@ -478,6 +490,9 @@ pub fn discovery_records(
             None => validator.document(id, version).cloned(),
         };
         if document.is_none() && !id.starts_with(REPOSITORY_PREFIX) {
+            if unreadable.contains(&(id, version)) {
+                continue;
+            }
             return Err(DiscoveryError::MissingDocument {
                 id: String::from(id),
                 version: String::from(version),

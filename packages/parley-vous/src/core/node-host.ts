@@ -1,15 +1,10 @@
-// The port implementation a stub host gives the module to act on a real filesystem through Bun's
-// `node:fs` (flyingrobots/parley-vous#309). `node:fs` has no `openat`: it can open a directory but
-// cannot resolve a name beneath the descriptor, so it cannot keep the containment obligation of
-// the trait's directory-handle operations. So this host reports only what it can do: it answers
-// `creates-anchored`, `supports-rename-in` and `supports-remove-dir-all-in` with false, refuses
-// `open-dir`, `open-dir-to-read` and every `-in` operation with `other`, as the trait's defaults
-// do, and applies the secure-path rule in `create-new` and `append`, as `Filesystem::creates_anchored` requires of a host that creates by path. Its
-// environment is what the test gives it, so a run's placement reads no real variable.
-
+// Node and Bun use node:fs for path operations. When available, a Node-API session
+// supplies held directories. Otherwise the host refuses directory-relative operations.
+import { directories } from "../../native/directories.mjs";
 import {
   closeSync,
   constants,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -24,8 +19,14 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+import { writeWholeLine } from "../write/history.ts";
+import { readClock } from "../write/ulid.ts";
+import { fdSink } from "./fd-sink.ts";
+import type { Sink } from "../write/run.ts";
 import { randomFillSync } from "node:crypto";
-import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./stub-host.ts";
+import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./ports.ts";
 
 // A name or a link target is decoded keeping a leading U+FEFF, which is part of the name the
 // system follows, where the default decoder would drop it as a byte-order mark.
@@ -64,11 +65,12 @@ function normalised(path: string): boolean {
   return path.slice(1).split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
-function byPath<T>(path: string, act: () => Result<T, FsError>): Result<T, FsError> {
+function byPath<T>(path: string, act: () => Result<T, FsError>, onError?: (path: string, error: unknown) => void): Result<T, FsError> {
   if (!normalised(path)) return { err: { kind: { tag: "invalid-path" }, message: path } };
   try {
     return act();
   } catch (error) {
+    onError?.(path, error);
     return { err: fsError(error) };
   }
 }
@@ -197,15 +199,43 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
       rest = [...target.split("/").filter((n) => n !== ""), ...rest];
       continue;
     }
-    if (last || entry.kind !== "directory") return;
+    if (entry.kind !== "directory") return;
+    const nextShared = directoryPasses(here, entry, shared, view.user);
+    if (last) return;
     above.push({ at, shared });
-    shared = directoryPasses(here, entry, shared, view.user);
+    shared = nextShared;
     at = here;
   }
 }
 
 function checkSecurePath(path: string, followFinal: boolean): void {
   secureWalk(path, followFinal, realView());
+}
+
+/** Deliver a core-selected history line with the pathname trust checks used by the Node host. */
+export function appendHistorySegment(path: string, line: string, createDirectory: boolean): void {
+  if (!normalised(path)) throw new TypeError("invalid history segment path");
+  const parent = dirname(path);
+  if (createDirectory) {
+    for (const directory of chain(parent).slice(1)) {
+      checkSecurePath(directory, true);
+      try {
+        mkdirSync(directory, { mode: 0o700 });
+      } catch (error) {
+        if (errnoCode(error) !== "EEXIST" || !statSync(directory).isDirectory()) throw error;
+      }
+    }
+  }
+  checkSecurePath(path, false);
+  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT
+    | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(path, flags, 0o600);
+  try {
+    if (!fstatSync(fd).isFile()) throw new TypeError("history segment is not a regular file");
+    writeWholeLine(fd, line);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function writeAll(fd: number, bytes: Uint8Array): void {
@@ -216,25 +246,42 @@ function writeAll(fd: number, bytes: Uint8Array): void {
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
 
 /**
- * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. Two
+ * The ports over a real filesystem. Two
  * hooks let a test interleave another process with `append`'s create: `beforeCreate` is called
  * with the path before each exclusive create, and `beforeReopen` between that create finding a
  * name and the open of that name.
  */
-export function nodePorts(options: {
+export function pathPorts(options: {
   cwd: string;
-  env?: Record<string, string>;
+  env?: Record<string, string | undefined>;
+  stdout?: Sink;
+  stderr?: Sink;
   home?: string | null;
+  now?: () => number;
+  /** Interleave a competing writer after an absent component was observed. */
+  beforeMkdir?: (path: string) => void;
   beforeCreate?: (path: string) => void;
+  onReadError?: (path: string, error: unknown) => void;
   beforeReopen?: (path: string) => void;
 }): Ports {
-  const env = options.env ?? {};
+  const env = options.env ?? process.env;
+  const sinks = { stdout: options.stdout ?? fdSink(1), stderr: options.stderr ?? fdSink(2) };
   return {
-    read: (path) => byPath(path, () => ({ ok: new Uint8Array(readFileSync(path)) })),
+    read: (path) =>
+      byPath(path, () => {
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+          if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
+          return { ok: new Uint8Array(readFileSync(fd)) };
+        } finally {
+          closeSync(fd);
+        }
+      }, options.onReadError),
     readAt: (path, window: ByteWindow) =>
       byPath(path, () => {
-        const fd = openSync(path, "r");
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
         try {
+          if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
           const buffer = new Uint8Array(window.maxLen);
           let got = 0;
           while (got < buffer.length) {
@@ -246,7 +293,7 @@ export function nodePorts(options: {
         } finally {
           closeSync(fd);
         }
-      }),
+      }, options.onReadError),
     metadata: (path) => byPath(path, () => ({ ok: metadataOf(statSync(path, { bigint: true })) })),
     listDir: (path) =>
       byPath<string[]>(path, () => {
@@ -274,9 +321,18 @@ export function nodePorts(options: {
               if (errnoCode(error) !== "ENOENT") throw error;
               exists = false;
             }
-            if (!exists) mkdirSync(at, DIR_MODE[access]);
-            else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
+            if (!exists) {
+              checkSecurePath(at, true);
+              options.beforeMkdir?.(at);
+              try {
+                mkdirSync(at, DIR_MODE[access]);
+              } catch (error) {
+                // Another writer can create the same component between lstat and mkdir.
+                if (errnoCode(error) !== "EEXIST" || !lstatSync(at).isDirectory()) throw error;
+              }
+            } else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
           }
+          checkSecurePath(path, true);
           return { ok: null };
         } catch (error) {
           throw error instanceof Refused ? error : other(fsError(error).message);
@@ -301,13 +357,14 @@ export function nodePorts(options: {
         const write = (fd: number): Done => {
           let written: number;
           try {
+            if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
             written = writeSync(fd, bytes);
           } finally {
             closeSync(fd);
           }
           return written === bytes.length ? { ok: null } : { err: { kind: { tag: "short-write", written: BigInt(written) }, message: path } };
         };
-        const plain = constants.O_WRONLY | constants.O_APPEND;
+        const plain = constants.O_WRONLY | constants.O_APPEND | constants.O_NONBLOCK;
         if (ifAbsent.tag === "fail") return write(openSync(path, plain));
         for (let attempt = 0; attempt < 2; attempt++) {
           options.beforeCreate?.(path);
@@ -336,6 +393,8 @@ export function nodePorts(options: {
     hardLink: (existing, created) =>
       normalised(created)
         ? byPath(existing, () => {
+            checkSecurePath(existing, false);
+            checkSecurePath(created, false);
             linkSync(existing, created);
             return { ok: null };
           })
@@ -355,12 +414,19 @@ export function nodePorts(options: {
         else throw other(`${path} is not a directory`);
         return { ok: null };
       }),
-    write: () => ({ ok: null }),
-    wall: () => BigInt(Date.now()),
+    write(stream, bytes) {
+      try {
+        sinks[stream].write(strictUtf8.decode(bytes));
+        return { ok: null };
+      } catch (error) {
+        return { err: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    wall: () => BigInt(readClock(options.now ?? Date.now)),
     monotonic: () => process.hrtime.bigint(),
     var: (name) => ({ ok: env[name] ?? null }),
     currentDir: () => ({ ok: options.cwd }),
-    homeDir: () => ({ ok: options.home ?? null }),
+    homeDir: () => ({ ok: options.home === undefined ? homedir() : options.home }),
     fill: (len) => randomFillSync(new Uint8Array(len)),
     createsAnchored: () => false,
     openDir: () => cannot("hold a directory open"),
@@ -375,9 +441,12 @@ export function nodePorts(options: {
     readAtIn: () => cannot("read beneath an open directory"),
     renameIn: () => cannot("rename beneath an open directory"),
     removeDirAllIn: () => cannot("remove a directory beneath an open directory"),
-    // Capability queries, answered without touching the filesystem: with no `openat` this host
-    // can keep neither obligation, so it has no retention, live or dry.
     supportsRenameIn: () => false,
     supportsRemoveDirAllIn: () => false,
   };
+}
+
+/** A held-directory session per host, with path-only ports when loading fails. */
+export function nodePorts(options: Parameters<typeof pathPorts>[0]): Ports {
+  return { ...pathPorts(options), ...directories() };
 }

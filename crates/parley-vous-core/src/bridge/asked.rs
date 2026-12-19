@@ -20,18 +20,55 @@ use crate::schema::values_equal;
 use crate::write::{
     CommandSpec, DeclaredInput, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType,
     Inputs, Invocation, Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec,
-    collect_secret_values, discovery_records, parse_invocation,
+    collect_secret_values, discovery_preflight,
 };
+
+fn interactive_failure(kind: super::generated::InteractiveStartupFailure) -> StartupFailure {
+    use super::generated::InteractiveStartupFailure;
+    use crate::write::StartupCode;
+    let (code, problem, remedy) = match kind {
+        InteractiveStartupFailure::CaptureDirectory => (
+            StartupCode::InteractiveSink,
+            "private interactive captures could not be opened",
+            "choose a writable log directory with trusted parent directories",
+        ),
+        InteractiveStartupFailure::Terminal => (
+            StartupCode::InteractiveTerminal,
+            "a controlling terminal could not be opened",
+            "start the application from a terminal session",
+        ),
+        InteractiveStartupFailure::Notification => (
+            StartupCode::InteractiveCaptureCallback,
+            "the interactive capture path callback failed",
+            "fix the application's capture path callback",
+        ),
+    };
+    StartupFailure {
+        code,
+        problem: problem.into(),
+        remedy: remedy.into(),
+    }
+}
 
 /// The declaration as discovery describes it; the pointers of each command whose name repeats one
 /// before it.
 pub(super) fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<String>> {
     let mut commands: Vec<(String, CommandSpec)> = Vec::new();
-    let mut repeated = Vec::new();
+    let mut invalid = Vec::new();
     for (i, command) in declaration.commands.iter().enumerate() {
         if commands.iter().any(|(name, _)| *name == command.name) {
-            repeated.push(format!("/commands/{i}/name"));
+            invalid.push(format!("/commands/{i}/name"));
             continue;
+        }
+        for (field, types) in [
+            ("emits", command.emits.as_slice()),
+            ("errors", command.errors.as_deref().unwrap_or_default()),
+        ] {
+            for (j, declared) in types.iter().enumerate() {
+                if declared.schema_unreadable == Some(true) && declared.schema.is_some() {
+                    invalid.push(format!("/commands/{i}/{field}/{j}/schemaUnreadable"));
+                }
+            }
         }
         let spec = CommandSpec {
             intent: command.intent.clone(),
@@ -50,10 +87,10 @@ pub(super) fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<S
         };
         commands.push((command.name.clone(), spec));
     }
-    if repeated.is_empty() {
+    if invalid.is_empty() {
         Ok(ToolSpec { commands })
     } else {
-        Err(repeated)
+        Err(invalid)
     }
 }
 
@@ -67,6 +104,7 @@ fn emitted(declared: &DeclaredType) -> EmittedType {
 
 /// What the run is asked, before anything is written.
 pub(super) struct Asked {
+    pub(super) source_member_order: bool,
     /// The program's name and version, and the session.
     pub(super) tool: String,
     pub(super) version: String,
@@ -86,6 +124,8 @@ pub(super) struct Asked {
     pub(super) inputs: Option<Inputs>,
     /// The first failure found before any receipt exists.
     pub(super) early: Option<StartupFailure>,
+    /// A discovery must end with a diagnostic when the host could not serialize a selected schema.
+    pub(super) unreadable_discovery: bool,
 }
 
 impl Asked {
@@ -98,15 +138,16 @@ impl Asked {
     ) -> Self {
         let mut argv = vec![declaration.tool.clone()];
         argv.extend(configuration.argv.iter().cloned());
-        let names: Vec<&str> = spec.commands.iter().map(|(n, _)| n.as_str()).collect();
         let declared = DeclaredSecrets::classify(
             spec.commands
                 .iter()
                 .flat_map(|(_, c)| c.secrets.iter().map(String::as_str)),
         );
-        let mut early = None;
-        let invocation = parse_invocation(&configuration.argv, &names)
-            .map_err(|failure| early = Some(failure))
+        let mut early = configuration.interactive_failure.map(interactive_failure);
+        let invocation = super::invocation::parse(&configuration.argv, spec)
+            .map_err(|failure| {
+                early.get_or_insert(failure);
+            })
             .ok();
         let (known, unreadable) = known_secrets(&argv, spec, env);
         let supplied = match unreadable {
@@ -117,6 +158,7 @@ impl Asked {
             }
         };
         let mut asked = Self {
+            source_member_order: configuration.source_member_order.unwrap_or(false),
             tool: declaration.tool.clone(),
             version: declaration.version.clone(),
             session: configuration.session.clone(),
@@ -138,9 +180,20 @@ impl Asked {
             known: known.values().clone(),
             inv: configuration.inv.clone(),
             early,
+            unreadable_discovery: false,
         };
         asked.check_documents(spec);
-        asked.check_discovery(spec);
+        asked.check_discovery(spec, declaration);
+        if let Some(problem) = &configuration.argument_failure
+            && asked
+                .invocation
+                .as_ref()
+                .is_some_and(|i| i.discovery.is_none())
+        {
+            asked
+                .early
+                .get_or_insert_with(|| StartupFailure::arguments_invalid(problem));
+        }
         asked.configure_inputs(env, configuration);
         asked.derive_inv();
         asked
@@ -157,12 +210,7 @@ impl Asked {
             return Vec::new();
         };
         let selected = self.invocation.as_ref().and_then(|i| i.command.as_ref());
-        let declared = DeclaredSecrets::classify(
-            spec.commands
-                .iter()
-                .filter(|(name, _)| Some(name) == selected)
-                .flat_map(|(_, command)| command.secrets.iter().map(String::as_str)),
-        );
+        let declared = super::invocation::selected_secrets(selected, spec);
         let allowed: BTreeSet<_> = declared.sources().iter().collect();
         let invalid: Vec<_> = names
             .iter()
@@ -272,16 +320,45 @@ impl Asked {
 
     /// A discovery run's lines, built once before any receipt exists, so a declaration they cannot
     /// describe is `startup.declaration_invalid` and no run.
-    fn check_discovery(&mut self, spec: &ToolSpec) {
-        let Some(Invocation {
-            discovery: Some(discovery),
-            command,
-            ..
-        }) = &self.invocation
-        else {
+    fn check_discovery(&mut self, spec: &ToolSpec, declaration: &ToolDeclaration) {
+        let Some(invocation) = &self.invocation else {
             return;
         };
-        if let Err(error) = discovery_records(spec, *discovery, command.as_deref(), &[]) {
+        let selected = |name: &str| {
+            invocation.discovery != Some(Discovery::Help)
+                || invocation
+                    .command
+                    .as_deref()
+                    .is_none_or(|command| command == name)
+        };
+        let unreadable = declaration
+            .commands
+            .iter()
+            .filter(|c| selected(&c.name))
+            .flat_map(|c| c.emits.iter().chain(c.errors.iter().flatten()))
+            .filter(|d| d.schema_unreadable == Some(true) && !d.id.starts_with(REPOSITORY_PREFIX))
+            .map(|d| (d.id.as_str(), d.version.as_str()))
+            .collect::<Vec<_>>();
+        let Some(discovery) = invocation.discovery else {
+            if !unreadable.is_empty() {
+                self.early.get_or_insert_with(|| StartupFailure {
+                    code: crate::write::StartupCode::DeclarationInvalid,
+                    problem: String::from(
+                        "a tool-owned schema document could not be serialized as JSON",
+                    ),
+                    remedy: String::from("supply a JSON document for each declared schema"),
+                });
+            }
+            return;
+        };
+        self.unreadable_discovery = !unreadable.is_empty();
+        if let Err(error) = discovery_preflight(
+            spec,
+            discovery,
+            invocation.command.as_deref(),
+            &[],
+            &unreadable,
+        ) {
             self.early.get_or_insert(error.startup_failure());
         }
     }
