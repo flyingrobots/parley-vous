@@ -1,0 +1,120 @@
+{
+  "spec_header": "| The line | Validation status | May the reader fold on it, resolve `from` through it, or rule it eligible for reuse? |",
+  "contracts_header": "| The line | Validation status (§4.5) | May the reader fold on it, resolve `from` through it, or rule it eligible for reuse? |",
+  "spec_data": [
+    "| A known `(id, version)` with a member the schema does not define | Validated | Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn |",
+    "| A known pair with an unknown value in a reserved-open member | Validated | Only as far as that member's stated fallback allows. Where the fallback is \"unknown\", every conclusion that depends on the member is not drawn |",
+    "| A known pair with a value outside a closed set | Invalid | No |",
+    "| A protocol id at a version the reader has no schema for | Partial, reported as partial | No |",
+    "| A tool-owned id | Tool-owned; validated only against a schema the tool published | It is a result record: compared for folding as today, never a source of protocol claims |"
+  ],
+  "contracts_data": [
+    "| A known `(id, version)` with a member the schema does not define | Validated | Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn (Codex 16) |",
+    "| A known pair with an unknown value in a reserved-open member | Validated | Only as far as that member's stated fallback allows. Where the fallback is \"unknown\", every conclusion that depends on the member is not drawn |",
+    "| A known pair with a value outside a closed set | Invalid | No |",
+    "| A protocol id at a version the reader has no schema for | Partial, reported as partial | No |",
+    "| A tool-owned id | Tool-owned; validated only against a schema the tool published | It is a result record: compared for folding as today, never a source of protocol claims |"
+  ],
+  "comparisons": [
+    {
+      "row": 1,
+      "spec": [
+        "A known `(id, version)` with a member the schema does not define",
+        "Validated",
+        "Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn"
+      ],
+      "contracts": [
+        "A known `(id, version)` with a member the schema does not define",
+        "Validated",
+        "Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn (Codex 16)"
+      ],
+      "col1_equal": true,
+      "col2_equal": true,
+      "col3_equal": false,
+      "col3_spec_without_codex16": true
+    },
+    {
+      "row": 2,
+      "spec": [
+        "A known pair with an unknown value in a reserved-open member",
+        "Validated",
+        "Only as far as that member's stated fallback allows. Where the fallback is \"unknown\", every conclusion that depends on the member is not drawn"
+      ],
+      "contracts": [
+        "A known pair with an unknown value in a reserved-open member",
+        "Validated",
+        "Only as far as that member's stated fallback allows. Where the fallback is \"unknown\", every conclusion that depends on the member is not drawn"
+      ],
+      "col1_equal": true,
+      "col2_equal": true,
+      "col3_equal": true,
+      "col3_spec_without_codex16": true
+    },
+    {
+      "row": 3,
+      "spec": [
+        "A known pair with a value outside a closed set",
+        "Invalid",
+        "No"
+      ],
+      "contracts": [
+        "A known pair with a value outside a closed set",
+        "Invalid",
+        "No"
+      ],
+      "col1_equal": true,
+      "col2_equal": true,
+      "col3_equal": true,
+      "col3_spec_without_codex16": true
+    },
+    {
+      "row": 4,
+      "spec": [
+        "A protocol id at a version the reader has no schema for",
+        "Partial, reported as partial",
+        "No"
+      ],
+      "contracts": [
+        "A protocol id at a version the reader has no schema for",
+        "Partial, reported as partial",
+        "No"
+      ],
+      "col1_equal": true,
+      "col2_equal": true,
+      "col3_equal": true,
+      "col3_spec_without_codex16": true
+    },
+    {
+      "row": 5,
+      "spec": [
+        "A tool-owned id",
+        "Tool-owned; validated only against a schema the tool published",
+        "It is a result record: compared for folding as today, never a source of protocol claims"
+      ],
+      "contracts": [
+        "A tool-owned id",
+        "Tool-owned; validated only against a schema the tool published",
+        "It is a result record: compared for folding as today, never a source of protocol claims"
+      ],
+      "col1_equal": true,
+      "col2_equal": true,
+      "col3_equal": true,
+      "col3_spec_without_codex16": true
+    }
+  ],
+  "row_count_spec": 5,
+  "row_count_contracts": 5,
+  "spec_intro": [
+    "How a reader treats a line it cannot fully read. The validation status is this section's. The last"
+  ],
+  "contracts_intro": [
+    "How a reader treats a line it cannot fully read. Validation status is spec §4.5's; the last column is what RFC 0001's C10 adds:"
+  ],
+  "capability_sentences": {
+    "The first release advertises no capability": true,
+    "Parsing a capability's members is not offering it": true
+  },
+  "spec_mentions_reserved_open": 1,
+  "spec_mentions_stated_fallback": 1,
+  "spec_defines_fold_as_run_dedup": true
+}
