@@ -2091,3 +2091,305 @@ test("OG-14 manifest defect follows the sidecar assessment, including a matching
     rmSync(tmpDir, { recursive: true, force: true });
   }
 }, 30_000);
+
+const ORACLE_RUNS: [string, (args: string[]) => string[]][] = [
+  ["bash", (args) => [BASH_ORACLE, ...args]],
+  ["typescript", (args) => ["bun", "run", TS_ORACLE, ...args]],
+  ["python", (args) => ["python3", PY_ORACLE, ...args]],
+];
+
+function assessArgs(label: string, file: string): string[] {
+  return label === "bash" ? ["assess-file", file] : ["assess-file", file, "--max-depth", "127"];
+}
+
+test("an undecided interior line is reported undecided even when a later framing step fails", () => {
+  // Oracle: spec §2.4 and PR 657 review: a reader that cannot decide a line never reports not framed.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-undecided-framing-"));
+  try {
+    let nest = "0";
+    for (let i = 0; i < 200; i++) nest = `{"a":${nest}}`;
+    const run = "01M81NYC9E28S33150VJB8ZP7E";
+    const file = join(tmpDir, "undecided.jsonl");
+    writeFileSync(
+      file,
+      [
+        `{"event":"receipt.head","t":1,"seq":1,"run":"${run}","tool":"t","v":"0.0.1","argv":["t"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`,
+        `{"event":"receipt.step","t":1,"seq":2,"run":"${run}","deep":${nest},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}`,
+        `{"event":"receipt.step","t":1,"seq":3,"run":"${run}","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}`,
+        "",
+      ].join("\n"),
+    );
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const assessed = runCommand(cmd(assessArgs(label, file)));
+      expect([label, assessed.exitCode]).toEqual([label, 0]);
+      const row = parseOracleReceipts(assessed.stdout, `${label}:undecided-framing`)[0];
+      expect([label, row?.framing, row?.receipt_bytes_1]).toEqual([label, "undecided", null]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a line that omits event is invalid even when its schema pair is unknown", () => {
+  // Oracle: spec §1.3 and PR 657 review: event is required independently of the schema catalog.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-missing-event-"));
+  try {
+    const lines = readFileSync(join(IDENTITY_DIR, "files", "r1.jsonl"), "utf8").trimEnd().split("\n");
+    const interior = JSON.parse(lines[1] ?? "") as unknown;
+    if (!isRecord(interior)) throw new Error("r1 interior line missing");
+    delete interior.event;
+    interior._schema = { id: "example.unknown", version: "1.0.0" };
+    lines[1] = JSON.stringify(interior);
+    const file = join(tmpDir, "missing-event.jsonl");
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const assessed = runCommand(cmd(["assess-file", file]));
+      expect([label, assessed.exitCode]).toEqual([label, 0]);
+      const row = parseOracleReceipts(assessed.stdout, `${label}:missing-event`)[0];
+      expect([label, row?.framing, row?.structural_validity]).toEqual([label, "framed", "invalid"]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("an unknown sidecar version stays partial when its source was not validated", () => {
+  // Oracle: spec §4.5 and PR 657 review: partial is not overridden by a coverage gap the reader did not check.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-partial-cover-"));
+  try {
+    const run = "01TESTPARTIALCOVER00000001";
+    const file = join(tmpDir, "partial-cover.jsonl");
+    writeFileSync(
+      file,
+      [
+        `{"event":"receipt.head","t":1,"seq":1,"run":"${run}","tool":"t","v":"0.0.1","argv":["t"],"resolved":{"command":"count"},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`,
+        `{"event":"sidecar","t":1,"seq":3,"run":"${run}","source":2,"path":"x.json","bytes":1,"sha256":"${"0".repeat(64)}","_schema":{"id":"parley-vous.sidecar","version":"9.9.9"}}`,
+        `{"event":"end","t":1,"seq":4,"run":"${run}","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`,
+        "",
+      ].join("\n"),
+    );
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const assessed = runCommand(cmd(["assess-file", file]));
+      expect([label, assessed.exitCode]).toEqual([label, 0]);
+      const row = parseOracleReceipts(assessed.stdout, `${label}:partial-cover`)[0];
+      expect([label, row?.structural_validity]).toEqual([label, "partial"]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("the TypeScript oracle rejects malformed unit hex and code units", () => {
+  // Oracle: PR 657 review: odd hex, a non-hex pair, and a code unit outside 0..65535 are not unit names.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-unit-encoding-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    mkdirSync(corpus);
+    writeFileSync(join(corpus, "receipt-vectors.jsonl"), "");
+    const cases: [string, Record<string, unknown>][] = [
+      ["hex-odd", { unit_hex: "610" }],
+      ["hex-partial", { unit_hex: "6g" }],
+      ["cu-overflow", { unit_code_units: [65633] }],
+      ["cu-fraction", { unit_code_units: [97.5] }],
+    ];
+    for (const [name, unit] of cases) {
+      writeFileSync(
+        join(corpus, "manifest-vectors.jsonl"),
+        `${JSON.stringify({
+          name,
+          input: {
+            sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+            inventory: "established",
+            stable: "unknown",
+            inventory_units: [{ source: "repository", ...unit }],
+            entries: [
+              {
+                kind: "receipt",
+                origin: "inventory",
+                source: "repository",
+                ...unit,
+                id: {
+                  over: "receipt-bytes/1",
+                  alg: "sha256",
+                  hex: "b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6",
+                },
+              },
+            ],
+          },
+        })}\n`,
+      );
+      const res = runCommand(["bun", "run", TS_ORACLE, "manifests", "--corpus", corpus]);
+      expect([name, res.exitCode]).toEqual([name, 0]);
+      const row = parseOracleManifests(res.stdout, `typescript:${name}`)[0];
+      expect([name, row?.built]).toEqual([name, false]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("the bash oracle reads receipt cases from the selected corpus", () => {
+  // Oracle: PR 657 review: receipts mode follows receipt-vectors.jsonl rather than a hard-coded file list.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-bash-corpus-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    const row = readFileSync(join(IDENTITY_DIR, "receipt-vectors.jsonl"), "utf8")
+      .split("\n")
+      .find((line) => line.includes('"name":"r2-valid"'));
+    if (row === undefined) throw new Error("r2-valid vector missing");
+    writeFileSync(join(corpus, "receipt-vectors.jsonl"), `${row}\n`);
+    const res = runCommand([BASH_ORACLE, "receipts", "--corpus", corpus]);
+    expect(res.exitCode).toBe(0);
+    const rows = parseOracleReceipts(res.stdout, "bash:one-row");
+    expect(rows.map((item) => item.name)).toEqual(["r2-valid"]);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a missing sidecar is unavailable and a file that does not frame is not given the stored commitment", () => {
+  // Oracle: contracts Table 3 and PR 657 review.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-sidecar-missing-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    rmSync(join(corpus, "files", "01M81NYC9E28S33150VJB8ZP7E", "2.json"));
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:missing-sidecar`).find(
+        (item) => item.name === "og14-required-sidecar-tampered",
+      );
+      expect([label, row?.manifest_bytes?.includes('"code":"unavailable"')]).toEqual([label, true]);
+      expect(row?.manifest_bytes?.includes('"code":"invalid"')).toBe(false);
+    }
+
+    const receipt = join(corpus, "files", "sidecar-required-tampered.jsonl");
+    const bytes = readFileSync(receipt);
+    writeFileSync(receipt, bytes.subarray(0, bytes.length - 1));
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:unframed-file`).find(
+        (item) => item.name === "og14-required-sidecar-tampered",
+      );
+      expect([label, row?.built, row?.receipt_bytes_1 ?? null]).toEqual([label, false, null]);
+      expect(row?.manifest_bytes?.includes("b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6") ?? false).toBe(
+        false,
+      );
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("each file-backed receipt entry keeps the digest of the file it names", () => {
+  // Oracle: PR 657 review: one entry's live digest must not replace another entry's digest.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-two-receipts-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    writeFileSync(
+      join(corpus, "manifest-vectors.jsonl"),
+      `${JSON.stringify({
+        name: "two-file-receipts",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [
+            { source: "repository", unit: "r1.jsonl" },
+            { source: "repository", unit: "r2.jsonl" },
+          ],
+          entries: [
+            {
+              kind: "receipt",
+              origin: "inventory",
+              source: "repository",
+              unit: "r1.jsonl",
+              file: "files/r1.jsonl",
+              id: {
+                over: "receipt-bytes/1",
+                alg: "sha256",
+                hex: "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+              },
+            },
+            {
+              kind: "receipt",
+              origin: "inventory",
+              source: "repository",
+              unit: "r2.jsonl",
+              file: "files/r2.jsonl",
+              id: {
+                over: "receipt-bytes/1",
+                alg: "sha256",
+                hex: "ca39edec3cfb205864b4904ae8999d1fb1e31f67d27ef815e13d18c2e7bb3ded",
+              },
+            },
+          ],
+        },
+      })}\n`,
+    );
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:two-files`)[0];
+      expect([label, row?.built]).toEqual([label, true]);
+      expect(row?.manifest_bytes?.includes("c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb")).toBe(true);
+      expect(row?.manifest_bytes?.includes("ca39edec3cfb205864b4904ae8999d1fb1e31f67d27ef815e13d18c2e7bb3ded")).toBe(true);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("an intact sidecar stays out of the manifest when reuse is refused, and a missing path refuses the manifest", () => {
+  // Oracle: spec §2.5 and PR 657 review: sidecar resolution is independent of reuse, and the named receipt's path governs.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-sidecar-scope-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    const payload = Buffer.from(
+      '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"ok","because":"valid restored step","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+      "utf8",
+    );
+    writeFileSync(join(corpus, "files", "01M81NYC9E28S33150VJB8ZP7E", "2.json"), payload);
+    const digest = createHash("sha256").update(payload).digest("hex");
+    const receipt = join(corpus, "files", "sidecar-required-tampered.jsonl");
+    const rewritten = readFileSync(receipt, "utf8")
+      .replace('"bytes":16', `"bytes":${payload.length}`)
+      .replace("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", digest)
+      .replace('"status":0', '"status":1');
+    writeFileSync(receipt, rewritten);
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:intact-status-1`).find(
+        (item) => item.name === "og14-required-sidecar-tampered",
+      );
+      expect([label, row?.built]).toEqual([label, true]);
+      expect(row?.manifest_bytes?.includes('"receipt_unit"')).toBe(false);
+    }
+
+    const missingPath = readFileSync(receipt, "utf8").replace('"path":"01M81NYC9E28S33150VJB8ZP7E/2.json",', "");
+    writeFileSync(receipt, missingPath);
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:missing-path`).find(
+        (item) => item.name === "og14-required-sidecar-tampered",
+      );
+      expect([label, row?.built]).toEqual([label, false]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("the identity README states restored-record checks for reuse", () => {
+  // Oracle: PR 657 review: matching sidecar bytes are not the whole reuse condition.
+  const readme = readFileSync(join(IDENTITY_DIR, "README.md"), "utf8");
+  expect(readme.includes("restored record")).toBe(true);
+  expect(readme.includes("source sequence")).toBe(true);
+});
