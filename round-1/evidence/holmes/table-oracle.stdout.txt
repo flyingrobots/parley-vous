@@ -1,0 +1,25 @@
+producer_cases 30
+producer_needed 30 got 30 missing [] extra []
+producer_mismatches 0
+consumer_cases 6
+CON01 lens_examined whole lens_bound count_only stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'count_only'} tables_if_this_reader_is_producer {'examined': 'unknown', 'bound': 'count_only', 'groups': (False, True, False, False)} consumer {'coverage_inventory': 'established', 'coverage_examined': 'unknown', 'loss_bound': 'count_only'}
+CON02 lens_examined whole lens_bound count_only stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'count_only'} tables_if_this_reader_is_producer {'examined': 'whole', 'bound': 'unknown', 'groups': (False, False, True, True)} consumer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'unknown'}
+CON03 lens_examined whole lens_bound count_only stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'count_only'} tables_if_this_reader_is_producer {'examined': 'whole', 'bound': 'count_only', 'groups': (False, False, True, False)} consumer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'count_only'}
+CON04 lens_examined whole lens_bound none_in_scope stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'none_in_scope'} tables_if_this_reader_is_producer {'examined': 'whole', 'bound': 'none_in_scope', 'groups': (False, False, False, False)} consumer {'coverage_inventory': 'unknown', 'coverage_examined': 'unknown', 'loss_bound': 'unknown'}
+CON05 lens_examined whole lens_bound none_in_scope stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'none_in_scope'} tables_if_this_reader_is_producer {'examined': 'whole', 'bound': 'none_in_scope', 'groups': (False, False, False, False)} consumer {'coverage_inventory': 'unknown', 'coverage_examined': 'unknown', 'loss_bound': 'unknown'}
+CON06 lens_examined whole lens_bound none_in_scope stated_producer {'coverage_inventory': 'established', 'coverage_examined': 'whole', 'loss_bound': 'none_in_scope'} tables_if_this_reader_is_producer {'examined': 'whole', 'bound': 'none_in_scope', 'groups': (False, False, False, False)} consumer {'coverage_inventory': 'established', 'coverage_examined': 'unknown', 'loss_bound': 'unknown'}
+policy_rows [1, 2, 3, 4, 5, 6]
+POL01 stated whole none_in_scope from_tables whole none_in_scope has_pair False has_two_stores False
+POL02 stated whole none_in_scope from_tables whole none_in_scope has_pair False has_two_stores False
+POL03 stated partial unknown from_tables partial unknown has_pair False has_two_stores False
+POL04 stated unknown unknown from_tables unknown unknown has_pair True has_two_stores False
+POL05 stated unknown unknown from_tables unknown unknown has_pair False has_two_stores False
+POL06 stated whole none_in_scope from_tables whole none_in_scope has_pair False has_two_stores False
+drilldown ['opened', 'over_budget', 'sidecar_unavailable', 'run_not_found', 'seq_not_found']
+DD01 opened whole none_in_scope from_tables whole none_in_scope by []
+DD02 over_budget partial count_only from_tables partial count_only by [{'kind': 'unavailable', 'unit': 'record', 'quantity': 'exact', 'count': 1}]
+DD03 sidecar_unavailable partial count_only from_tables partial count_only by [{'kind': 'unavailable', 'unit': 'sidecar', 'quantity': 'exact', 'count': 1}]
+DD04 run_not_found partial count_only from_tables partial count_only by [{'kind': 'unavailable', 'unit': 'record', 'quantity': 'exact', 'count': 1}]
+DD05 seq_not_found partial count_only from_tables partial count_only by [{'kind': 'unavailable', 'unit': 'record', 'quantity': 'exact', 'count': 1}]
+edges [('EDGE01', {'kind': 'budget', 'unit': 'record', 'quantity': 'exact', 'count': 0}, {'valid_entry': False, 'minimum_count': 1})]
+not_permitted_count_edge False
