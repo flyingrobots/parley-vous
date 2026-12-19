@@ -1418,7 +1418,6 @@ function evaluateManifestVector(
 
   // Compute receipt_bytes_1 for any referenced receipt file (proving receipt identity stays intact).
   let referencedReceiptBytes1: string | null | undefined = undefined;
-  let sidecarResolved = false;
   const fileDigests = new Map<string, string>();
   const sidecarOutcomes = new Map<string, string>();
   for (const rawEntry of entriesRaw) {
@@ -1429,7 +1428,6 @@ function evaluateManifestVector(
       if (typeof rawEntry.source === "string" && typeof rawEntry.unit === "string") {
         sidecarOutcomes.set(`${rawEntry.source}\0${rawEntry.unit}`, observed.sidecar);
       }
-      if (observed.sidecar === "resolved") sidecarResolved = true;
     }
   }
 
@@ -1602,7 +1600,7 @@ function evaluateManifestVector(
           ? sidecarOutcomes.get(`${source}\0${entry.receipt_unit}`)
           : undefined;
       // A resolved sidecar does not enter the manifest (contracts Table 3).
-      if (observed === "resolved" || (observed === undefined && sidecarResolved)) continue;
+      if (observed === "resolved") continue;
       if (observed === "path_missing") return fail("sidecar_path_missing", referencedReceiptBytes1);
       if (observed === "path_empty") return fail("sidecar_path_empty", referencedReceiptBytes1);
       if (observed === "path_not_string") return fail("sidecar_path_not_string", referencedReceiptBytes1);

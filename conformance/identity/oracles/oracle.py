@@ -1615,7 +1615,6 @@ def _observe_named_receipt(file_path: str) -> Tuple[Optional[str], str]:
 def _build_canonical_manifest(
     inp: Dict[str, object],
     live_receipt_hex: Optional[str] = None,
-    sidecar_resolved: bool = False,
     file_digests: Optional[Dict[str, str]] = None,
     sidecar_outcomes: Optional[Dict[Tuple[str, str], str]] = None,
 ) -> bytes:
@@ -1709,7 +1708,7 @@ def _build_canonical_manifest(
             receipt_unit = _require_nonempty_str(entry.get("receipt_unit"), "invalid_sidecar_defect")
             observed = None if sidecar_outcomes is None else sidecar_outcomes.get((source, receipt_unit))
             # A resolved sidecar does not enter the manifest (contracts Table 3).
-            if observed == "resolved" or (observed is None and sidecar_resolved):
+            if observed == "resolved":
                 continue
             if observed == "path_missing":
                 raise _ManifestRefusal("sidecar_path_missing")
@@ -1843,7 +1842,6 @@ def evaluate_manifest_vector(
         raise ValueError(f"manifest vector {name!r} missing input object")
 
     receipt_file_digest: Optional[str] = None
-    sidecar_resolved = False
     has_file_entry = False
     file_digests: Dict[str, str] = {}
     sidecar_outcomes: Dict[Tuple[str, str], str] = {}
@@ -1863,12 +1861,10 @@ def evaluate_manifest_vector(
                 unit = entry.get("unit")
                 if isinstance(source, str) and isinstance(unit, str):
                     sidecar_outcomes[(source, unit)] = outcome
-                if outcome == "resolved":
-                    sidecar_resolved = True
 
     try:
         manifest_raw = _build_canonical_manifest(
-            inp, receipt_file_digest, sidecar_resolved, file_digests, sidecar_outcomes
+            inp, receipt_file_digest, file_digests, sidecar_outcomes
         )
     except _ManifestRefusal as refusal:
         out: Dict[str, object] = {
