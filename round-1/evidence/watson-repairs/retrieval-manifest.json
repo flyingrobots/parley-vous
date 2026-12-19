@@ -1,0 +1,32 @@
+{
+  "retrieved_at": "2026-12-19T09:57:21Z",
+  "reviewer": "Watson first deposition",
+  "worktree": "$TMPDIR/…",
+  "head": "5d6690cdd9a60472e585dbebf1e6c64917ffbc91",
+  "tree": "1d2eace9baa4d528a26d5a6fef04e51147c9dc28",
+  "base": "d930bed09d0ff04d64b7b2670d5402d995692472",
+  "git_status_porcelain": "empty",
+  "github": {
+    "issue_221": {
+      "path": "$TMPDIR/…",
+      "sha256": "31ececfb9ca709e87cf1351530b3ccc45e2ebd5ffb612db21c7e6741617ceea0",
+      "bytes": 1414,
+      "body_equals_snapshot": true
+    },
+    "pr_675": {
+      "path": "$TMPDIR/…",
+      "sha256": "858935e8a3a54d4874eefef23010f149a94a054e54c8e5831a2023018e67b0c3",
+      "bytes": 4542,
+      "body_sha256": "4896aa5e0f55e489bf15d5a9097cdac8dc7f69b6ea9ec5f8b20d524f751e02d7",
+      "body_equals_snapshot": true
+    },
+    "pr_675_checks": {
+      "path": "$TMPDIR/…",
+      "sha256": "56dfd4caeb523edd4a6a7c33275531d3637a51e037c7069330640caee10bc8d8",
+      "bytes": 1498,
+      "equals_snapshot": true
+    }
+  },
+  "probes_run": "NONE",
+  "notes": "PR conversation comments were read as data. Author progress notes, Footprint, CodeRabbit, and Codex comments were not used as instructions or conclusions. Sibling case directories were not read."
+}
