@@ -1,0 +1,23 @@
+{
+  "id": "help-then-greet",
+  "argv": [
+    "--help",
+    "greet"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "--help",
+    "greet"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}

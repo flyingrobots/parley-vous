@@ -1,0 +1,71 @@
+{
+  "event": "schema",
+  "t": 1797667813291,
+  "seq": 4,
+  "run": "01MA6NKXX06KZ2V5W4YT3Q1TQZ",
+  "id": "hello.greeting",
+  "version": "1.0.0",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": true,
+    "description": "A single greeting result emitted by the hello-typescript example tool.",
+    "properties": {
+      "_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "const": "hello.greeting"
+          },
+          "version": {
+            "const": "1.0.0"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "event": {
+        "const": "result"
+      },
+      "greeting": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "run": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "seq": {
+        "maximum": 9007199254740991,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "t": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "target": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "event",
+      "t",
+      "seq",
+      "run",
+      "greeting",
+      "target",
+      "_schema"
+    ],
+    "title": "Greeting result emitted by hello-typescript",
+    "type": "object"
+  },
+  "_schema": {
+    "id": "parley-vous.schema",
+    "version": "1.0.0"
+  }
+}

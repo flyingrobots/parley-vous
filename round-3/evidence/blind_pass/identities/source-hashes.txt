@@ -1,0 +1,8 @@
+2bc48594f695986eeebed092c58ea77e69310519d3e3ca69b39b037b7d12c1cb  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/README.md
+c3b4272789b23ab93e9b31582e0d695cf40a1179360ee741bd5107b6bf54e094  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/package.json
+6f7fed28366b3335c7a1abd110ffec749b5cea2ec66b92a43e5d802b189d0eec  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/schema/hello.graphql
+b86716e55292b1c6076b14541e0b5334d7ce282890407d83d183eafddcc9679d  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/src/greeting.schema.json
+98d9f909d6f98353168092693d369d564f350b655c30e977824250ddf469257f  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/src/index.ts
+03bb47ad1e24d0a1c8323d7c9e478a76c999c159fb2cc171f5f29a692b50fb58  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/examples/hello/typescript/tsconfig.json
+eb6b5ef3a44a70ff40208160b8d1f51e8b2841e3a118cd543b5595e01716f7d0  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/scripts/hello-typescript.test.ts
+28c8addb65b9d42ef53496390880ef604880dfd77e3a24a4e78387ede856fc6e  https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/blind_pass/source/CHANGELOG.md

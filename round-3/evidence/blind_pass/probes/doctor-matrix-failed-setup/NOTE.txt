@@ -1,0 +1,1 @@
+Failed setup: doctor invoked while cwd was not the repository root, so schemas/ was not found. doctor.crashed ENOENT scandir schemas. Not a product result.

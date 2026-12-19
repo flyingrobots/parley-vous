@@ -1,0 +1,27 @@
+{
+  "id": "double-dash-name",
+  "argv": [
+    "greet",
+    "--",
+    "--name",
+    "world"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--",
+    "--name",
+    "world"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}

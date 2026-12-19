@@ -1,0 +1,1 @@
+result: {"event":"result","t":1797667814132,"seq":3,"run":"01MA6NKYQD788SGJYV7AD50Y9P","greeting":"hello, world","target":"world","_schema":{"id":"hello.greeting","version":"1.0.0"}}

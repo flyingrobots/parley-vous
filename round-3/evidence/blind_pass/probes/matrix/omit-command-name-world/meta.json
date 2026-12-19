@@ -1,0 +1,23 @@
+{
+  "id": "omit-command-name-world",
+  "argv": [
+    "--name",
+    "world"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "--name",
+    "world"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}

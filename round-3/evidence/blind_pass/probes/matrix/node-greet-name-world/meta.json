@@ -1,0 +1,24 @@
+{
+  "id": "node-greet-name-world",
+  "argv": [
+    "greet",
+    "--name",
+    "world"
+  ],
+  "runtime": "node",
+  "command": [
+    "node",
+    "$TMPDIR/…",
+    "greet",
+    "--name",
+    "world"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}

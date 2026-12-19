@@ -1,0 +1,1 @@
+Independent oracle: spec §3.2 usage error before bootstrap is exit 3, one startup.failed line, no receipt; spec §5 head.resolved is interpretation after defaults; spec §2.2 inv follows normalised interpretation. Tool README: omitted --name defaults to world; unrecognised argument or --name with no target fails before bootstrap.

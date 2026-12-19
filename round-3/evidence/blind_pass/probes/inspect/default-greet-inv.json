@@ -1,0 +1,24 @@
+{
+  "preimage": {
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "command": "greet",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inputs": []
+  },
+  "canonical": "{\"command\":\"greet\",\"inputs\":[],\"resolved\":{\"command\":\"greet\",\"target\":\"world\"},\"tool\":\"hello-typescript\",\"v\":\"0.1.0\"}",
+  "sha256": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "match": true,
+  "resolved": {
+    "command": "greet",
+    "target": "world"
+  },
+  "argv": [
+    "hello-typescript",
+    "greet"
+  ]
+}

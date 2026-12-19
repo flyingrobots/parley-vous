@@ -1,0 +1,10 @@
+{
+  "cases": 25,
+  "comparisons": {
+    "default_vs_explicit_world": true,
+    "equals_vs_space_world": true,
+    "omitted_command_vs_named": true,
+    "mars_differs_from_world": true,
+    "rejected_has_no_inv": true
+  }
+}

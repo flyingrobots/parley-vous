@@ -1,0 +1,872 @@
+[
+  {
+    "id": "greet-name-world",
+    "argv": [
+      "greet",
+      "--name",
+      "world"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 876,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-default-omitted-name",
+    "argv": [
+      "greet"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 896,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-eq-world",
+    "argv": [
+      "greet",
+      "--name=world"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 882,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "omit-command-name-world",
+    "argv": [
+      "--name",
+      "world"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 890,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "omit-command-no-args",
+    "argv": [],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 884,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-mars",
+    "argv": [
+      "greet",
+      "--name",
+      "mars"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 872,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "mars"
+    },
+    "inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "inv_recomputed": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "inv_match": true,
+    "result_greeting": "hello, mars",
+    "result_target": "mars",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-nope",
+    "argv": [
+      "greet",
+      "--nope"
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: unrecognised argument \"--nope\"",
+    "stdout_bytes": 0,
+    "stderr_bytes": 365,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-missing",
+    "argv": [
+      "greet",
+      "--name"
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: --name requires a non-empty target",
+    "stdout_bytes": 0,
+    "stderr_bytes": 367,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-eq-empty",
+    "argv": [
+      "greet",
+      "--name="
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: --name requires a non-empty target",
+    "stdout_bytes": 0,
+    "stderr_bytes": 367,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-empty-token",
+    "argv": [
+      "greet",
+      "--name",
+      ""
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: --name requires a non-empty target",
+    "stdout_bytes": 0,
+    "stderr_bytes": 367,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-extra-positional",
+    "argv": [
+      "greet",
+      "world"
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: unrecognised argument \"world\"",
+    "stdout_bytes": 0,
+    "stderr_bytes": 364,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-world-extra",
+    "argv": [
+      "greet",
+      "--name",
+      "world",
+      "extra"
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: unrecognised argument \"extra\"",
+    "stdout_bytes": 0,
+    "stderr_bytes": 364,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "unknown-command",
+    "argv": [
+      "nope"
+    ],
+    "runtime": "bun",
+    "status": 3,
+    "stdout_events": [],
+    "stderr_events": [
+      "startup.failed"
+    ],
+    "stderr_code": "startup.arguments_invalid",
+    "stderr_problem": "the arguments could not be interpreted: unrecognised argument \"nope\"",
+    "stdout_bytes": 0,
+    "stderr_bytes": 363,
+    "receipt_count": 0,
+    "resolved": null,
+    "inv": null,
+    "inv_recomputed": null,
+    "inv_match": null,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "greet-name-flaglike",
+    "argv": [
+      "greet",
+      "--name",
+      "--nope"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 884,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "--nope"
+    },
+    "inv": "357618e9c42378e87648917939ff0b2ef8ad6f1ba8642bc953bf1fc0bb18ab3e",
+    "inv_recomputed": "357618e9c42378e87648917939ff0b2ef8ad6f1ba8642bc953bf1fc0bb18ab3e",
+    "inv_match": true,
+    "result_greeting": "hello, --nope",
+    "result_target": "--nope",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "duplicate-name-last-wins",
+    "argv": [
+      "greet",
+      "--name",
+      "world",
+      "--name",
+      "mars"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 890,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "mars"
+    },
+    "inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "inv_recomputed": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "inv_match": true,
+    "result_greeting": "hello, mars",
+    "result_target": "mars",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "discovery-schema",
+    "argv": [
+      "--schema"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 31559,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "schema",
+      "command": "greet"
+    },
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0",
+      "parley-vous.run.bootstrap@1.0.0",
+      "parley-vous.receipt.head@1.0.0",
+      "parley-vous.receipt.step@1.0.0",
+      "parley-vous.receipt.inputs@1.0.0",
+      "parley-vous.warning@1.0.0",
+      "parley-vous.end@1.0.0",
+      "parley-vous.sidecar@1.0.0",
+      "parley-vous.redaction@1.0.0",
+      "parley-vous.command@1.0.0",
+      "parley-vous.schema@1.0.0",
+      "parley-vous.page@1.0.0",
+      "parley-vous.history.transform@1.0.0"
+    ]
+  },
+  {
+    "id": "greet-help",
+    "argv": [
+      "greet",
+      "--help"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 6142,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    },
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0"
+    ]
+  },
+  {
+    "id": "help-then-greet",
+    "argv": [
+      "--help",
+      "greet"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 6172,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    },
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0"
+    ]
+  },
+  {
+    "id": "greet-nope-help",
+    "argv": [
+      "greet",
+      "--nope",
+      "--help"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 6172,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    },
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0"
+    ]
+  },
+  {
+    "id": "greet-name-help-as-value",
+    "argv": [
+      "greet",
+      "--name",
+      "--help"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 6226,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    },
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_recomputed": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0"
+    ]
+  },
+  {
+    "id": "greet-name-schema-as-value",
+    "argv": [
+      "greet",
+      "--name",
+      "--schema"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "command",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "schema",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 31619,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "discovery": "schema",
+      "command": "greet"
+    },
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "inv_recomputed": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": [
+      "hello.greeting@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.startup.failed@1.0.0",
+      "parley-vous.run.bootstrap@1.0.0",
+      "parley-vous.receipt.head@1.0.0",
+      "parley-vous.receipt.step@1.0.0",
+      "parley-vous.receipt.inputs@1.0.0",
+      "parley-vous.warning@1.0.0",
+      "parley-vous.end@1.0.0",
+      "parley-vous.sidecar@1.0.0",
+      "parley-vous.redaction@1.0.0",
+      "parley-vous.command@1.0.0",
+      "parley-vous.schema@1.0.0",
+      "parley-vous.page@1.0.0",
+      "parley-vous.history.transform@1.0.0"
+    ]
+  },
+  {
+    "id": "double-dash-name",
+    "argv": [
+      "greet",
+      "--",
+      "--name",
+      "world"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 876,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-dry-run",
+    "argv": [
+      "greet",
+      "--dry-run"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 885,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  },
+  {
+    "id": "greet-human",
+    "argv": [
+      "greet",
+      "--human"
+    ],
+    "runtime": "bun",
+    "status": 0,
+    "stdout_events": [
+      true
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 183,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": null,
+    "result_target": null,
+    "result_schema": null,
+    "schema_ids": []
+  },
+  {
+    "id": "node-greet-name-world",
+    "argv": [
+      "greet",
+      "--name",
+      "world"
+    ],
+    "runtime": "node",
+    "status": 0,
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ],
+    "stderr_events": [],
+    "stderr_code": null,
+    "stderr_problem": null,
+    "stdout_bytes": 886,
+    "stderr_bytes": 0,
+    "receipt_count": 1,
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "inv_match": true,
+    "result_greeting": "hello, world",
+    "result_target": "world",
+    "result_schema": {
+      "id": "hello.greeting",
+      "version": "1.0.0"
+    },
+    "schema_ids": []
+  }
+]

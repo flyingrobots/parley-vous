@@ -1,0 +1,21 @@
+{
+  "id": "greet-name-missing",
+  "argv": [
+    "greet",
+    "--name"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--name"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 3,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": []
+}

@@ -1,0 +1,1 @@
+{"event":"error","code":"doctor.crashed","problem":"ENOENT: no such file or directory, scandir 'schemas'","_schema":{"id":"parley-vous.tooling.doctor","version":"1.1.0"}}

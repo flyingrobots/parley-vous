@@ -1,0 +1,5 @@
+100644 blob e155d8c64cdcdb34a1a79983ec4325f06a886d33	crates/parley-vous-core/src/write/discovery.rs
+100644 blob cf297257275855203ffcb2bf17d48b80ac7a068d	packages/parley-vous/README.md
+100644 blob 3c2e89f8c8f42ce2772911f32bde4f9fb642bb2a	packages/parley-vous/src/core/writer-session.ts
+100644 blob 2541a5026fc7ac605ba53dc03d08d237888472f6	packages/parley-vous/src/write/inv.ts
+100644 blob a9ac831a9ae58556018c8062dd0b73b75208680f	spec/parley-vous-v0.3.md

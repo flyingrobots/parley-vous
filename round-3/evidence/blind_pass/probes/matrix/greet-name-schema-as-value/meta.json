@@ -1,0 +1,25 @@
+{
+  "id": "greet-name-schema-as-value",
+  "argv": [
+    "greet",
+    "--name",
+    "--schema"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--name",
+    "--schema"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}

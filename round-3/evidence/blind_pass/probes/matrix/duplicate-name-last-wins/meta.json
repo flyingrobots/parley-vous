@@ -1,0 +1,29 @@
+{
+  "id": "duplicate-name-last-wins",
+  "argv": [
+    "greet",
+    "--name",
+    "world",
+    "--name",
+    "mars"
+  ],
+  "runtime": "bun",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--name",
+    "world",
+    "--name",
+    "mars"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "receipts_before": [],
+  "receipts_after": [
+    "$TMPDIR/…"
+  ]
+}
