@@ -616,3 +616,66 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
     }
     if seen == 1 { found } else { None }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{READER_DEPTH_LIMIT, inspect};
+    use alloc::string::String;
+
+    /// An object nested `levels` deep, with a fractional number at every level.
+    /// `levels` counts the line's own object as the first.
+    fn nested_fractions(levels: usize) -> String {
+        let mut text = String::from("0.5");
+        for _ in 0..levels {
+            text = alloc::format!("{{\"a\":0.5,\"k\":{text}}}");
+        }
+        text
+    }
+
+    fn retained_path_entries(text: &str, custom: bool) -> usize {
+        inspect(text, custom)
+            .expect("the nested line is JSON")
+            .hits
+            .iter()
+            .map(|hit| hit.path.len())
+            .sum()
+    }
+
+    #[test]
+    fn custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit() {
+        // A caller's validator makes the scan keep every non-integer spelling, and each
+        // kept hit copies the path to it. Nested 2,000 levels, those copies grow with
+        // the square of the depth, before the reader's depth limit is applied. A walk
+        // that stops keeping paths once the line is past that limit stays under the
+        // square of the limit; one that does not cannot.
+        let text = nested_fractions(2_000);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert!(
+            seen.depth > READER_DEPTH_LIMIT,
+            "depth {} is not past the reader limit",
+            seen.depth
+        );
+        assert!(
+            !seen.hits.is_empty(),
+            "a fraction within the limit is still a hit"
+        );
+        let retained = retained_path_entries(&text, true);
+        assert!(
+            retained <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "custom inspection retained {retained} path entries, more than the square of the reader limit"
+        );
+    }
+
+    #[test]
+    fn a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit() {
+        let text = nested_fractions(READER_DEPTH_LIMIT);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert_eq!(seen.depth, READER_DEPTH_LIMIT);
+        assert!(
+            seen.hits
+                .iter()
+                .any(|hit| hit.path.len() == READER_DEPTH_LIMIT && hit.token == "0.5"),
+            "the fraction at the reader limit was not kept"
+        );
+    }
+}
