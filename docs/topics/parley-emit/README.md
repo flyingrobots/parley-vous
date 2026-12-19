@@ -228,6 +228,19 @@ SEGMENT     4 line(s); 1 run(s), 1 projected, 2 gap(s), 0 without end, 0 unparse
 See [conformance](../conformance/README.md#reading-a-segment-of-the-shared-stream) for what the
 segment mode establishes and what it does not.
 
+## Draft output footprint record (`parley-vous.receipt.outputs`)
+
+The `parley-vous.receipt.outputs` (`1.0.0` draft; RFC 0001 task T10a, Table 5a) message carries
+observed output entries (`slot`, `path`, reserved-open `op`, mutually exclusive `sha256` or
+`state`, optional `bytes`) and an optional record-level `complete` claim (`claimed_complete`,
+`known_partial`, or `unknown`; absent when the run makes no claim, never `null`). No writer emits
+it yet; the schema and hand-written OG-47 fixtures (`conformance/og/OG-47/`) pin the contract ahead
+of writer emission (T10b):
+
+```jsonl
+{"event":"receipt.outputs","t":1795390370294,"seq":4,"run":"01M82SNWFCYTA4NZ7K43TESPAT","outputs":[{"slot":"out-1","path":"dist/bundle.js","op":"produce","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","bytes":4096},{"slot":"secret-out","path":"secrets/token.bin","op":"produce","state":"withheld"}],"complete":"claimed_complete","_schema":{"id":"parley-vous.receipt.outputs","version":"1.0.0"}}
+```
+
 The dependency runs one way. The stream consumes the format; the format never requires the
 stream. Querying it is flyingrobots/parley#2, the reader's preference for the least-projected
 copy is flyingrobots/parley#58, and syncing it between machines is nobody's yet.

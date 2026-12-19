@@ -1,6 +1,6 @@
 # The `parley-vous` command: query, open and doctor
 
-The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest, `open` opens the records a digest names, and `doctor` checks a captured run. It is a thin front over the core: every line it prints is a line the core wrote, and it builds none of its own. This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138 and flyingrobots/parley-vous#436; `--human` prose is not built yet.
+The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest, `open` opens the records a digest names, and `doctor` checks a captured run. It is a thin front over the core: every canonical line it prints is a line the core wrote, and it builds none of its own; `--human` (or `--humanize`) post-composes human-readable prose onto those lines at the stream boundary while keeping every receipt canonical JSON Lines (spec §1.2, §1.6). This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138 and flyingrobots/parley-vous#436.
 
 ## Running it
 
@@ -30,6 +30,7 @@ The first line `query` prints is its bootstrap line, which names the read's own 
 | `--bytes N`, `--ms N` | both | `budget.bytes`, `budget.ms` | None. With either and no `--records`, `query` states the core's 20, since a stated budget needs `records` |
 | `--fold BOOL` | `query` | `fold` | None: the core folds |
 | `--note TEXT` | both | `note` | None |
+| `--human`, `--humanize` | both | Human prose stream rendering (spec §1.2, §1.6); the receipt stays canonical JSON Lines | Off: JSON Lines |
 | `RUN:SEQ ...` | `open` | `records`, in the order given, split at the last colon | None: the core refuses a drill-down with no ids |
 | `--stdout FILE` | `doctor` | the captured stdout | None: the stream was not kept |
 | `--stderr FILE` | `doctor` | the captured stderr | None: the stream was not kept |
@@ -53,7 +54,9 @@ The command prints what the core writes, and nothing else. `query` and `open` ar
 
 _Table 2. What each invocation prints._ Each command declares exactly these as its `emits`, so `--schema` describes every line it can print.
 
-`open` prints no line carrying the records it opened. The core's drill-down records each id's outcome in its receipt, in a `receipt.step` whose `detail` counts `asked`, `opened` and the other outcomes, and returns the records in the bridge's answer, which is not a protocol line. Printing them needs a line the core builds; see [What is not done](#what-is-not-done).
+`open` prints no protocol line carrying the records it opened. The core's drill-down records each id's outcome in its receipt, in a `receipt.step` whose `detail` counts `asked`, `opened` and the other outcomes, and returns the records in the bridge's answer, which is not a protocol line. Under `--human` / `--humanize`, `open` renders each returned outcome and record body as human prose on stdout while keeping the receipt canonical JSON Lines; printing them as JSON Lines needs a line the core builds (see [What is not done](#what-is-not-done)).
+
+Under `--human` / `--humanize`, `query` renders the core's `lens` digest (view, asker, query id, window, budget, loss, runs, and records) as prose on stdout, suppresses `run`, `query`, and a zero-status `end`, formats `error`, `warning`, and `startup.failed` lines as prose on stderr, and prints a non-zero `end` summary on stdout. Every stream write propagates sink failures so status `4` still outranks `2` and `3` (spec §3.4).
 
 ## Refusals and exit statuses
 
@@ -73,7 +76,7 @@ Table 3 gives every status.
 | The read declined on its budget, or could not locate the receipts | The read's own, with its `error` | `2`, or `4` when a sink failed |
 | `--schema` or `--help` | The core's discovery | `0`, or `4` when a sink failed |
 | No command named | The core's `startup.unknown_command` | `3`, or `4` when stderr refused the line (spec §3.4) |
-| An argument the command cannot take, `--human`, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` | `3`, or `4` when stderr refused the line (spec §3.4) |
+| An argument the command cannot take, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` | `3`, or `4` when stderr refused the line (spec §3.4) |
 | The read's own run could not start | The core's `startup.failed` | `3`, or `4` when stderr refused the line (spec §3.4) |
 | The working directory could not be read | The core's `startup.failed` (`startup.receipt_unwritable`, flyingrobots/parley-vous#427) | `3`, or `4` when stderr refused the line (spec §3.4) |
 | The clock gave a time no line can hold | None: no line can be written | `4` |
@@ -82,4 +85,4 @@ _Table 3. Exit statuses._ The status of a read that ran is the read's own, as th
 
 ## What is not done
 
-`--human` prose is part of flyingrobots/parley-vous#138 and is not built. `doctor --history` is not built ([core-doctor.md](core-doctor.md)). `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision).
+`doctor --history` is not built ([core-doctor.md](core-doctor.md)). `open` cannot print the records it opened as JSON Lines until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision); `--human` renders the bridge's opened records as prose.

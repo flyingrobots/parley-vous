@@ -69,6 +69,24 @@ pub enum DroppedField {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum FootprintComplete {
+    #[serde(rename = "claimed_complete")]
+    ClaimedComplete,
+    #[serde(rename = "known_partial")]
+    KnownPartial,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum LensLossBound {
     #[serde(rename = "none")]
     None,
@@ -96,6 +114,22 @@ pub enum LensView {
     HowItDecided,
     #[serde(rename = "everything")]
     Everything,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum OutputState {
+    #[serde(rename = "unknown")]
+    Unknown,
+    #[serde(rename = "withheld")]
+    Withheld,
 }
 #[derive(
     Debug,
@@ -653,6 +687,37 @@ pub struct MessageSchema {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct OutputDescriptor {
+    /// Names this occurrence. Unique within the run.
+    pub slot: ::alloc::string::String,
+    pub path: ::alloc::string::String,
+    /// Reserved-open. Known: produce, modify, delete. A reader that does not know the value reads the entry as an effect of unknown kind at that path.
+    pub op: ::alloc::string::String,
+    /// The bytes observed after the effect. Absent on a delete.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_output_descriptor_sha256",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sha256: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_output_descriptor_bytes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub bytes: ::core::option::Option<i64>,
+    /// Present when no digest is given. Closed. unknown: the effect was attempted and its result is not established. withheld: the content was observed and its digest and size are not disclosed, because a digest of short or guessable bytes confirms a guess.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_output_descriptor_state",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub state: ::core::option::Option<OutputState>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
 /// One page of unbounded output; cursor required when has_more is true (spec §7.2).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct Page {
@@ -869,6 +934,32 @@ pub struct ReceiptInputs {
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
     /// Always `{"id": "parley-vous.receipt.inputs", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// The output-footprint record: observed output entries and, when the run makes a claim, its write-footprint completeness statement.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct ReceiptOutputs {
+    /// Always `"receipt.outputs"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The execution this line belongs to (spec §2.1).
+    pub run: ::alloc::string::String,
+    pub outputs: ::alloc::vec::Vec<OutputDescriptor>,
+    /// The run's claim about its write footprint so far, present only when the run makes one. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_outputs_complete",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub complete: ::core::option::Option<FootprintComplete>,
+    /// Always `{"id": "parley-vous.receipt.outputs", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// Fields this type does not name, kept so they survive a round trip.
@@ -1313,6 +1404,12 @@ impl ReceiptInputs {
     /// The schema version this type carries in `_schema.version`.
     pub const SCHEMA_VERSION: &'static str = "1.0.0";
 }
+impl ReceiptOutputs {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.receipt.outputs";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
 impl ReceiptStep {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.receipt.step";
@@ -1526,6 +1623,21 @@ fn deserialize_lens_loss_folded<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "folded")
 }
+fn deserialize_output_descriptor_bytes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "bytes")
+}
+fn deserialize_output_descriptor_sha256<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "sha256")
+}
+fn deserialize_output_descriptor_state<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<OutputState>, D::Error> {
+    refuse_null_field(deserializer, "state")
+}
 fn deserialize_page_cursor<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -1603,6 +1715,11 @@ fn deserialize_receipt_inputs_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_receipt_outputs_complete<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<FootprintComplete>, D::Error> {
+    refuse_null_field(deserializer, "complete")
 }
 fn deserialize_receipt_step_detail<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

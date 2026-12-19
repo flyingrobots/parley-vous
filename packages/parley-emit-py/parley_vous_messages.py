@@ -2,6 +2,8 @@
 from typing import Any, Dict, List, Literal, TypedDict, Union
 BookkeepingOp = Literal['create', 'append', 'delete']
 DroppedField = Literal['resolved', 'argv', 'inv', 'v', 'tool']
+FootprintComplete = Literal['claimed_complete', 'known_partial', 'unknown']
+OutputState = Literal['unknown', 'withheld']
 RunOutcome = Literal['failed', 'undetermined', 'succeeded']
 RunReason = Literal['no_end_in_window', 'end_status_unusable']
 _BookkeepingRequired = TypedDict('_BookkeepingRequired', {'op': BookkeepingOp, 'scope': str})
@@ -66,6 +68,15 @@ _LensWindowRequired = TypedDict('_LensWindowRequired', {'from': int, 'to': int})
 
 class LensWindow(_LensWindowRequired):
     pass
+_OutputDescriptorRequired = TypedDict('_OutputDescriptorRequired', {'slot': str, 'path': str, 'op': str})
+_OutputDescriptorOptional = TypedDict('_OutputDescriptorOptional', {'sha256': str, 'bytes': int, 'state': OutputState}, total=False)
+
+class OutputDescriptor(_OutputDescriptorRequired, _OutputDescriptorOptional):
+    """slot: Names this occurrence. Unique within the run.
+    op: Reserved-open. Known: produce, modify, delete. A reader that does not know the value reads the entry as an effect of unknown kind at that path.
+    sha256: The bytes observed after the effect. Absent on a delete.
+    state: Present when no digest is given. Closed. unknown: the effect was attempted and its result is not established. withheld: the content was observed and its digest and size are not disclosed, because a digest of short or guessable bytes confirms a guess.
+    """
 _QueryAskerRequired = TypedDict('_QueryAskerRequired', {'tool': str})
 _QueryAskerOptional = TypedDict('_QueryAskerOptional', {'cwd': str, 'task': str}, total=False)
 
@@ -392,6 +403,23 @@ class ReceiptInputs(_ReceiptInputsRequired, _ReceiptInputsOptional):
     inputs: Every declared input as a descriptor: its path, its role when the tool distinguishes roles, and a content digest once read. A digest that arrives later is carried by receipt.inputs (spec §2.2). Credential files are never inputs (§2.2).
     inv: Present when the identity could be computed (spec §2.2).
     """
+_ReceiptOutputsSchemaRefRequired = TypedDict('_ReceiptOutputsSchemaRefRequired', {'id': Literal['parley-vous.receipt.outputs'], 'version': Literal['1.0.0']})
+
+class ReceiptOutputsSchemaRef(_ReceiptOutputsSchemaRefRequired):
+    """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
+_ReceiptOutputsRequired = TypedDict('_ReceiptOutputsRequired', {'event': Literal['receipt.outputs'], 't': int, 'seq': int, 'run': str, 'outputs': List[OutputDescriptor], '_schema': ReceiptOutputsSchemaRef})
+_ReceiptOutputsOptional = TypedDict('_ReceiptOutputsOptional', {'complete': FootprintComplete}, total=False)
+
+class ReceiptOutputs(_ReceiptOutputsRequired, _ReceiptOutputsOptional):
+    """The output-footprint record: observed output entries and, when the run makes a claim, its write-footprint completeness statement.
+
+    Message `parley-vous.receipt.outputs`, schema version `1.0.0`.
+
+    t: POSIX time in milliseconds (spec §1.3).
+    seq: The run's single counter (spec §1.3).
+    run: The execution this line belongs to (spec §2.1).
+    complete: The run's claim about its write footprint so far, present only when the run makes one. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim.
+    """
 _ReceiptStepSchemaRefRequired = TypedDict('_ReceiptStepSchemaRefRequired', {'id': Literal['parley-vous.receipt.step'], 'version': Literal['1.0.0']})
 
 class ReceiptStepSchemaRef(_ReceiptStepSchemaRefRequired):
@@ -502,5 +530,5 @@ class Warning(_WarningRequired, _WarningOptional):
     remedy: The lever to pull. Omit rather than invent one.
     remedy_target: What the remedy applies to.
     """
-Line = Union[CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
+Line = Union[CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
 'Any Parley-vous message, told apart by `event`.'

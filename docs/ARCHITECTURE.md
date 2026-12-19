@@ -480,7 +480,7 @@ The core holds part of the protocol's rules, and the TypeScript and Python packa
 | Numeric corpus | Working: 50 cases; the TypeScript and Python writers, the TypeScript reader and the core's writer run it | [`conformance/numbers`](../conformance/numbers/README.md) | |
 | Conformance suite for every package | Planned | | flyingrobots/parley-vous#226 |
 | Installed-artifact integration and the enforcement check | Planned | | flyingrobots/parley-vous#313, flyingrobots/parley-vous#314 |
-| Release eligibility checker and gate | Working; refuses both `parley-vous` and `parley-emit-py` today, because the 19 schemas they carry are drafts | [`scripts/release-check.ts`](../scripts/release-check.ts), [`scripts/release-gate.ts`](../scripts/release-gate.ts) | |
+| Release eligibility checker and gate | Working; refuses both `parley-vous` and `parley-emit-py` today, because the 20 schemas they carry are drafts | [`scripts/release-check.ts`](../scripts/release-check.ts), [`scripts/release-gate.ts`](../scripts/release-gate.ts) | |
 | Release workflows | Working for `parley-vous` on npm and for the Python file | [`.github/workflows/`](../.github/workflows/) | flyingrobots/parley-vous#224 |
 | Schemas served at their `$id` | Planned | | flyingrobots/parley-vous#215 |
 

@@ -52,6 +52,10 @@ pub(super) const SHIPPED: &[(&str, &str)] = &[
         include_str!("../../schema-data/schemas/parley-vous.receipt.inputs.schema.json"),
     ),
     (
+        "parley-vous.receipt.outputs",
+        include_str!("../../schema-data/schemas/parley-vous.receipt.outputs.schema.json"),
+    ),
+    (
         "parley-vous.receipt.step",
         include_str!("../../schema-data/schemas/parley-vous.receipt.step.schema.json"),
     ),
