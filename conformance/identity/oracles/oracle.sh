@@ -165,6 +165,8 @@ STR_PLAIN=""
 STR_LONE=0
 STR_HAS_CTRL=0
 STR_CP_COUNT=0
+STR_FIRST_SLASH=0
+STR_JP_OK=1
 
 # Append one Unicode scalar value (cp >= 0x20, not surrogate) as UTF-8 bytes to STR_PLAIN.
 append_utf8_plain() {
@@ -268,7 +270,8 @@ CP_SIG_ENV=$(ascii_cps "env")
 CP_SIG_SOURCES=$(ascii_cps "sources")
 
 # Scan a JSON string starting at index $2 in $1.
-# When $3 == 1, computes full decoded STR_CPS and STR_PLAIN; when $3 == 0, fast-skips printable ASCII.
+# decode_cps: 0 = fast skip + metadata (CP_COUNT/LONE/CTRL/FIRST_SLASH/JP_OK),
+#             1 = full STR_CPS + STR_PLAIN, 2 = fast STR_PLAIN only (no STR_CPS loop).
 scan_string_at() {
   local line=$1
   local i=$2
@@ -281,36 +284,64 @@ scan_string_at() {
   STR_LONE=0
   STR_HAS_CTRL=0
   STR_CP_COUNT=0
+  STR_FIRST_SLASH=0
+  STR_JP_OK=1
 
-  local rest chunk ch b0 b1 b2 b3 esc u1 u2 cp k
+  local rest chunk ascii_prefix jp_seg ch b0 b1 b2 b3 esc u1 u2 cp k jp_expect=0
   while ((i < len)); do
     rest=${line:i}
     chunk=${rest%%[\"\\]*}
     if ((${#chunk} > 0)); then
       # Check if chunk is pure printable ASCII (0x20..0x7E).
+      local run_chunk=""
       case $chunk in
         *[!\ -~]*)
-          # Fall through to byte-by-byte below for control or multibyte UTF-8.
+          # Fast-skip any leading printable ASCII run before the control/multibyte byte.
+          ascii_prefix=${chunk%%[!\ -~]*}
+          if ((${#ascii_prefix} > 0)); then
+            run_chunk=$ascii_prefix
+          fi
           ;;
         *)
-          STR_CP_COUNT=$((STR_CP_COUNT + ${#chunk}))
-          if ((decode_cps == 1)); then
-            STR_PLAIN="${STR_PLAIN}${chunk}"
-            k=0
-            while ((k < ${#chunk})); do
-              byte_ord "${chunk:k:1}"
-              if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${ORD}"; else STR_CPS="${ORD}"; fi
-              k=$((k + 1))
-            done
-          fi
-          i=$((i + ${#chunk}))
-          continue
+          run_chunk=$chunk
           ;;
       esac
+      if [[ -n $run_chunk ]]; then
+        if ((STR_CP_COUNT == 0)); then
+          if [[ ${run_chunk:0:1} == '/' ]]; then STR_FIRST_SLASH=1; else STR_JP_OK=0; fi
+        fi
+        if ((STR_JP_OK == 1)); then
+          jp_seg=$run_chunk
+          if ((jp_expect == 1)); then
+            if [[ ${jp_seg:0:1} != '0' && ${jp_seg:0:1} != '1' ]]; then STR_JP_OK=0; fi
+            jp_expect=0
+            jp_seg=${jp_seg:1}
+          fi
+          if [[ $jp_seg == *~* ]]; then
+            if [[ $jp_seg == *~[!01]* ]]; then STR_JP_OK=0; fi
+            if [[ $jp_seg == *~ ]]; then jp_expect=1; fi
+          fi
+        fi
+        STR_CP_COUNT=$((STR_CP_COUNT + ${#run_chunk}))
+        if ((decode_cps == 1 || decode_cps == 2)); then
+          STR_PLAIN="${STR_PLAIN}${run_chunk}"
+        fi
+        if ((decode_cps == 1)); then
+          k=0
+          while ((k < ${#run_chunk})); do
+            byte_ord "${run_chunk:k:1}"
+            if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${ORD}"; else STR_CPS="${ORD}"; fi
+            k=$((k + 1))
+          done
+        fi
+        i=$((i + ${#run_chunk}))
+        continue
+      fi
     fi
 
     ch=${line:i:1}
     if [[ $ch == '"' ]]; then
+      if ((jp_expect == 1)); then STR_JP_OK=0; fi
       STR_NEXT=$((i + 1))
       return 0
     fi
@@ -322,14 +353,22 @@ scan_string_at() {
       case $esc in
         '"' | "$bs" | '/')
           byte_ord "$esc"; cp=$ORD
+          if ((STR_CP_COUNT == 0)); then
+            if ((cp == 47)); then STR_FIRST_SLASH=1; else STR_JP_OK=0; fi
+          fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
-          if ((decode_cps == 1)); then
+          if ((decode_cps == 1 || decode_cps == 2)); then
             STR_PLAIN="${STR_PLAIN}${esc}"
+          fi
+          if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
           fi
           i=$((i + 1))
           ;;
         b)
+          if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_HAS_CTRL=1
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
@@ -338,6 +377,8 @@ scan_string_at() {
           i=$((i + 1))
           ;;
         f)
+          if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_HAS_CTRL=1
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
@@ -346,6 +387,8 @@ scan_string_at() {
           i=$((i + 1))
           ;;
         n)
+          if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_HAS_CTRL=1
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
@@ -354,6 +397,8 @@ scan_string_at() {
           i=$((i + 1))
           ;;
         r)
+          if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_HAS_CTRL=1
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
@@ -362,6 +407,8 @@ scan_string_at() {
           i=$((i + 1))
           ;;
         t)
+          if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+          if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
           STR_HAS_CTRL=1
           STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
@@ -379,31 +426,48 @@ scan_string_at() {
               if hex4_to_int "${line:i+2:4}" && ((HEX_VAL >= 56320 && HEX_VAL <= 57343)); then
                 u2=$HEX_VAL
                 cp=$((65536 + ((u1 - 55296) << 10) + (u2 - 56320)))
+                if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+                if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
                 STR_CP_COUNT=$((STR_CP_COUNT + 1))
-                if ((decode_cps == 1)); then
+                if ((decode_cps == 1 || decode_cps == 2)); then
                   append_utf8_plain "$cp"
+                fi
+                if ((decode_cps == 1)); then
                   if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
                 fi
                 i=$((i + 6))
                 continue
               fi
             fi
+            if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+            if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
             STR_LONE=1
             STR_CP_COUNT=$((STR_CP_COUNT + 1))
             if ((decode_cps == 1)); then
               if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${u1}"; else STR_CPS="${u1}"; fi
             fi
           elif ((u1 >= 56320 && u1 <= 57343)); then
+            if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+            if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
             STR_LONE=1
             STR_CP_COUNT=$((STR_CP_COUNT + 1))
             if ((decode_cps == 1)); then
               if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${u1}"; else STR_CPS="${u1}"; fi
             fi
           else
+            if ((STR_CP_COUNT == 0)); then
+              if ((u1 == 47)); then STR_FIRST_SLASH=1; else STR_JP_OK=0; fi
+            fi
+            if ((jp_expect == 1)); then
+              if ((u1 != 48 && u1 != 49)); then STR_JP_OK=0; fi
+              jp_expect=0
+            elif ((u1 == 126)); then
+              jp_expect=1
+            fi
             STR_CP_COUNT=$((STR_CP_COUNT + 1))
             if ((u1 < 32)); then
               STR_HAS_CTRL=1
-            elif ((decode_cps == 1)); then
+            elif ((decode_cps == 1 || decode_cps == 2)); then
               append_utf8_plain "$u1"
             fi
             if ((decode_cps == 1)); then
@@ -420,39 +484,62 @@ scan_string_at() {
     if ((b0 < 32)); then
       return 1
     elif ((b0 <= 127)); then
+      if ((STR_CP_COUNT == 0)); then
+        if ((b0 == 47)); then STR_FIRST_SLASH=1; else STR_JP_OK=0; fi
+      fi
+      if ((jp_expect == 1)); then
+        if ((b0 != 48 && b0 != 49)); then STR_JP_OK=0; fi
+        jp_expect=0
+      elif ((b0 == 126)); then
+        jp_expect=1
+      fi
       STR_CP_COUNT=$((STR_CP_COUNT + 1))
-      if ((decode_cps == 1)); then
+      if ((decode_cps == 1 || decode_cps == 2)); then
         STR_PLAIN="${STR_PLAIN}${ch}"
+      fi
+      if ((decode_cps == 1)); then
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${b0}"; else STR_CPS="${b0}"; fi
       fi
       i=$((i + 1))
     elif ((b0 <= 223)); then
+      if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+      if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
       byte_ord "${line:i+1:1}"; b1=$ORD
       cp=$((((b0 & 31) << 6) | (b1 & 63)))
       STR_CP_COUNT=$((STR_CP_COUNT + 1))
-      if ((decode_cps == 1)); then
+      if ((decode_cps == 1 || decode_cps == 2)); then
         STR_PLAIN="${STR_PLAIN}${line:i:2}"
+      fi
+      if ((decode_cps == 1)); then
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
       fi
       i=$((i + 2))
     elif ((b0 <= 239)); then
+      if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+      if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
       byte_ord "${line:i+1:1}"; b1=$ORD
       byte_ord "${line:i+2:1}"; b2=$ORD
       cp=$((((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
       STR_CP_COUNT=$((STR_CP_COUNT + 1))
-      if ((decode_cps == 1)); then
+      if ((decode_cps == 1 || decode_cps == 2)); then
         STR_PLAIN="${STR_PLAIN}${line:i:3}"
+      fi
+      if ((decode_cps == 1)); then
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
       fi
       i=$((i + 3))
     else
+      if ((STR_CP_COUNT == 0)); then STR_JP_OK=0; fi
+      if ((jp_expect == 1)); then STR_JP_OK=0; jp_expect=0; fi
       byte_ord "${line:i+1:1}"; b1=$ORD
       byte_ord "${line:i+2:1}"; b2=$ORD
       byte_ord "${line:i+3:1}"; b3=$ORD
       cp=$((((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)))
       STR_CP_COUNT=$((STR_CP_COUNT + 1))
-      if ((decode_cps == 1)); then
+      if ((decode_cps == 1 || decode_cps == 2)); then
         STR_PLAIN="${STR_PLAIN}${line:i:4}"
+      fi
+      if ((decode_cps == 1)); then
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
       fi
       i=$((i + 4))
@@ -569,7 +656,7 @@ scan_json_line() {
   local ch
   while ((pos < len)); do
     ch=${line:pos:1}
-    if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' ]]; then
+    if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' || $ch == $'\n' ]]; then
       pos=$((pos + 1))
     else
       break
@@ -605,7 +692,7 @@ scan_json_line() {
   while ((sp >= 0)); do
     while ((pos < len)); do
       ch=${line:pos:1}
-      if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' ]]; then
+      if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' || $ch == $'\n' ]]; then
         pos=$((pos + 1))
       else
         break
@@ -837,17 +924,15 @@ scan_json_line() {
         local need_decode=0
         if [[ $kind == "O" && ($is_top -eq 1 || $is_sc -eq 1) ]]; then
           if [[ $curkey == "$CP_SIG_RUN" || $curkey == "$CP_SIG_ID" || $curkey == "$CP_SIG_VERSION" || \
-                $curkey == "$CP_SIG_EVENT" || $curkey == "$CP_SIG_TOOL" || $curkey == "$CP_SIG_V" || \
-                $curkey == "$CP_SIG_RECEIPT" || $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_SHA256" || \
-                $curkey == "$CP_SIG_CODE" || $curkey == "$CP_SIG_AT" ]]; then
+                $curkey == "$CP_SIG_EVENT" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_CODE" ]]; then
             need_decode=1
+          elif [[ $curkey == "$CP_SIG_PATH" ]]; then
+            need_decode=2
           fi
         elif [[ $role == "input_item" ]]; then
           if [[ $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
             need_decode=1
           fi
-        elif [[ $role == "hr_jp_arr" ]]; then
-          need_decode=1
         fi
         scan_string_at "$line" "$pos" "$need_decode" || return 0
         pos=$STR_NEXT
@@ -881,7 +966,7 @@ scan_json_line() {
               if ((STR_CP_COUNT > 0)); then SCAN_BECAUSE_OK=1; fi
               ;;
             "$CP_SIG_RECEIPT")
-              if ((STR_CP_COUNT >= 2)) && [[ $STR_CPS == 47,* ]]; then
+              if ((STR_CP_COUNT >= 2 && STR_FIRST_SLASH == 1)); then
                 SCAN_RECEIPT_OK=1
               fi
               ;;
@@ -907,7 +992,7 @@ scan_json_line() {
             "$CP_SIG_REMEDY") SCAN_REMEDY_OK=1 ;;
             "$CP_SIG_REMEDY_TARGET") SCAN_REMEDY_TARGET_OK=1 ;;
             "$CP_SIG_AT")
-              if ((STR_CP_COUNT >= 1)) && is_json_pointer_cps "$STR_CPS"; then
+              if ((STR_CP_COUNT >= 1 && STR_JP_OK == 1)); then
                 SCAN_AT_OK=1
               fi
               ;;
@@ -957,7 +1042,7 @@ scan_json_line() {
           hr_bad=1
         elif [[ $role == "hr_jp_arr" ]]; then
           hr_nonempty=1
-          if ((STR_CP_COUNT == 0)) || ! is_json_pointer_cps "$STR_CPS"; then hr_bad=1; fi
+          if ((STR_CP_COUNT == 0 || STR_JP_OK == 0)); then hr_bad=1; fi
         elif [[ $role == "hr_str_arr" ]]; then
           hr_nonempty=1
           if ((STR_CP_COUNT == 0)); then hr_bad=1; fi
@@ -1097,7 +1182,7 @@ scan_json_line() {
 
   while ((pos < len)); do
     ch=${line:pos:1}
-    if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' ]]; then
+    if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' || $ch == $'\n' ]]; then
       pos=$((pos + 1))
     else
       break
@@ -1150,32 +1235,112 @@ is_valid_relative_sidecar_path() {
 }
 
 # Exact NUL-safe file byte counter using pure Bash read -d ''.
+# When count_lf == 0, skips LF counting and captures raw bytes into FILE_CONTENT when NUL-free.
 FILE_LEN=0
 FILE_HAS_NUL=0
 FILE_LAST_BYTE=""
 FILE_LF_COUNT=0
+FILE_CONTENT=""
 inspect_file_raw() {
   local file_path=$1
+  local count_lf=${2:-1}
   local seg="" no_lf="" seg_len=0
   FILE_LEN=0
   FILE_HAS_NUL=0
   FILE_LAST_BYTE=""
   FILE_LF_COUNT=0
+  FILE_CONTENT=""
   while IFS= read -r -d '' seg; do
     seg_len=${#seg}
     FILE_LEN=$((FILE_LEN + seg_len + 1))
     FILE_HAS_NUL=1
     FILE_LAST_BYTE="NUL"
-    no_lf=${seg//$'\n'/}
-    FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+    if ((count_lf == 1)); then
+      no_lf=${seg//$'\n'/}
+      FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+    fi
   done < "$file_path"
   seg_len=${#seg}
   FILE_LEN=$((FILE_LEN + seg_len))
   if ((seg_len > 0)); then
     FILE_LAST_BYTE=${seg:seg_len-1:1}
-    no_lf=${seg//$'\n'/}
-    FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+    if ((count_lf == 1)); then
+      no_lf=${seg//$'\n'/}
+      FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+    elif ((FILE_HAS_NUL == 0)); then
+      FILE_CONTENT=$seg
+    fi
   fi
+}
+
+# Pure-Bash contained symlink resolution: walks physical (non-symlink) entries under $1
+# and matches inode/device via `-ef` without reading a byte of any out-of-bundle target.
+SC_RESOLVED_TARGET=""
+find_contained_symlink_target() {
+  local base_real=$1
+  local sym_path=$2
+  SC_RESOLVED_TARGET=""
+  [[ -f $sym_path && -r $sym_path ]] || return 1
+
+  local -a stack=("$base_real")
+  local top=0 cur prefix entry
+  while ((top >= 0)); do
+    cur=${stack[top]}
+    top=$((top - 1))
+    if [[ $cur == "/" ]]; then prefix=""; else prefix=$cur; fi
+    for entry in "${prefix}"/* "${prefix}"/.*; do
+      if [[ $entry == "${prefix}/." || $entry == "${prefix}/.." ]]; then
+        continue
+      fi
+      if [[ ! -e $entry && ! -L $entry ]]; then
+        continue
+      fi
+      if [[ -L $entry ]]; then
+        continue
+      fi
+      if [[ -d $entry ]]; then
+        top=$((top + 1))
+        stack[top]=$entry
+      elif [[ -f $entry && -r $entry && $sym_path -ef $entry ]]; then
+        SC_RESOLVED_TARGET=$entry
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+# Validate known non-structural schemas (shared by receipt lines and restored sidecar records).
+validate_nonstructural_known_record() {
+  local pair_key=$1
+  case $pair_key in
+    parley-vous.receipt.step@1.0.0)
+      ((SCAN_SCHEMA_KEY_CNT == 2)) && [[ $SCAN_EVENT_CPS == "$CP_SIG_EV_STEP" ]] && \
+        ((SCAN_DECISION_OK == 1 && SCAN_BECAUSE_OK == 1)) && \
+        ((SCAN_DETAIL_PRESENT == 0 || SCAN_DETAIL_OK == 1))
+      ;;
+    parley-vous.receipt.inputs@1.0.0)
+      ((SCAN_SCHEMA_KEY_CNT == 2)) && [[ $SCAN_EVENT_CPS == "$CP_SIG_EV_INPUTS" ]] && \
+        ((SCAN_INPUTS_OK == 1)) && \
+        ((SCAN_INV_PRESENT == 0 || SCAN_INV_OK == 1))
+      ;;
+    parley-vous.error@1.0.0)
+      ((SCAN_SCHEMA_KEY_CNT == 2)) && [[ $SCAN_EVENT_CPS == "$CP_SIG_EV_ERROR" ]] && \
+        ((SCAN_CODE_OK == 1 && SCAN_PROBLEM_OK == 1)) && \
+        ((SCAN_REMEDY_PRESENT == 0 || SCAN_REMEDY_OK == 1)) && \
+        ((SCAN_REMEDY_TARGET_PRESENT == 0 || SCAN_REMEDY_TARGET_OK == 1)) && \
+        ((SCAN_RETRYABLE_PRESENT == 0 || SCAN_RETRYABLE_OK == 1))
+      ;;
+    parley-vous.warning@1.0.0)
+      ((SCAN_SCHEMA_KEY_CNT == 2)) && [[ $SCAN_EVENT_CPS == "$CP_SIG_EV_WARNING" ]] && \
+        ((SCAN_CODE_OK == 1 && SCAN_PROBLEM_OK == 1)) && \
+        ((SCAN_REMEDY_PRESENT == 0 || SCAN_REMEDY_OK == 1)) && \
+        ((SCAN_REMEDY_TARGET_PRESENT == 0 || SCAN_REMEDY_TARGET_OK == 1))
+      ;;
+    *)
+      return 1
+      ;;
+  esac
 }
 
 is_exact_pos_int() {
@@ -1215,27 +1380,6 @@ is_hex64_lower_cps() {
     fi
   done
   ((cnt == 64))
-}
-
-is_json_pointer_cps() {
-  local sig=$1
-  [[ -n $sig ]] || return 0
-  local IFS=,
-  local cp first=1 expect_esc=0
-  for cp in $sig; do
-    if ((first == 1)); then
-      ((cp == 47)) || return 1
-      first=0
-      continue
-    fi
-    if ((expect_esc == 1)); then
-      ((cp == 48 || cp == 49)) || return 1
-      expect_esc=0
-    elif ((cp == 126)); then
-      expect_esc=1
-    fi
-  done
-  ((expect_esc == 0))
 }
 
 # Decode a pure ASCII code-point signature "c1,c2,..." back to string.
@@ -1301,7 +1445,7 @@ assess_receipt_vector() {
   # Step 2 + capture per-line framing & validation summaries.
   local expected_run=""
   local -a l_sc_obj=() l_sc_id_str=() l_sc_id_cps=() l_sc_ver_str=()
-  local -a sc_paths=() sc_bytes=() sc_shas=()
+  local -a sc_sources=() sc_paths=() sc_bytes=() sc_shas=()
   local has_undecided=0 has_invalid=0 has_unknown_schema=0 seen_redaction=0
   local end_status="" end_redacted="" sidecar_ok=1
   local receipt_seqs=" " sidecar_sources=" "
@@ -1371,10 +1515,8 @@ assess_receipt_vector() {
             has_invalid=1
           fi
           ;;
-        parley-vous.receipt.step@1.0.0)
-          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_STEP" ]] || \
-             ((SCAN_DECISION_OK == 0 || SCAN_BECAUSE_OK == 0)) || \
-             ((SCAN_DETAIL_PRESENT == 1 && SCAN_DETAIL_OK == 0)); then
+        parley-vous.receipt.step@1.0.0 | parley-vous.receipt.inputs@1.0.0 | parley-vous.error@1.0.0 | parley-vous.warning@1.0.0)
+          if ! validate_nonstructural_known_record "$pair_key"; then
             has_invalid=1
           fi
           ;;
@@ -1410,33 +1552,10 @@ assess_receipt_vector() {
               sidecar_sources="${sidecar_sources}${SCAN_SC_SOURCE_RAW} "
               sidecar_src_cnt=$((sidecar_src_cnt + 1))
             fi
+            sc_sources+=("$SCAN_SC_SOURCE_RAW")
             sc_paths+=("$SCAN_SC_PATH")
             sc_bytes+=("$SCAN_SC_BYTES_RAW")
             sc_shas+=("$SCAN_SC_SHA")
-          fi
-          ;;
-        parley-vous.receipt.inputs@1.0.0)
-          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_INPUTS" ]] || \
-             ((SCAN_INPUTS_OK == 0)) || \
-             ((SCAN_INV_PRESENT == 1 && SCAN_INV_OK == 0)); then
-            has_invalid=1
-          fi
-          ;;
-        parley-vous.error@1.0.0)
-          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_ERROR" ]] || \
-             ((SCAN_CODE_OK == 0 || SCAN_PROBLEM_OK == 0)) || \
-             ((SCAN_REMEDY_PRESENT == 1 && SCAN_REMEDY_OK == 0)) || \
-             ((SCAN_REMEDY_TARGET_PRESENT == 1 && SCAN_REMEDY_TARGET_OK == 0)) || \
-             ((SCAN_RETRYABLE_PRESENT == 1 && SCAN_RETRYABLE_OK == 0)); then
-            has_invalid=1
-          fi
-          ;;
-        parley-vous.warning@1.0.0)
-          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_WARNING" ]] || \
-             ((SCAN_CODE_OK == 0 || SCAN_PROBLEM_OK == 0)) || \
-             ((SCAN_REMEDY_PRESENT == 1 && SCAN_REMEDY_OK == 0)) || \
-             ((SCAN_REMEDY_TARGET_PRESENT == 1 && SCAN_REMEDY_TARGET_OK == 0)); then
-            has_invalid=1
           fi
           ;;
         parley-vous.redaction@1.0.0)
@@ -1506,9 +1625,14 @@ assess_receipt_vector() {
     validity="partial"
   fi
 
-  # Sidecar filesystem verification happens strictly after framing succeeds, with physical
-  # containment checked via Bash builtins (cd -P, pwd -P, -L) before reading any byte.
-  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && ${#sc_paths[@]} > 0)); then
+  # Sidecar filesystem & restored-record verification happens strictly after framing,
+  # structural validity, and commitment checks succeed, with physical containment verified
+  # via Bash builtins (cd -P, pwd -P, -L, -ef) before reading any byte.
+  local commitment_ok=1
+  if [[ -n $expected_commitment && $receipt_sha != "$expected_commitment" ]]; then
+    commitment_ok=0
+  fi
+  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && commitment_ok == 1 && ${#sc_paths[@]} > 0)); then
     local sc_dir="."
     if [[ $file_path == */* ]]; then
       sc_dir=${file_path%/*}
@@ -1519,7 +1643,7 @@ assess_receipt_vector() {
       sidecar_ok=0
     else
       if [[ $base_real == "/" ]]; then base_prefix="/"; else base_prefix="${base_real}/"; fi
-      local sc_i=0 sc_full sc_parent sc_leaf parent_real sc_target sc_len sc_actual_sha
+      local sc_i=0 sc_full sc_parent sc_leaf parent_real sc_target sc_read_target sc_len sc_actual_sha sc_id sc_ver sc_pair
       while ((sc_i < ${#sc_paths[@]})); do
         if [[ $sc_dir == "/" ]]; then
           sc_full="/${sc_paths[sc_i]}"
@@ -1542,21 +1666,46 @@ assess_receipt_vector() {
         else
           sc_target="${parent_real}/${sc_leaf}"
         fi
-        # Pure Bash builtins cannot dereference non-directory symlinks; fail closed on leaf symlinks.
-        if [[ -L $sc_target || ! -f $sc_target || ! -r $sc_target ]]; then
+        sc_read_target=$sc_target
+        if [[ -L $sc_target ]]; then
+          if ! find_contained_symlink_target "$base_real" "$sc_target"; then
+            sidecar_ok=0
+            break
+          fi
+          sc_read_target=$SC_RESOLVED_TARGET
+        elif [[ ! -f $sc_target || ! -r $sc_target ]]; then
           sidecar_ok=0
           break
         fi
-        if ! inspect_file_raw "$sc_target" 2>/dev/null; then
+        if ! inspect_file_raw "$sc_read_target" 0 2>/dev/null; then
           sidecar_ok=0
           break
         fi
         sc_len=$FILE_LEN
-        if ! sc_actual_sha=$(sha256_file "$sc_target" 2>/dev/null); then
+        if ! sc_actual_sha=$(sha256_file "$sc_read_target" 2>/dev/null); then
           sidecar_ok=0
           break
         fi
-        if [[ $sc_len != "${sc_bytes[sc_i]}" || $sc_actual_sha != "${sc_shas[sc_i]}" ]]; then
+        if [[ $sc_len != "${sc_bytes[sc_i]}" || $sc_actual_sha != "${sc_shas[sc_i]}" ]] || ((FILE_HAS_NUL == 1)); then
+          sidecar_ok=0
+          break
+        fi
+        # Validate restored sidecar record (spec §5 & §5.3) before allowing reuse.
+        scan_json_line "$FILE_CONTENT"
+        if [[ $SCAN_STATUS != "ok" ]] || ((SCAN_ANY_REPEATED == 1 || SCAN_HAS_LONE_SURR == 1 || SCAN_MAX_DEPTH > 127 || SCAN_RUN_IS_STR == 0)) || \
+           [[ $SCAN_RUN_CPS != "$expected_run" ]] || \
+           ! is_exact_nonneg_int "$SCAN_T_RAW" || \
+           ! is_exact_pos_int "$SCAN_SEQ_RAW" || \
+           [[ $SCAN_SEQ_RAW != "${sc_sources[sc_i]}" ]] || \
+           [[ -z $SCAN_EVENT_CPS || $SCAN_EVENT_CPS == "$CP_SIG_EV_REDACTION" ]] || \
+           ((SCAN_SCHEMA_IS_OBJ == 0 || SCAN_SCHEMA_ID_IS_STR == 0 || SCAN_SCHEMA_VER_IS_STR == 0 || SCAN_SCHEMA_KEY_CNT != 2)); then
+          sidecar_ok=0
+          break
+        fi
+        sc_id=$(cps_to_ascii "$SCAN_SCHEMA_ID_CPS")
+        sc_ver=$(cps_to_ascii "$SCAN_SCHEMA_VER_CPS")
+        sc_pair="${sc_id}@${sc_ver}"
+        if ! validate_nonstructural_known_record "$sc_pair"; then
           sidecar_ok=0
           break
         fi
@@ -1566,27 +1715,12 @@ assess_receipt_vector() {
   fi
 
   local reuse="false"
-  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && sidecar_ok == 1)); then
-    if [[ -z $expected_commitment || $receipt_sha == "$expected_commitment" ]]; then
-      reuse="true"
-    fi
+  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && commitment_ok == 1 && sidecar_ok == 1)); then
+    reuse="true"
   fi
 
   printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"framed","failed_step":null,"receipt_bytes_1":"%s","structural_validity":"%s","reuse_eligible":%s}\n' \
     "$name" "$byte_len" "$raw_sha" "$artifact_sha" "$receipt_sha" "$validity" "$reuse"
-}
-
-# Verify framing before computing receipt-bytes/1 (used by run_manifests).
-verified_receipt_id() {
-  local file_path=$1
-  local line
-  line=$(assess_receipt_vector "verify" "$file_path" "default" "") || return 1
-  if [[ $line != *'"framing":"framed"'* ]]; then
-    printf 'oracle.sh: file is not framed: %s\n' "$file_path" >&2 || :
-    return 1
-  fi
-  local rest=${line#*'"receipt_bytes_1":"'}
-  printf '%s' "${rest%%\"*}"
 }
 
 run_receipts() {
@@ -1710,9 +1844,10 @@ emit_manifest_built() {
   local name=$1
   local inv=$2
   local stab=$3
-  local receipt_id=$4
-  local src_count=$5
-  shift 5
+  local has_receipt_id=$4
+  local receipt_id=$5
+  local src_count=$6
+  shift 6
 
   local -a srcs=()
   local i=0
@@ -1733,238 +1868,1255 @@ emit_manifest_built() {
   i=1
   while ((i < n)); do
     if [[ ${SORTED_ITEMS[i - 1]} == "${SORTED_ITEMS[i]}" ]]; then
-      emit_manifest_refused "$name" "duplicate_entry_bytes" "$receipt_id"
+      emit_manifest_refused "$name" "duplicate_entry_bytes" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     i=$((i + 1))
   done
 
-  local entries_joined manifest digest escaped_manifest
+  local entries_joined manifest digest escaped_manifest name_json
   entries_joined=$(join_by_comma ${SORTED_ITEMS[@]+"${SORTED_ITEMS[@]}"})
   manifest=$(printf '{"manifest":"evidence-set/1","sources":[%s],"inventory":"%s","stable":"%s","entries":[%s]}' \
     "$srcs_joined" "$inv" "$stab" "$entries_joined")
   digest=$(domain_hash_string "evidence-set/1" "$manifest") || return 1
   escaped_manifest=$(canon_str "$manifest")
+  name_json=$(canon_str "$name")
 
-  if [[ -n $receipt_id ]]; then
-    printf '{"oracle":"bash","name":"%s","built":true,"reason":null,"manifest_bytes":%s,"evidence_set_1_hex":"%s","lens_identity_disclosing":"identified","lens_identity_withholding":"withheld","receipt_bytes_1":"%s"}\n' \
-      "$name" "$escaped_manifest" "$digest" "$receipt_id"
+  if ((has_receipt_id == 1)); then
+    if [[ -n $receipt_id ]]; then
+      printf '{"oracle":"bash","name":%s,"built":true,"reason":null,"manifest_bytes":%s,"evidence_set_1_hex":"%s","lens_identity_disclosing":"identified","lens_identity_withholding":"withheld","receipt_bytes_1":"%s"}\n' \
+        "$name_json" "$escaped_manifest" "$digest" "$receipt_id"
+    else
+      printf '{"oracle":"bash","name":%s,"built":true,"reason":null,"manifest_bytes":%s,"evidence_set_1_hex":"%s","lens_identity_disclosing":"identified","lens_identity_withholding":"withheld","receipt_bytes_1":null}\n' \
+        "$name_json" "$escaped_manifest" "$digest"
+    fi
   else
-    printf '{"oracle":"bash","name":"%s","built":true,"reason":null,"manifest_bytes":%s,"evidence_set_1_hex":"%s","lens_identity_disclosing":"identified","lens_identity_withholding":"withheld"}\n' \
-      "$name" "$escaped_manifest" "$digest"
+    printf '{"oracle":"bash","name":%s,"built":true,"reason":null,"manifest_bytes":%s,"evidence_set_1_hex":"%s","lens_identity_disclosing":"identified","lens_identity_withholding":"withheld"}\n' \
+      "$name_json" "$escaped_manifest" "$digest"
   fi
 }
 
 emit_manifest_refused() {
   local name=$1
   local reason=$2
-  local receipt_id=$3
-  if [[ -n $receipt_id ]]; then
-    printf '{"oracle":"bash","name":"%s","built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld","receipt_bytes_1":"%s"}\n' \
-      "$name" "$reason" "$receipt_id"
+  local has_receipt_id=$3
+  local receipt_id=$4
+  local name_json
+  name_json=$(canon_str "$name")
+  if ((has_receipt_id == 1)); then
+    if [[ -n $receipt_id ]]; then
+      printf '{"oracle":"bash","name":%s,"built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld","receipt_bytes_1":"%s"}\n' \
+        "$name_json" "$reason" "$receipt_id"
+    else
+      printf '{"oracle":"bash","name":%s,"built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld","receipt_bytes_1":null}\n' \
+        "$name_json" "$reason"
+    fi
   else
-    printf '{"oracle":"bash","name":"%s","built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld"}\n' \
-      "$name" "$reason"
+    printf '{"oracle":"bash","name":%s,"built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld"}\n' \
+      "$name_json" "$reason"
   fi
 }
 
-mk_src() {
-  printf '{"key":%s,"kind":%s,"location":%s}' "$(canon_str "$1")" "$(canon_str "$2")" "$(canon_str "$3")"
+# --- Pure-Bash dynamic manifest-vectors.jsonl parser & evaluator ---
+
+MV_LINE=""
+MV_LEN=0
+MV_POS=0
+MV_STR_CANON=""
+MV_STR_PLAIN=""
+MV_STR_LONE=0
+MV_STR_HAS_CTRL=0
+MV_STR_CP_COUNT=0
+
+mv_skip_ws() {
+  local ch
+  while ((MV_POS < MV_LEN)); do
+    ch=${MV_LINE:MV_POS:1}
+    if [[ $ch == ' ' || $ch == $'\t' || $ch == $'\r' || $ch == $'\n' ]]; then
+      MV_POS=$((MV_POS + 1))
+    else
+      break
+    fi
+  done
 }
 
-mk_receipt_entry() {
-  printf '{"kind":"receipt","source":%s,"unit":%s,"id":{"over":"receipt-bytes/1","alg":"sha256","hex":"%s"}}' \
-    "$(canon_str "$1")" "$(canon_str "$2")" "$3"
+mv_append_canon_cp() {
+  local cp=$1
+  local esc h0 h1 h2 h3 ch_u
+  MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+  if ((cp == 34)); then
+    MV_STR_CANON="${MV_STR_CANON}\\\""
+    MV_STR_PLAIN="${MV_STR_PLAIN}\""
+  elif ((cp == 92)); then
+    MV_STR_CANON="${MV_STR_CANON}\\\\"
+    MV_STR_PLAIN="${MV_STR_PLAIN}\\"
+  elif ((cp == 8)); then
+    MV_STR_CANON="${MV_STR_CANON}\\b"
+    MV_STR_HAS_CTRL=1
+  elif ((cp == 9)); then
+    MV_STR_CANON="${MV_STR_CANON}\\t"
+    MV_STR_HAS_CTRL=1
+  elif ((cp == 10)); then
+    MV_STR_CANON="${MV_STR_CANON}\\n"
+    MV_STR_HAS_CTRL=1
+  elif ((cp == 12)); then
+    MV_STR_CANON="${MV_STR_CANON}\\f"
+    MV_STR_HAS_CTRL=1
+  elif ((cp == 13)); then
+    MV_STR_CANON="${MV_STR_CANON}\\r"
+    MV_STR_HAS_CTRL=1
+  elif ((cp < 32)); then
+    printf -v esc '\\u00%02x' "$cp"
+    MV_STR_CANON="${MV_STR_CANON}${esc}"
+    MV_STR_HAS_CTRL=1
+  elif ((cp <= 127)); then
+    printf -v h0 '%02x' "$cp"
+    printf -v ch_u '%b' "\\x${h0}"
+    MV_STR_CANON="${MV_STR_CANON}${ch_u}"
+    MV_STR_PLAIN="${MV_STR_PLAIN}${ch_u}"
+  elif ((cp <= 2047)); then
+    printf -v h0 '%02x' "$((192 | (cp >> 6)))"
+    printf -v h1 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}"
+    MV_STR_CANON="${MV_STR_CANON}${ch_u}"
+    MV_STR_PLAIN="${MV_STR_PLAIN}${ch_u}"
+  elif ((cp <= 65535)); then
+    printf -v h0 '%02x' "$((224 | (cp >> 12)))"
+    printf -v h1 '%02x' "$((128 | ((cp >> 6) & 63)))"
+    printf -v h2 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}\\x${h2}"
+    MV_STR_CANON="${MV_STR_CANON}${ch_u}"
+    MV_STR_PLAIN="${MV_STR_PLAIN}${ch_u}"
+  else
+    printf -v h0 '%02x' "$((240 | (cp >> 18)))"
+    printf -v h1 '%02x' "$((128 | ((cp >> 12) & 63)))"
+    printf -v h2 '%02x' "$((128 | ((cp >> 6) & 63)))"
+    printf -v h3 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}\\x${h2}\\x${h3}"
+    MV_STR_CANON="${MV_STR_CANON}${ch_u}"
+    MV_STR_PLAIN="${MV_STR_PLAIN}${ch_u}"
+  fi
 }
 
-mk_artifact_entry() {
-  printf '{"kind":"artifact","source":%s,"unit":%s,"copy":%s,"id":{"over":"artifact-bytes/1","alg":"sha256","hex":"%s"}}' \
-    "$(canon_str "$1")" "$(canon_str "$2")" "$(canon_str "$3")" "$4"
+mv_parse_string() {
+  ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]] || return 1
+  MV_POS=$((MV_POS + 1))
+  MV_STR_CANON='"'
+  MV_STR_PLAIN=""
+  MV_STR_LONE=0
+  MV_STR_HAS_CTRL=0
+  MV_STR_CP_COUNT=0
+
+  local bs=$'\\'
+  local rest chunk ascii_prefix ch esc u1 u2 cp b0
+  while ((MV_POS < MV_LEN)); do
+    rest=${MV_LINE:MV_POS}
+    chunk=${rest%%[\"\\]*}
+    if ((${#chunk} > 0)); then
+      case $chunk in
+        *[!\ -~]*)
+          ascii_prefix=${chunk%%[!\ -~]*}
+          if ((${#ascii_prefix} > 0)); then
+            MV_STR_CANON="${MV_STR_CANON}${ascii_prefix}"
+            MV_STR_PLAIN="${MV_STR_PLAIN}${ascii_prefix}"
+            MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + ${#ascii_prefix}))
+            MV_POS=$((MV_POS + ${#ascii_prefix}))
+            continue
+          fi
+          ;;
+        *)
+          MV_STR_CANON="${MV_STR_CANON}${chunk}"
+          MV_STR_PLAIN="${MV_STR_PLAIN}${chunk}"
+          MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + ${#chunk}))
+          MV_POS=$((MV_POS + ${#chunk}))
+          continue
+          ;;
+      esac
+    fi
+
+    ch=${MV_LINE:MV_POS:1}
+    if [[ $ch == '"' ]]; then
+      MV_STR_CANON="${MV_STR_CANON}\""
+      MV_POS=$((MV_POS + 1))
+      return 0
+    fi
+    if [[ $ch == "$bs" ]]; then
+      MV_POS=$((MV_POS + 1))
+      ((MV_POS < MV_LEN)) || return 1
+      esc=${MV_LINE:MV_POS:1}
+      case $esc in
+        '"') mv_append_canon_cp 34; MV_POS=$((MV_POS + 1)) ;;
+        "$bs") mv_append_canon_cp 92; MV_POS=$((MV_POS + 1)) ;;
+        '/') mv_append_canon_cp 47; MV_POS=$((MV_POS + 1)) ;;
+        b) mv_append_canon_cp 8; MV_POS=$((MV_POS + 1)) ;;
+        f) mv_append_canon_cp 12; MV_POS=$((MV_POS + 1)) ;;
+        n) mv_append_canon_cp 10; MV_POS=$((MV_POS + 1)) ;;
+        r) mv_append_canon_cp 13; MV_POS=$((MV_POS + 1)) ;;
+        t) mv_append_canon_cp 9; MV_POS=$((MV_POS + 1)) ;;
+        u)
+          ((MV_POS + 4 < MV_LEN)) || return 1
+          hex4_to_int "${MV_LINE:MV_POS+1:4}" || return 1
+          u1=$HEX_VAL
+          MV_POS=$((MV_POS + 5))
+          if ((u1 >= 55296 && u1 <= 56319)); then
+            if ((MV_POS + 5 < MV_LEN)) && [[ ${MV_LINE:MV_POS:2} == '\u' ]]; then
+              if hex4_to_int "${MV_LINE:MV_POS+2:4}" && ((HEX_VAL >= 56320 && HEX_VAL <= 57343)); then
+                u2=$HEX_VAL
+                cp=$((65536 + ((u1 - 55296) << 10) + (u2 - 56320)))
+                mv_append_canon_cp "$cp"
+                MV_POS=$((MV_POS + 6))
+                continue
+              fi
+            fi
+            MV_STR_LONE=1
+            MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+          elif ((u1 >= 56320 && u1 <= 57343)); then
+            MV_STR_LONE=1
+            MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+          else
+            mv_append_canon_cp "$u1"
+          fi
+          ;;
+        *) return 1 ;;
+      esac
+      continue
+    fi
+
+    byte_ord "$ch"; b0=$ORD
+    if ((b0 < 32)); then
+      return 1
+    elif ((b0 <= 127)); then
+      MV_STR_CANON="${MV_STR_CANON}${ch}"
+      MV_STR_PLAIN="${MV_STR_PLAIN}${ch}"
+      MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+      MV_POS=$((MV_POS + 1))
+    elif ((b0 <= 223)); then
+      MV_STR_CANON="${MV_STR_CANON}${MV_LINE:MV_POS:2}"
+      MV_STR_PLAIN="${MV_STR_PLAIN}${MV_LINE:MV_POS:2}"
+      MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+      MV_POS=$((MV_POS + 2))
+    elif ((b0 <= 239)); then
+      MV_STR_CANON="${MV_STR_CANON}${MV_LINE:MV_POS:3}"
+      MV_STR_PLAIN="${MV_STR_PLAIN}${MV_LINE:MV_POS:3}"
+      MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+      MV_POS=$((MV_POS + 3))
+    else
+      MV_STR_CANON="${MV_STR_CANON}${MV_LINE:MV_POS:4}"
+      MV_STR_PLAIN="${MV_STR_PLAIN}${MV_LINE:MV_POS:4}"
+      MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
+      MV_POS=$((MV_POS + 4))
+    fi
+  done
+  return 1
 }
 
-mk_inv_defect_entry() {
-  printf '{"kind":"defect","source":%s,"unit":%s,"code":%s}' \
-    "$(canon_str "$1")" "$(canon_str "$2")" "$(canon_str "$3")"
+mv_skip_value() {
+  mv_skip_ws
+  ((MV_POS < MV_LEN)) || return 1
+  local ch=${MV_LINE:MV_POS:1}
+  if [[ $ch == '"' ]]; then
+    mv_parse_string
+    return $?
+  fi
+  if [[ $ch == '{' || $ch == '[' ]]; then
+    local depth=1
+    MV_POS=$((MV_POS + 1))
+    while ((MV_POS < MV_LEN && depth > 0)); do
+      ch=${MV_LINE:MV_POS:1}
+      if [[ $ch == '"' ]]; then
+        mv_parse_string || return 1
+        continue
+      elif [[ $ch == '{' || $ch == '[' ]]; then
+        depth=$((depth + 1))
+      elif [[ $ch == '}' || $ch == ']' ]]; then
+        depth=$((depth - 1))
+      fi
+      MV_POS=$((MV_POS + 1))
+    done
+    ((depth == 0))
+    return $?
+  fi
+  if [[ ${MV_LINE:MV_POS:4} == "true" || ${MV_LINE:MV_POS:4} == "null" ]]; then
+    MV_POS=$((MV_POS + 4))
+    return 0
+  fi
+  if [[ ${MV_LINE:MV_POS:5} == "false" ]]; then
+    MV_POS=$((MV_POS + 5))
+    return 0
+  fi
+  if [[ $ch == '-' || $ch == [0-9] ]]; then
+    scan_number_at "$MV_LINE" "$MV_POS" || return 1
+    MV_POS=$NUM_NEXT
+    return 0
+  fi
+  return 1
 }
 
-mk_sidecar_defect_entry() {
-  printf '{"kind":"defect","source":%s,"receipt_unit":%s,"unit":%s,"code":%s}' \
-    "$(canon_str "$1")" "$(canon_str "$2")" "$(canon_str "$3")" "$(canon_str "$4")"
+# Decode hex string into canonical JSON string while strictly validating RFC 3629 UTF-8.
+mv_decode_unit_hex() {
+  local hex=$1
+  local hlen=${#hex}
+  ((hlen % 2 == 0)) || return 1
+  [[ $hex != *[!0-9A-Fa-f]* ]] || return 1
+
+  local -a b=()
+  local i=0
+  while ((i < hlen)); do
+    b+=("$((16#${hex:i:2}))")
+    i=$((i + 2))
+  done
+
+  MV_STR_CANON='"'
+  MV_STR_PLAIN=""
+  MV_STR_LONE=0
+  MV_STR_HAS_CTRL=0
+  MV_STR_CP_COUNT=0
+
+  local n=${#b[@]} b0 b1 b2 b3 cp
+  i=0
+  while ((i < n)); do
+    b0=${b[i]}
+    if ((b0 <= 127)); then
+      mv_append_canon_cp "$b0"
+      i=$((i + 1))
+    elif ((b0 >= 194 && b0 <= 223)); then
+      ((i + 1 < n)) || return 1
+      b1=${b[i + 1]}
+      (((b1 & 192) == 128)) || return 1
+      cp=$((((b0 & 31) << 6) | (b1 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 2))
+    elif ((b0 == 224)); then
+      ((i + 2 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}
+      ((b1 >= 160 && b1 <= 191 && (b2 & 192) == 128)) || return 1
+      cp=$((((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 3))
+    elif (((b0 >= 225 && b0 <= 236) || b0 == 238 || b0 == 239)); then
+      ((i + 2 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}
+      (((b1 & 192) == 128 && (b2 & 192) == 128)) || return 1
+      cp=$((((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 3))
+    elif ((b0 == 237)); then
+      ((i + 2 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}
+      ((b1 >= 128 && b1 <= 159 && (b2 & 192) == 128)) || return 1
+      cp=$((((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 3))
+    elif ((b0 == 240)); then
+      ((i + 3 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}; b3=${b[i + 3]}
+      ((b1 >= 144 && b1 <= 191 && (b2 & 192) == 128 && (b3 & 192) == 128)) || return 1
+      cp=$((((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 4))
+    elif ((b0 >= 241 && b0 <= 243)); then
+      ((i + 3 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}; b3=${b[i + 3]}
+      (((b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128)) || return 1
+      cp=$((((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 4))
+    elif ((b0 == 244)); then
+      ((i + 3 < n)) || return 1
+      b1=${b[i + 1]}; b2=${b[i + 2]}; b3=${b[i + 3]}
+      ((b1 >= 128 && b1 <= 143 && (b2 & 192) == 128 && (b3 & 192) == 128)) || return 1
+      cp=$((((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)))
+      mv_append_canon_cp "$cp"
+      i=$((i + 4))
+    else
+      return 1
+    fi
+  done
+  MV_STR_CANON="${MV_STR_CANON}\""
+  return 0
+}
+
+# Parse JSON array of UTF-16 code units into canonical JSON string; sets MV_CU_ERR on failure.
+MV_CU_ERR=""
+mv_parse_code_units_array() {
+  MV_CU_ERR=""
+  mv_skip_ws
+  if ((MV_POS >= MV_LEN)) || [[ ${MV_LINE:MV_POS:1} != '[' ]]; then
+    mv_skip_value || return 1
+    MV_CU_ERR="unpaired_surrogate"
+    return 0
+  fi
+  MV_POS=$((MV_POS + 1))
+  local -a cus=()
+  local bad=0 ch
+  mv_skip_ws
+  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ']' ]]; then
+    MV_POS=$((MV_POS + 1))
+  else
+    while :; do
+      mv_skip_ws
+      ((MV_POS < MV_LEN)) || return 1
+      ch=${MV_LINE:MV_POS:1}
+      if [[ $ch == '-' || $ch == [0-9] ]]; then
+        scan_number_at "$MV_LINE" "$MV_POS" || return 1
+        MV_POS=$NUM_NEXT
+        if is_exact_nonneg_int "$NUM_RAW" && ((10#$NUM_RAW <= 65535)); then
+          cus+=("$((10#$NUM_RAW))")
+        else
+          bad=1
+        fi
+      else
+        mv_skip_value || return 1
+        bad=1
+      fi
+      mv_skip_ws
+      ((MV_POS < MV_LEN)) || return 1
+      ch=${MV_LINE:MV_POS:1}
+      if [[ $ch == ',' ]]; then
+        MV_POS=$((MV_POS + 1))
+      elif [[ $ch == ']' ]]; then
+        MV_POS=$((MV_POS + 1))
+        break
+      else
+        return 1
+      fi
+    done
+  fi
+  if ((bad == 1)); then
+    MV_CU_ERR="unpaired_surrogate"
+    return 0
+  fi
+
+  MV_STR_CANON='"'
+  MV_STR_PLAIN=""
+  MV_STR_LONE=0
+  MV_STR_HAS_CTRL=0
+  MV_STR_CP_COUNT=0
+
+  local n=${#cus[@]} idx=0 cu nxt cp
+  while ((idx < n)); do
+    cu=${cus[idx]}
+    if ((cu >= 55296 && cu <= 56319)); then
+      if ((idx + 1 < n)); then
+        nxt=${cus[idx + 1]}
+        if ((nxt >= 56320 && nxt <= 57343)); then
+          cp=$((65536 + ((cu - 55296) << 10) + (nxt - 56320)))
+          mv_append_canon_cp "$cp"
+          idx=$((idx + 2))
+          continue
+        fi
+      fi
+      MV_CU_ERR="unpaired_surrogate"
+      return 0
+    elif ((cu >= 56320 && cu <= 57343)); then
+      MV_CU_ERR="unpaired_surrogate"
+      return 0
+    else
+      mv_append_canon_cp "$cu"
+      idx=$((idx + 1))
+    fi
+  done
+  MV_STR_CANON="${MV_STR_CANON}\""
+  return 0
+}
+
+# Validate relative logical inventory unit coordinate on a Rule 4 canonical JSON string.
+is_valid_inventory_unit_canon() {
+  local canon=$1
+  local inner=${canon#\"}
+  inner=${inner%\"}
+  [[ -n $inner ]] || return 1
+  [[ $inner != /* ]] || return 1
+  [[ $inner != */ ]] || return 1
+  if [[ $inner == [A-Za-z]:/* || $inner == [A-Za-z]:\\\\* ]]; then
+    return 1
+  fi
+  local rest=$inner seg
+  while :; do
+    if [[ $rest == */* ]]; then
+      seg=${rest%%/*}
+      rest=${rest#*/}
+    else
+      seg=$rest
+      rest=""
+    fi
+    if [[ -z $seg || $seg == "." || $seg == ".." ]]; then
+      return 1
+    fi
+    if [[ -z $rest ]]; then
+      break
+    fi
+  done
+  return 0
+}
+
+is_hex64_lower_str() {
+  local s=$1
+  [[ ${#s} -eq 64 && $s != *[!0-9a-f]* ]]
+}
+
+extract_receipt_id_from_file() {
+  local file_path=$1
+  local catalog=$2
+  local line rest
+  line=$(assess_receipt_vector "verify" "$file_path" "$catalog" "") || return 1
+  if [[ $line == *'"receipt_bytes_1":"'* ]]; then
+    rest=${line#*'"receipt_bytes_1":"'}
+    printf '%s' "${rest%%\"*}"
+  fi
+}
+
+evaluate_manifest_vector_line() {
+  local raw_line=$1
+  local corpus_dir=$2
+  local catalog=$3
+
+  is_valid_utf8 "$raw_line" || return 1
+  MV_LINE=$raw_line
+  MV_LEN=${#raw_line}
+  MV_POS=0
+
+  local vec_name="" has_name=0 has_input=0
+  local inv_val="" stab_val=""
+  local has_sources_arr=0 has_iu_arr=0 has_entries_arr=0
+
+  local -a src_ok=() src_lone=() src_key_c=() src_kind_c=() src_loc_c=()
+  local -a iu_ok=() iu_src_c=() iu_src_lone=() iu_ukind=() iu_u_c=() iu_u_err=()
+  local -a e_ok=() e_kind=() e_origin=() e_has_ru=() e_ru_str=() e_ru_c=() e_ru_lone=()
+  local -a e_src_str=() e_src_c=() e_src_lone=()
+  local -a e_ukind=() e_u_c=() e_u_plain=() e_u_ctrl=() e_u_cpcnt=() e_u_err=()
+  local -a e_ustate=() e_copy=() e_code=() e_file=()
+  local -a e_id_ok=() e_id_over=() e_id_alg=() e_id_hex=()
+
+  mv_skip_ws
+  ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]] || return 1
+  MV_POS=$((MV_POS + 1))
+
+  local top_key in_key obj_key ch
+  mv_skip_ws
+  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+    MV_POS=$((MV_POS + 1))
+  else
+    while :; do
+      mv_skip_ws
+      mv_parse_string || return 1
+      top_key=$MV_STR_PLAIN
+      mv_skip_ws
+      ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+      MV_POS=$((MV_POS + 1))
+      mv_skip_ws
+      if [[ $top_key == "name" ]]; then
+        mv_parse_string || return 1
+        vec_name=$MV_STR_PLAIN
+        has_name=1
+      elif [[ $top_key == "input" ]]; then
+        ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]] || return 1
+        has_input=1
+        MV_POS=$((MV_POS + 1))
+        mv_skip_ws
+        if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+          MV_POS=$((MV_POS + 1))
+        else
+          while :; do
+            mv_skip_ws
+            mv_parse_string || return 1
+            in_key=$MV_STR_PLAIN
+            mv_skip_ws
+            ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+            MV_POS=$((MV_POS + 1))
+            mv_skip_ws
+            case $in_key in
+              inventory)
+                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                  mv_parse_string || return 1
+                  inv_val=$MV_STR_PLAIN
+                else
+                  mv_skip_value || return 1
+                  inv_val=""
+                fi
+                ;;
+              stable)
+                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                  mv_parse_string || return 1
+                  stab_val=$MV_STR_PLAIN
+                else
+                  mv_skip_value || return 1
+                  stab_val=""
+                fi
+                ;;
+              sources)
+                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '[' ]]; then
+                  has_sources_arr=1
+                  MV_POS=$((MV_POS + 1))
+                  mv_skip_ws
+                  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ']' ]]; then
+                    MV_POS=$((MV_POS + 1))
+                  else
+                    while :; do
+                      mv_skip_ws
+                      local s_ok=0 s_lone=0 s_key_c="" s_kind_c="" s_loc_c=""
+                      local s_key_ok=0 s_kind_ok=0 s_loc_ok=0
+                      if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]]; then
+                        s_ok=1
+                        MV_POS=$((MV_POS + 1))
+                        mv_skip_ws
+                        if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+                          MV_POS=$((MV_POS + 1))
+                        else
+                          while :; do
+                            mv_skip_ws
+                            mv_parse_string || return 1
+                            obj_key=$MV_STR_PLAIN
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+                            MV_POS=$((MV_POS + 1))
+                            mv_skip_ws
+                            if [[ $obj_key == "key" || $obj_key == "kind" || $obj_key == "location" ]]; then
+                              if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                mv_parse_string || return 1
+                                if ((MV_STR_LONE == 1)); then s_lone=1; fi
+                                if ((MV_STR_CP_COUNT > 0)); then
+                                  if [[ $obj_key == "key" ]]; then s_key_c=$MV_STR_CANON; s_key_ok=1
+                                  elif [[ $obj_key == "kind" ]]; then s_kind_c=$MV_STR_CANON; s_kind_ok=1
+                                  else s_loc_c=$MV_STR_CANON; s_loc_ok=1
+                                  fi
+                                fi
+                              else
+                                mv_skip_value || return 1
+                              fi
+                            else
+                              mv_skip_value || return 1
+                            fi
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) || return 1
+                            ch=${MV_LINE:MV_POS:1}
+                            if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                            elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+                            else return 1
+                            fi
+                          done
+                        fi
+                      else
+                        mv_skip_value || return 1
+                      fi
+                      if ((s_ok == 1 && s_key_ok == 1 && s_kind_ok == 1 && s_loc_ok == 1)); then
+                        src_ok+=(1)
+                      else
+                        src_ok+=(0)
+                      fi
+                      src_lone+=("$s_lone")
+                      src_key_c+=("$s_key_c")
+                      src_kind_c+=("$s_kind_c")
+                      src_loc_c+=("$s_loc_c")
+                      mv_skip_ws
+                      ((MV_POS < MV_LEN)) || return 1
+                      ch=${MV_LINE:MV_POS:1}
+                      if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                      elif [[ $ch == ']' ]]; then MV_POS=$((MV_POS + 1)); break
+                      else return 1
+                      fi
+                    done
+                  fi
+                else
+                  mv_skip_value || return 1
+                fi
+                ;;
+              inventory_units)
+                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '[' ]]; then
+                  has_iu_arr=1
+                  MV_POS=$((MV_POS + 1))
+                  mv_skip_ws
+                  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ']' ]]; then
+                    MV_POS=$((MV_POS + 1))
+                  else
+                    while :; do
+                      mv_skip_ws
+                      local i_ok=0 i_src_c="" i_src_str=0 i_src_lone=0
+                      local i_ukind="none" i_u_c="" i_u_err=""
+                      if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]]; then
+                        i_ok=1
+                        MV_POS=$((MV_POS + 1))
+                        mv_skip_ws
+                        if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+                          MV_POS=$((MV_POS + 1))
+                        else
+                          while :; do
+                            mv_skip_ws
+                            mv_parse_string || return 1
+                            obj_key=$MV_STR_PLAIN
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+                            MV_POS=$((MV_POS + 1))
+                            mv_skip_ws
+                            case $obj_key in
+                              source)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  i_src_str=1
+                                  i_src_c=$MV_STR_CANON
+                                  i_src_lone=$MV_STR_LONE
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              unit_hex)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  i_ukind="hex"
+                                  if mv_decode_unit_hex "$MV_STR_PLAIN"; then
+                                    i_u_c=$MV_STR_CANON
+                                    i_u_err=""
+                                  else
+                                    i_u_err="unit_not_utf8"
+                                  fi
+                                else
+                                  mv_skip_value || return 1
+                                  i_ukind="other"
+                                fi
+                                ;;
+                              unit_code_units)
+                                i_ukind="cu"
+                                mv_parse_code_units_array || return 1
+                                if [[ -n $MV_CU_ERR ]]; then
+                                  i_u_err=$MV_CU_ERR
+                                else
+                                  i_u_c=$MV_STR_CANON
+                                  i_u_err=""
+                                fi
+                                ;;
+                              unit)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  if [[ $i_ukind == "none" ]]; then
+                                    i_ukind="str"
+                                    i_u_c=$MV_STR_CANON
+                                    if ((MV_STR_LONE == 1)); then i_u_err="unpaired_surrogate"; fi
+                                  fi
+                                else
+                                  mv_skip_value || return 1
+                                  if [[ $i_ukind == "none" ]]; then i_ukind="other"; fi
+                                fi
+                                ;;
+                              *)
+                                mv_skip_value || return 1
+                                ;;
+                            esac
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) || return 1
+                            ch=${MV_LINE:MV_POS:1}
+                            if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                            elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+                            else return 1
+                            fi
+                          done
+                        fi
+                      else
+                        mv_skip_value || return 1
+                      fi
+                      if ((i_ok == 1 && i_src_str == 1)); then iu_ok+=(1); else iu_ok+=(0); fi
+                      iu_src_c+=("$i_src_c")
+                      iu_src_lone+=("$i_src_lone")
+                      iu_ukind+=("$i_ukind")
+                      iu_u_c+=("$i_u_c")
+                      iu_u_err+=("$i_u_err")
+                      mv_skip_ws
+                      ((MV_POS < MV_LEN)) || return 1
+                      ch=${MV_LINE:MV_POS:1}
+                      if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                      elif [[ $ch == ']' ]]; then MV_POS=$((MV_POS + 1)); break
+                      else return 1
+                      fi
+                    done
+                  fi
+                else
+                  mv_skip_value || return 1
+                fi
+                ;;
+              entries)
+                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '[' ]]; then
+                  has_entries_arr=1
+                  MV_POS=$((MV_POS + 1))
+                  mv_skip_ws
+                  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ']' ]]; then
+                    MV_POS=$((MV_POS + 1))
+                  else
+                    while :; do
+                      mv_skip_ws
+                      local en_ok=0 en_kind="" en_origin="inventory"
+                      local en_has_ru=0 en_ru_str=0 en_ru_c="" en_ru_lone=0
+                      local en_src_str=0 en_src_c="" en_src_lone=0
+                      local en_ukind="none" en_u_c="" en_u_plain="" en_u_ctrl=0 en_u_cpcnt=0 en_u_err=""
+                      local en_ustate="" en_copy="" en_code="" en_file=""
+                      local en_id_ok=0 en_id_over="" en_id_alg="" en_id_hex=""
+                      if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]]; then
+                        en_ok=1
+                        MV_POS=$((MV_POS + 1))
+                        mv_skip_ws
+                        if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+                          MV_POS=$((MV_POS + 1))
+                        else
+                          while :; do
+                            mv_skip_ws
+                            mv_parse_string || return 1
+                            obj_key=$MV_STR_PLAIN
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+                            MV_POS=$((MV_POS + 1))
+                            mv_skip_ws
+                            case $obj_key in
+                              kind)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_kind=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1; en_kind=""
+                                fi
+                                ;;
+                              origin)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_origin=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1; en_origin=""
+                                fi
+                                ;;
+                              receipt_unit)
+                                en_has_ru=1
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  if ((MV_STR_CP_COUNT > 0)); then en_ru_str=1; fi
+                                  en_ru_c=$MV_STR_CANON
+                                  en_ru_lone=$MV_STR_LONE
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              source)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  en_src_str=1; en_src_c=$MV_STR_CANON; en_src_lone=$MV_STR_LONE
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              unit_hex)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  en_ukind="hex"
+                                  if mv_decode_unit_hex "$MV_STR_PLAIN"; then
+                                    en_u_c=$MV_STR_CANON; en_u_plain=$MV_STR_PLAIN
+                                    en_u_ctrl=$MV_STR_HAS_CTRL; en_u_cpcnt=$MV_STR_CP_COUNT
+                                    en_u_err=""
+                                  else
+                                    en_u_err="unit_not_utf8"
+                                  fi
+                                else
+                                  mv_skip_value || return 1; en_ukind="other"
+                                fi
+                                ;;
+                              unit_code_units)
+                                en_ukind="cu"
+                                mv_parse_code_units_array || return 1
+                                if [[ -n $MV_CU_ERR ]]; then
+                                  en_u_err=$MV_CU_ERR
+                                else
+                                  en_u_c=$MV_STR_CANON; en_u_plain=$MV_STR_PLAIN
+                                  en_u_ctrl=$MV_STR_HAS_CTRL; en_u_cpcnt=$MV_STR_CP_COUNT
+                                  en_u_err=""
+                                fi
+                                ;;
+                              unit)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1
+                                  if [[ $en_ukind == "none" ]]; then
+                                    en_ukind="str"
+                                    en_u_c=$MV_STR_CANON; en_u_plain=$MV_STR_PLAIN
+                                    en_u_ctrl=$MV_STR_HAS_CTRL; en_u_cpcnt=$MV_STR_CP_COUNT
+                                    if ((MV_STR_LONE == 1)); then en_u_err="unpaired_surrogate"; fi
+                                  fi
+                                else
+                                  mv_skip_value || return 1
+                                  if [[ $en_ukind == "none" ]]; then en_ukind="other"; fi
+                                fi
+                                ;;
+                              unit_state)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_ustate=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              copy)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_copy=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              code)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_code=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              file)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                  mv_parse_string || return 1; en_file=$MV_STR_PLAIN
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              id)
+                                if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]]; then
+                                  en_id_ok=1
+                                  MV_POS=$((MV_POS + 1))
+                                  mv_skip_ws
+                                  if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '}' ]]; then
+                                    MV_POS=$((MV_POS + 1))
+                                  else
+                                    local id_key
+                                    while :; do
+                                      mv_skip_ws
+                                      mv_parse_string || return 1
+                                      id_key=$MV_STR_PLAIN
+                                      mv_skip_ws
+                                      ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
+                                      MV_POS=$((MV_POS + 1))
+                                      mv_skip_ws
+                                      if [[ $id_key == "over" || $id_key == "alg" || $id_key == "hex" ]]; then
+                                        if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
+                                          mv_parse_string || return 1
+                                          if [[ $id_key == "over" ]]; then en_id_over=$MV_STR_PLAIN
+                                          elif [[ $id_key == "alg" ]]; then en_id_alg=$MV_STR_PLAIN
+                                          else en_id_hex=$MV_STR_PLAIN
+                                          fi
+                                        else
+                                          mv_skip_value || return 1
+                                        fi
+                                      else
+                                        mv_skip_value || return 1
+                                      fi
+                                      mv_skip_ws
+                                      ((MV_POS < MV_LEN)) || return 1
+                                      ch=${MV_LINE:MV_POS:1}
+                                      if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                                      elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+                                      else return 1
+                                      fi
+                                    done
+                                  fi
+                                else
+                                  mv_skip_value || return 1
+                                fi
+                                ;;
+                              *)
+                                mv_skip_value || return 1
+                                ;;
+                            esac
+                            mv_skip_ws
+                            ((MV_POS < MV_LEN)) || return 1
+                            ch=${MV_LINE:MV_POS:1}
+                            if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                            elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+                            else return 1
+                            fi
+                          done
+                        fi
+                      else
+                        mv_skip_value || return 1
+                      fi
+                      e_ok+=("$en_ok"); e_kind+=("$en_kind"); e_origin+=("$en_origin")
+                      e_has_ru+=("$en_has_ru"); e_ru_str+=("$en_ru_str"); e_ru_c+=("$en_ru_c"); e_ru_lone+=("$en_ru_lone")
+                      e_src_str+=("$en_src_str"); e_src_c+=("$en_src_c"); e_src_lone+=("$en_src_lone")
+                      e_ukind+=("$en_ukind"); e_u_c+=("$en_u_c"); e_u_plain+=("$en_u_plain")
+                      e_u_ctrl+=("$en_u_ctrl"); e_u_cpcnt+=("$en_u_cpcnt"); e_u_err+=("$en_u_err")
+                      e_ustate+=("$en_ustate"); e_copy+=("$en_copy"); e_code+=("$en_code"); e_file+=("$en_file")
+                      e_id_ok+=("$en_id_ok"); e_id_over+=("$en_id_over"); e_id_alg+=("$en_id_alg"); e_id_hex+=("$en_id_hex")
+                      mv_skip_ws
+                      ((MV_POS < MV_LEN)) || return 1
+                      ch=${MV_LINE:MV_POS:1}
+                      if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+                      elif [[ $ch == ']' ]]; then MV_POS=$((MV_POS + 1)); break
+                      else return 1
+                      fi
+                    done
+                  fi
+                else
+                  mv_skip_value || return 1
+                fi
+                ;;
+              *)
+                mv_skip_value || return 1
+                ;;
+            esac
+            mv_skip_ws
+            ((MV_POS < MV_LEN)) || return 1
+            ch=${MV_LINE:MV_POS:1}
+            if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+            elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+            else return 1
+            fi
+          done
+        fi
+      else
+        mv_skip_value || return 1
+      fi
+      mv_skip_ws
+      ((MV_POS < MV_LEN)) || return 1
+      ch=${MV_LINE:MV_POS:1}
+      if [[ $ch == ',' ]]; then MV_POS=$((MV_POS + 1))
+      elif [[ $ch == '}' ]]; then MV_POS=$((MV_POS + 1)); break
+      else return 1
+      fi
+    done
+  fi
+
+  ((has_name == 1 && has_input == 1)) || return 1
+
+  # Derive receipt_bytes_1 live for any referenced receipt file before manifest validation.
+  local has_receipt_id=0 receipt_id="" i=0
+  local n_entries=${#e_ok[@]}
+  while ((i < n_entries)); do
+    if [[ -n ${e_file[i]} ]]; then
+      has_receipt_id=1
+      receipt_id=$(extract_receipt_id_from_file "${corpus_dir}/${e_file[i]}" "$catalog") || return 1
+      break
+    fi
+    i=$((i + 1))
+  done
+
+  # Validate top-level enums and non-empty unique sources (Table 8).
+  local n_sources=${#src_ok[@]}
+  if ((has_sources_arr == 0 || n_sources == 0)); then
+    emit_manifest_refused "$vec_name" "empty_sources" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
+  if [[ $inv_val != "established" && $inv_val != "unknown" ]]; then
+    emit_manifest_refused "$vec_name" "invalid_inventory" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
+  if [[ $stab_val != "stable" && $stab_val != "unstable" && $stab_val != "unknown" ]]; then
+    emit_manifest_refused "$vec_name" "invalid_stable" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
+
+  local nl=$'\n'
+  local seen_sources=$nl
+  local -a encoded_sources=()
+  i=0
+  while ((i < n_sources)); do
+    if ((src_ok[i] == 0)); then
+      emit_manifest_refused "$vec_name" "invalid_source" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    if ((src_lone[i] == 1)); then
+      emit_manifest_refused "$vec_name" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    if [[ $seen_sources == *"${nl}${src_key_c[i]}${nl}"* ]]; then
+      emit_manifest_refused "$vec_name" "duplicate_source_key" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    seen_sources="${seen_sources}${src_key_c[i]}${nl}"
+    encoded_sources+=("{\"key\":${src_key_c[i]},\"kind\":${src_kind_c[i]},\"location\":${src_loc_c[i]}}")
+    i=$((i + 1))
+  done
+
+  if ((has_iu_arr == 0)); then
+    emit_manifest_refused "$vec_name" "invalid_inventory" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
+
+  local expected_inv_set=$nl
+  local -a expected_inv_list=()
+  local n_iu=${#iu_ok[@]} pair_key
+  i=0
+  while ((i < n_iu)); do
+    if ((iu_ok[i] == 0 || iu_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${iu_src_c[i]}${nl}"* ]]; then
+      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    if [[ -n ${iu_u_err[i]} ]]; then
+      emit_manifest_refused "$vec_name" "${iu_u_err[i]}" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    if [[ ${iu_ukind[i]} == "none" || ${iu_ukind[i]} == "other" ]]; then
+      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    if ! is_valid_inventory_unit_canon "${iu_u_c[i]}"; then
+      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    pair_key="${iu_src_c[i]} ${iu_u_c[i]}"
+    if [[ $expected_inv_set != *"${nl}${pair_key}${nl}"* ]]; then
+      expected_inv_set="${expected_inv_set}${pair_key}${nl}"
+      expected_inv_list+=("$pair_key")
+    fi
+    i=$((i + 1))
+  done
+
+  if ((has_entries_arr == 0)); then
+    emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
+
+  local covered_inv_set=$nl
+  local receipt_pairs_set=$nl
+  local seen_sidecars_set=$nl
+  local -a sidecar_refs=()
+  local -a encoded_entries=()
+  local origin kind dedup_key
+
+  i=0
+  while ((i < n_entries)); do
+    if ((e_ok[i] == 0)); then
+      emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+    origin=${e_origin[i]}
+    kind=${e_kind[i]}
+    if [[ $origin != "inventory" && $origin != "sidecar" ]]; then
+      emit_manifest_refused "$vec_name" "invalid_origin" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+
+    if [[ $origin == "inventory" ]]; then
+      if ((e_has_ru[i] == 1)); then
+        emit_manifest_refused "$vec_name" "inventory_entry_forbids_receipt_unit" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
+        emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ -n ${e_u_err[i]} ]]; then
+        emit_manifest_refused "$vec_name" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ ${e_ukind[i]} == "none" || ${e_ukind[i]} == "other" ]]; then
+        emit_manifest_refused "$vec_name" "invalid_unit" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if ! is_valid_inventory_unit_canon "${e_u_c[i]}"; then
+        emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      pair_key="${e_src_c[i]} ${e_u_c[i]}"
+      if [[ $expected_inv_set != *"${nl}${pair_key}${nl}"* ]]; then
+        emit_manifest_refused "$vec_name" "unlisted_inventory_unit" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ $covered_inv_set != *"${nl}${pair_key}${nl}"* ]]; then
+        covered_inv_set="${covered_inv_set}${pair_key}${nl}"
+      fi
+
+      if [[ $kind == "receipt" ]]; then
+        if ((e_id_ok[i] == 0)) || [[ ${e_id_over[i]} != "receipt-bytes/1" || ${e_id_alg[i]} != "sha256" ]] || ! is_hex64_lower_str "${e_id_hex[i]}"; then
+          emit_manifest_refused "$vec_name" "invalid_commitment" "$has_receipt_id" "$receipt_id"
+          return 0
+        fi
+        if [[ $receipt_pairs_set != *"${nl}${pair_key}${nl}"* ]]; then
+          receipt_pairs_set="${receipt_pairs_set}${pair_key}${nl}"
+        fi
+        encoded_entries+=("{\"kind\":\"receipt\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${e_id_hex[i]}\"}}")
+      elif [[ $kind == "artifact" ]]; then
+        if [[ ${e_copy[i]} != "incomplete" && ${e_copy[i]} != "segment" && ${e_copy[i]} != "projected" ]]; then
+          emit_manifest_refused "$vec_name" "invalid_artifact" "$has_receipt_id" "$receipt_id"
+          return 0
+        fi
+        if ((e_id_ok[i] == 0)) || [[ ${e_id_over[i]} != "artifact-bytes/1" || ${e_id_alg[i]} != "sha256" ]] || ! is_hex64_lower_str "${e_id_hex[i]}"; then
+          emit_manifest_refused "$vec_name" "invalid_artifact" "$has_receipt_id" "$receipt_id"
+          return 0
+        fi
+        encoded_entries+=("{\"kind\":\"artifact\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"copy\":\"${e_copy[i]}\",\"id\":{\"over\":\"artifact-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${e_id_hex[i]}\"}}")
+      elif [[ $kind == "defect" ]]; then
+        if [[ ${e_code[i]} != "unavailable" && ${e_code[i]} != "invalid" ]]; then
+          emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+          return 0
+        fi
+        encoded_entries+=("{\"kind\":\"defect\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"code\":\"${e_code[i]}\"}")
+      else
+        emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+    else
+      # Sidecar defect entry (origin == "sidecar").
+      if [[ $kind != "defect" ]] || ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
+        emit_manifest_refused "$vec_name" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if ((e_ru_str[i] == 0)) || [[ ${e_code[i]} != "unavailable" && ${e_code[i]} != "invalid" ]]; then
+        emit_manifest_refused "$vec_name" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if ((e_ru_lone[i] == 1)); then
+        emit_manifest_refused "$vec_name" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ ${e_ustate[i]} == "missing" ]] || [[ ${e_ukind[i]} == "none" && ${e_ustate[i]} != "not_string" ]]; then
+        emit_manifest_refused "$vec_name" "sidecar_path_missing" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ ${e_ustate[i]} == "not_string" || ${e_ukind[i]} == "other" ]]; then
+        emit_manifest_refused "$vec_name" "sidecar_path_not_string" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ -n ${e_u_err[i]} ]]; then
+        emit_manifest_refused "$vec_name" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ ${e_ustate[i]} == "empty" ]] || ((e_u_cpcnt[i] == 0)); then
+        emit_manifest_refused "$vec_name" "sidecar_path_empty" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if ! is_valid_relative_sidecar_path "${e_u_plain[i]}" "${e_u_ctrl[i]}" "${e_u_cpcnt[i]}"; then
+        emit_manifest_refused "$vec_name" "sidecar_path_escapes" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      sidecar_refs+=("${e_src_c[i]} ${e_ru_c[i]}")
+      dedup_key="${e_src_c[i]} ${e_ru_c[i]} ${e_u_c[i]} ${e_code[i]}"
+      if [[ $seen_sidecars_set == *"${nl}${dedup_key}${nl}"* ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      seen_sidecars_set="${seen_sidecars_set}${dedup_key}${nl}"
+      encoded_entries+=("{\"kind\":\"defect\",\"source\":${e_src_c[i]},\"receipt_unit\":${e_ru_c[i]},\"unit\":${e_u_c[i]},\"code\":\"${e_code[i]}\"}")
+    fi
+
+    i=$((i + 1))
+  done
+
+  # Every listed inventory unit must be covered by at least one inventory entry.
+  local item
+  for item in ${expected_inv_list[@]+"${expected_inv_list[@]}"}; do
+    if [[ $covered_inv_set != *"${nl}${item}${nl}"* ]]; then
+      emit_manifest_refused "$vec_name" "inventory_unit_unopened" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+  done
+
+  # Every sidecar defect must reference a receipt entry present in this manifest.
+  for item in ${sidecar_refs[@]+"${sidecar_refs[@]}"}; do
+    if [[ $receipt_pairs_set != *"${nl}${item}${nl}"* ]]; then
+      emit_manifest_refused "$vec_name" "unknown_sidecar_receipt" "$has_receipt_id" "$receipt_id"
+      return 0
+    fi
+  done
+
+  emit_manifest_built "$vec_name" "$inv_val" "$stab_val" "$has_receipt_id" "$receipt_id" "${#encoded_sources[@]}" \
+    ${encoded_sources[@]+"${encoded_sources[@]}"} \
+    ${encoded_entries[@]+"${encoded_entries[@]}"}
 }
 
 run_manifests() {
   local corpus_dir=$1
-
-  # Derive every file commitment directly from the raw files after verifying framing.
-  local r1_id r1cut_art r2_id r1proj_art sc_esc_id sc_miss_id sc_empty_id sc_notstr_id sc_tamp_id
-  r1_id=$(verified_receipt_id "${corpus_dir}/files/r1.jsonl") || return 1
-  r1cut_art=$(domain_hash_file "artifact-bytes/1" "${corpus_dir}/files/r1-cut.jsonl") || return 1
-  r2_id=$(verified_receipt_id "${corpus_dir}/files/r2.jsonl") || return 1
-  r1proj_art=$(domain_hash_file "artifact-bytes/1" "${corpus_dir}/files/r1-projected.jsonl") || return 1
-  sc_esc_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-escapes.jsonl") || return 1
-  sc_miss_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-missing.jsonl") || return 1
-  sc_empty_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-empty.jsonl") || return 1
-  sc_notstr_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-not-string.jsonl") || return 1
-  sc_tamp_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-required-tampered.jsonl") || return 1
-
-  local src_repo src_state src_cfg1
-  src_repo=$(mk_src "repository" "receipts" "repository")
-  src_state=$(mk_src "state" "receipts" "state")
-  src_cfg1=$(mk_src "configured-1" "history" "configured")
-
-  local u_r1="01M81NYC9E28S33150VJB8ZP7E.jsonl"
-  local u_r1cut="01M81NYC9E28S33150VJB8ZP7E-cut.jsonl"
-  local u_unavail="01M81P0Q7R3T5W8Y9Z2B4D6F8H.jsonl"
-  local u_r2="01M81NYC9E28S33150VJB8ZP7F.jsonl"
-
-  # 1. v3-m1-round2
-  emit_manifest_built "v3-m1-round2" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_inv_defect_entry "repository" "$u_unavail" "unavailable")" \
-    "$(mk_artifact_entry "repository" "$u_r1cut" "incomplete" "$r1cut_art")"
-
-  # 2. v4-m2-round2
-  emit_manifest_built "v4-m2-round2" "unknown" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_inv_defect_entry "repository" "$u_unavail" "unavailable")" \
-    "$(mk_artifact_entry "repository" "$u_r1cut" "incomplete" "$r1cut_art")"
-
-  # 3. v5-m3-astral-order-round2 (U+10000 F0 90 80 80 vs U+FF5E EF BD 9E)
-  local u_astral u_ff5e
-  u_astral=$(printf '\xf0\x90\x80\x80.jsonl')
-  u_ff5e=$(printf '\xef\xbd\x9e.jsonl')
-  emit_manifest_built "v5-m3-astral-order-round2" "unknown" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_inv_defect_entry "repository" "$u_astral" "unavailable")" \
-    "$(mk_inv_defect_entry "repository" "$u_ff5e" "unavailable")"
-
-  # 4. string-control-chars (c + \u0000 + \b \t \n \f \r + \u001f + .jsonl)
-  # Bash strings cannot hold literal NUL, so \u0000 is spliced directly per Rule 4 while
-  # \b, \t, \n, \f, \r, and 0x1F pass through canon_str.
-  local ctrl_tail ctrl_tail_esc ctrl_entry
-  ctrl_tail=$(printf '\b\t\n\f\r\x1f.jsonl')
-  ctrl_tail_esc=$(canon_str "$ctrl_tail")
-  ctrl_entry=$(printf '{"kind":"defect","source":"repository","unit":"c\\u0000%s,"code":"unavailable"}' "${ctrl_tail_esc#\"}")
-  emit_manifest_built "string-control-chars" "established" "unknown" "" 1 "$src_repo" "$ctrl_entry"
-
-  # 5. string-quote-and-backslash
-  emit_manifest_built "string-quote-and-backslash" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_inv_defect_entry "repository" 'q"b\.jsonl' "unavailable")"
-
-  # 6. string-unpaired-surrogate (U+D800 cannot be encoded as UTF-8, rule 4)
-  emit_manifest_refused "string-unpaired-surrogate" "unpaired_surrogate" ""
-
-  # 7. membership-duplicate-entry (rule 6 catches identical encoded entries inside emit_manifest_built)
-  emit_manifest_built "membership-duplicate-entry" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")"
-
-  # 8. membership-equal-bytes-two-sources (input sources intentionally unsorted: state, repository)
-  emit_manifest_built "membership-equal-bytes-two-sources" "established" "unknown" "" 2 \
-    "$src_state" "$src_repo" \
-    "$(mk_receipt_entry "state" "$u_r1" "$r1_id")" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")"
-
-  # 9. membership-swapped-sources-a
-  emit_manifest_built "membership-swapped-sources-a" "established" "unknown" "" 2 \
-    "$src_repo" "$src_state" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_receipt_entry "state" "$u_r2" "$r2_id")"
-
-  # 10. membership-swapped-sources-b
-  emit_manifest_built "membership-swapped-sources-b" "established" "unknown" "" 2 \
-    "$src_repo" "$src_state" \
-    "$(mk_receipt_entry "repository" "$u_r2" "$r2_id")" \
-    "$(mk_receipt_entry "state" "$u_r1" "$r1_id")"
-
-  # 11. membership-same-relative-name-two-sources
-  emit_manifest_built "membership-same-relative-name-two-sources" "established" "unknown" "" 2 \
-    "$src_repo" "$src_state" \
-    "$(mk_receipt_entry "repository" "shared.jsonl" "$r1_id")" \
-    "$(mk_artifact_entry "state" "shared.jsonl" "incomplete" "$r1cut_art")"
-
-  # 12. membership-projected-copy
-  emit_manifest_built "membership-projected-copy" "established" "unknown" "" 1 \
-    "$src_cfg1" \
-    "$(mk_artifact_entry "configured-1" "2026-12-09-projected.jsonl" "projected" "$r1proj_art")"
-
-  # 13. membership-conflicting-entries-one-unit (two differing entries for one inventory unit both kept)
-  emit_manifest_built "membership-conflicting-entries-one-unit" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_artifact_entry "repository" "$u_r1" "incomplete" "$r1cut_art")"
-
-  # 14. membership-unit-not-utf8 (verify live via is_valid_utf8 on raw bytes 62616480ff2e6a736f6e6c)
-  local bad_utf8
-  bad_utf8=$(printf 'bad\x80\xff.jsonl')
-  if ! is_valid_utf8 "$bad_utf8"; then
-    emit_manifest_refused "membership-unit-not-utf8" "unit_not_utf8" ""
-  fi
-
-  # 15. membership-inventory-unit-unopened
-  emit_manifest_refused "membership-inventory-unit-unopened" "inventory_unit_unopened" ""
-
-  # 16. sidecar-single-failed
-  emit_manifest_built "sidecar-single-failed" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/2.json" "unavailable")"
-
-  # 17. sidecar-two-failed-one-receipt
-  emit_manifest_built "sidecar-two-failed-one-receipt" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/3.json" "invalid")" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/2.json" "unavailable")"
-
-  # 18. sidecar-two-receipts-same-missing-path
-  emit_manifest_built "sidecar-two-receipts-same-missing-path" "established" "unknown" "" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" \
-    "$(mk_receipt_entry "repository" "$u_r2" "$r2_id")" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r1" "shared/payload.json" "unavailable")" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r2" "shared/payload.json" "unavailable")"
-
-  # 19. sidecar-one-receipt-same-missing-path-twice (deduplicated per (source, receipt_unit, unit, code))
-  local sc1 sc2
-  sc1=$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/2.json" "unavailable")
-  sc2=$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/2.json" "unavailable")
-  local -a dedup_entries=("$(mk_receipt_entry "repository" "$u_r1" "$r1_id")" "$sc1")
-  if [[ $sc2 != "$sc1" ]]; then dedup_entries+=("$sc2"); fi
-  emit_manifest_built "sidecar-one-receipt-same-missing-path-twice" "established" "unknown" "" 1 \
-    "$src_repo" "${dedup_entries[@]}"
-
-  # 20. sidecar-inventory-entry-with-receipt-unit-refused
-  emit_manifest_refused "sidecar-inventory-entry-with-receipt-unit-refused" "inventory_entry_forbids_receipt_unit" ""
-
-  # 21. sidecar-receipt-entry-with-receipt-unit-refused
-  emit_manifest_refused "sidecar-receipt-entry-with-receipt-unit-refused" "inventory_entry_forbids_receipt_unit" ""
-
-  # 22. sidecar-path-escapes-directory (checked live via is_valid_relative_sidecar_path)
-  if ! is_valid_relative_sidecar_path "../escape.json"; then
-    emit_manifest_refused "sidecar-path-escapes-directory" "sidecar_path_escapes" "$sc_esc_id"
-  fi
-
-  # 23. sidecar-path-missing
-  emit_manifest_refused "sidecar-path-missing" "sidecar_path_missing" "$sc_miss_id"
-
-  # 24. sidecar-path-empty
-  if ! is_valid_relative_sidecar_path ""; then
-    emit_manifest_refused "sidecar-path-empty" "sidecar_path_empty" "$sc_empty_id"
-  fi
-
-  # 25. sidecar-path-not-string
-  emit_manifest_refused "sidecar-path-not-string" "sidecar_path_not_string" "$sc_notstr_id"
-
-  # 26. og14-required-sidecar-tampered
-  emit_manifest_built "og14-required-sidecar-tampered" "established" "unknown" "$sc_tamp_id" 1 \
-    "$src_repo" \
-    "$(mk_receipt_entry "repository" "$u_r1" "$sc_tamp_id")" \
-    "$(mk_sidecar_defect_entry "repository" "$u_r1" "01M81NYC9E28S33150VJB8ZP7E/2.json" "invalid")"
+  local catalog=${2:-default}
+  local vec_file="${corpus_dir}/manifest-vectors.jsonl"
+  local cur_line
+  while IFS= read -r cur_line || [[ -n $cur_line ]]; do
+    [[ -n $cur_line ]] || continue
+    evaluate_manifest_vector_line "$cur_line" "$corpus_dir" "$catalog" || return 1
+  done < "$vec_file"
 }
 
 main() {
@@ -2038,7 +3190,7 @@ main() {
     run_receipts "$corpus_dir" "$catalog"
   fi
   if [[ $mode == "manifests" || $mode == "all" ]]; then
-    run_manifests "$corpus_dir"
+    run_manifests "$corpus_dir" "$catalog"
   fi
 }
 

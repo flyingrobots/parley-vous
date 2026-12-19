@@ -871,8 +871,10 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
     expect(bigStepPayload.length).toBeGreaterThan(65536);
     const bigStepSha = createHash("sha256").update(bigStepPayload).digest("hex");
     writeFileSync(join(scDir, "2.json"), bigStepPayload);
-    const scPayload = Buffer.from('{"verified":123}', "utf8");
-    expect(scPayload.length).toBe(16);
+    const scPayload = Buffer.from(
+      '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"ok","because":"valid restored step","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+      "utf8",
+    );
     const scSha = createHash("sha256").update(scPayload).digest("hex");
     const scOkPath = join(tmpDir, "sidecar-verified.jsonl");
     writeFileSync(
@@ -928,7 +930,7 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
           p,
           [
             '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
-            `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${jsonPath}","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+            `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${jsonPath}","bytes":${scPayload.length},"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
             '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
           ].join("\n") + "\n",
         );
@@ -938,36 +940,92 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
         expect(res.bash?.reuse_eligible).toBe(true);
       }
 
-      // 4b. Symlink containment (§4.7): a sidecar resolving outside the receipt directory refuses reuse in all 3 oracles.
+      // 4b. Symlink containment (§4.7): an in-bundle leaf symlink is accepted in all 3 oracles,
+      // while leaf and directory symlinks resolving outside the receipt directory refuse reuse.
       const outsideDir = mkdtempSync(join(tmpdir(), "parley-outside-"));
       try {
         const outsideFile = join(outsideDir, "secret.json");
         writeFileSync(outsideFile, scPayload);
         const bundleDir = join(tmpDir, "sym-bundle");
         mkdirSync(bundleDir, { recursive: true });
+        writeFileSync(join(bundleDir, "inside.json"), scPayload);
+        symlinkSync(join(bundleDir, "inside.json"), join(bundleDir, "inside-link.json"));
         symlinkSync(outsideFile, join(bundleDir, "link.json"));
         symlinkSync(outsideDir, join(bundleDir, "sub"));
-        for (const [label, scRel] of [
-          ["leaf-symlink", "link.json"],
-          ["dir-symlink", "sub/secret.json"],
+        for (const [label, scRel, wantReuse] of [
+          ["contained-leaf-symlink", "inside-link.json", true],
+          ["leaf-symlink", "link.json", false],
+          ["dir-symlink", "sub/secret.json", false],
         ] as const) {
           const symReceipt = join(bundleDir, `${label}.jsonl`);
           writeFileSync(
             symReceipt,
             [
               '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
-              `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${scRel}","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+              `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${scRel}","bytes":${scPayload.length},"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
               '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
             ].join("\n") + "\n",
           );
           const symRes = assessAllThree(symReceipt);
           expect(symRes.bash?.framing).toBe("framed");
           expect(symRes.bash?.structural_validity).toBe("valid");
-          expect(symRes.bash?.reuse_eligible).toBe(false);
+          expect(symRes.bash?.reuse_eligible).toBe(wantReuse);
         }
       } finally {
         rmSync(outsideDir, { recursive: true, force: true });
       }
+    }
+
+    // 4d. Restored sidecar record validation (§5 & §5.3): matching bytes/sha256 alone is not enough
+    // for reuse when the sidecar holds malformed JSON, a non-record, wrong seq/run, a smuggled
+    // redaction event (with end.redacted: false), or a schema-invalid record.
+    const smuggledRedactionPayload = Buffer.from(
+      `{"event":"redaction","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","in":1,"at":"/resolved/${"a".repeat(66024)}","_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}\n`,
+      "utf8",
+    );
+    expect(smuggledRedactionPayload.length).toBeGreaterThan(65536);
+    for (const [label, badBody] of [
+      ["malformed-json", Buffer.from('{"broken":', "utf8")],
+      ["non-record-json", Buffer.from('{"verified":123}', "utf8")],
+      [
+        "wrong-seq",
+        Buffer.from(
+          '{"event":"receipt.step","t":1795326412352,"seq":99,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"d","because":"b","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+          "utf8",
+        ),
+      ],
+      [
+        "wrong-run",
+        Buffer.from(
+          '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7F","decision":"d","because":"b","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+          "utf8",
+        ),
+      ],
+      ["smuggled-redaction", smuggledRedactionPayload],
+      [
+        "invalid-step-schema",
+        Buffer.from(
+          '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","because":"missing decision","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+          "utf8",
+        ),
+      ],
+    ] as const) {
+      const badScName = `bad-sc-${label}.json`;
+      writeFileSync(join(tmpDir, badScName), badBody);
+      const badSha = createHash("sha256").update(badBody).digest("hex");
+      const badReceipt = join(tmpDir, `bad-sc-${label}.jsonl`);
+      writeFileSync(
+        badReceipt,
+        [
+          '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+          `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${badScName}","bytes":${badBody.length},"sha256":"${badSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+          '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        ].join("\n") + "\n",
+      );
+      const badRes = assessAllThree(badReceipt);
+      expect(badRes.bash?.framing).toBe("framed");
+      expect(badRes.bash?.structural_validity).toBe("valid");
+      expect(badRes.bash?.reuse_eligible).toBe(false);
     }
 
     // 4c. Sidecar sequence negative cases: source == seq, unaccounted gap beside sidecar, and source colliding with inline seq.
@@ -1006,14 +1064,14 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
       expect(r.bash?.reuse_eligible).toBe(false);
     }
 
-    // 5. Escaped control character (\n) in sidecar.path is rejected per §4.7.
+    // 5. Escaped control character (\n) in sidecar.path is rejected per §4.7 (with valid §5 sequence layout).
     const ctrlPath = join(tmpDir, "sidecar-ctrl-path.jsonl");
     writeFileSync(
       ctrlPath,
       [
         '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
-        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"a\\nb.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
-        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"a\\nb.json","bytes":${scPayload.length},"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
       ].join("\n") + "\n",
     );
     const ctrlRes = assessAllThree(ctrlPath);
@@ -1192,10 +1250,47 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
       expect(r.bash?.reuse_eligible).toBe(wantReuse);
     }
 
-    // 12. Closed manifest checks in TS and Python oracles reject locators, unlisted units, orphan sidecars, and bad commitments.
+    // 11c. Empty _schema.version / _schema.id goes through catalog lookup and classifies as partial in all 3 oracles.
+    for (const [label, mid] of [
+      [
+        "empty-schema-version",
+        '{"event":"receipt.step","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"d","because":"b","_schema":{"id":"parley-vous.receipt.step","version":""}}',
+      ],
+      [
+        "empty-schema-id",
+        '{"event":"receipt.step","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"d","because":"b","_schema":{"id":"","version":"1.0.0"}}',
+      ],
+    ] as const) {
+      const p = join(tmpDir, `${label}.jsonl`);
+      writeFileSync(p, [headLine, mid, endLineSeq3].join("\n") + "\n");
+      const r = assessAllThree(p);
+      expect(r.bash?.framing).toBe("framed");
+      expect(r.bash?.structural_validity).toBe("partial");
+      expect(r.bash?.reuse_eligible).toBe(false);
+    }
+
+    // 11d. --max-depth 256 carries through to structural validation in TS and Python oracles.
+    const nested200Path = join(IDENTITY_DIR, "files", "bytes-nested-200.jsonl");
+    for (const [label, cmd] of [
+      ["typescript", ["bun", "run", TS_ORACLE, "assess-file", nested200Path, "--max-depth", "256"]],
+      ["python", ["python3", PY_ORACLE, "assess-file", nested200Path, "--max-depth", "256"]],
+    ] as const) {
+      const res = runCommand([...cmd]);
+      expect(res.exitCode).toBe(0);
+      const row = parseOracleReceipts(res.stdout, `${label}:max-depth-256`)[0];
+      expect([label, row?.framing, row?.structural_validity, row?.reuse_eligible]).toEqual([
+        label,
+        "framed",
+        "valid",
+        true,
+      ]);
+    }
+
+    // 12. Closed manifest checks in all 3 oracles (including Bash) derive outcomes dynamically from manifest-vectors.jsonl:
+    // reject locators, unlisted units, orphan sidecars, bad commitments, and null receipt_unit, and build custom vectors.
     const negCorpus = join(tmpDir, "neg-manifests");
     mkdirSync(negCorpus, { recursive: true });
-    const negVectors = [
+    const customVectors = [
       {
         name: "abs-inventory-unit",
         input: {
@@ -1205,6 +1300,7 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
           inventory_units: [{ source: "repository", unit: "/private/receipts/run.jsonl" }],
           entries: [{ kind: "defect", origin: "inventory", source: "repository", unit: "/private/receipts/run.jsonl", code: "unavailable" }],
         },
+        expectedBuilt: false,
         expectedReason: "invalid_inventory_unit",
       },
       {
@@ -1219,6 +1315,7 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
             { kind: "defect", origin: "inventory", source: "repository", unit: "unlisted.jsonl", code: "unavailable" },
           ],
         },
+        expectedBuilt: false,
         expectedReason: "unlisted_inventory_unit",
       },
       {
@@ -1233,6 +1330,7 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
             { kind: "defect", origin: "sidecar", source: "repository", receipt_unit: "missing.jsonl", unit: "a/2.json", code: "unavailable" },
           ],
         },
+        expectedBuilt: false,
         expectedReason: "unknown_sidecar_receipt",
       },
       {
@@ -1252,37 +1350,86 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
             },
           ],
         },
+        expectedBuilt: false,
         expectedReason: "invalid_commitment",
+      },
+      {
+        name: "null-receipt-unit-on-inventory-entry",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [
+            {
+              kind: "defect",
+              origin: "inventory",
+              source: "repository",
+              receipt_unit: null,
+              unit: "a.jsonl",
+              code: "unavailable",
+            },
+          ],
+        },
+        expectedBuilt: false,
+        expectedReason: "inventory_entry_forbids_receipt_unit",
+      },
+      {
+        name: "dynamic-custom-built",
+        input: {
+          sources: [{ key: "custom-src", kind: "receipts", location: "configured" }],
+          inventory: "established",
+          stable: "stable",
+          inventory_units: [{ source: "custom-src", unit: "dyn.jsonl" }],
+          entries: [{ kind: "defect", origin: "inventory", source: "custom-src", unit: "dyn.jsonl", code: "unavailable" }],
+        },
+        expectedBuilt: true,
+        expectedReason: null,
       },
     ];
     writeFileSync(
       join(negCorpus, "manifest-vectors.jsonl"),
-      negVectors.map((v) => JSON.stringify({ name: v.name, input: v.input })).join("\n") + "\n",
+      customVectors.map((v) => JSON.stringify({ name: v.name, input: v.input })).join("\n") + "\n",
     );
+    const customBuiltByOracle = new Map<string, OracleManifestResult>();
     for (const [label, cmd] of [
+      ["bash", [BASH_ORACLE, "manifests", "--corpus", negCorpus]],
       ["typescript", ["bun", "run", TS_ORACLE, "manifests", "--corpus", negCorpus]],
       ["python", ["python3", PY_ORACLE, "manifests", "--corpus", negCorpus]],
     ] as const) {
       const res = runCommand([...cmd]);
       if (res.exitCode !== 0) throw new Error(`${label} neg-manifests failed: ${res.stderr}`);
       const rows = parseOracleManifests(res.stdout, `${label}:neg-manifests`);
-      expect(rows.length).toBe(negVectors.length);
-      for (let i = 0; i < negVectors.length; i++) {
-        const expected = negVectors[i];
+      expect(rows.length).toBe(customVectors.length);
+      for (let i = 0; i < customVectors.length; i++) {
+        const expected = customVectors[i];
         const actual = rows[i];
-        expect([label, expected?.name, actual?.built, actual?.reason]).toEqual([
+        expect([label, actual?.name, actual?.built, actual?.reason]).toEqual([
           label,
           expected?.name,
-          false,
+          expected?.expectedBuilt,
           expected?.expectedReason,
         ]);
+        if (actual?.name === "dynamic-custom-built") {
+          customBuiltByOracle.set(label, actual);
+        }
       }
     }
+    const tsDyn = customBuiltByOracle.get("typescript");
+    expect(customBuiltByOracle.get("bash")?.manifest_bytes).toBe(tsDyn?.manifest_bytes);
+    expect(customBuiltByOracle.get("bash")?.evidence_set_1_hex).toBe(tsDyn?.evidence_set_1_hex);
+    expect(customBuiltByOracle.get("python")?.manifest_bytes).toBe(tsDyn?.manifest_bytes);
+    expect(customBuiltByOracle.get("python")?.evidence_set_1_hex).toBe(tsDyn?.evidence_set_1_hex);
 
     // 13. Python oracle emits UTF-8 cleanly even under PYTHONUTF8=0 and LC_ALL=C.
     const pyAsciiLocale = runCommand(["python3", PY_ORACLE, "manifests"], { env: { PYTHONUTF8: "0", LC_ALL: "C" } });
     expect(pyAsciiLocale.exitCode).toBe(0);
-    expect(parseOracleManifests(pyAsciiLocale.stdout, "python:PYTHONUTF8=0").length).toBe(MANIFEST_VECTORS.length);
+    const pyAsciiRows = parseOracleManifests(pyAsciiLocale.stdout, "python:PYTHONUTF8=0");
+    expect(pyAsciiRows.length).toBe(MANIFEST_VECTORS.length);
+    const astralExpected = MANIFEST_VECTORS.find((v) => v.name === "v5-m3-astral-order-round2");
+    const astralActual = pyAsciiRows.find((r) => r.name === "v5-m3-astral-order-round2");
+    expect(astralActual?.manifest_bytes).toBe(astralExpected?.expected.manifest_bytes);
+    expect(astralActual?.evidence_set_1_hex).toBe(astralExpected?.expected.evidence_set_1_hex);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

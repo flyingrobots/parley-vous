@@ -888,13 +888,14 @@ function assessReceiptFile(
   const receipt_bytes_1 = domainHashHex("receipt-bytes/1", bytes);
 
   // Structural validity & reuse eligibility (separate from framing; depends on reader limits and schema catalog).
+  const validationDepthLimit = opts.maxDepth ?? 127;
   let hasUndecided = false;
   let hasInvalid = false;
   let hasUnknownSchema = false;
   let seenRedaction = false;
   let endStatus: number | null = null;
   let endRedacted: boolean | null = null;
-  let sidecarAllVerified = true;
+  const pendingSidecars: { source: number; path: string; bytes: number; sha256: string }[] = [];
   const receiptSeqs = new Set<number>();
   const sidecarSources = new Set<number>();
   let prevSeq: number | null = null;
@@ -914,12 +915,90 @@ function assessReceiptFile(
     knownSchemas.add("parley-vous.end@9.9.9");
   }
 
+  const validateNonStructuralKnownRecord = (
+    idStr: string,
+    fields: Map<string, ParsedValue>,
+  ): boolean => {
+    const ev = fields.get("event");
+    if (idStr === "parley-vous.receipt.step") {
+      const decision = fields.get("decision");
+      const because = fields.get("because");
+      const detail = fields.get("detail");
+      return (
+        ev?.kind === "string" &&
+        ev.value === "receipt.step" &&
+        decision?.kind === "string" &&
+        decision.value.length > 0 &&
+        because?.kind === "string" &&
+        because.value.length > 0 &&
+        (detail === undefined || detail.kind === "object")
+      );
+    }
+    if (idStr === "parley-vous.receipt.inputs") {
+      const inputs = fields.get("inputs");
+      const inv = fields.get("inv");
+      return (
+        ev?.kind === "string" &&
+        ev.value === "receipt.inputs" &&
+        validateInputDescriptors(inputs) &&
+        (inv === undefined || (inv.kind === "string" && inv.value.length > 0))
+      );
+    }
+    if (idStr === "parley-vous.error") {
+      const code = fields.get("code");
+      const problem = fields.get("problem");
+      const remedy = fields.get("remedy");
+      const remedyTarget = fields.get("remedy_target");
+      const retryable = fields.get("retryable");
+      return (
+        ev?.kind === "string" &&
+        ev.value === "error" &&
+        code?.kind === "string" &&
+        isParleyVousCode(code.value) &&
+        problem?.kind === "string" &&
+        problem.value.length > 0 &&
+        (remedy === undefined || remedy.kind === "string") &&
+        (remedyTarget === undefined || remedyTarget.kind === "string") &&
+        (retryable === undefined || retryable.kind === "boolean")
+      );
+    }
+    if (idStr === "parley-vous.warning") {
+      const code = fields.get("code");
+      const problem = fields.get("problem");
+      const remedy = fields.get("remedy");
+      const remedyTarget = fields.get("remedy_target");
+      return (
+        ev?.kind === "string" &&
+        ev.value === "warning" &&
+        code?.kind === "string" &&
+        isParleyVousCode(code.value) &&
+        problem?.kind === "string" &&
+        problem.value.length > 0 &&
+        (remedy === undefined || remedy.kind === "string") &&
+        (remedyTarget === undefined || remedyTarget.kind === "string")
+      );
+    }
+    if (idStr === "parley-vous.redaction") {
+      const inVal = parseExactInteger(fields.get("in"), 1, Number.MAX_SAFE_INTEGER);
+      const atVal = fields.get("at");
+      return (
+        ev?.kind === "string" &&
+        ev.value === "redaction" &&
+        inVal !== null &&
+        atVal?.kind === "string" &&
+        atVal.value.length > 0 &&
+        isJsonPointer(atVal.value)
+      );
+    }
+    return false;
+  };
+
   for (let i = 0; i < scanned.length; i++) {
     const cur = scanned[i];
     if (!cur) continue;
-    // Spec §1.5: reader limits (depth > 127, unpaired surrogate) report undecided, never invalid.
+    // Spec §1.5: reader limits (depth > validationDepthLimit, unpaired surrogate) report undecided, never invalid.
     // Free-value numbers such as 1e400 are excluded from §1.5 rule 1 and valid under exact-number readers.
-    if (cur.maxDepth > 127 || cur.hasLoneSurrogate) {
+    if (cur.maxDepth > validationDepthLimit || cur.hasLoneSurrogate) {
       hasUndecided = true;
       continue;
     }
@@ -1000,18 +1079,7 @@ function assessReceiptFile(
         hasInvalid = true;
       }
     } else if (idStr === "parley-vous.receipt.step") {
-      const decision = cur.topFields.get("decision");
-      const because = cur.topFields.get("because");
-      const detail = cur.topFields.get("detail");
-      if (
-        ev?.kind !== "string" ||
-        ev.value !== "receipt.step" ||
-        decision?.kind !== "string" ||
-        decision.value.length === 0 ||
-        because?.kind !== "string" ||
-        because.value.length === 0 ||
-        (detail !== undefined && detail.kind !== "object")
-      ) {
+      if (!validateNonStructuralKnownRecord(idStr, cur.topFields)) {
         hasInvalid = true;
       }
     } else if (idStr === "parley-vous.end") {
@@ -1059,87 +1127,21 @@ function assessReceiptFile(
           hasInvalid = true;
         } else {
           sidecarSources.add(scSource);
-        }
-        const baseDir = dirname(resolve(filePath));
-        const resolvedSidecar = join(baseDir, scPath.value);
-        try {
-          if (!existsSync(resolvedSidecar) || !statSync(resolvedSidecar).isFile()) {
-            sidecarAllVerified = false;
-          } else {
-            const baseReal = realpathSync(baseDir);
-            const targetReal = realpathSync(resolvedSidecar);
-            const rel = relative(baseReal, targetReal);
-            if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-              sidecarAllVerified = false;
-            } else {
-              const scData = readFileSync(targetReal);
-              if (scData.length !== scBytes || sha256Hex([scData]) !== scSha.value) {
-                sidecarAllVerified = false;
-              }
-            }
-          }
-        } catch {
-          sidecarAllVerified = false;
+          pendingSidecars.push({
+            source: scSource,
+            path: scPath.value,
+            bytes: scBytes,
+            sha256: scSha.value,
+          });
         }
       }
-    } else if (idStr === "parley-vous.receipt.inputs") {
-      const inputs = cur.topFields.get("inputs");
-      const inv = cur.topFields.get("inv");
-      if (
-        ev?.kind !== "string" ||
-        ev.value !== "receipt.inputs" ||
-        !validateInputDescriptors(inputs) ||
-        (inv !== undefined && (inv.kind !== "string" || inv.value.length === 0))
-      ) {
-        hasInvalid = true;
-      }
-    } else if (idStr === "parley-vous.error") {
-      const code = cur.topFields.get("code");
-      const problem = cur.topFields.get("problem");
-      const remedy = cur.topFields.get("remedy");
-      const remedyTarget = cur.topFields.get("remedy_target");
-      const retryable = cur.topFields.get("retryable");
-      if (
-        ev?.kind !== "string" ||
-        ev.value !== "error" ||
-        code?.kind !== "string" ||
-        !isParleyVousCode(code.value) ||
-        problem?.kind !== "string" ||
-        problem.value.length === 0 ||
-        (remedy !== undefined && remedy.kind !== "string") ||
-        (remedyTarget !== undefined && remedyTarget.kind !== "string") ||
-        (retryable !== undefined && retryable.kind !== "boolean")
-      ) {
-        hasInvalid = true;
-      }
-    } else if (idStr === "parley-vous.warning") {
-      const code = cur.topFields.get("code");
-      const problem = cur.topFields.get("problem");
-      const remedy = cur.topFields.get("remedy");
-      const remedyTarget = cur.topFields.get("remedy_target");
-      if (
-        ev?.kind !== "string" ||
-        ev.value !== "warning" ||
-        code?.kind !== "string" ||
-        !isParleyVousCode(code.value) ||
-        problem?.kind !== "string" ||
-        problem.value.length === 0 ||
-        (remedy !== undefined && remedy.kind !== "string") ||
-        (remedyTarget !== undefined && remedyTarget.kind !== "string")
-      ) {
-        hasInvalid = true;
-      }
-    } else if (idStr === "parley-vous.redaction") {
-      const inVal = parseExactInteger(cur.topFields.get("in"), 1, Number.MAX_SAFE_INTEGER);
-      const atVal = cur.topFields.get("at");
-      if (
-        ev?.kind !== "string" ||
-        ev.value !== "redaction" ||
-        inVal === null ||
-        atVal?.kind !== "string" ||
-        atVal.value.length === 0 ||
-        !isJsonPointer(atVal.value)
-      ) {
+    } else if (
+      idStr === "parley-vous.receipt.inputs" ||
+      idStr === "parley-vous.error" ||
+      idStr === "parley-vous.warning" ||
+      idStr === "parley-vous.redaction"
+    ) {
+      if (!validateNonStructuralKnownRecord(idStr, cur.topFields)) {
         hasInvalid = true;
       }
     }
@@ -1171,6 +1173,95 @@ function assessReceiptFile(
   }
 
   const commitmentOk = expectedCommitment === null || receipt_bytes_1 === expectedCommitment;
+  let sidecarAllVerified = true;
+  if (
+    structural_validity === "valid" &&
+    endStatus === 0 &&
+    endRedacted === false &&
+    !seenRedaction &&
+    commitmentOk &&
+    pendingSidecars.length > 0
+  ) {
+    const baseDir = dirname(resolve(filePath));
+    let baseReal: string | null = null;
+    try {
+      baseReal = realpathSync(baseDir);
+    } catch {
+      sidecarAllVerified = false;
+    }
+    if (baseReal !== null) {
+      for (const sc of pendingSidecars) {
+        const resolvedSidecar = join(baseDir, sc.path);
+        try {
+          if (!existsSync(resolvedSidecar) || !statSync(resolvedSidecar).isFile()) {
+            sidecarAllVerified = false;
+            break;
+          }
+          const targetReal = realpathSync(resolvedSidecar);
+          const rel = relative(baseReal, targetReal);
+          if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+            sidecarAllVerified = false;
+            break;
+          }
+          const scData = readFileSync(targetReal);
+          if (scData.length !== sc.bytes || sha256Hex([scData]) !== sc.sha256) {
+            sidecarAllVerified = false;
+            break;
+          }
+          // Validate restored sidecar record (spec §5 & §5.3) before allowing reuse.
+          const scScan = scanLine(scData, opts);
+          if (
+            scScan.status !== "ok" ||
+            scScan.anyRepeatedKey ||
+            scScan.hasLoneSurrogate ||
+            scScan.maxDepth > validationDepthLimit ||
+            !scScan.runIsString ||
+            !equalCodePoints(scScan.runCodePoints, expectedRun)
+          ) {
+            sidecarAllVerified = false;
+            break;
+          }
+          const scT = parseExactInteger(scScan.topFields.get("t"), 0, Number.MAX_SAFE_INTEGER);
+          const scSeq = parseExactInteger(scScan.topFields.get("seq"), 1, Number.MAX_SAFE_INTEGER);
+          const scEv = scScan.topFields.get("event");
+          const scSchemaVal = scScan.topFields.get("_schema");
+          if (
+            scT === null ||
+            scSeq !== sc.source ||
+            scEv?.kind !== "string" ||
+            scEv.value.length === 0 ||
+            scEv.value === "redaction" ||
+            !scScan.schemaIsObject ||
+            !scScan.schemaIdIsString ||
+            !scScan.schemaVersionIsString ||
+            !scSchemaVal ||
+            scSchemaVal.kind !== "object" ||
+            scSchemaVal.entries.size !== 2
+          ) {
+            sidecarAllVerified = false;
+            break;
+          }
+          const scId = codePointsToAsciiOrString(scScan.schemaIdCodePoints ?? []);
+          const scVer = codePointsToAsciiOrString(scScan.schemaVersionCodePoints ?? []);
+          if (
+            scId === "parley-vous.sidecar" ||
+            scId === "parley-vous.receipt.head" ||
+            scId === "parley-vous.end" ||
+            scId === "parley-vous.redaction" ||
+            !knownSchemas.has(`${scId}@${scVer}`) ||
+            !validateNonStructuralKnownRecord(scId, scScan.topFields)
+          ) {
+            sidecarAllVerified = false;
+            break;
+          }
+        } catch {
+          sidecarAllVerified = false;
+          break;
+        }
+      }
+    }
+  }
+
   const reuse_eligible =
     structural_validity === "valid" &&
     endStatus === 0 &&

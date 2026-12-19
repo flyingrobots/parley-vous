@@ -1039,8 +1039,17 @@ def _extract_schema_pair(obj: JsonObject) -> Optional[Tuple[JsonString, JsonStri
     return (id_val, ver_val)
 
 
-def _check_sidecars_intact(parsed_lines: Sequence[ParsedLine], receipt_file_path: str) -> bool:
-    """Verify every declared sidecar file exists beside receipt with matching bytes and sha256."""
+def _check_sidecars_intact(
+    parsed_lines: Sequence[ParsedLine],
+    receipt_file_path: str,
+    expected_run: Optional[Tuple[int, ...]],
+    catalog: Set[Tuple[str, str]],
+    limits: ReaderLimits,
+    validation_depth_limit: int,
+) -> bool:
+    """Verify every declared sidecar file exists beside receipt with matching bytes, digest, and restored record."""
+    if expected_run is None:
+        return False
     base_dir = os.path.dirname(os.path.abspath(receipt_file_path))
     base_real = os.path.realpath(base_dir)
 
@@ -1048,11 +1057,14 @@ def _check_sidecars_intact(parsed_lines: Sequence[ParsedLine], receipt_file_path
         pair = _extract_schema_pair(pl.root)
         if pair is None or pair[0].codepoints != CP_SIDECAR:
             continue
+        source_val = pl.root.get("source")
         path_val = pl.root.get("path")
         bytes_val = pl.root.get("bytes")
         sha_val = pl.root.get("sha256")
         if not (
-            isinstance(path_val, JsonString)
+            isinstance(source_val, JsonNumber)
+            and source_val.exact_int is not None
+            and isinstance(path_val, JsonString)
             and isinstance(bytes_val, JsonNumber)
             and bytes_val.exact_int is not None
             and isinstance(sha_val, JsonString)
@@ -1080,6 +1092,55 @@ def _check_sidecars_intact(parsed_lines: Sequence[ParsedLine], receipt_file_path
         if len(content) != bytes_val.exact_int:
             return False
         if raw_sha256(content) != expected_sha:
+            return False
+
+        # Validate restored sidecar record (spec §5 & §5.3): must parse as one JSON object
+        # matching run and source seq, with valid known schema and no sticky redaction.
+        sc_scan = scan_json_object_line(content, limits)
+        if not isinstance(sc_scan, ParsedLine):
+            return False
+        if (
+            sc_scan.any_duplicate_key
+            or sc_scan.has_lone_surrogate
+            or sc_scan.max_depth_seen > validation_depth_limit
+        ):
+            return False
+        sc_obj = sc_scan.root
+        sc_run = sc_obj.by_key.get(KEY_RUN)
+        if not isinstance(sc_run, JsonString) or sc_run.codepoints != expected_run:
+            return False
+        if not _is_exact_int(sc_obj.get("t"), 0, MAX_SAFE_INT):
+            return False
+        sc_seq = sc_obj.get("seq")
+        if not isinstance(sc_seq, JsonNumber) or sc_seq.exact_int != source_val.exact_int:
+            return False
+        sc_ev = sc_obj.get("event")
+        if not _is_nonempty_str(sc_ev) or not isinstance(sc_ev, JsonString):
+            return False
+        if sc_ev.as_scalar_str() == "redaction":
+            return False
+        sc_pair = _extract_schema_pair(sc_obj)
+        sc_schema = sc_obj.by_key.get(KEY_SCHEMA)
+        if (
+            sc_pair is None
+            or not isinstance(sc_schema, JsonObject)
+            or len(sc_schema.by_key) != 2
+        ):
+            return False
+        sc_id = sc_pair[0].as_scalar_str()
+        sc_ver = sc_pair[1].as_scalar_str()
+        if sc_id is None or sc_ver is None:
+            return False
+        if sc_id in (
+            "parley-vous.sidecar",
+            "parley-vous.receipt.head",
+            "parley-vous.end",
+            "parley-vous.redaction",
+        ):
+            return False
+        if (sc_id, sc_ver) not in catalog:
+            return False
+        if not _validate_known_schema(sc_obj, sc_id, sc_ver):
             return False
 
     return True
@@ -1235,7 +1296,7 @@ def assess_receipt_file(
             receipt_seqs.add(line_seq)
 
         pair = _extract_schema_pair(obj)
-        if pair is None or len(pair[0].codepoints) == 0 or len(pair[1].codepoints) == 0:
+        if pair is None:
             has_invalid = True
         else:
             id_str = pair[0].as_scalar_str()
@@ -1301,7 +1362,14 @@ def assess_receipt_file(
         redacted_ok = (not seen_redaction) and isinstance(redacted_val, JsonBool) and redacted_val.value is False
         commitment_ok = expected_commitment is None or receipt_hex == expected_commitment
         if status_ok and redacted_ok and commitment_ok:
-            reuse_eligible = _check_sidecars_intact(parsed_lines, file_path)
+            reuse_eligible = _check_sidecars_intact(
+                parsed_lines,
+                file_path,
+                first_run,
+                catalog,
+                limits,
+                validation_depth_limit,
+            )
 
     return make_result("framed", None, receipt_hex, structural_validity, reuse_eligible)
 
@@ -1530,7 +1598,7 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
         is_sidecar = origin == "sidecar"
 
         if not is_sidecar:
-            if "receipt_unit" in entry and entry["receipt_unit"] is not None:
+            if "receipt_unit" in entry:
                 raise _ManifestRefusal("inventory_entry_forbids_receipt_unit")
         else:
             if kind != "defect":
