@@ -1,0 +1,86 @@
+{
+  "case": "OG-58",
+  "section": "consumer-table-3a-v",
+  "source": "docs/rfc/0001-contracts.md, Table 3a-v ('A consumer's fallbacks') and 'Fixtures (round 3, R1)'",
+  "author": "Written by hand from contracts Table 3a-v for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
+  "cases": [
+    {
+      "id": "CON01",
+      "table_row": 1,
+      "unknown_member": "loss.by[].kind",
+      "lens_input": {
+        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+        "loss": { "bound": "count_only", "by": [{ "kind": "sampled", "unit": "record", "quantity": "exact", "count": 3 }] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
+      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only", "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 1 and caption: the consumer reads an unknown entry kind as not classified (Table 3a-i), yielding coverage.examined unknown (Table 3a-ii row 3) while keeping loss.bound count_only because quantity is exact; Table 1d forbids calling the line invalid or rewriting it."
+    },
+    {
+      "id": "CON02",
+      "table_row": 2,
+      "unknown_member": "loss.by[].quantity",
+      "lens_input": {
+        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+        "loss": { "bound": "count_only", "by": [{ "kind": "budget", "unit": "record", "quantity": "at_least", "count": 5 }] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
+      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown", "ignores_count": true, "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 2: an unknown entry quantity makes the consumer read loss.bound as unknown and ignore count, while coverage.examined stays whole because budget is known."
+    },
+    {
+      "id": "CON03",
+      "table_row": 3,
+      "unknown_member": "loss.by[].unit",
+      "lens_input": {
+        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+        "loss": { "bound": "count_only", "by": [{ "kind": "budget", "unit": "chunk", "quantity": "exact", "count": 4 }] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
+      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only", "count_exact_and_incomparable": true, "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 3 and Table 3a-iii caption: an unknown unit changes neither coverage.examined nor loss.bound; the count remains exact and is compared with nothing."
+    },
+    {
+      "id": "CON04",
+      "table_row": 4,
+      "unknown_member": "coverage.scope",
+      "lens_input": {
+        "coverage": { "scope": "session", "basis": "listing", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+        "loss": { "bound": "none_in_scope", "by": [] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
+      "expected_consumer": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown", "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 4: an unknown coverage.scope makes the consumer read inventory, examined and loss.bound each as unknown."
+    },
+    {
+      "id": "CON05",
+      "table_row": 5,
+      "unknown_member": "coverage.basis",
+      "lens_input": {
+        "coverage": { "scope": "window", "basis": "snapshot_v1", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+        "loss": { "bound": "none_in_scope", "by": [] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
+      "expected_consumer": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown", "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 5: an unknown coverage.basis makes the consumer read inventory, examined and loss.bound each as unknown."
+    },
+    {
+      "id": "CON06",
+      "table_row": 6,
+      "unknown_member": "window.axis",
+      "lens_input": {
+        "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
+        "window": { "axis": "causal_seq" },
+        "loss": { "bound": "none_in_scope", "by": [] }
+      },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
+      "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown", "interprets_other_window_members": false, "line_invalid": false, "rewrite_line": false },
+      "because": "Table 3a-v row 6 and Table 2 window.axis: an unknown window.axis makes the consumer read examined and loss.bound as unknown because it cannot say what the scope was, and interpret nothing else in window."
+    }
+  ]
+}
