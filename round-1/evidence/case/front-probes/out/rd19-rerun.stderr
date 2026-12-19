@@ -1,0 +1,9 @@
+
+packages/parley-vous/test/read/parley-read.test.ts:
+(pass) RD-19 ranking reorders and never filters > six thousand records rank in bounded time [241.34ms]
+
+ 1 pass
+ 166 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 1 test across 1 file. [458.00ms]

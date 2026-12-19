@@ -1,0 +1,187 @@
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:04.7859020Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:04.7870575Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:04.9656959Z test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0275669Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0302470Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0328527Z test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0389124Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0407113Z test read::file::tests::a_custom_integer_fraction_at_the_reader_limit_is_quarantined ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0407711Z test read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.0452842Z test read::scan::tests::a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:05.5843943Z test read::scan::tests::custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.2984536Z test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.26s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.3012976Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.6870657Z test result: ok. 79 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.8865499Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.9194551Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.9267879Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.9308011Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:09.9625252Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2055348Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2092317Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2119985Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2723999Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2751860Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2766263Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2783321Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2809451Z test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2857788Z test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2878840Z test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2889944Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.2901779Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.3630227Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.3674128Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.5777318Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.5833038Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:10.7409075Z test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:11.1554129Z test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:11.6083175Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:30.5078401Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.90s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:31.5963287Z test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:31.6090063Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:31.6144958Z test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:33.1119153Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:33.5997384Z test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:33.6627703Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:34.2326181Z test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.1363491Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.90s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.1389845Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.2121274Z test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.4021848Z test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.4311924Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:36.9137115Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:37.2155312Z test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:13:37.2778892Z test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:00.0709936Z test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 22.79s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:09.2475241Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.17s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:09.2667461Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.5017393Z test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.5917248Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.5932402Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.5983828Z test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.6729859Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.6757811Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:10.8135903Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:11.1763107Z test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:11.2204079Z test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:11.3301255Z test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:15.6843758Z test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.35s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:15.6975701Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:15.7094033Z test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:15.9272374Z test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.2497538Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.3246533Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.3397232Z test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.3420227Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.3837323Z test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.3915806Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.5379580Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.5502559Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.5557303Z test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.5592657Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.7759849Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.7987845Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.8158892Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:16.8188449Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.2602974Z test result: ok. 133 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.44s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.3790417Z test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.3893684Z test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.3973190Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.4795835Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.4856932Z test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.4895607Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.5114382Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.5125403Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.5134846Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:32.5477276Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:33.6533799Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T11:14:33.6816718Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Check PE-25g timing with the optimized writer	2026-12-19T11:15:00.1984246Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.51s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:38.8552613Z test read::file::tests::a_custom_integer_fraction_at_the_reader_limit_is_quarantined ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:38.8553231Z test read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:38.8603078Z test read::scan::tests::a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:39.3383100Z test read::scan::tests::custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:43.4881396Z test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.63s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:43.4913775Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:43.9028665Z test result: ok. 79 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.0982261Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.1294327Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.1350807Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.1388981Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.1620727Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.3930554Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.3966720Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.3990423Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4603159Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4630747Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4645657Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4660104Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4693351Z test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4741570Z test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4764437Z test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4772982Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.4784003Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.5441699Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.5487877Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.7866361Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.7924998Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:44.9793068Z test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:45.4519682Z test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:15:45.9119740Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:06.0853127Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.17s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:07.1153376Z test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:07.1297350Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:07.1349592Z test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:08.8264552Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:09.2859760Z test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:09.3441132Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:09.8875947Z test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:11.7517341Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.86s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:11.7541851Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:11.8248859Z test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:12.0142553Z test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:12.0460063Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:12.5307014Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:12.8492467Z test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:12.9091427Z test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:34.6736827Z test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 21.76s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:44.8632775Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.19s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:44.8775898Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.0961663Z test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.1897773Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.1911291Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.1961229Z test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.2662048Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.2692399Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.4015355Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.7462370Z test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.7918367Z test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:46.9114325Z test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.1144135Z test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.20s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.1286372Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.1399405Z test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.3560238Z test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.6936137Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.7777110Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.7942520Z test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.7967974Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.8414055Z test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:51.8496871Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.0090712Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.0250234Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.0310003Z test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.0350869Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.2713983Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.2930146Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.3120629Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:16:52.3158815Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.1386254Z test result: ok. 133 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.82s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.2662953Z test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.2783335Z test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.2867602Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.3759334Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.3815149Z test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.3854129Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:10.4062227Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:11.4903828Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T11:17:11.5198035Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s

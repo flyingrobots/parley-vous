@@ -1,0 +1,8 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.86s
+     Running unittests src/lib.rs ($TMPDIR/…)
+
+thread 'read::scan::tests::probe_deep_hits_rebuild_path_entries' (40497412) panicked at crates/parley-vous-core/src/read/scan.rs:816:9:
+PROBE depth=2000 hits=127 hit_entries=8128 deep_hits=1874 rebuilt_entries=1994872 tree_segments=3873
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --lib`
