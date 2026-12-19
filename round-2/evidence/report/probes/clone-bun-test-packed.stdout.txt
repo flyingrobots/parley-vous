@@ -1,0 +1,16 @@
+CMD: bun test
+CWD: $TMPDIR/…
+HEAD: b241259a2dcdb696a19b5408030efa4694fc69d8
+WASM: 80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4  packages/parley-vous/core/parley-vous.wasm
+NATIVE: d72b780c111c61a14c7b69e056f936bf8ce015b3f1c74621999cc6eddbe3361c  packages/parley-vous/native/darwin-arm64.node
+bun test v1.4.5 (826ef2a6f)
+skip: receipt byte fidelity needs PARLEY_VOUS_WASM_MODULE
+skip: the packaged bridge identity needs PARLEY_VOUS_WASM_MODULE
+skip: retention through the module needs PARLEY_VOUS_WASM_MODULE
+skip: the node:fs host through the module needs PARLEY_VOUS_WASM_MODULE
+skip: the core module's WebAssembly boundary needs PARLEY_VOUS_WASM_MODULE
+skip: the bridge exports needs PARLEY_VOUS_WASM_MODULE
+skip: the conformance exports needs PARLEY_VOUS_WASM_MODULE
+skip: opened writer run needs PARLEY_VOUS_WASM_MODULE
+skip: docs tables against the WIT needs PARLEY_VOUS_WIT_JSON
+EXIT:0

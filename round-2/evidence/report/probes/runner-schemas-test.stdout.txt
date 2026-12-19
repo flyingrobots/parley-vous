@@ -1,0 +1,5 @@
+CMD: bun test scripts/runner-schemas.test.ts
+CWD: $TMPDIR/…
+HEAD_WORKTREE: b241259a2dcdb696a19b5408030efa4694fc69d8
+bun test v1.4.5 (826ef2a6f)
+EXIT:0

@@ -1,0 +1,16 @@
+31 | const ajv = new Ajv2020({ strict: true, allErrors: true });
+32 | ajv.addFormat("parley-vous-sha256", isSha256);
+33 | ajv.addFormat("parley-vous-absolute-path", isAbsolutePath);
+34 | ajv.addFormat("parley-vous-relative-path", isRelativePath);
+35 | 
+36 | const artifact = ajv.compile(JSON.parse(readFileSync(resolve(ROOT, "runner/schemas/parley_runner.artifact.schema.json"), "utf8")));
+                                             ^
+ENOENT: no such file or directory, open '$TMPDIR/…'
+    path: "$TMPDIR/…",
+ syscall: "open",
+   errno: -2,
+    code: "ENOENT"
+
+      at $TMPDIR/…
+
+Bun v1.4.5 (macOS arm64)

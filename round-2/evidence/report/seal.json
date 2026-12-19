@@ -1,0 +1,211 @@
+{
+  "repository": "https://github.com/flyingrobots/parley-vous",
+  "worktree": "$TMPDIR/…",
+  "branch": "feat/628-runner-tool-record-schemas",
+  "head": "b241259a2dcdb696a19b5408030efa4694fc69d8",
+  "base": "5fb0610292e3b1df5b6cf64ea7dcb258432e4891",
+  "merge_base": "5fb0610292e3b1df5b6cf64ea7dcb258432e4891",
+  "dirty_tracked": "",
+  "untracked": "",
+  "protocol_diff_names": "",
+  "rfc_sha256": "f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503",
+  "adr_claims_rfc_sha256": "f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503",
+  "files": [
+    {
+      "id": "docs/README.md",
+      "locator": "repo:docs/README.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/README.md",
+      "git_blob": "056dcd70cd5507481cb79df14bb20c60d6af4619",
+      "sha256": "2721c92320a4c6bffa1a46ac6ba4c03e2d6fff54c2d6a5a35c0de164606157e0",
+      "bytes": 5624,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "docs/topics/runner-schemas/README.md",
+      "locator": "repo:docs/topics/runner-schemas/README.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/topics/runner-schemas/README.md",
+      "git_blob": "c11a53a2af9f1dddc60a31a4450abf5664d8fe74",
+      "sha256": "d22bece11f00dea88d0806e3b53e7e719137ee601a916f24727ab70b37e93431",
+      "bytes": 7124,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "docs/adr/0012-instrumented-command-runner.md",
+      "locator": "repo:docs/adr/0012-instrumented-command-runner.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/adr/0012-instrumented-command-runner.md",
+      "git_blob": "3c0b22ff7ff09a53ae5bef92a8b7464d766e5b66",
+      "sha256": "f93131ee6716a03b27fca1ccdcf296dcaf4b5ada9d7f2b0a87af15dd5c660197",
+      "bytes": 4887,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "docs/rfc/0002-instrumented-command-runner.md",
+      "locator": "repo:docs/rfc/0002-instrumented-command-runner.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/rfc/0002-instrumented-command-runner.md",
+      "git_blob": "21327040cec7f3a7209fb2b21b27fb182e715c41",
+      "sha256": "f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503",
+      "bytes": 26862,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "docs/adr/0002-writer-validation-of-tool-records.md",
+      "locator": "repo:docs/adr/0002-writer-validation-of-tool-records.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/adr/0002-writer-validation-of-tool-records.md",
+      "git_blob": "fbe3a6289fd56a758225398ae54f52d32d8ed795",
+      "sha256": "a40ffcafc0c7d549800e8c87836089444ecc33644a1870d45dc657f0a52b2ef7",
+      "bytes": 21461,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "docs/workflows/check-examples/README.md",
+      "locator": "repo:docs/workflows/check-examples/README.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/docs/workflows/check-examples/README.md",
+      "git_blob": "68fb68854cf655adfa67a265b71b2b8d6d63a563",
+      "sha256": "81093fb3b9d8a63cae87a1bc237140daa78923ef41a4422e984b517653c298fe",
+      "bytes": 5059,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "AGENTS.md",
+      "locator": "repo:AGENTS.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/AGENTS.md",
+      "git_blob": "32219b1c2802213a33f2f3300596f0cdf72466df",
+      "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332",
+      "bytes": 8661,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "package.json",
+      "locator": "repo:package.json@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/package.json",
+      "git_blob": "3bd2832c4a313e49e954bb090e73a05648176660",
+      "sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344",
+      "bytes": 1193,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "bun.lock",
+      "locator": "repo:bun.lock@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/bun.lock",
+      "git_blob": "564eda09bc14e27bf18158e57cbda488bc056bb2",
+      "sha256": "f6f9dc35bfc2cb9c9653065d2d26dc5bf9ce134ea526458569799625d3088faa",
+      "bytes": 8343,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "generated/manifest.json",
+      "locator": "repo:generated/manifest.json@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/generated/manifest.json",
+      "git_blob": "f9a6039565acb394cf5e70b68cdecc6dc84ce976",
+      "sha256": "2f66ebbff13d4d22e2fd882a454dcf5bda9ecebb2c09e7a048feb84762328ff3",
+      "bytes": 8363,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "spec/parley-vous-v0.3.md",
+      "locator": "repo:spec/parley-vous-v0.3.md@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/spec/parley-vous-v0.3.md",
+      "git_blob": "a9ac831a9ae58556018c8062dd0b73b75208680f",
+      "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+      "bytes": 103072,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/artifact.negative.jsonl",
+      "locator": "repo:runner/fixtures/artifact.negative.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/artifact.negative.jsonl",
+      "git_blob": "9a5342e46217da804974278fc4899d552f65e364",
+      "sha256": "2ab1caaa3852c1fd5a6a3992c8d039ab0e733b7507d6957737b8cd0aaa379826",
+      "bytes": 11757,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/artifact.positive.jsonl",
+      "locator": "repo:runner/fixtures/artifact.positive.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/artifact.positive.jsonl",
+      "git_blob": "f4735b421eb7eeb874c8e74514ce0a01560fd4a3",
+      "sha256": "3ff3d57b1cddf5e6ead977d2b94f67e825e8a7ce37dc2f6ab16652401f9f03c7",
+      "bytes": 5992,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/completed.negative.jsonl",
+      "locator": "repo:runner/fixtures/completed.negative.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/completed.negative.jsonl",
+      "git_blob": "9af7428e218ad95d46c1d0847002fd4017b24f0c",
+      "sha256": "6fe443183d58332588ec7a67905f0dbbba0f12662270a54cd808053684e98e0c",
+      "bytes": 4916,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/completed.positive.jsonl",
+      "locator": "repo:runner/fixtures/completed.positive.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/completed.positive.jsonl",
+      "git_blob": "7ab8e8a463035de9d2a9f10317357c9d1f494218",
+      "sha256": "1535b7452ab2003eebe769de2f6fa12688df41ee3a6df655e4bea6b2ae2056ab",
+      "bytes": 2310,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/started.negative.jsonl",
+      "locator": "repo:runner/fixtures/started.negative.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/started.negative.jsonl",
+      "git_blob": "f04203201b8bf39a26e1a0a2f0be3f98602b2dcf",
+      "sha256": "9d0152a0507ff06446f337c3fdfbb4ebda576001d2203cb616e0fd72eceb90a9",
+      "bytes": 5843,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/fixtures/started.positive.jsonl",
+      "locator": "repo:runner/fixtures/started.positive.jsonl@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/fixtures/started.positive.jsonl",
+      "git_blob": "91dce0c814bcca7824d54562452d3418e5b45509",
+      "sha256": "b54194914bf65bd2890c611b30bff95f65849944f75dba3454ce82f6bff71017",
+      "bytes": 3817,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/schemas/parley_runner.artifact.schema.json",
+      "locator": "repo:runner/schemas/parley_runner.artifact.schema.json@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/schemas/parley_runner.artifact.schema.json",
+      "git_blob": "73618eabb5f179b24c2fb9d8e7e9a4c7ff1cb646",
+      "sha256": "87b6860caac811bda77aea5d425ce70a59501d083349faa4afe3244c2a1edaa0",
+      "bytes": 6996,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/schemas/parley_runner.completed.schema.json",
+      "locator": "repo:runner/schemas/parley_runner.completed.schema.json@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/schemas/parley_runner.completed.schema.json",
+      "git_blob": "05c8b65727ee63df839380f91b315b0d63644edd",
+      "sha256": "def8a5ca4b6b95e779e69b221168394c37e7259ec3d259567bf6d0bdbd8f4d78",
+      "bytes": 5291,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "runner/schemas/parley_runner.started.schema.json",
+      "locator": "repo:runner/schemas/parley_runner.started.schema.json@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/runner/schemas/parley_runner.started.schema.json",
+      "git_blob": "f9c120c470b32d6fb9ba29037c9640bc4b278438",
+      "sha256": "c393069528118e57cb11ad2481379c67ce6847713572e76b4773b572192e612b",
+      "bytes": 9550,
+      "retrieved": "2026-12-19T07:16:13Z"
+    },
+    {
+      "id": "scripts/runner-schemas.test.ts",
+      "locator": "repo:scripts/runner-schemas.test.ts@b241259a2dcdb696a19b5408030efa4694fc69d8",
+      "saved": "evidence/front-office/sealed/scripts/runner-schemas.test.ts",
+      "git_blob": "d103adebf98f6fa75b03b1b12d0f09825ba009e0",
+      "sha256": "c01f10785c6fdb95aa67fcb9413917f4cdfb4ab152efdbb52bdd953b93dec9b4",
+      "bytes": 15137,
+      "retrieved": "2026-12-19T07:16:13Z"
+    }
+  ],
+  "retrieved": "2026-12-19T07:16:13Z",
+  "runtimes": {
+    "bun": "1.4.5",
+    "node": "v26.13.1",
+    "python3.13": "Python 3.13.15",
+    "git": "git version 2.56.1"
+  }
+}

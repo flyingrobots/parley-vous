@@ -1,0 +1,1682 @@
+
+scripts/related-work-observer-geometry.test.ts:
+(pass) the note holds RFC 0001's Table 0 row for row and cell for cell [0.74ms]
+(pass) the note's Kairos deferral holds C12's reserved distinctions exactly [0.41ms]
+(pass) the illustrative lens says count_only and states the premises of contracts Table 3a-iii (#513 check 4) [0.37ms]
+(pass) the same-answer rule is conditioned and limited to the view's result (#513 check 3) [0.11ms]
+(pass) an exact-match predicate may fail to be robust; the note does not say no bound settles it (#513 check 1) [0.11ms]
+(pass) Proposition 5.6 is cited for budget monotonicity, not for incomparability across budgets [0.07ms]
+(pass) Kairos is deferred, not excluded, and the cheap direction is records to digest (#513 check 5) [0.09ms]
+(pass) the table scanner reads cells and stops at the table's end [0.02ms]
+
+scripts/check-examples.test.ts:
+(pass) check-examples > every example in the repository is valid or labeled [51.55ms]
+(pass) check-examples > the pre-fix README bootstrap shape fails on paths [9.95ms]
+(pass) check-examples > a conforming bootstrap passes and a tool-owned result is skipped [8.14ms]
+(pass) check-examples > an unlabeled abridged example is a parse failure [1.34ms]
+(pass) check-examples > a labeled abridged example is skipped, not failed [1.13ms]
+(pass) check-examples > an illustrative example must parse but is not validated [1.05ms]
+(pass) check-examples > a schema version that does not exist is a failure [1.00ms]
+(pass) check-examples > an unlabeled example with no _schema is a failure [1.49ms]
+(pass) check-examples > every output line validates against the checker's own schema [57.30ms]
+
+scripts/release.test.ts:
+(pass) REL-2 publishable manifests > a publishable manifest has its fields and no workspace range [0.18ms]
+(pass) REL-2 publishable manifests > a dependency on a package here admits its own version, and parley-vous depends on none [0.09ms]
+(pass) REL-3 versions and changelogs > every package version has a dated or a pending changelog heading, or the package is unreleased at 0.1.0 [0.72ms]
+(pass) REL-3a a pending changelog heading > a manifest version with the pending form passes the changelog test and is refused by the tag check [0.05ms]
+(pass) REL-3a a pending changelog heading > a dated heading passes both, and a version with no heading at all fails both [0.02ms]
+(pass) REL-3a a pending changelog heading > a pending heading for a version other than the manifest's is refused, as are two headings for one version and an unknown form [0.07ms]
+(pass) REL-3a a pending changelog heading > a heading inside a fenced code block is an example, not a heading: it neither blocks a real one nor stands for one [0.06ms]
+(pass) REL-3a a pending changelog heading > CRLF line endings do not hide a heading, and a line that cannot open or close a fence does not change it [0.03ms]
+(pass) REL-3a a pending changelog heading > U+2028 and U+2029 are ordinary characters of a line: they do not end a fence delimiter's info string or a heading [0.03ms]
+(pass) REL-3a a pending changelog heading > a bare CR ends a line too: CR, LF and CRLF all separate lines [0.02ms]
+(pass) REL-3a a pending changelog heading > the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one [60.85ms]
+(pass) REL-4 RELEASE.md > RELEASE.md declares steps footprint can read and names real tags [0.36ms]
+(pass) REL-9 one spec version > every package that states the spec version states the spec's own [0.26ms]
+(pass) REL-8 the release workflows > each release workflow is triggered by its tag and runs the gate as a job before any job that makes something public [0.64ms]
+(pass) REL-8 the release workflows > each release workflow runs generate:check before its gate, and in its dry run [0.33ms]
+(pass) REL-8 the release workflows > every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs [0.46ms]
+(pass) REL-8 the release workflows > the checks workflow's generate job runs the version cases after generate:check, on every pull request [0.17ms]
+(pass) REL-8 the release workflows > each release workflow has a dry run that reaches the artifact hand-off and makes nothing public [0.36ms]
+(pass) REL-8 the release workflows > the npm workflow packs nowhere but in the gate and stages the gate's tarball by path [0.58ms]
+(pass) REL-8 the release workflows > RELEASE.md and the release pages say the tag is pushed only after the gate exits 0 [0.15ms]
+
+scripts/schemas.test.ts:
+(pass) schemas/ > there is at least one schema [0.04ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: $id names its own location and a SemVer version [0.03ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: compiles under strict ajv and meta-validates [8.08ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: envelope fields are required (§1.3) [0.03ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: _schema pins id and the exact version by const (§4.5) [0.02ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: open everywhere except _schema (§4.5) [0.06ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1) [0.02ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3) [0.01ms]
+(pass) schemas/ > parley-vous.command.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.command.schema.json: compiles under strict ajv and meta-validates [5.74ms]
+(pass) schemas/ > parley-vous.command.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.command.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.command.schema.json: open everywhere except _schema (§4.5) [0.03ms]
+(pass) schemas/ > parley-vous.command.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.command.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.end.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.end.schema.json: compiles under strict ajv and meta-validates [4.64ms]
+(pass) schemas/ > parley-vous.end.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.end.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.end.schema.json: open everywhere except _schema (§4.5) [0.02ms]
+(pass) schemas/ > parley-vous.end.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.end.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.error.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.error.schema.json: compiles under strict ajv and meta-validates [6.38ms]
+(pass) schemas/ > parley-vous.error.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.error.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.error.schema.json: open everywhere except _schema (§4.5) [0.01ms]
+(pass) schemas/ > parley-vous.error.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.error.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.history.transform.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.history.transform.schema.json: compiles under strict ajv and meta-validates [4.52ms]
+(pass) schemas/ > parley-vous.history.transform.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.history.transform.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.history.transform.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.history.transform.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.history.transform.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.lens.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.lens.schema.json: compiles under strict ajv and meta-validates [6.95ms]
+(pass) schemas/ > parley-vous.lens.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.lens.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.lens.schema.json: open everywhere except _schema (§4.5) [0.07ms]
+(pass) schemas/ > parley-vous.lens.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.lens.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.page.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.page.schema.json: compiles under strict ajv and meta-validates [6.18ms]
+(pass) schemas/ > parley-vous.page.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.page.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.page.schema.json: open everywhere except _schema (§4.5) [0.01ms]
+(pass) schemas/ > parley-vous.page.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.page.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.query.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.query.schema.json: compiles under strict ajv and meta-validates [4.84ms]
+(pass) schemas/ > parley-vous.query.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.query.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.query.schema.json: open everywhere except _schema (§4.5) [0.02ms]
+(pass) schemas/ > parley-vous.query.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.query.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.head.schema.json: compiles under strict ajv and meta-validates [7.10ms]
+(pass) schemas/ > parley-vous.receipt.head.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: open everywhere except _schema (§4.5) [0.03ms]
+(pass) schemas/ > parley-vous.receipt.head.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: compiles under strict ajv and meta-validates [4.56ms]
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.step.schema.json: compiles under strict ajv and meta-validates [4.20ms]
+(pass) schemas/ > parley-vous.receipt.step.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.redaction.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.redaction.schema.json: compiles under strict ajv and meta-validates [6.11ms]
+(pass) schemas/ > parley-vous.redaction.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.redaction.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.redaction.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.redaction.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.redaction.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: compiles under strict ajv and meta-validates [4.14ms]
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.schema.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.schema.schema.json: compiles under strict ajv and meta-validates [3.69ms]
+(pass) schemas/ > parley-vous.schema.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.schema.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.schema.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.schema.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.schema.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.sidecar.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.sidecar.schema.json: compiles under strict ajv and meta-validates [5.14ms]
+(pass) schemas/ > parley-vous.sidecar.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.sidecar.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.sidecar.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.sidecar.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.sidecar.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.startup.failed.schema.json: compiles under strict ajv and meta-validates [3.87ms]
+(pass) schemas/ > parley-vous.startup.failed.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.warning.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.warning.schema.json: compiles under strict ajv and meta-validates [3.46ms]
+(pass) schemas/ > parley-vous.warning.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.warning.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.warning.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.warning.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.warning.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > the receipt head names its tool and version (§5) [0.10ms]
+(pass) schemas/ > the error code is a dotted identifier and the problem is non-empty (§6) [0.04ms]
+(pass) schemas/ > constraints reject what the spec forbids > baselines validate [0.94ms]
+(pass) schemas/ > constraints reject what the spec forbids > negative t [0.02ms]
+(pass) schemas/ > constraints reject what the spec forbids > empty problem
+(pass) schemas/ > constraints reject what the spec forbids > empty identities [0.04ms]
+(pass) schemas/ > constraints reject what the spec forbids > another version of the same id does not validate against this schema [0.01ms]
+(pass) schemas/ > constraints reject what the spec forbids > unknown fields are still accepted at the exact version
+(pass) schemas/ > constraints reject what the spec forbids > receipt head without tool or v [0.02ms]
+(pass) schemas/ > constraints reject what the spec forbids > inv is optional in v0.2 and inputs may lack a digest [0.03ms]
+(pass) schemas/ > constraints reject what the spec forbids > each new schema's own constraints reject what the spec forbids [6.21ms]
+(pass) schemas/ > constraints reject what the spec forbids > the query record carries asker, view and budget, and the view is a closed set (§9) [1.95ms]
+(pass) schemas/ > constraints reject what the spec forbids > a drill-down query names the records it opens by (run, seq), at least one (flyingrobots/parley#51) [0.11ms]
+(pass) schemas/ > constraints reject what the spec forbids > a lens names its query, its budget, its loss bound and its records (§9) [4.35ms]
+(pass) schemas/ > constraints reject what the spec forbids > a page with has_more needs a cursor; the last page does not (§7.2) [1.06ms]
+(pass) schemas/ > constraints reject what the spec forbids > redacted marker shape [0.09ms]
+(pass) schemas/ > schemas/released/ holds no parley.* snapshot (flyingrobots/parley-vous#213) [0.02ms]
+(pass) schemas/ > no two schema files claim the same (id, version) pair with different JSON values (§4.5) [1.12ms]
+(pass) schemas/ > the loader resolves a released snapshot by its exact pair and rejects a collision [1.28ms]
+(pass) schemas/ > a top-level file may carry a released pair with the snapshot's exact bytes [0.70ms]
+(pass) schemas/ > REL-1e: a top-level file that re-serialises a released pair is that released version [0.91ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a description changed [0.87ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: the order of required changed [0.73ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a member added [0.69ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a const retyped [0.65ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a member removed [0.63ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: the last item of required removed [0.63ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a string changed only in case [0.70ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 2^53 to 2^53+1, which share a double [1.10ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 2^64-1 to 2^64, which share a double [0.76ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 1e400 to 2e400, which overflow a double alike [0.71ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 1 to the string "1" [0.65ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 1 as 1.0 [0.67ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 1 as 1e0 [0.66ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 0 as -0 [0.62ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 2^53+1 as 9007199254740993.0 [0.67ms]
+(pass) schemas/ > REL-1f: a schema holding a number the repository cannot hold is refused: a decimal no double states [0.47ms]
+(pass) schemas/ > REL-1f: a schema holding a number the repository cannot hold is refused: a decimal that underflows [0.33ms]
+(pass) schemas/ > REL-1f: a top-level file that repeats a member name is refused, though its last value is the snapshot's [0.72ms]
+(pass) schemas/ > every schema under schemas/ states one exact value: no number it cannot hold, no repeated member name [0.93ms]
+(pass) schemas/ > every top-level schema is a released version's JSON value or is a draft under Unreleased [1.76ms]
+(pass) schemas/ > every released snapshot is named by a dated release entry [0.03ms]
+(pass) schemas/ > every schema is exercised by a validated example in the repository [24.63ms]
+
+scripts/release-check.test.ts:
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-1: all copies agree on a draft schema: candidate and publication reject, naming the identity [234.05ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-2: a snapshot exists but no release heading names it: rejected [301.87ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-3: a released snapshot, its top-level file and every bundled copy changed together: rejected against the baseline [919.69ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-4: a previously released snapshot is deleted: rejected [417.61ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-5a: a source pin with valid syntax whose commit holds different content: rejected [286.39ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-5b: a source pin that is a commit-shaped string naming no commit: rejected [285.94ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-5c: a source pin naming a real commit whose schema is not the bundled one: rejected [391.79ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-5d: a source pin that is not a commit id, or that covers other files than the bundle holds: rejected [416.20ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-6: the checkout is correct but the packed artifact is stale: rejected when given the artifact [333.74ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-7: a built-in identity a package advertises is absent from its bundled inventory: rejected [351.62ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-8a: an empty inventory is a failure with a code that says so, never a pass [292.06ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-8b: an inventory that cannot be read is a failure with a code that says so [132.01ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-8c: an artifact that cannot be read is a failure with a code that says so [653.62ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-9: with no baseline to compare with, candidate and publication refuse and development says so [283.84ms]
+(pass) release eligibility: refusals (flyingrobots/parley#145) > RLC-10: a release whose schema commit was squashed away is rejected: the pin's commit is not on the default branch [308.66ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-11: a tree with honestly declared drafts passes development and reports which packages are not eligible and why [108.13ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-12: a tree and an artifact bundling only released schemas pass publication [220.27ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-13: a release PR that adds snapshots and their heading passes candidate and fails publication until merged [618.05ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-14: a package that declares no built-in identity is judged by what it bundles [90.20ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-15: a top-level file that differs from its snapshot only in key order passes; the snapshot is byte-frozen [505.36ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-16: a snapshot whose content names another identity than its path is rejected [265.40ms]
+(pass) release eligibility: positive controls and edges (flyingrobots/parley#145) > RLC-17: the default baseline is the merge base with origin/main, and --base names another [423.40ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-23: a new snapshot named only under a release heading the baseline already has: candidate rejects, naming the pair [392.79ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-24: a heading is the same heading when its date is edited: naming a new snapshot under it is still rejected [259.58ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-25: a new heading releases a new snapshot whatever a pull request does to an old entry's text or date [499.48ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-26: a coordinated edit that has merged passes publication on the default branch, and is rejected against a frozen-since reference [751.93ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-27: a frozen-since reference at which every snapshot is unchanged changes nothing, and releases made since it still pass [1007.71ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-28: a frozen-since reference that names no commit, or one that is not an ancestor of HEAD, is a refusal in every phase [804.61ms]
+(pass) release eligibility: a backdated heading and the frozen-since reference (flyingrobots/parley#152, flyingrobots/parley#153) > RLC-29: --frozen-since on the command line: exit 1 for the merged edit, both references in the first line and in prose [640.64ms]
+(pass) release eligibility: the one-time reinvention as Parley-vous (flyingrobots/parley-vous#213) > RLC-30: deleting the retired parley.* snapshots is not refused, against the baseline or the frozen-since reference [562.02ms]
+(pass) release eligibility: the one-time reinvention as Parley-vous (flyingrobots/parley-vous#213) > RLC-31: every other released path stays frozen beside the deletion: a deleted or edited snapshot is refused, and so is an edited retired one [967.53ms]
+(pass) release eligibility: rule (A) reads numbers exactly (flyingrobots/parley-vous#117) > RLC-32: a top-level file whose number shares a double with its snapshot's is not that version: toplevel.differs [249.37ms]
+(pass) release eligibility: rule (A) reads numbers exactly (flyingrobots/parley-vous#117) > RLC-33: a bundle that holds null where the snapshot holds 1e400 is not its definition: definition.differs [247.01ms]
+(pass) release eligibility: rule (A) reads numbers exactly (flyingrobots/parley-vous#117) > RLC-34: a schema text holding a number the repository cannot hold is refused wherever it is read: definition.unreadable [236.91ms]
+(pass) release eligibility: what a TypeScript bundle can carry (flyingrobots/parley-vous#117, round 2) > RLC-35: a draft holding an integer a double cannot hold is copy.inexact for the TypeScript packages, naming the number, never 're-sync' [242.07ms]
+(pass) release eligibility: what a TypeScript bundle can carry (flyingrobots/parley-vous#117, round 2) > RLC-36: a bundle that nests too deeply to be checked for repeated names is charged to its entries [90.99ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-37: a draft genuinely outside the distribution does not block it: a tooling schema, a bridge payload, a protocol-shaped document outside schemas/ [247.41ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-38: the same draft under schemas/ is in the set every distribution carries, and blocks each of them [366.94ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-39: a wrapper that omits a draft its core embeds is refused: the inventory is not the core's set [239.09ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-40: a wrapper with no core that omits a draft of the generated set is refused: ADR 0001 admits no subset [230.31ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-41: a wrapper whose generated types advertise a pair its inventory omits is refused, and the pair blocks it [303.66ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-42: generated types, the package's pin and its core's identity that agree on the full set pass publication [122.48ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-43: a core identity that names another schema set is refused, and one that names none is unreadable [186.93ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-45: a generation manifest that states no schemaSetDigest is refused in every phase, never passed over [335.58ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-44: generated types in the artifact that are not the ones generated with the set are refused [129.91ms]
+(pass) release eligibility: one coherent schema set (flyingrobots/parley-vous#149) > RLC-46: an artifact that leaves out a generated module the manifest records is refused, not skipped [120.58ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-47: a core crate, an adapter crate and a wheel that carry only released identities pass publication [561.85ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-48: a draft only in the generated types is refused: a core crate's Rust constants, a wheel's Python types, an adapter's example [413.42ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-49: a draft only in the core is refused: the set a crate embeds or links, and a wheel's core embeds, holds it [402.58ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-50: a set digest that is not the one generation made is refused: a core identity naming another set, a core crate's manifest unlike its files, a core crate that drops a schema [474.06ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-51: an archive that cannot be read, or that carries no set the checker can identify, is a refusal, never a pass [1372.43ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-52: a crate or a wheel that leaves out, or alters, a generated module the manifest records is refused [509.69ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-53: a tree schema whose identity cannot be read is a refusal, never left out of the set a crate or a wheel links [412.46ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-54: only the core crate is judged by the schema files it carries: another crate with schema-data/ still needs its exact core [249.88ms]
+(pass) release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423) > RLC-55: a directory where an archive member should be a file is a refusal for that artifact, and the batch goes on [842.50ms]
+836 | }
+837 | 
+838 | export function checkRelease(o: Options): Line[] {
+839 |   const repo = resolve(o.repo ?? ".");
+840 |   const git = new Git(repo);
+841 |   if (!existsSync(repo) || !git.run("rev-parse", "--git-dir").ok) throw new CheckError("release_check.not_a_repository", `${repo} is not a git repository; the snapshots, the changelog and the baseline are read from one`);
+                                                                                                                                                                                                                                 ^
+error: $TMPDIR/… is not a git repository; the snapshots, the changelog and the baseline are read from one
+      at checkRelease ($TMPDIR/…)
+      at check ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18: development on this repository passes, and its report is well-formed [4.80ms]
+836 | }
+837 | 
+838 | export function checkRelease(o: Options): Line[] {
+839 |   const repo = resolve(o.repo ?? ".");
+840 |   const git = new Git(repo);
+841 |   if (!existsSync(repo) || !git.run("rev-parse", "--git-dir").ok) throw new CheckError("release_check.not_a_repository", `${repo} is not a git repository; the snapshots, the changelog and the baseline are read from one`);
+                                                                                                                                                                                                                                 ^
+error: $TMPDIR/… is not a git repository; the snapshots, the changelog and the baseline are read from one
+      at checkRelease ($TMPDIR/…)
+      at check ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [4.15ms]
+1201 |     }
+1202 |   }, SLOW);
+1203 | 
+1204 |   test("RLC-19: the command prints JSON Lines, exits 0 for a pass and 1 for a refusal, and --human switches to prose", () => {
+1205 |     const dev = cli(["--phase", "development"]);
+1206 |     expect(dev.status).toBe(0);
+                              ^
+error: expect(received).toBe(expected)
+
+Expected: 0
+Received: 2
+
+      at <anonymous> ($TMPDIR/…)
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-19: the command prints JSON Lines, exits 0 for a pass and 1 for a refusal, and --human switches to prose [22.12ms]
+(pass) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-20: a usage error is one schema'd line on stderr and exit 2; --help describes the command [110.05ms]
+16 | export const SLOW = 60_000;
+17 | 
+18 | 
+19 | export function run(cmd: string, args: string[], cwd: string): string {
+20 |   const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+21 |   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} in ${cwd} exited ${String(r.status)}: ${r.stderr}${r.stdout}`);
+                                                                                                                                  ^
+error: bun pm pack --destination $TMPDIR/… --quiet in $TMPDIR/… exited 1: $ bun run build:package
+$ bun ../../scripts/pack-core.ts --npm && bun run build:writer
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.229
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling zmij v1.0.23
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.3
+   Compiling bitflags v2.13.2
+   Compiling semver v1.0.28
+   Compiling anyhow v1.0.105
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling serde v1.0.229
+   Compiling version_check v0.9.5
+   Compiling memchr v2.8.3
+   Compiling generic-array v0.14.7
+   Compiling itoa v1.0.19
+   Compiling prettyplease v0.3.0
+   Compiling log v0.4.35
+   Compiling id-arena v2.3.0
+   Compiling typenum v1.20.1
+   Compiling leb128fmt v0.1.0
+error[E0463]: can't find crate for `core`
+  |
+  = note: the `wasm32-unknown-unknown` target may not be installed
+  = help: consider downloading the target with `rustup target add wasm32-unknown-unknown`
+
+For more information about this error, try `rustc --explain E0463`.
+error: could not compile `typenum` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+{"event":"error","code":"core.pack_failed","problem":"Command failed: cargo build --locked -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --message-format=json-render-diagnostics","_schema":{"id":"parley-vous.tooling.core_artifact","version":"1.0.0"}}
+error: script "build:package" exited with code 1
+error: script "prepack" exited with code 1
+
+      at run ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-21: a tarball packed from a real package here is read as that package's source tree is [2322.11ms]
+(pass) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-22: every line the checker emitted in these cases validates against its own schema [25.22ms]
+
+scripts/test-timeout.test.ts:
+(pass) two files in one run that each call liftDefaultTimeout() both pass past 5 seconds [10619.90ms]
+
+scripts/generate.test.ts:
+(pass) the committed generated files are fresh (what bun test runs) > the repository's own generated files match the manifest [11.67ms]
+(pass) the committed generated files are fresh (what bun test runs) > calibration: editing the SDL without regenerating fails, naming the SDL [23.14ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated typescript module edited by hand, or gone, fails the cheap check, naming the file [47.87ms]
+(pass) the committed generated files are fresh (what bun test runs) > the image's typescript module that differs, is not committed, or is not written is reported by the Docker comparison [56.86ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated python module edited by hand, or gone, fails the cheap check, naming the file [50.55ms]
+(pass) the committed generated files are fresh (what bun test runs) > the image's python module that differs, is not committed, or is not written is reported by the Docker comparison [69.54ms]
+(pass) the committed generated files are fresh (what bun test runs) > a generated schema edited by hand fails, naming the file [16.61ms]
+(pass) the committed generated files are fresh (what bun test runs) > a schema file the manifest does not record, and one it records that is gone, both fail [31.43ms]
+(pass) the committed generated files are fresh (what bun test runs) > the bundle edited by hand fails, and a bundle carrying a root $id is refused [17.43ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated Rust module edited by hand fails, naming the file [16.74ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated Rust module gone fails [16.64ms]
+(pass) the committed generated files are fresh (what bun test runs) > a different generator version in package.json fails until the files are regenerated [18.64ms]
+(pass) the committed generated files are fresh (what bun test runs) > a changed Dockerfile fails: the pipeline that made the files is not the one committed [15.12ms]
+(pass) the committed generated files are fresh (what bun test runs) > no manifest fails [4.36ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > calibration: editing the bridge SDL without regenerating fails, naming it [15.01ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge SDL gone fails, naming it [14.88ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge Rust module edited by hand, or gone, fails the cheap check, naming the file [30.56ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge Rust module that differs, is not committed, or is not written is reported by the Docker comparison [65.07ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge TypeScript module edited by hand, or gone, fails the cheap check, naming the file [28.88ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge TypeScript module that differs, is not committed, or is not written is reported by the Docker comparison [66.59ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge Python module edited by hand, or gone, fails the cheap check, naming the file [47.19ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge Python module that differs, is not committed, or is not written is reported by the Docker comparison [61.03ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema edited by hand fails, naming the file [16.06ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema the manifest does not record, and one it records that is gone, both fail [28.53ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema carrying an $id is refused: a payload has no identity [15.10ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a bridgeSetDigest that is not the digest of the payload schemas the manifest records fails [13.37ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a manifest with no bridge section is unreadable [3.82ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema the image writes differently, writes and is not committed, or no longer writes, fails the Docker comparison [54.48ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/../../package.json" is refused by name, not read [15.99ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/../bridge/EmitRequest.schema.json" is refused by name, not read [13.98ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "/etc/hosts" is refused by name, not read [17.07ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/sub/EmitRequest.schema.json" is refused by name, not read [23.21ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/EmitRequest.json" is refused by name, not read [15.62ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/.schema.json" is refused by name, not read [14.76ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/Emit-Request.schema.json" is refused by name, not read [16.71ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "schemas/parley-vous.end.schema.json" is refused by name, not read [16.91ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a symbolic link is refused, even to the same bytes [15.33ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema reached through a linked generated/bridge is refused, even to the same bytes [20.17ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a directory is refused as not a regular file [18.06ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a FIFO is refused without blocking the check [38.59ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/../package.json" is refused by name, not read [15.75ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/../schemas/parley-vous.end.schema.json" is refused by name, not read [16.38ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "/etc/hosts" is refused by name, not read [17.31ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/released/parley-vous.end/1.0.0.schema.json" is refused by name, not read [16.53ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley-vous.end.json" is refused by name, not read [17.04ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/.schema.json" is refused by name, not read [17.79ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley-vous..end.schema.json" is refused by name, not read [15.64ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley vous.end.schema.json" is refused by name, not read [15.29ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "generated/bridge/EmitRequest.schema.json" is refused by name, not read [15.11ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a symbolic link is refused, even to the same bytes [14.13ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema reached through a linked schemas directory is refused, even to the same bytes [18.53ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a directory is refused as not a regular file [15.11ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a FIFO is refused without blocking the check [38.15ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas linked to an outside directory is refused by name, and nothing in it is listed [16.80ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas linked to a regular file is refused by name, and the check does not throw [15.43ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas that is a regular file is refused by name, and the check does not throw [11.97ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge linked to an outside directory is refused by name, and nothing in it is listed [19.90ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge linked to a regular file is refused by name, and the check does not throw [10.65ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge that is a regular file is refused by name, and the check does not throw [10.99ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas linked to an outside directory is refused by name, and nothing in it is listed [33.47ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas linked to a regular file is refused by name, and the comparison does not throw [25.67ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas that is a regular file is refused by name, and the comparison does not throw [24.80ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > a committed schema in schemas that is a symbolic link is refused, even to the same bytes [27.50ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge linked to an outside directory is refused by name, and nothing in it is listed [47.79ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge linked to a regular file is refused by name, and the comparison does not throw [22.41ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge that is a regular file is refused by name, and the comparison does not throw [20.64ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > a committed schema in generated/bridge that is a symbolic link is refused, even to the same bytes [40.53ms]
+(pass) the bundle is packaging, not a schema identity > it has no $id of its own, and no version [0.05ms]
+(pass) the bundle is packaging, not a schema identity > no check counts it as a message schema: it is not among the schema files [0.25ms]
+(pass) the bundle is packaging, not a schema identity > it embeds each message schema, unchanged, under its id [2.54ms]
+(pass) the bundle is packaging, not a schema identity > the manifest pins it to the set of schemas it was generated from, and gives it no version [0.09ms]
+(pass) the generated schemas are the hand-written ones as JSON values (rule (A)) > every top-level schema states one exact value [1.34ms]
+(pass) the comparison CI runs after a real generation > what the image writes equals the committed files [16.17ms]
+(pass) the comparison CI runs after a real generation > calibration: a file the image would write differently fails, naming it [18.43ms]
+(pass) the comparison CI runs after a real generation > a message the image writes that is not committed, and one committed that it no longer writes, fail [53.27ms]
+(pass) the script's own output > its result line validates against its schema [10.44ms]
+(pass) the script's own output > the generator versions come from package.json config, exact [0.08ms]
+
+scripts/json-value.test.ts:
+(pass) json-value: the numeric corpus (conformance/numbers) > the corpus is the one its README describes: 39 exact and 11 unrepresentable cases [0.04ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > safe-max: the text and the text an exact writer emits state one value [0.07ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-first: the text and the text an exact writer emits state one value [0.02ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-adjacent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-adjacent-next: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > uint64-max: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > uint64-max-plus-one: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-safe-min: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-unsafe-first: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-unsafe-adjacent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-decimal: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > five: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > five-point-zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > five-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-five-point-zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > zero-point-zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-zero: the text and the text an exact writer emits state one value [0.02ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > zero-enormous-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > thousand-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > thousand-exponent-upper: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > twelve-negative-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-point-zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > ten-to-21: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > ten-to-400: the text and the text an exact writer emits state one value [0.02ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > tenth: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > tenth-trailing-zero: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > tenth-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > three-tenths-sum: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > sixteen-digit-decimal: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > small-exponent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > small-plain: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > smallest-subnormal: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > cap-4096-digits: the text and the text an exact writer emits state one value [0.21ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > cap-exponent-4095: the text and the text an exact writer emits state one value [0.12ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > string-of-digits: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > string-holding-numbers: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > nested: the text and the text an exact writer emits state one value [0.04ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > nested-adjacent: the text and the text an exact writer emits state one value
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-first and unsafe-adjacent are different values [0.02ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > unsafe-adjacent and unsafe-adjacent-next are different values
+(pass) json-value: the numeric corpus (conformance/numbers) > uint64-max and uint64-max-plus-one are different values
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-unsafe-first and negative-unsafe-adjacent are different values
+(pass) json-value: the numeric corpus (conformance/numbers) > negative-decimal-longer is refused, naming each number it cannot hold [0.05ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > tenth-seventeen-digits is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > tenth-nineteen-digits is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > smallest-subnormal-longer is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > underflow is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > underflow-enormous is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > half-past-unsafe is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > cap-4097-digits is refused, naming each number it cannot hold [0.08ms]
+(pass) json-value: the numeric corpus (conformance/numbers) > cap-exponent-4096 is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > enormous-exponent is refused, naming each number it cannot hold
+(pass) json-value: the numeric corpus (conformance/numbers) > nested-unrepresentable is refused, naming each number it cannot hold [0.02ms]
+(pass) json-value: pairs with fixed verdicts > one value: an integer and its decimal spelling [0.01ms]
+(pass) json-value: pairs with fixed verdicts > one value: an integer and its exponent spelling
+(pass) json-value: pairs with fixed verdicts > one value: a thousand two ways
+(pass) json-value: pairs with fixed verdicts > one value: zero and negative zero [0.02ms]
+(pass) json-value: pairs with fixed verdicts > one value: members in another order [0.06ms]
+(pass) json-value: pairs with fixed verdicts > one value: a member name written with a \u escape
+(pass) json-value: pairs with fixed verdicts > one value: a string written with a \u escape
+(pass) json-value: pairs with fixed verdicts > one value: an own __proto__ member
+(pass) json-value: pairs with fixed verdicts > two values: 2^53 and 2^53+1 [0.02ms]
+(pass) json-value: pairs with fixed verdicts > two values: 2^64-1 and 2^64
+(pass) json-value: pairs with fixed verdicts > two values: 1e400 and 2e400 [0.01ms]
+(pass) json-value: pairs with fixed verdicts > two values: 1e400 and null
+(pass) json-value: pairs with fixed verdicts > two values: a number and the string of its digits
+(pass) json-value: pairs with fixed verdicts > two values: true and 1
+(pass) json-value: pairs with fixed verdicts > two values: an empty array and an empty object
+(pass) json-value: pairs with fixed verdicts > two values: arrays of different lengths
+(pass) json-value: pairs with fixed verdicts > two values: arrays in another order
+(pass) json-value: pairs with fixed verdicts > two values: an object with a member more
+(pass) json-value: pairs with fixed verdicts > two values: an own __proto__ member and none
+(pass) json-value: pairs with fixed verdicts > two values: strings that differ only in case
+(pass) json-value: pairs with fixed verdicts > two values: a string in NFC and in NFD
+(pass) json-value: pairs with fixed verdicts > a member name repeated in one object is refused: at the top [0.03ms]
+(pass) json-value: pairs with fixed verdicts > a member name repeated in one object is refused: nested
+(pass) json-value: pairs with fixed verdicts > a member name repeated in one object is refused: written once with a \u escape
+(pass) json-value: pairs with fixed verdicts > a member name repeated in one object is refused: inside an array
+(pass) json-value: pairs with fixed verdicts > the same name in two different objects is not a repetition [0.02ms]
+
+scripts/spec-rfc0001.test.ts:
+(pass) §1.2a holds the Law and the substitution rule as RFC 0001 C10 adopts them [0.10ms]
+(pass) §1.2a holds Table 0b's substitutions and a row for every vocabulary of Table 0a [0.14ms]
+(pass) §1.2a states the three obligations the Law is read as, and that unknown is a claim [0.04ms]
+(pass) §1.3 states C7's rule for `seq` and `t` and no longer lets `t` order runs [0.02ms]
+(pass) §3.3 holds the two sentences the owner approved after contracts Table 3c, unchanged [0.11ms]
+(pass) the specification calls the cached-answer operation reuse, and says replay only to say it is not that [0.63ms]
+(pass) §5.3 limits equivalence across secret values to a computed invocation identity [0.10ms]
+(pass) each paragraph or list item this revision edited is on one source line [0.35ms]
+(pass) §9 names asker, principal, view, budget, authority, evidence and scope apart [0.17ms]
+(pass) §9 illustrates a view with a token from the query schema [0.04ms]
+(pass) §9 makes no same-answer promise from asker, view, budget and window alone [0.02ms]
+(pass) §9 says what an excluded count counts, and never counts a withheld run's records [0.07ms]
+(pass) §9 leaves the disposition of an unloaded unit to contracts Tables 3 and 3d, and a withheld unit only its marker [0.04ms]
+(pass) §9's scope is the window on a digest read and the records asked for on a drill-down [0.04ms]
+(pass) §9 never says the task id is inferred [0.03ms]
+(pass) §9 says a lens names the window or the records a drill-down asked for [0.02ms]
+(pass) §9 keeps the related-work note informative and links to the source comparison [0.06ms]
+(pass) §10 questions 3 and 4 are closed, each pointing at a heading that exists [1.12ms]
+(pass) §10 question 3 links to the contract that separates the asker and principal [0.05ms]
+(pass) the anchor helper follows GitHub's rule on the headings these references use [0.03ms]
+
+scripts/runner-schemas.test.ts:
+(pass) runner tool-record schemas (#628) > protocol catalog isolation: runner schemas stay outside schemas/ and generated/manifest.json [0.24ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [14.41ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [15.12ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [11.23ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [11.59ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [9.88ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [16.23ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [9.13ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [11.22ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [8.03ms]
+(pass) runner tool-record schemas (#628) > runner schema reference doc exists and every fenced parley_runner.* example validates [20.83ms]
+
+scripts/bridge-sdl.test.ts:
+(pass) the bridge SDL is apart from the protocol > it declares the payloads of ADR 0001 and the bridge's exports, and no message [0.14ms]
+(pass) the bridge SDL is apart from the protocol > each payload has one schema file under generated/bridge, and nothing else is there [0.09ms]
+(pass) the bridge SDL is apart from the protocol > a payload schema has no $id and names no message schema: a payload has no identity [1.45ms]
+(pass) the bridge SDL is apart from the protocol > no payload is in the bundle, which holds the 17 messages [0.25ms]
+(pass) the bridge SDL is apart from the protocol > the manifest pins the payload schemas by bridgeSetDigest, apart from schemaSetDigest [0.16ms]
+(pass) the bridge SDL is apart from the protocol > the modules carry no schema identity and no Line [0.65ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > the SDL carries protocol messages and open tool objects as JSON objects [0.05ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > each embedded field's schema is `type: object` with its description, and no other keyword [3.03ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > a payload valid against its schema does not make the message inside it valid [123.05ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > the payload refuses only its own shape: a message that is not an object, a null, an unknown member [5.37ms]
+
+scripts/conformance.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+-------------------------------
+
+
+scripts/release-gate.test.ts:
+(pass) the release gate (flyingrobots/parley#147) > GATE-1: a package bundling a draft schema is refused, for all three packages, naming the identities [4774.46ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-2: once the schemas are released the gate passes, on one artifact whose digest is in every place it is named [1645.12ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-3: the report names the package, the commit and tree, the spec release, every bundled schema with its snapshot digest, and the gate's result [1788.12ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-4: the frozen-since reference is the package's previous release tag on this history, and a merged edit since it is refused [4272.71ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-5: a tag that is not this version's, a version with no dated changelog heading, a commit off the default branch and a dirty tree are each refused [8416.42ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-6: the gate judges the artifact it is given: another package's, a manifest npm would not publish as written, a file that is not there [2627.86ms]
+error: could not find `Cargo.toml` in `$TMPDIR/…` or any parent directory
+(pass) the release gate (flyingrobots/parley#147) > a migrated package cannot release an archive missing its pinned core [867.23ms]
+(pass) the release gate (flyingrobots/parley#147) > a package shipping native/directories.mjs must carry matching darwin-arm64 and linux-x64 bindings [2554.78ms]
+(pass) the release gate (flyingrobots/parley#147) > GATE-11: --consumer runs the clean consumer on the packed tarball once the artifact is otherwise releasable, records the writer in the report, and refuses when it refuses [2385.75ms]
+375 |       const r = cli(args);
+376 |       expect(r.status, args.join(" ")).toBe(2);
+377 |       expect(r.stdout).toBe("");
+378 |       const lines = parse(r.stderr);
+379 |       expect(lines).toHaveLength(1);
+380 |       expect(lines[0]).toMatchObject({ event: "error", code: "release_gate.usage" });
+                             ^
+error: expect(received).toMatchObject(expected)
+
+  {
+-   "code": "release_gate.usage",
++   "_schema": {
++     "id": "parley-vous.tooling.release_gate",
++     "version": "1.0.0",
++   },
++   "code": "release_gate.not_a_repository",
+    "event": "error",
++   "problem": "$TMPDIR/… is not a git repository; the gate reads a package, its history and its tags from one",
+  }
+
+- Expected  - 1
++ Received  + 6
+
+      at <anonymous> ($TMPDIR/…)
+(fail) the release gate (flyingrobots/parley#147) > GATE-7: a usage error is one schema'd line on stderr and exit 2; --help describes the command [100.90ms]
+(pass) the workflows' own steps, run here (flyingrobots/parley#147) > GATE-9: with a package bundling a draft schema, each workflow's gate job stops at the gate: the report is printed, no digest is recorded and nothing is uploaded [1506.19ms]
+(pass) the workflows' own steps, run here (flyingrobots/parley#147) > GATE-10: once the schemas are released, the gate job's steps pass and hand on one digest, and the release job's check refuses any other file [1820.42ms]
+540 |   const codes = (r: ConsumerResult) => r.refusals.map((x) => x.code).sort();
+541 | 
+542 |   test("CONS-1: a reader and a writer installed from the registry into a directory outside the workspace pass, and the writer's version and integrity are recorded", () => {
+543 |     const dir = consumer();
+544 |     const r = check(dir);
+545 |     expect(r.refusals).toEqual([]);
+                             ^
+error: expect(received).toEqual(expected)
+
+- []
++ [
++   {
++     "code": "consumer.smoke_failed",
++     "problem": "the smoke read in $TMPDIR/… exited 1:  |       at loadBundledCore ($TMPDIR/…) |       at standaloneLoad ($TMPDIR/…) |       at $TMPDIR/… |  | Bun v1.4.5 (macOS arm64)",
++   },
++ ]
+
+- Expected  - 1
++ Received  + 6
+
+      at <anonymous> ($TMPDIR/…)
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-1: a reader and a writer installed from the registry into a directory outside the workspace pass, and the writer's version and integrity are recorded [106.32ms]
+(pass) the clean consumer (flyingrobots/parley#147) > CONS-2: a writer that resolved from the workspace is refused: a link in node_modules, a link in the lockfile, a file: resolution, or no entry [91.28ms]
+576 | 
+577 |   test("CONS-3: a directory inside the workspace, a reader that is not the packed tarball, and a failed read are each refused", () => {
+578 |     const inside = join(REPO, "node_modules", ".clean-consumer-test");
+579 |     mkdirSync(inside, { recursive: true });
+580 |     try {
+581 |       expect(codes(check(consumer(undefined, inside)))).toContain("consumer.inside_workspace");
+                                                              ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "consumer.inside_workspace"
+Received: [ "consumer.smoke_failed" ]
+
+      at <anonymous> ($TMPDIR/…)
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-3: a directory inside the workspace, a reader that is not the packed tarball, and a failed read are each refused [87.56ms]
+587 |     expect(checkConsumer({ tarball, dir: join(scratch, "no-such-consumer"), dependency: WRITER, workspace: REPO, install: false }).passed).toBe(false);
+588 |   }, SLOW);
+589 | 
+590 |   test("CONS-4: every consumer result validates against its schema, and the command's usage error is a schema'd line", () => {
+591 |     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schemaOf("clean-consumer.schema.json"));
+592 |     expect(everyResult.length).toBeGreaterThan(8);
+                                     ^
+error: expect(received).toBeGreaterThan(expected)
+
+Expected: > 8
+Received: 8
+
+      at <anonymous> ($TMPDIR/…)
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-4: every consumer result validates against its schema, and the command's usage error is a schema'd line [15.58ms]
+(pass) the gate's output (flyingrobots/parley#147) > GATE-8: every line the gate emitted validates against the gate's schema or the checker's, and every report against the report's [64.63ms]
+632 | describe("GATE-11 the tree stays clean after the Python tests", () => {
+633 |   test("git ignores Python bytecode under the Python writer's package, by the repository's own rules", () => {
+634 |     for (const path of ["packages/parley-emit-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-emit-py/tests/__pycache__/x.pyc"]) {
+635 |       // -c core.excludesFile= : the answer must come from the repository, not from this machine.
+636 |       const r = Bun.spawnSync(["git", "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", path]);
+637 |       expect(r.exitCode, `${path} is not ignored by the repository's .gitignore`).toBe(0);
+                                                                                        ^
+error: packages/parley-emit-py/__pycache__/parley_emit.cpython-312.pyc is not ignored by the repository's .gitignore
+
+Expected: 0
+Received: 128
+
+      at <anonymous> ($TMPDIR/…)
+(fail) GATE-11 the tree stays clean after the Python tests > git ignores Python bytecode under the Python writer's package, by the repository's own rules [9.21ms]
+
+scripts/py-readme-links.test.ts:
+(pass) every relative link in packages/parley-emit-py/README.md resolves [0.81ms]
+(pass) the scanner finds inline links and reference definitions [0.75ms]
+
+scripts/writer-fixtures.test.ts:
+(pass) the writer's fixtures embed the current schemas > schema.jsonl: every embedded parley-vous.* schema is its schemas/ file [7.82ms]
+(pass) the writer's fixtures embed the current schemas > help.jsonl: every embedded parley-vous.* schema is its schemas/ file [0.40ms]
+
+scripts/test-tmpdir.test.ts:
+(pass) a failing run that leaks a temporary directory, in-process and in a child, leaves TMPDIR empty [120.79ms]
+
+scripts/doctor.test.ts:
+(pass) parley doctor > the conforming fixture conforms [31.61ms]
+(pass) parley doctor > a startup failure alone conforms and has no end [11.15ms]
+(pass) parley doctor > a --help run that lists parley-vous.startup.failed conforms [147.22ms]
+(pass) parley doctor > detects: a discovery run with no schema line for parley-vous.startup.failed (flyingrobots/parley#92) [115.92ms]
+(pass) parley doctor > every violation and the summary validate against the doctor's output schema [85.87ms]
+(pass) parley doctor > a segment of the shared stream reports its projections, its gaps and its torn lines [0.79ms]
+(pass) parley doctor > a sidecar accounts for the seq it stands in for, and a copy without end is reported once [0.12ms]
+(pass) parley doctor > every segment verdict validates against the doctor's output schema [20.09ms]
+(pass) parley doctor > a receipt alone conforms: the record of a run whose streams were prose [25.30ms]
+(pass) parley doctor > a receipt alone may say redacted with no redaction in it when the run closed 4 [18.63ms]
+(pass) parley doctor > streams and a receipt may say redacted with no redaction in it when the run closed 4 [22.15ms]
+(pass) parley doctor > R8 checks the receipt's end when stdout has none [16.96ms]
+(pass) parley doctor > R8 checks the receipt's end when the stdout capture is empty [24.61ms]
+(pass) parley doctor > with an empty stdout capture, an intact receipt adds nothing to R4 and names the run and status [23.97ms]
+(pass) parley doctor > detects with an empty stdout capture: R5: head not first [15.05ms]
+(pass) parley doctor > detects with an empty stdout capture: R5: head seq below 1 [27.63ms]
+(pass) parley doctor > detects with an empty stdout capture: R6: a line from another run [15.60ms]
+(pass) parley doctor > detects with an empty stdout capture: R6: a seq repeated in the receipt [20.02ms]
+(pass) parley doctor > detects with an empty stdout capture: R6: a line written twice to the receipt [19.85ms]
+(pass) parley doctor > detects with an empty stdout capture: R7: no end in the receipt [14.38ms]
+(pass) parley doctor > detects with an empty stdout capture: R7: an event after end [21.89ms]
+(pass) parley doctor > detects with an empty stdout capture: R7: status 2 with no error [17.13ms]
+(pass) parley doctor > detects with an empty stdout capture: R7: a second end with a lower seq after the first [18.49ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, a line written twice is R6.duplicate [16.45ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, two events at one seq are R6.copies_disagree [19.97ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, lines of two runs at one seq are not copies [25.32ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, a deeply nested run is judged without overflowing [26.96ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, two lines at one seq whose runs are not strings are not copies [24.38ms]
+(pass) parley doctor > with an empty stdout capture and a head with no run, two lines at one seq with deeply nested runs are judged without overflowing [44.59ms]
+(pass) parley doctor > with an empty stdout capture, copies of one event that share a deeply nested field agree without overflowing [49.59ms]
+(pass) parley doctor > with an empty stdout capture, copies of one event whose deeply nested fields differ disagree [50.01ms]
+(pass) parley doctor > with an empty stdout capture, a line whose run is a deeply nested array is R6.run without overflowing [25.96ms]
+(pass) parley doctor > with an empty stdout capture, an end whose seq is a deeply nested array is R7.end_not_final without overflowing [21.82ms]
+(pass) parley doctor > with an empty stdout capture, a line of another run at the receipt's seq is R6.run, not a copy that disagrees [16.94ms]
+(pass) parley doctor > with an empty stdout capture, an error of another run neither moves the final seq nor answers status 2 [14.54ms]
+(pass) parley doctor > with an empty stdout capture, a line of another run after the receipt's end leaves the receipt without a final end [19.25ms]
+(pass) parley doctor > with an empty stdout capture, an end of another run at the same seq does not stand in for this run's end in R8 [21.87ms]
+(pass) parley doctor > with an empty stdout capture, a receipt whose only end is another run's has no end of its own [13.56ms]
+(pass) parley doctor > with an empty stdout capture, another run's end after this run's is not judged by R8 [12.88ms]
+(pass) parley doctor > with an empty stdout capture, lines of another run through a valid receipt are R6.run each and nothing else [13.66ms]
+(pass) parley doctor > with an empty stdout capture, two receipt copies that disagree on a field the first copy lacks disagree [17.78ms]
+(pass) parley doctor > with an empty stdout capture, a blank line after the receipt's end is its last line [22.32ms]
+(pass) parley doctor > with an empty stdout capture, an unterminated fragment after the receipt's end is not its last line [23.27ms]
+(pass) parley doctor > a malformed line after the receipt's end is its last line, with the streams [17.10ms]
+(pass) parley doctor > a blank line after the receipt's end is its last line when stdout has no end [16.65ms]
+(pass) parley doctor > a malformed line after the receipt's end is its last line, in a receipt alone [23.43ms]
+(pass) parley doctor > a receipt line of another run at a result's seq is not that result's copy (R9) [22.79ms]
+(pass) parley doctor > in a receipt alone, a line of another run at a seq of this run's is R6.run, not a duplicate [20.52ms]
+(pass) parley doctor > with the streams, an error of another run neither moves the final seq nor answers status 2 [21.29ms]
+(pass) parley doctor > with the streams, an end of another run as stdout's last line does not end this run's stdout [18.76ms]
+(pass) parley doctor > with the streams, an end of another run as the receipt's last line does not end this run's receipt [21.07ms]
+(pass) parley doctor > with the streams, an end of another run in the receipt is not this run's second end, nor judged by R8 [21.38ms]
+(pass) parley doctor > with the streams, a receipt head of another run does not answer this run's end.redacted [20.36ms]
+(pass) parley doctor > with the streams, a blank line after stdout's end is its last line [24.00ms]
+(pass) parley doctor > with the streams, a malformed line after stdout's end is its last line [20.23ms]
+(pass) parley doctor > in a receipt alone, an error of another run neither moves the final seq nor answers status 2 [21.02ms]
+(pass) parley doctor > in a receipt alone, an end of another run as its last line leaves it without a final end [18.96ms]
+(pass) parley doctor > in a receipt alone, an end of another run before this run's does not stand in for it in R8 [13.96ms]
+(pass) parley doctor > in a receipt alone, a redaction of another run does not answer this run's end.redacted [12.60ms]
+(pass) parley doctor > with an empty stdout capture, a receipt of a million events is judged without overflowing [1303.70ms]
+(pass) parley doctor > with the streams, a receipt of a million events is judged without overflowing [1408.61ms]
+(pass) parley doctor > a receipt alone of a million events is judged without overflowing [1213.89ms]
+(pass) parley doctor > a segment holding a run of a million events is read without overflowing [637.07ms]
+(pass) parley doctor > a bootstrap line whose event is a deeply nested array is R4.first_not_bootstrap without overflowing [44.84ms]
+(pass) parley doctor > a startup failure whose run is a deeply nested array is judged without overflowing [24.22ms]
+(pass) parley doctor > a missing receipt announced at a deeply nested array is R5.receipt_missing without overflowing [24.45ms]
+(pass) parley doctor > with the streams, an end whose seq is a deeply nested array is R7.end_not_final without overflowing [24.30ms]
+(pass) parley doctor > with the streams, a line not retained whose event is a deeply nested array is R9.not_retained without overflowing [37.35ms]
+(pass) parley doctor > in a receipt alone, a line whose run is a deeply nested array is R6.run without overflowing [61.93ms]
+(pass) parley doctor > in a receipt alone, an end whose seq is a deeply nested array is R7.end_not_final without overflowing [40.18ms]
+(pass) parley doctor > a segment whose transform name is a deeply nested array reports the field and has no projection line [5.26ms]
+(pass) parley doctor > a segment whose transform sha256 is a deeply nested array reports the field and has no projection line [4.89ms]
+(pass) parley doctor > a segment whose transform name is a number reports the field by its kind alone [0.13ms]
+(pass) parley doctor > a segment whose transform sha256 is a boolean reports the field by its kind alone [0.02ms]
+(pass) parley doctor > a segment whose transform name is null reports the field by its kind alone
+(pass) parley doctor > a segment whose transform sha256 is an object reports the field by its kind alone
+(pass) parley doctor > a segment whose transform name is an array reports the field by its kind alone
+(pass) parley doctor > a segment whose transform sha256 is missing reports the field by its kind alone [0.10ms]
+(pass) parley doctor > in a receipt alone whose seqs are all negative, the end at the greatest of them is final [17.10ms]
+(pass) parley doctor > a receipt alone that does not exist is a violation, not a pass [3.22ms]
+(pass) parley doctor > detects in a receipt alone: no end [25.04ms]
+(pass) parley doctor > detects in a receipt alone: head not first [18.57ms]
+(pass) parley doctor > detects in a receipt alone: an event after end [23.30ms]
+(pass) parley doctor > detects in a receipt alone: status 2 with no error [19.23ms]
+(pass) parley doctor > detects in a receipt alone: end.redacted disagrees [17.78ms]
+(pass) parley doctor > detects in a receipt alone: end.redacted true with no redaction in a run that closed 0 [16.07ms]
+(pass) parley doctor > detects in a receipt alone: a line from another run [18.79ms]
+(pass) parley doctor > detects: missing end on stdout [22.01ms]
+(pass) parley doctor > detects: missing end in the receipt only [18.89ms]
+(pass) parley doctor > detects: non-JSON line on stderr is quarantined [16.23ms]
+(pass) parley doctor > detects: non-JSON line on stdout is a contract failure [16.76ms]
+(pass) parley doctor > detects: unterminated final line is ignored and reported [16.85ms]
+(pass) parley doctor > detects: bootstrap not first [19.41ms]
+(pass) parley doctor > detects: bootstrap mirrored into the receipt [17.29ms]
+(pass) parley doctor > detects: seq collision with a different event [18.12ms]
+(pass) parley doctor > detects: copies disagree on a shared field [18.22ms]
+(pass) parley doctor > detects: a line from another run [15.23ms]
+(pass) parley doctor > detects: result not retained in the receipt [14.78ms]
+(pass) parley doctor > detects: end.redacted disagrees with the receipt [16.75ms]
+(pass) parley doctor > detects: status 2 with no error [18.17ms]
+(pass) parley doctor > detects: an event after end [16.48ms]
+(pass) parley doctor > detects: unknown exact pair is reported, never validated [15.68ms]
+(pass) parley doctor > detects: a line that fails its exact schema [15.65ms]
+(pass) parley doctor > detects: missing envelope field [15.21ms]
+(pass) parley doctor > detects: receipt head from another tool [18.53ms]
+(pass) parley doctor > detects: announced receipt does not exist [12.36ms]
+
+scripts/ignore-vectors.test.ts:
+(pass) the vector files are what scripts/ignore-vectors.ts derives (bun run scripts/ignore-vectors.ts --write) [2.31ms]
+(pass) the vectors are not vacuous: both verdicts occur, and every reason [0.85ms]
+
+scripts/shape-table.test.ts:
+(pass) crates/parley-vous-core/src/write/shape_table.rs is what the schemas derive (bun run scripts/shape-table.ts --write) [3.04ms]
+(pass) every message schema has a row, and the derivation finds the fields the spec names [1.54ms]
+
+scripts/message-sdl.test.ts:
+(pass) interim directives are declared and documented (SDL-5) > SDL-5a: the SDLs' declarations and the docs table list the same directives and issues [1.68ms]
+(pass) interim directives are declared and documented (SDL-5) > a directive both SDLs declare is declared alike in each [0.34ms]
+(pass) interim directives are declared and documented (SDL-5) > SDL-1a: the SDL declares exactly the messages the manifest records, one schema each [0.45ms]
+(pass) interim directives are declared and documented (SDL-5) > SDL-6g: a type defined twice is refused before Wesley merges the two [0.66ms]
+(pass) integers are bounded (spec 4.4, flyingrobots/parley-vous#256) > every integer in every message schema has a maximum, and none is above 2^53-1 [1.95ms]
+(pass) integers are bounded (spec 4.4, flyingrobots/parley-vous#256) > the maximum directive takes an Int64, not a GraphQL Int, so a GraphQL validator accepts 2^53-1 [0.13ms]
+
+scripts/line-vectors.test.ts:
+(pass) line vectors (spec 1.5) > the file is well formed, covers each rule, and each case is a line the spec's rule judges the same way [0.58ms]
+70 |   for (const consumer of consumers) {
+71 |     test(`${consumer.name} runs every case, once, and gives it the file's verdict unless it pins it`, () => {
+72 |       if (consumer.name === "rust" && spawnSync("cargo", ["--version"]).status !== 0) { console.warn("cargo is not installed: the Rust consumer was not run"); return; }
+73 |       const report = join(mkdtempSync(join(tmpdir(), "parley-vectors-")), `${consumer.name}.tsv`);
+74 |       const { status, out } = consumer.run(report);
+75 |       expect({ status, out: status === 0 ? "" : out.slice(-2000) }).toEqual({ status: 0, out: "" });
+                                                                         ^
+error: expect(received).toEqual(expected)
+
+  {
+-   "out": "",
+-   "status": 0,
++   "out": 
++ "bun test v1.4.5 (826ef2a6f)
++ 
++ packages/parley-vous/test/read/line-vectors.test.ts:
++ 
++ # Unhandled error between tests
++ -------------------------------
++ error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
++ -------------------------------
++ 
++ 
++  0 pass
++  1 fail
++  1 error
++ Ran 1 test across 1 file. [109.00ms]
++ "
++ ,
++   "status": 1,
+  }
+
+- Expected  - 2
++ Received  + 18
+
+      at <anonymous> ($TMPDIR/…)
+(fail) line vectors (spec 1.5) > typescript runs every case, once, and gives it the file's verdict unless it pins it [117.71ms]
+(pass) line vectors (spec 1.5) > python runs every case, once, and gives it the file's verdict unless it pins it [186.24ms]
+(pass) line vectors (spec 1.5) > rust runs every case, once, and gives it the file's verdict unless it pins it [23886.42ms]
+(pass) line vectors (spec 1.5) > n/a is declared for the Python writer alone, and the README says which cases [1.15ms]
+
+scripts/generate-entry.test.ts:
+(pass) which command runs the image (M-F-1) > --check --offline never runs the image, says docker:false, and passes on a fresh tree [47.52ms]
+(pass) which command runs the image (M-F-1) > core crate schema copies must match the generated inputs and regenerate from them [159.44ms]
+(pass) which command runs the image (M-F-1) > --check --offline exits 1 on a stale tree [24.27ms]
+(pass) which command runs the image (M-F-1) > --check without --offline runs the image and compares its output [72.10ms]
+(pass) which command runs the image (M-F-1) > --check fails when the image's output differs from what is committed, though the digests agree [111.96ms]
+(pass) which command runs the image (M-F-1) > --check reports an image that could not run as exit 2, not as fresh [8.27ms]
+(pass) which command runs the image (M-F-1) > --offline alone is refused: only generating and --check can run, and generating needs the image [7.36ms]
+(pass) which command runs the image (M-F-1) > with no flag the image runs and its output is written, then checked fresh [159.17ms]
+(pass) generating checks what it wrote > an image whose bundle carries a root $id is written, then refused: exit 1, bundle.root_id [107.48ms]
+(pass) writeOutput > writes every schema, the bundle and a manifest that is the one these outputs give [111.00ms]
+(pass) writeOutput > removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone [70.51ms]
+(pass) writeOutput > writes the Rust module the image generated, to the crate's path [90.77ms]
+(pass) writeOutput > writes the TypeScript and Python modules the image generated, each to the path the packages consume [87.17ms]
+(pass) writeOutput > writes the payload schemas and the bridge's modules the image generated, each to its path [76.70ms]
+(pass) writeOutput > removes a payload schema the generator no longer writes [75.67ms]
+(pass) writeOutput > refuses an image that wrote no payload schema or no bridge module, and writes nothing [196.41ms]
+(pass) writeOutput > refuses an image that wrote no TypeScript or no Python module, and writes nothing [137.76ms]
+(pass) writeOutput > refuses an image that wrote no Rust module, and writes nothing [33.29ms]
+(pass) writeOutput > refuses an image that wrote no bundle or no schemas, and writes nothing [26.80ms]
+(pass) the bundle's root $id, of any value > a bundle with $id a URL is refused [27.61ms]
+(pass) the bundle's root $id, of any value > a bundle with $id an empty string is refused [23.26ms]
+(pass) the bundle's root $id, of any value > a bundle with $id null is refused [24.69ms]
+(pass) the bundle's root $id, of any value > the manifest's schemaSetDigest must be the digest of the schemas it records [24.37ms]
+(pass) the bundle's root $id, of any value > a directory named like a schema file is not a schema file [27.08ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > exact versions are read [8.79ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "^0.3.0" is refused [7.60ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "^0.3.0" is refused [9.30ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "~0.3.0" is refused [8.14ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "~0.3.0" is refused [7.59ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = ">=0.3.0" is refused [8.31ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = ">=0.3.0" is refused [7.15ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "0.3" is refused [8.31ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "0.3" is refused [6.64ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "latest" is refused [8.69ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "latest" is refused [7.69ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "*" is refused [8.93ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "*" is refused [8.84ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "=0.3.0" is refused [7.42ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "=0.3.0" is refused [6.97ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "0.3.0 " is refused [11.69ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "0.3.0 " is refused [10.24ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "" is refused [6.60ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "" is refused [6.35ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesley = "0.3.0-alpha.4 || 0.4.0" is refused [7.41ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVous = "0.3.0-alpha.4 || 0.4.0" is refused [9.18ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "^0.1.0" is refused [7.06ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "^0.1.0" is refused [7.69ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "~=0.1.0a2" is refused [8.51ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "~=0.1.0a2" is refused [7.48ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = ">=0.1.0a2" is refused [8.81ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = ">=0.1.0a2" is refused [7.52ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "==0.1.0a2" is refused [6.82ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "==0.1.0a2" is refused [6.90ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "0.1" is refused [6.86ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "0.1" is refused [7.84ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "latest" is refused [7.67ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "latest" is refused [9.03ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "" is refused [9.10ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "" is refused [9.70ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "0.1.0-alpha.2" is refused [8.06ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "0.1.0-alpha.2" is refused [8.86ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "0.1.0a" is refused [22.45ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "0.1.0a" is refused [8.47ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyParleyVousPy = "0.1.0a2 " is refused [9.43ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > wesleyPython = "0.1.0a2 " is refused [9.99ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a missing version, or a non-string one, is refused [30.01ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a change to either version fails the offline check until regenerated [99.53ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > the released snapshots are a named build context, only when the caller names one [0.15ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > the released context is the baseline's snapshots, copied out of git, and empty only when the baseline holds none, never a directory created in the tree [308.49ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a snapshot the candidate adds is never baseline history [115.70ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > history the baseline holds that the tree lacks is refused by name, whether the folder or one file is gone, and never read as empty [188.04ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a baseline snapshot with other bytes in the tree is refused [140.59ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a symbolic link at schemas/released, at a snapshot's directory or at a snapshot is refused by name, even when it points at the right bytes [296.10ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a symbolic link at schemas itself, or at an ancestor of the released tree, is refused by name, even when the linked tree holds the same bytes [250.85ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > write mode refuses to write through a symbolic link at schemas, generated or the Rust module's directory, and writes nothing [914.11ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > the snapshot sees the payload schemas, and the image changes every one of them (Codex round 2, finding 2) [38.30ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a destination directory with no search permission is refused by name before any write, not read as absent (Codex round 2, finding 1) [57.38ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a blocked bridge destination (generated/bridge is a regular file) is refused before any write, and every output is left byte for byte (Codex round 1, finding 2) [46.79ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a blocked bridge destination (the bridge Rust module's directory is a regular file) is refused before any write, and every output is left byte for byte (Codex round 1, finding 2) [59.95ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a blocked bridge destination (the bridge Python module is a directory) is refused before any write, and every output is left byte for byte (Codex round 1, finding 2) [64.62ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a blocked bridge destination (the bridge TypeScript module is a directory) is refused before any write, and every output is left byte for byte (Codex round 1, finding 2) [55.36ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a protocol destination of the wrong type is refused before any write too: schemas as a file [102.80ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone [1242.16ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a link at schemas to a regular file is the named refusal, not a crash, in write mode and in the released context [64.74ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a schemas directory that cannot be listed is a named refusal, never an empty listing [10.09ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a schemas directory that becomes unreadable while the image builds is the named refusal at write time, not generate.crashed [46.72ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a link made at a file while the image builds is the named refusal at write time, not generate.crashed [58.11ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > the wheel fetch stops at the first wheel that fails its download or its checksum, whatever else is in the && chain [780.03ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline [74.52ms]
+(pass) the generator versions are exact, and the build args come from them (M-F-4) > the docker build args are the four config versions, under the names the Dockerfile's ARGs declare [0.40ms]
+(pass) runImage > builds with the build args, and returns where the output is [10.20ms]
+(pass) runImage > no Docker is an error naming it, and nothing is built [6.70ms]
+(pass) runImage > a failed build is an error, not an output [7.35ms]
+(pass) runImage > an SDL that defines a type twice is refused before anything is built [7.67ms]
+(pass) runImage > an enum, scalar, union, interface or input defined twice is refused as a type is [0.12ms]
+(pass) compareOutput, file by file > a bundle that differs, or is not committed, is reported against the bundle's path [90.12ms]
+(pass) compareOutput, file by file > a Rust module that differs, or is not committed, is reported against the module's path [100.38ms]
+(pass) compareOutput, file by file > a manifest that is not the one the outputs give is reported once the files agree [47.88ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the syntax frontend is pinned by digest [0.12ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > every FROM is pinned by digest, or is scratch or an earlier stage [0.23ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > every cargo install is --locked, at exactly the version of a build arg the script passes [0.41ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > each Python wheel is refused unless its SHA-256 matches, is unpacked and never installed [0.18ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the only RUN with a network is the one that installs the generators [0.08ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the step that generates runs with --network=none, after the stage's USER, which is not root [0.15ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the one offline step also writes the Rust, TypeScript and Python modules, from the same IR, with the generator pinned by the build arg [0.30ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the one offline step renders the bridge SDL apart: payload schemas with no bundle, and the three modules from the bridge's own model [0.18ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the one offline step checks the versions against the released snapshots the build context supplies, after the renderers [0.19ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > the exported stage is scratch, so only the generated files leave the image [0.04ms]
+(pass) the Dockerfile keeps the pipeline hermetic (M-F-2) > calibration: each property fails on a mutated Dockerfile [0.10ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check --offline on a clean tree: exit 0, docker:false, Docker never called [122.86ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check --offline on a stale tree: exit 1 naming sdl.stale [295.06ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check on a clean tree runs the image (docker info, then build with the versions) and passes [649.21ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check on a stale tree fails even though the image's output is the committed files [666.01ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check with an image whose output differs: exit 1, output.differs [714.54ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check with a baseline that cannot be resolved: exit 2, generate.released_baseline_unresolved, and Docker is never asked to build [359.20ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > --check with Docker unavailable: exit 2, docker_failed, not a pass [319.36ms]
+(pass) the script as a process (the import.meta.main line: argv, root, the real runner) > with no flag it generates: the image runs and the files are written in the working directory [703.00ms]
+
+scripts/doctor-oracle.test.ts:
+(pass) the core doctor's migration oracle > every case directory is a case, and every case has one [0.56ms]
+(pass) the core doctor's migration oracle > conforming is what the oracle writes [36.05ms]
+(pass) the core doctor's migration oracle > stdout-no-end is what the oracle writes [28.31ms]
+(pass) the core doctor's migration oracle > receipt-no-end is what the oracle writes [21.45ms]
+(pass) the core doctor's migration oracle > stderr-not-json is what the oracle writes [24.70ms]
+(pass) the core doctor's migration oracle > stdout-not-json is what the oracle writes [42.37ms]
+(pass) the core doctor's migration oracle > stderr-unterminated is what the oracle writes [22.21ms]
+(pass) the core doctor's migration oracle > stderr-blank is what the oracle writes [31.24ms]
+(pass) the core doctor's migration oracle > bootstrap-not-first is what the oracle writes [26.24ms]
+(pass) the core doctor's migration oracle > bootstrap-mirrored is what the oracle writes [30.03ms]
+(pass) the core doctor's migration oracle > seq-collision is what the oracle writes [22.31ms]
+(pass) the core doctor's migration oracle > copies-disagree is what the oracle writes [31.51ms]
+(pass) the core doctor's migration oracle > another-run is what the oracle writes [26.61ms]
+(pass) the core doctor's migration oracle > result-not-retained is what the oracle writes [21.71ms]
+(pass) the core doctor's migration oracle > redacted-disagrees is what the oracle writes [33.60ms]
+(pass) the core doctor's migration oracle > redacted-closed-4 is what the oracle writes [23.70ms]
+(pass) the core doctor's migration oracle > status-2-no-error is what the oracle writes [35.59ms]
+(pass) the core doctor's migration oracle > status-0-with-error is what the oracle writes [22.15ms]
+(pass) the core doctor's migration oracle > event-after-end is what the oracle writes [25.41ms]
+(pass) the core doctor's migration oracle > unknown-pair is what the oracle writes [20.33ms]
+(pass) the core doctor's migration oracle > schema-invalid is what the oracle writes [25.25ms]
+(pass) the core doctor's migration oracle > envelope-missing is what the oracle writes [18.76ms]
+(pass) the core doctor's migration oracle > head-tool is what the oracle writes [26.70ms]
+(pass) the core doctor's migration oracle > head-run is what the oracle writes [23.72ms]
+(pass) the core doctor's migration oracle > receipt-absent is what the oracle writes [11.22ms]
+(pass) the core doctor's migration oracle > stdout-blank-after-end is what the oracle writes [26.62ms]
+(pass) the core doctor's migration oracle > receipt-garbage-after-end is what the oracle writes [25.39ms]
+(pass) the core doctor's migration oracle > stdout-end-of-another-run is what the oracle writes [30.91ms]
+(pass) the core doctor's migration oracle > stderr-duplicate is what the oracle writes [23.14ms]
+(pass) the core doctor's migration oracle > empty-stdout is what the oracle writes [18.40ms]
+(pass) the core doctor's migration oracle > empty-stdout-head-not-first is what the oracle writes [20.30ms]
+(pass) the core doctor's migration oracle > empty-stdout-status-2 is what the oracle writes [23.70ms]
+(pass) the core doctor's migration oracle > empty-stdout-second-end is what the oracle writes [21.73ms]
+(pass) the core doctor's migration oracle > empty-stdout-runless-duplicate is what the oracle writes [20.72ms]
+(pass) the core doctor's migration oracle > empty-stdout-redacted-false is what the oracle writes [21.09ms]
+(pass) the core doctor's migration oracle > empty-stdout-foreign-error is what the oracle writes [26.86ms]
+(pass) the core doctor's migration oracle > repeated-member-name is what the oracle writes [22.90ms]
+(pass) the core doctor's migration oracle > t-written-with-a-fraction is what the oracle writes [23.15ms]
+(pass) the core doctor's migration oracle > t-above-the-largest-integer is what the oracle writes [26.35ms]
+(pass) the core doctor's migration oracle > end-receipt-not-absolute is what the oracle writes [25.45ms]
+(pass) the core doctor's migration oracle > seq-below-zero is what the oracle writes [23.17ms]
+(pass) the core doctor's migration oracle > deeply-nested-line is what the oracle writes [24.76ms]
+(pass) the core doctor's migration oracle > startup-failed is what the oracle writes [14.48ms]
+(pass) the core doctor's migration oracle > discovery is what the oracle writes [22.69ms]
+(pass) the core doctor's migration oracle > discovery-no-startup-schema is what the oracle writes [16.59ms]
+(pass) the core doctor's migration oracle > alone-conforming is what the oracle writes [26.63ms]
+(pass) the core doctor's migration oracle > alone-no-end is what the oracle writes [19.17ms]
+(pass) the core doctor's migration oracle > alone-head-not-first is what the oracle writes [21.00ms]
+(pass) the core doctor's migration oracle > alone-event-after-end is what the oracle writes [23.94ms]
+(pass) the core doctor's migration oracle > alone-status-2-no-error is what the oracle writes [23.43ms]
+(pass) the core doctor's migration oracle > alone-redacted-false is what the oracle writes [28.19ms]
+(pass) the core doctor's migration oracle > alone-redacted-closed-0 is what the oracle writes [18.16ms]
+(pass) the core doctor's migration oracle > alone-redacted-closed-4 is what the oracle writes [21.42ms]
+(pass) the core doctor's migration oracle > alone-another-run is what the oracle writes [18.55ms]
+(pass) the core doctor's migration oracle > alone-garbage-after-end is what the oracle writes [16.70ms]
+(pass) the core doctor's migration oracle > alone-negative-seqs is what the oracle writes [15.60ms]
+(pass) the core doctor's migration oracle > alone-absent is what the oracle writes [3.80ms]
+
+crates/parley-vous-wasm/test/receipt-bytes.test.ts:
+(skip) receipt byte fidelity: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/packaged-core.test.ts:
+(skip) the packaged bridge identity: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/retention.test.ts:
+(skip) retention through the module: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/node-host.test.ts:
+(pass) the writer host reads the supplied clock afresh and falls back on invalid readings [0.90ms]
+(skip) the node:fs host through the module: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/boundary.test.ts:
+(skip) the core module's WebAssembly boundary: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/bridge.test.ts:
+(skip) the bridge exports: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/required.test.ts:
+(pass) a suite whose input is missing > boundary.test.ts skips when nothing requires it [26.02ms]
+(pass) a suite whose input is missing > conformance.test.ts skips when nothing requires it [31.59ms]
+(pass) a suite whose input is missing > node-host.test.ts skips when nothing requires it [31.49ms]
+(pass) a suite whose input is missing > opened-run.test.ts skips when nothing requires it [37.64ms]
+(pass) a suite whose input is missing > bridge.test.ts skips when nothing requires it [24.04ms]
+(pass) a suite whose input is missing > retention.test.ts skips when nothing requires it [26.12ms]
+(pass) a suite whose input is missing > docs.test.ts skips when nothing requires it [27.16ms]
+(pass) a suite whose input is missing > boundary.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [26.64ms]
+(pass) a suite whose input is missing > conformance.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [25.63ms]
+(pass) a suite whose input is missing > node-host.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [32.27ms]
+(pass) a suite whose input is missing > opened-run.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [33.91ms]
+(pass) a suite whose input is missing > bridge.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [22.50ms]
+(pass) a suite whose input is missing > retention.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is unset [25.39ms]
+(pass) a suite whose input is missing > docs.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WIT_JSON is unset [23.92ms]
+(pass) a suite whose input is missing > boundary.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [23.93ms]
+(pass) a suite whose input is missing > conformance.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [28.82ms]
+(pass) a suite whose input is missing > node-host.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [30.40ms]
+(pass) a suite whose input is missing > opened-run.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [30.49ms]
+(pass) a suite whose input is missing > bridge.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [27.30ms]
+(pass) a suite whose input is missing > retention.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WASM_MODULE is empty [27.43ms]
+(pass) a suite whose input is missing > docs.test.ts fails under PARLEY_VOUS_REQUIRE_WASM=1 when PARLEY_VOUS_WIT_JSON is empty [23.73ms]
+
+crates/parley-vous-wasm/test/conformance.test.ts:
+(skip) the conformance exports: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/secure-walk.test.ts:
+(pass) the secure-path walk > a path through this user's directory in /tmp passes [0.29ms]
+(pass) the secure-path walk > a link another user owns in a sticky directory is refused, though it leads to this user's directory [0.14ms]
+(pass) the secure-path walk > a link root or this user owns in a sticky directory is followed and its target checked [0.11ms]
+(pass) the secure-path walk > a directory another user owns in a sticky directory is refused [0.04ms]
+(pass) the secure-path walk > a final link another user owns in a sticky directory is refused when it would be followed [0.03ms]
+(pass) the secure-path walk > a final link is not followed for a create, and is followed for an append into the directories it leads through [0.05ms]
+(pass) the secure-path walk > a directory others can write that a chain of links passes through is refused: safe/link -> shared/hop -> target [0.07ms]
+(pass) the secure-path walk > a relative link with .. is resolved from the directory that holds it [0.03ms]
+(pass) the secure-path walk > every link on the way is checked, a chain of them included [0.03ms]
+(pass) the secure-path walk > a loop of links is refused, not walked forever [0.15ms]
+(pass) the secure-path walk > a directory another user owns outside a sticky directory is refused [0.07ms]
+(pass) the secure-path walk > a link target that starts with U+FEFF is walked as written: the BOM is part of the name the open follows [0.08ms]
+(pass) the secure-path walk > a link that vanishes before it is read reports the filesystem's own error, not a decoding one [0.08ms]
+(pass) the secure-path walk > a missing final name passes, for an exclusive create to make [0.04ms]
+(pass) the secure-path walk > a missing directory on the way is refused before anything is opened: another user could make it in between [0.06ms]
+(pass) the secure-path walk > a missing directory on the way is the not-found the open would have reported [0.07ms]
+(pass) the secure-path walk > a dangling link on the way is refused, its target being a missing directory [0.09ms]
+(pass) the secure-path walk > a final directory component is checked for ownership and group/other writability [0.08ms]
+
+crates/parley-vous-wasm/test/opened-run.test.ts:
+(skip) opened writer run: PARLEY_VOUS_WASM_MODULE is not set
+
+crates/parley-vous-wasm/test/docs.test.ts:
+(skip) docs tables against the WIT: PARLEY_VOUS_WIT_JSON is not set
+
+crates/parley-vous-wasm/test/layout.test.ts:
+(pass) Table 1g: the integer codes > each code table lists its cases in WIT order [0.31ms]
+(pass) Table 1g: the integer codes > if-absent (0, 0) lifts as {
+  tag: "fail",
+} [0.13ms]
+(pass) Table 1g: the integer codes > if-absent (1, 0) lifts as {
+  tag: "create",
+  access: "default",
+} [0.08ms]
+(pass) Table 1g: the integer codes > if-absent (1, 1) lifts as {
+  tag: "create",
+  access: "owner-only",
+} [0.10ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a short-write error lowers to its image and lifts back [1.68ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a not-found error carries code 00 at byte 8 and nothing at 16 [0.22ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a already-exists error carries code 01 at byte 8 and nothing at 16 [0.15ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a not-unicode error carries code 03 at byte 8 and nothing at 16 [0.11ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a invalid-path error carries code 04 at byte 8 and nothing at 16 [11.04ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > a other error carries code 05 at byte 8 and nothing at 16 [0.13ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > ok bytes put the pointer at 8 and the length at 12 [1.69ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > ok metadata puts the entry-kind code at 8, len at 16 and modified at 24 [0.28ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > entry-kind file is code 00 [0.22ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > entry-kind other is code 02 [0.09ms]
+(pass) Table 1f: result<T, fs-error>, 32 bytes, align 8 > ok list<string> points at 8-byte (pointer, length) pairs allocated at align 4 [4.06ms]
+(pass) Table 1f: result<dir-handle, fs-error> and result<entry-metadata, fs-error> > an ok handle is a u32 at 8, read unsigned [0.97ms]
+(pass) Table 1f: result<dir-handle, fs-error> and result<entry-metadata, fs-error> > a handle that is not a u32 is refused before it is lowered [0.18ms]
+(pass) Table 1f: result<dir-handle, fs-error> and result<entry-metadata, fs-error> > an entry is case 0 at 8 and its file-metadata at 16: kind 16, len 24, modified 32 [0.35ms]
+(pass) Table 1f: result<dir-handle, fs-error> and result<entry-metadata, fs-error> > a link is case 1 at 8 and its modified at 16 [0.14ms]
+(pass) Table 1f: result<placed, string>, 16 bytes, align 4 > ok is the path at 4 and anchored at 12 [0.18ms]
+(pass) Table 1f: result<placed, string>, 16 bytes, align 4 > err is the problem at 4 [11.12ms]
+(pass) Table 1f: result<string, string>, 12 bytes, align 4 > ok is the string at 4 [0.17ms]
+(pass) Table 1f: result<string, string>, 12 bytes, align 4 > err is the string at 4 too [1.09ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > an env-error not-unicode puts code 00 at 4 and the message at 8 [0.27ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > an env-error unavailable puts code 01 at 4 and the message at 8 [0.13ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > some string is option code 1 at 4 and the string at 8 [0.27ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > none is option code 0 at 4 [0.32ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > an ok string puts the pointer at 4 and the length at 8 [13.77ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > a refused write is result<_, string>: 1 at 0 and the message at 4 [0.14ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > a stream-error for stdout has code 00 at 4 and the message at 8 [0.56ms]
+(pass) Table 1f: result<T, env-error> and result<_, string>, align 4 > a stream-error for stderr has code 01 at 4 and the message at 8 [0.11ms]
+
+packages/parley-vous/test/bridge.types.test.ts:
+(pass) the generated bridge payload types > the module is types only: it has no runtime export [4.70ms]
+(pass) the generated bridge payload types > a payload holds the caller's message object, unconverted [0.07ms]
+
+packages/parley-vous/test/core-loader.test.ts:
+(pass) different module bytes are refused before the host instantiates them [0.45ms]
+(pass) a loader compares both generated schema identities and the core version [0.56ms]
+(pass) a malformed or repeated identity field cannot supply the proof [0.12ms]
+(pass) repeated reads reuse verified code but instantiate and check a fresh bridge each time [0.14ms]
+(pass) prototype-inherited pin properties are refused even with four own keys [0.04ms]
+
+packages/parley-vous/test/direct-run.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module '@flyingrobots/secret-shapes/matcher' from '$TMPDIR/…'
+-------------------------------
+
+
+packages/parley-vous/test/messages.types.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/package.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/core-host.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-emit-py/test/parley-emit-py.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+scripts/fixtures/tmpdir/leak.test.ts:
+(skip) leaves a directory behind, in this process and in a child, then fails
+
+shared/secret-shapes/test/matcher.test.ts:
+(pass) the shared matcher returns just the reviewed shape name [0.47ms]
+(pass) callers receive a callable without the shared compiled expressions [0.05ms]
+(pass) the exported default rows cannot be redefined by consumers [0.05ms]
+
+packages/parley-vous/test/write/exact.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/write/interactive.test.ts:
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: both streams on the terminal [971.88ms]
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: only stdout redirected [661.56ms]
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: only stderr redirected [626.30ms]
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: both streams redirected [615.13ms]
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 2
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: handler failure restores terminal and closes owned resources [646.15ms]
+54 | function lines(text: string) {
+55 |   return text.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+56 | }
+57 | 
+58 | function assertRun(c: Capture, redirects: string, status: number, interrupted = false) {
+59 |   expect(c.status, c.terminal || c.stderr).toBe(status);
+                                                ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 2
+Received: 1
+
+      at assertRun ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: SIGINT unwinds the active handler and restores the terminal [746.61ms]
+128 | for (const mode of ["headless", "blocked"] as const) {
+129 |   posixTest(`interactive writer: ${mode} fails before starting the UI`, () => {
+130 |     const cwd = workdir();
+131 |     // Leave stdout on the terminal for the blocked path so routing must open a sink.
+132 |     const c = capture(mode, mode === "headless" ? "out,err" : "err", cwd);
+133 |     expect(c.status, c.stderr || c.terminal).toBe(3);
+                                                   ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: headless fails before starting the UI [442.42ms]
+128 | for (const mode of ["headless", "blocked"] as const) {
+129 |   posixTest(`interactive writer: ${mode} fails before starting the UI`, () => {
+130 |     const cwd = workdir();
+131 |     // Leave stdout on the terminal for the blocked path so routing must open a sink.
+132 |     const c = capture(mode, mode === "headless" ? "out,err" : "err", cwd);
+133 |     expect(c.status, c.stderr || c.terminal).toBe(3);
+                                                   ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: blocked fails before starting the UI [678.24ms]
+147 |   const c = capture("blocked", "err", cwd, undefined, undefined, undefined, () => {
+148 |     mkdirSync(target);
+149 |     writeFileSync(join(target, "existing.jsonl"), "keep me\n");
+150 |     symlinkSync(target, join(cwd, "logs"));
+151 |   });
+152 |   expect(c.status).toBe(3);
+                         ^
+error: expect(received).toBe(expected)
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: a capture directory symlink is refused without touching its target [701.55ms]
+159 |   expect(readFileSync(join(target, "existing.jsonl"), "utf8")).toBe("keep me\n");
+160 | }, 12000);
+161 | 
+162 | posixTest("interactive writer: repeated sessions close terminal descriptors without waiting for keys", () => {
+163 |   const c = capture("repeat", "none", workdir());
+164 |   expect(c.status, c.terminal).toBe(0);
+                                     ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: repeated sessions close terminal descriptors without waiting for keys [731.00ms]
+168 | 
+169 | for (const mode of ["help", "schema", "startup", "callback"] as const) {
+170 |   posixTest(`interactive writer: capture paths are available for ${mode}`, () => {
+171 |     const c = capture(mode, "none", workdir());
+172 |     const discovery = mode === "help" || mode === "schema";
+173 |     expect(c.status, c.terminal).toBe(discovery ? 0 : 3);
+                                       ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: capture paths are available for help [727.43ms]
+168 | 
+169 | for (const mode of ["help", "schema", "startup", "callback"] as const) {
+170 |   posixTest(`interactive writer: capture paths are available for ${mode}`, () => {
+171 |     const c = capture(mode, "none", workdir());
+172 |     const discovery = mode === "help" || mode === "schema";
+173 |     expect(c.status, c.terminal).toBe(discovery ? 0 : 3);
+                                       ^
+error: error: Cannot find module '@flyingrobots/secret-shapes/matcher' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: capture paths are available for schema [717.83ms]
+168 | 
+169 | for (const mode of ["help", "schema", "startup", "callback"] as const) {
+170 |   posixTest(`interactive writer: capture paths are available for ${mode}`, () => {
+171 |     const c = capture(mode, "none", workdir());
+172 |     const discovery = mode === "help" || mode === "schema";
+173 |     expect(c.status, c.terminal).toBe(discovery ? 0 : 3);
+                                       ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: capture paths are available for startup [714.13ms]
+168 | 
+169 | for (const mode of ["help", "schema", "startup", "callback"] as const) {
+170 |   posixTest(`interactive writer: capture paths are available for ${mode}`, () => {
+171 |     const c = capture(mode, "none", workdir());
+172 |     const discovery = mode === "help" || mode === "schema";
+173 |     expect(c.status, c.terminal).toBe(discovery ? 0 : 3);
+                                       ^
+error: error: Cannot find module '@flyingrobots/secret-shapes/matcher' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: capture paths are available for callback [661.82ms]
+200 | }
+201 | 
+202 | for (const mode of ["help", "callback"] as const) {
+203 |   posixTest(`interactive writer: ${mode} callback preserves redirected output`, () => {
+204 |     const c = capture(mode, "out,err", workdir());
+205 |     expect(c.status).toBe(mode === "help" ? 0 : 3);
+                           ^
+error: expect(received).toBe(expected)
+
+Expected: 0
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: help callback preserves redirected output [647.40ms]
+200 | }
+201 | 
+202 | for (const mode of ["help", "callback"] as const) {
+203 |   posixTest(`interactive writer: ${mode} callback preserves redirected output`, () => {
+204 |     const c = capture(mode, "out,err", workdir());
+205 |     expect(c.status).toBe(mode === "help" ? 0 : 3);
+                           ^
+error: expect(received).toBe(expected)
+
+Expected: 3
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) interactive writer: callback callback preserves redirected output [652.74ms]
+219 | }
+220 | 
+221 | posixTest("ordinary main writes to inherited destinations without creating captures", () => {
+222 |   const cwd = workdir();
+223 |   const c = capture("default", "out,err", cwd);
+224 |   expect(c.status, c.stderr).toBe(0);
+                                   ^
+error: error: Cannot find module '@flyingrobots/secret-shapes' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)
+
+
+Expected: 0
+Received: 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) ordinary main writes to inherited destinations without creating captures [820.20ms]
+(skip) interactive writer: Node 22 runs the packed public export
+
+packages/parley-vous/test/write/standalone-files.test.ts:
+ 95 |   }
+ 96 |   let bytes: Uint8Array;
+ 97 |   try {
+ 98 |     bytes = readFileSync(new URL("parley-vous.wasm", directory));
+ 99 |   } catch {
+100 |     throw new CoreIdentityError("bridge.core_digest_mismatch", "The bundled module is missing or unreadable.");
+                                                                                                                   ^
+CoreIdentityError: The bundled module is missing or unreadable.
+      at loadBundledCore ($TMPDIR/…)
+      at digestTree ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) standalone tree digest refuses to follow a link to a file [7.95ms]
+ 95 |   }
+ 96 |   let bytes: Uint8Array;
+ 97 |   try {
+ 98 |     bytes = readFileSync(new URL("parley-vous.wasm", directory));
+ 99 |   } catch {
+100 |     throw new CoreIdentityError("bridge.core_digest_mismatch", "The bundled module is missing or unreadable.");
+                                                                                                                   ^
+CoreIdentityError: The bundled module is missing or unreadable.
+      at loadBundledCore ($TMPDIR/…)
+      at retainHistory ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) standalone history retention spares yesterday and recently modified segments [2.50ms]
+(pass) bookkeepingFor includes the append scope for the repository receipt directory [1.02ms]
+
+packages/parley-vous/test/write/relocation.test.ts:
+(pass) every fallback to the state directory is explained > a declared secret in a name the writer would create [1.40ms]
+(pass) every fallback to the state directory is explained > the ignore-file rule: no line * [1.65ms]
+(pass) every fallback to the state directory is explained > the ignore-file rule: a negation [1.61ms]
+(pass) every fallback to the state directory is explained > the ignore-file rule: a NUL [1.08ms]
+(pass) every fallback to the state directory is explained > a .gitignore that is a symbolic link [1.51ms]
+(pass) every fallback to the state directory is explained > a .gitignore that cannot be read: a directory, and a link that does not resolve [3.63ms]
+(pass) every fallback to the state directory is explained > a .gitignore that cannot be created: the temporary file is taken, or the directory is not writable [2.28ms]
+(pass) every fallback to the state directory is explained > .parley-vous is a file, or cannot be used as a directory [3.12ms]
+(pass) every fallback to the state directory is explained > receipts cannot be used as a directory, or the receipt cannot be created in it [2.67ms]
+(pass) every fallback to the state directory is explained > a placement in the repository says nothing [3.66ms]
+
+packages/parley-vous/test/write/shared-matcher.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/write/parley-emit.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/write/inv-order.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/write/declared-projection.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/reuse-names.test.ts:
+(pass) the guard catches each retired name and passes prose that uses the word [0.68ms]
+(pass) no source file of the package's public surface keeps a retired name of the ruling [23.65ms]
+(pass) the ruling is reached by its reuse names, from the package root [0.70ms]
+
+packages/parley-vous/test/read/standalone-rank.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/depth.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/exact.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/copies-order.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/open.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/parley-read.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/locate.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/line-vectors.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+packages/parley-vous/test/read/sidecar-integrity.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+-------------------------------
+
+
+11 tests skipped:
+(skip) receipt byte fidelity: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the packaged bridge identity: PARLEY_VOUS_WASM_MODULE is not set
+(skip) retention through the module: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the node:fs host through the module: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the core module's WebAssembly boundary: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the bridge exports: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the conformance exports: PARLEY_VOUS_WASM_MODULE is not set
+(skip) opened writer run: PARLEY_VOUS_WASM_MODULE is not set
+(skip) docs tables against the WIT: PARLEY_VOUS_WIT_JSON is not set
+(skip) leaves a directory behind, in this process and in a child, then fails
+(skip) interactive writer: Node 22 runs the packed public export
+
+
+49 tests failed:
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18: development on this repository passes, and its report is well-formed [4.80ms]
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [4.15ms]
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-19: the command prints JSON Lines, exits 0 for a pass and 1 for a refusal, and --human switches to prose [22.12ms]
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-21: a tarball packed from a real package here is read as that package's source tree is [2322.11ms]
+(fail) the release gate (flyingrobots/parley#147) > GATE-7: a usage error is one schema'd line on stderr and exit 2; --help describes the command [100.90ms]
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-1: a reader and a writer installed from the registry into a directory outside the workspace pass, and the writer's version and integrity are recorded [106.32ms]
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-3: a directory inside the workspace, a reader that is not the packed tarball, and a failed read are each refused [87.56ms]
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-4: every consumer result validates against its schema, and the command's usage error is a schema'd line [15.58ms]
+(fail) GATE-11 the tree stays clean after the Python tests > git ignores Python bytecode under the Python writer's package, by the repository's own rules [9.21ms]
+(fail) line vectors (spec 1.5) > typescript runs every case, once, and gives it the file's verdict unless it pins it [117.71ms]
+(fail) interactive writer: both streams on the terminal [971.88ms]
+(fail) interactive writer: only stdout redirected [661.56ms]
+(fail) interactive writer: only stderr redirected [626.30ms]
+(fail) interactive writer: both streams redirected [615.13ms]
+(fail) interactive writer: handler failure restores terminal and closes owned resources [646.15ms]
+(fail) interactive writer: SIGINT unwinds the active handler and restores the terminal [746.61ms]
+(fail) interactive writer: headless fails before starting the UI [442.42ms]
+(fail) interactive writer: blocked fails before starting the UI [678.24ms]
+(fail) interactive writer: a capture directory symlink is refused without touching its target [701.55ms]
+(fail) interactive writer: repeated sessions close terminal descriptors without waiting for keys [731.00ms]
+(fail) interactive writer: capture paths are available for help [727.43ms]
+(fail) interactive writer: capture paths are available for schema [717.83ms]
+(fail) interactive writer: capture paths are available for startup [714.13ms]
+(fail) interactive writer: capture paths are available for callback [661.82ms]
+(fail) interactive writer: help callback preserves redirected output [647.40ms]
+(fail) interactive writer: callback callback preserves redirected output [652.74ms]
+(fail) ordinary main writes to inherited destinations without creating captures [820.20ms]
+(fail) standalone tree digest refuses to follow a link to a file [7.95ms]
+(fail) standalone history retention spares yesterday and recently modified segments [2.50ms]
+
+ 864 pass
+ 11 skip
+ 49 fail
+ 20 errors
+ 6920 expect() calls
+Ran 924 tests across 62 files. [134.24s]

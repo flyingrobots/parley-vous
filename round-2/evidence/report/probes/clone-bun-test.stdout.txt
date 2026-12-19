@@ -1,0 +1,14 @@
+CMD: bun test
+CWD: $TMPDIR/…
+HEAD: b241259a2dcdb696a19b5408030efa4694fc69d8
+bun test v1.4.5 (826ef2a6f)
+skip: receipt byte fidelity needs PARLEY_VOUS_WASM_MODULE
+skip: the packaged bridge identity needs PARLEY_VOUS_WASM_MODULE
+skip: retention through the module needs PARLEY_VOUS_WASM_MODULE
+skip: the node:fs host through the module needs PARLEY_VOUS_WASM_MODULE
+skip: the core module's WebAssembly boundary needs PARLEY_VOUS_WASM_MODULE
+skip: the bridge exports needs PARLEY_VOUS_WASM_MODULE
+skip: the conformance exports needs PARLEY_VOUS_WASM_MODULE
+skip: opened writer run needs PARLEY_VOUS_WASM_MODULE
+skip: docs tables against the WIT needs PARLEY_VOUS_WIT_JSON
+EXIT:1

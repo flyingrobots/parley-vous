@@ -1,0 +1,2 @@
+CMD: PARLEY_VOUS_WASM_MODULE=$TMPDIR/… bun scripts/pack-core.ts --npm
+EXIT:0
