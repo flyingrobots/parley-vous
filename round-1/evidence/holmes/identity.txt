@@ -1,0 +1,9 @@
+retrieved_at=2026-12-19T09:39:27Z
+HEAD=2cea068f2a2b596b7f66772272c61f563463b81c
+base=0507d440ae680ef42aba9169544f0288f15a2a97
+merge_base=0507d440ae680ef42aba9169544f0288f15a2a97
+origin_main=b2ec5a11757bf459e7c2fec9ff84401bbc6fe3bb
+status:
+worktree_root=$TMPDIR/…
+git_dir=~/git/parley-vous/.git/worktrees/parley-461
+git_common=~/git/parley-vous/.git

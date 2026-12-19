@@ -1,0 +1,57 @@
+[
+  {
+    "path": "crates_parley-vous-core_src_memory_fault.rs",
+    "sha256": "bbf74f1aedcb72321959061efda0f3bb9a12d17fb7b3eb4940974f057babd609",
+    "bytes": 6457
+  },
+  {
+    "path": "crates_parley-vous-core_src_memory_filesystem.rs",
+    "sha256": "f70bf874b24172c89f11337e31830272194144af7020e8f887c5682a4fb88893",
+    "bytes": 21096
+  },
+  {
+    "path": "crates_parley-vous-core_src_memory_filesystem_operations.rs",
+    "sha256": "ce3738c34469ad335b55a8e9da62e8e96373eaee7d900d5a5400aeae42f3e8f3",
+    "bytes": 30798
+  },
+  {
+    "path": "crates_parley-vous-core_src_read_file.rs",
+    "sha256": "535ec035bbbf05f8e0489ed3c71fc38aef8d866b12f3854bbdf697027b6c1e63",
+    "bytes": 29384
+  },
+  {
+    "path": "crates_parley-vous-core_src_read_lines.rs",
+    "sha256": "60d390df2109ff19cd705128b4de97c423ac398e80eaa2e464df97b14e464ad9",
+    "bytes": 4269
+  },
+  {
+    "path": "crates_parley-vous-core_tests_read_common_mod.rs",
+    "sha256": "9341cb40b925094172d5edb5139fe2bc8841c0dc51b6fac5c4e37fa318e735f2",
+    "bytes": 3030
+  },
+  {
+    "path": "crates_parley-vous-core_tests_read_quarantine.rs",
+    "sha256": "9e72fad02a8f2bc3dba9bc23d55e76043f25b8ca2302049250835f733784a4ca",
+    "bytes": 33175
+  },
+  {
+    "path": "docs_topics_parley-read_core-lines.md",
+    "sha256": "f0d934539509daadac8d8a97e14686a850e6ced7c875bba48fcb7a64daaec07b",
+    "bytes": 16331
+  },
+  {
+    "path": "identity.txt",
+    "sha256": "9da5fc9e38c0b5016c83393c8bd7ccfa2840da905cec1166f85540b8aaed1fe8",
+    "bytes": 385
+  },
+  {
+    "path": "pr.diff",
+    "sha256": "8bc9a403e3744ff46758b1dca165095f5cce8dafb47a2013810bdcced2f063b1",
+    "bytes": 2417
+  },
+  {
+    "path": "spec_parley-vous-v0.3.md",
+    "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+    "bytes": 103072
+  }
+]
