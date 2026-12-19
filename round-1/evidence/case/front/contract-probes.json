@@ -1,0 +1,206 @@
+{
+  "head": "b241259a2dcdb696a19b5408030efa4694fc69d8",
+  "results": [
+    {
+      "id": "FO-P-1",
+      "schema": "artifact",
+      "hypothesis": "RFC 0002 s5: fully processed stream requires sanitized = retained + omitted, and artifact.bytes equals retained sanitized bytes. A mismatched retained record should fail if the schema encodes that contract.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-2",
+      "schema": "artifact",
+      "hypothesis": "RFC 0002 s5: even a one-byte excess over the 16 MiB retention budget creates a gap. A retained record with omitted_bytes=1 and no gap should fail if the schema encodes that.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-3",
+      "schema": "artifact",
+      "hypothesis": "RFC 0002 s5: retained ranges are half-open intervals. A range with start > end should fail if encoded.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-4",
+      "schema": "completed",
+      "hypothesis": "Issue 628: launch failure must never claim a child exit. launch_failed:false on a completed record should fail if the field is forbidden whenever present.",
+      "expectValid": false,
+      "ajvOk": false,
+      "ajvErrors": [
+        {
+          "instancePath": "/launch_failed",
+          "schemaPath": "#/properties/launch_failed/not",
+          "keyword": "not",
+          "params": {},
+          "message": "must NOT be valid"
+        }
+      ],
+      "checkRecordOk": false,
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/launch_failed must not match the excluded shape"
+        ],
+        "pointers": [
+          "/launch_failed"
+        ]
+      },
+      "matchedExpectation": true
+    },
+    {
+      "id": "FO-P-5",
+      "schema": "started",
+      "hypothesis": "RFC 0002 s6: Git probes record observed revision. A 40-character non-hex head_oid should fail if the schema constrains object ids.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-6",
+      "schema": "started",
+      "hypothesis": "Control: spec 4.7 absolute-path accepts '/'. This should remain valid.",
+      "expectValid": true,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": true
+    },
+    {
+      "id": "FO-P-7",
+      "schema": "completed",
+      "hypothesis": "RFC 0002 s4: drain truncation can occur without an interrupt. observed:false with drain_truncated:true may be valid.",
+      "expectValid": true,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": true
+    },
+    {
+      "id": "FO-P-8",
+      "schema": "started",
+      "hypothesis": "RFC 0002 s3: inherit mode records capture as disabled. inherit with stdout/stderr always should fail if encoded.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-9",
+      "schema": "artifact",
+      "hypothesis": "RFC 0002 s3: inherit observes no stream bytes. A retained stdout artifact under inherit should fail if encoded.",
+      "expectValid": false,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": false
+    },
+    {
+      "id": "FO-P-10",
+      "schema": "completed",
+      "hypothesis": "Control: spec 4.5 open schemas allow unknown nested fields.",
+      "expectValid": true,
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      },
+      "matchedExpectation": true
+    },
+    {
+      "id": "FO-P-11",
+      "schema": "artifact",
+      "hypothesis": "RFC 0002 s7: raw bytes stay out of JSON records. raw_bytes must fail.",
+      "expectValid": false,
+      "ajvOk": false,
+      "ajvErrors": [
+        {
+          "instancePath": "/raw_bytes",
+          "schemaPath": "#/properties/raw_bytes/not",
+          "keyword": "not",
+          "params": {},
+          "message": "must NOT be valid"
+        }
+      ],
+      "checkRecordOk": false,
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/raw_bytes must not match the excluded shape"
+        ],
+        "pointers": [
+          "/raw_bytes"
+        ]
+      },
+      "matchedExpectation": true
+    },
+    {
+      "id": "FO-P-12",
+      "schema": "started",
+      "hypothesis": "Spec 1.3: seq 0 is the bootstrap line. A started record with seq 0 should fail.",
+      "expectValid": false,
+      "ajvOk": false,
+      "ajvErrors": [
+        {
+          "instancePath": "/seq",
+          "schemaPath": "#/properties/seq/minimum",
+          "keyword": "minimum",
+          "params": {
+            "comparison": ">=",
+            "limit": 1
+          },
+          "message": "must be >= 1"
+        }
+      ],
+      "checkRecordOk": false,
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/seq is below 1"
+        ],
+        "pointers": [
+          "/seq"
+        ]
+      },
+      "matchedExpectation": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "retrieved_at": "2026-12-19T07:06:58.155770+00:00",
+  "pr": 658,
+  "head": "b241259a2dcdb696a19b5408030efa4694fc69d8",
+  "base": "5fb0610292e3b1df5b6cf64ea7dcb258432e4891",
+  "title": "feat(runner): define versioned JSON Schemas for the three runner tool records (#628)",
+  "body_sha256": "ae58c4aef88d05a6099b6a6ba2f0423dabf62bb9091bf325bdf86c769d5d76ec",
+  "ci_run": "https://github.com/flyingrobots/parley-vous/actions/runs/50454683572",
+  "ci_head": "b241259a2dcdb696a19b5408030efa4694fc69d8",
+  "ci_conclusion": "success",
+  "local_full_bun_test": "failed: bundled Wasm missing; Homebrew cargo lacks wasm32; later rustup build digest 55b01056082c650cd1953450e8e48f14f8657ddc16654a6c803a785e054237c9 did not match identity pin 80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4"
+}
