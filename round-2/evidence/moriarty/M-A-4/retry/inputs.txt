@@ -1,0 +1,3 @@
+date=2026-12-19T07:45:42Z
+command=docker run --rm --name moriarty-pr663-r2c --network none --memory 4g --cpus 4 -v $TMPDIR/… -v $TMPDIR/… df62ac7989cb bash /case/evidence/moriarty/probes/linux-adversarial-retry.sh
+oracle=launch-only -> config_absent; positive -> established with /var/log/parley-vous/receipts; duplicate/unicode/private-number/world-readable/mode000/fifo/dot-config-symlink -> not_established; poisoned HOME with trusted decoy still reports real-home-source

@@ -1,0 +1,21 @@
+=== launch-only-no-config ===
+not_established config_absent
+=== positive-trusted-config ===
+established uid=1000 user=Some("pv_adv_14") sources=["/var/log/parley-vous/receipts"] allow_env_vars=[] allow_builtin_discovery=false
+=== duplicate-enabled-keys ===
+not_established config_malformed
+=== unicode-escaped-duplicate-format ===
+not_established config_malformed
+=== private-number-uid-object ===
+not_established config_malformed
+=== world-readable-config ===
+not_established untrusted_file_permissions
+=== poisoned HOME with trusted decoy while real home is trusted ===
+established uid=1000 user=Some("pv_adv_14") sources=["/real-home-source"] allow_env_vars=[] allow_builtin_discovery=false
+=== mode-0000-unreadable-config ===
+not_established io_failure
+=== fifo-host-json ===
+not_established not_regular_file
+=== dot-config-symlink ===
+not_established symlink_not_allowed
+adversarial probes completed

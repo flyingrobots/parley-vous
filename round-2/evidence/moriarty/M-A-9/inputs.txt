@@ -1,0 +1,2 @@
+hypothesis: bun OG-51 host-context test checks corpus shape, not the runtime demonstration
+oracle: bun test scripts/og-51-host-context.test.ts exits 0 if corpus metadata is intact

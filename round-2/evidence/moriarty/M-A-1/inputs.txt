@@ -1,0 +1,7 @@
+hypothesis: Darwin cargo test exercises HC corpus via private evaluate and production launch-only/HC04 when passwd home has no host.json
+oracle: cargo test exits 0; 4 lib tests pass; integration tests production_launch_only and production_hc04 pass; ignored production tests not run
+limits: Darwin host, not Linux ephemeral users; CARGO_HOME cloned; no login-home host.json write
+cwd=$TMPDIR/…
+passwd_home ~
+host_json_exists False
+uid 501 euid 501

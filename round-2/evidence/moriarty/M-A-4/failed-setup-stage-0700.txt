@@ -1,0 +1,7 @@
+M-A-4 first adversarial run failed setup, not a product result.
+The production demonstration in the same container had already passed.
+linux-adversarial.sh created STAGE with mktemp -d, which is mode 0700 owned by root, and did not chmod 0755.
+su to the ephemeral user then failed with: env: '.../probe': Permission denied
+The production script chmods its stage directory 0755; this probe did not.
+Preserved results.txt contains only the launch-only heading.
+Retry after chmod 0755 on STAGE and decoy.

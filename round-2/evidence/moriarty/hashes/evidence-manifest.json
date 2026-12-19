@@ -1,0 +1,626 @@
+{
+  "retrieved_at": "2026-12-19T07:46:35Z",
+  "count": 124,
+  "files": [
+    {
+      "path": "evidence/moriarty/M-A-1/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/inputs.txt",
+      "sha256": "b22a33b0e7ac47bf022c857a3d03cf05b7ea853bf661728fd230915408ca03d3",
+      "bytes": 465
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/integration/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/integration/meta.txt",
+      "sha256": "777baf33981367134e02c3c6f0294e9eefd8ba0c3601f4b6b217a6292b60bc8a",
+      "bytes": 311
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/integration/stderr.txt",
+      "sha256": "b0f10ce178fa116305d8face4d8425725317fe476e156b4d84dac707bcfec2bd",
+      "bytes": 312
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/integration/stdout.txt",
+      "sha256": "592d2b616efe81eec2ac7659f67904af9b00067f0d205d27ede08870cda43bc7",
+      "bytes": 652
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/meta.txt",
+      "sha256": "97f5adf14b1d17f4c3274462007851376929f5b08777dd5e0d6b25d496b96d41",
+      "bytes": 310
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/stderr.txt",
+      "sha256": "d78f43a4092f61f97b29f513dd9172e151a68b1e5d5c190603f2a0f58cda2444",
+      "bytes": 1416
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/stdout.txt",
+      "sha256": "fcbe838a918508a5bbb3ca3e57522611585eab1b7c3f4824229310da8d5e65ca",
+      "bytes": 479
+    },
+    {
+      "path": "evidence/moriarty/M-A-1/toolchain.txt",
+      "sha256": "982c99f3d26366238378fe3c4542f0e6dcf6c22c683e21987cdc9d4daffe4c4a",
+      "bytes": 128
+    },
+    {
+      "path": "evidence/moriarty/M-A-10/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-10/meta.txt",
+      "sha256": "309f374031fc01b77d6948585fa41df75f788ed41a30c62c126d993986266103",
+      "bytes": 317
+    },
+    {
+      "path": "evidence/moriarty/M-A-10/stderr.txt",
+      "sha256": "8d2c229a206ce90773e6d8097bc135dc2aa253f5414f70a2a945ee3e57535940",
+      "bytes": 1032
+    },
+    {
+      "path": "evidence/moriarty/M-A-10/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/mint/exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/mint/meta.txt",
+      "sha256": "28fb2f7e3a09d69f8c91465bf8890a209e79d9b9361051d46069a900579f1443",
+      "bytes": 312
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/mint/stderr.txt",
+      "sha256": "1d7bf79e32ac0b44314f447759435d84d00056e380762248e675783f273035fe",
+      "bytes": 2326
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/mint/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-locked-setup-failure.txt",
+      "sha256": "54cc9a08044c0d97e734206e58c6f781c0e4631fcb350deb61cad16b860527ed",
+      "bytes": 285
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-retry/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-retry/meta.txt",
+      "sha256": "0f61068e64f1c57458e2ec80e1af25b53bdfdb3e355901afaf6aa2a088565fcd",
+      "bytes": 307
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-retry/stderr.txt",
+      "sha256": "b854a247c969e480b529cab4f1641e1df2c0a82e43ed4ad1183e7a1509feda39",
+      "bytes": 1375
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-retry/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-run/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-run/meta.txt",
+      "sha256": "cbe9c8f6dcd5db69d3360d37260f546e41fee4cf62823578fdc86b6c33942bfa",
+      "bytes": 372
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-run/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public-run/stdout.txt",
+      "sha256": "482f78d778a9fdb972cd2d361443e9146b31bc36ec5eec80f3ae7fb5903f2785",
+      "bytes": 30
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public/exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public/meta.txt",
+      "sha256": "f800223e1baa81aabb7da3405cab3e4458dc089ad600f49d8c8dd96b0899aaf7",
+      "bytes": 318
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public/stderr.txt",
+      "sha256": "3a4fcd2a59a077dbce66d47eb4c15acbf31b913ccc0a8d40e8ce99e811d398de",
+      "bytes": 277
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/public/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/removed/exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/removed/meta.txt",
+      "sha256": "f55067d31eb0a89c892ac1513298db9315b3324e6f4e4b8fcc2cb4cfadaba0ed",
+      "bytes": 318
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/removed/stderr.txt",
+      "sha256": "a267fab4058e5cf7d83d6221748b6f7d131d68a3e0dc4f831efe7da9069f4cb8",
+      "bytes": 2267
+    },
+    {
+      "path": "evidence/moriarty/M-A-2/removed/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/bin-path.txt",
+      "sha256": "978dd30a42fd9999cb25b790d2bf694dd9d2cb06796640706a7be97e03fb115c",
+      "bytes": 42
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/container-identity.txt",
+      "sha256": "ec4d89dad578cd400003634514cfd57ea7a61c018889ce3892983f27452c43a8",
+      "bytes": 272
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/docker-exit.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/docker-meta.txt",
+      "sha256": "8fa9d2efa614f39efea0d5975eb59ede088758ece956d753853fc70d6e9302c2",
+      "bytes": 328
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/docker-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/docker-stdout.txt",
+      "sha256": "a68905a035ff21cec1ddf11db604a80f19f0fff14dc49af9eb7928a9762e8112",
+      "bytes": 319
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/int-exit.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/int-stderr.txt",
+      "sha256": "8a8c20e543452778bfd3e22aa80b6a7abb032b481dcbe2f98eb4f9b2cd4dbd57",
+      "bytes": 478
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/int-stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/lib-exit.txt",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/lib-stderr.txt",
+      "sha256": "01ddc2f4eb6a09ae6c52e989718470cac4a6c1df2ae5a9f44ab61bd7882f1eca",
+      "bytes": 478
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/attempt1-offline-rustup/lib-stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/bin-path.txt",
+      "sha256": "b97428413cf7570c4cdd8d6cfe83d36aebe13513ceb7f4241929c720d5c33934",
+      "bytes": 113
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/container-identity.txt",
+      "sha256": "2905b4f0e1f75d1bc0c80782926871d084a85d92d1bb9706a55e10ab75b278df",
+      "bytes": 272
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/docker-exit.txt",
+      "sha256": "703d2c10fa601276a4dd96193faed68902a642a44eb5b01b40d6fc8499e12822",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/docker-meta.txt",
+      "sha256": "66ee39f87f8bcbf74cd7b975e773fc679738156177461a6f027d4240a381c726",
+      "bytes": 463
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/docker-stderr.txt",
+      "sha256": "4910be1c81ec7a12159327ebdcede0b92bc421e0885d3e556aaf93eb249d9fd4",
+      "bytes": 56
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/docker-stdout.txt",
+      "sha256": "ef0863a76855f118fe9c833370ed5f464d2aa6b0ff91ad5c77d6239435447069",
+      "bytes": 415
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/failed-setup-offline-rustup.txt",
+      "sha256": "0c5b18e0389b71f8a7fdbeb758a7578ec4678ccdbc013a4e70d239d1c9f34467",
+      "bytes": 341
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/inputs.txt",
+      "sha256": "63bd03f8ca63fd9b21594dfae4cdcf2f9696c4692109e2379aa6bae627d25d61",
+      "bytes": 637
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/int-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/int-stderr.txt",
+      "sha256": "c0a78324279ac4d02dc3f20a85f02ea2c6c3ef387a5d5ee1e4e53b00ff32bba0",
+      "bytes": 288
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/int-stdout.txt",
+      "sha256": "e010cdb6d57dfce08243f2023650a33ff6d5fe25be44f564f5b235c9987bb70e",
+      "bytes": 652
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/lib-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/lib-stderr.txt",
+      "sha256": "b1995801b8291a674756159b8b8ef30bf38dde868b30febbdccf8237151188bd",
+      "bytes": 1392
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/lib-stdout.txt",
+      "sha256": "0c7f8e19956b95fb3ae8778f255c411f9d6b09af0beee3198a7a585bb701fa6c",
+      "bytes": 479
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/prod-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/prod-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-3/prod-stdout.txt",
+      "sha256": "66534ec6416773b433609a0c8ad31438ebe07b9fdd33cfff1f4fa47735fe1f48",
+      "bytes": 637
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/failed-setup-stage-0700.txt",
+      "sha256": "540d51bc4c0cfd709a0f6eaf3eade9ec84cf6dfffd6dec83235552028ad187da",
+      "bytes": 502
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/probe-build-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/probe-build-stderr.txt",
+      "sha256": "2048f81e7c6c852a2daafca5117342e6043e01fffe6972297886de6d3d7609a5",
+      "bytes": 1241
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/probe-build-stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/results.txt",
+      "sha256": "c885163cffba85349b46a41eb6b8db316815d9076234b8ef364832fca160094f",
+      "bytes": 30
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/docker-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/docker-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/docker-stdout.txt",
+      "sha256": "3e36f2c0f15e2e93ce06943b83f3543fa204549247e8c62dd6421c2529d74fd4",
+      "bytes": 905
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/inputs.txt",
+      "sha256": "8fdf9378da9f3973bfcfe26451a8e7a542a94f6e8fbd108949771601718ec19c",
+      "bytes": 527
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/probe-build-stderr.txt",
+      "sha256": "8c233a54790c4800d3dd585436af679aa838da259bfdb129412e2d51cdb75cdc",
+      "bytes": 72
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/probe-build-stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-4/retry/results.txt",
+      "sha256": "3e36f2c0f15e2e93ce06943b83f3543fa204549247e8c62dd6421c2529d74fd4",
+      "bytes": 905
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/meta.txt",
+      "sha256": "30804ff16470984673132a9daa9b365d54bc98be147f76ecdd8d0e5a8b21b263",
+      "bytes": 315
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned/exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned/meta.txt",
+      "sha256": "1ff0d9771d1ac208939cf1a35f700fc9a4b369c296f18dde6b8fae76eb79d62a",
+      "bytes": 324
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned/stderr.txt",
+      "sha256": "6768f0c21f37bad4c2295f1ae4e451bb670e77417e418243bda947ef10395326",
+      "bytes": 430
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned/stdout.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned2/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned2/meta.txt",
+      "sha256": "17f4ed639b548fa77bffe38ef3dd8dadbc7c6089797cfb4a0244a8ef0a1d79ea",
+      "bytes": 323
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned2/stderr.txt",
+      "sha256": "ecb3e4fefd4a5d1f936e2bf096a1d20875243e7d412147b53f16dac10f58d6b6",
+      "bytes": 1101
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/pinned2/stdout.txt",
+      "sha256": "0958fd757e9321cee2be2e4765efe1de9f363e544a38d7d8a25bbcf24dbf4a79",
+      "bytes": 2689
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/stderr.txt",
+      "sha256": "ecb3e4fefd4a5d1f936e2bf096a1d20875243e7d412147b53f16dac10f58d6b6",
+      "bytes": 1101
+    },
+    {
+      "path": "evidence/moriarty/M-A-5/stdout.txt",
+      "sha256": "0958fd757e9321cee2be2e4765efe1de9f363e544a38d7d8a25bbcf24dbf4a79",
+      "bytes": 2689
+    },
+    {
+      "path": "evidence/moriarty/M-A-6/known-bad-root-exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-6/known-bad-root-stderr.txt",
+      "sha256": "5cbdd3a560033a0991c4f593824f392232946f2be51b068de013c1662ca0b194",
+      "bytes": 354
+    },
+    {
+      "path": "evidence/moriarty/M-A-6/known-bad-root-stdout.txt",
+      "sha256": "a3747b76524eacd2f094c02af9693dc5a13aca7f05cbd64428e2e0a50d192865",
+      "bytes": 304
+    },
+    {
+      "path": "evidence/moriarty/M-A-7/docker-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-7/docker-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evidence/moriarty/M-A-7/docker-stdout.txt",
+      "sha256": "04c55ac673454afab7555f246756310aabb356811086516a977ef35a5913d058",
+      "bytes": 462
+    },
+    {
+      "path": "evidence/moriarty/M-A-7/inputs.txt",
+      "sha256": "e771b5dd117626dfc279780c786027cb8d92d67af373d34e9eeb8445e6d9dc8f",
+      "bytes": 295
+    },
+    {
+      "path": "evidence/moriarty/M-A-7/results.txt",
+      "sha256": "04c55ac673454afab7555f246756310aabb356811086516a977ef35a5913d058",
+      "bytes": 462
+    },
+    {
+      "path": "evidence/moriarty/M-A-8/exit.txt",
+      "sha256": "39b8dc3fc8b44765c8e6f1adee04c5b465e555ab791cc42d0d9e810d5b64297c",
+      "bytes": 4
+    },
+    {
+      "path": "evidence/moriarty/M-A-8/meta.txt",
+      "sha256": "d5ef7f670de694f83cd22480e3815dc23f3003be0c7e8d984e2a312875e62abe",
+      "bytes": 414
+    },
+    {
+      "path": "evidence/moriarty/M-A-8/stderr.txt",
+      "sha256": "0c0ef818103652c8eac06377667501d533adca742d7411c084f1e55db2ffad42",
+      "bytes": 667
+    },
+    {
+      "path": "evidence/moriarty/M-A-8/stdout.txt",
+      "sha256": "a3747b76524eacd2f094c02af9693dc5a13aca7f05cbd64428e2e0a50d192865",
+      "bytes": 304
+    },
+    {
+      "path": "evidence/moriarty/M-A-9/exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    {
+      "path": "evidence/moriarty/M-A-9/inputs.txt",
+      "sha256": "202bc06a9d86f87d1ff9131b7c49d2417611e054594c686390571b3e3e0c1473",
+      "bytes": 180
+    },
+    {
+      "path": "evidence/moriarty/M-A-9/meta.txt",
+      "sha256": "cfcfd8c9fb84039618a18c90d16a612a21e35e5999d43be27f44211faa7ea247",
+      "bytes": 290
+    },
+    {
+      "path": "evidence/moriarty/M-A-9/stderr.txt",
+      "sha256": "cf92e24b999efc0d372d703f7e6ae7d2989c469405a6bb02fa3a104882e991bd",
+      "bytes": 404
+    },
+    {
+      "path": "evidence/moriarty/M-A-9/stdout.txt",
+      "sha256": "2981b9c2e5a24f397ee6749487d17d7c008260bbf2289d3dd65e2bb9deacea08",
+      "bytes": 28
+    },
+    {
+      "path": "evidence/moriarty/hashes/worktree-files.json",
+      "sha256": "476fd896e15bed5de0c6375e049ddb019499d6926ff78e2a8cb5b23f713af06c",
+      "bytes": 2375
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-mint/Cargo.lock",
+      "sha256": "cfc0546a8b9c73f3f50a768d0c926ad15cf44cf94f34f0b065bb7f0c033b3420",
+      "bytes": 8194
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-mint/Cargo.toml",
+      "sha256": "b0d1533bb6b06f0a187d4454c3f94987e4938c3afa0ec17b4f75d1fd47fd6480",
+      "bytes": 166
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-mint/src/main.rs",
+      "sha256": "2c502f67e340c1384e10e0c033e548fdf670bcafd8101acaae2fbb2a26258397",
+      "bytes": 487
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-removed/Cargo.lock",
+      "sha256": "e5bc41eeef2991585ba74c4d01b8e8f1970b9e38a7e92560e4378fda103dd570",
+      "bytes": 8197
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-removed/Cargo.toml",
+      "sha256": "9cb54aa8b6715a8a1593abca874f25ce63596f392b88392767f99ec035b6bc16",
+      "bytes": 169
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape-removed/src/main.rs",
+      "sha256": "249b8ae526bc96307d25668bfa31b698fcb00a741d1d3b6d6202b6a2743431c7",
+      "bytes": 371
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape/Cargo.lock",
+      "sha256": "f39a7c728aac33b34e18dd5ee48e5a1f8a7ef89462e9b253de43cbff99300e7f",
+      "bytes": 8196
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape/Cargo.toml",
+      "sha256": "b522fd2d1e2881f9e8e631f5aca9df575905c441ec6352a481c16027b5afbb42",
+      "bytes": 168
+    },
+    {
+      "path": "evidence/moriarty/probes/api-escape/src/main.rs",
+      "sha256": "f9ed87fa13ec123e54e15db82603f965743baca93662c1bd8283c3add81ecc28",
+      "bytes": 876
+    },
+    {
+      "path": "evidence/moriarty/probes/json-unique/Cargo.lock",
+      "sha256": "cfd8977952120ebd3717ad7b3cf2d1330eb2c9333e7df5a7719ac092e1c7f2a2",
+      "bytes": 2678
+    },
+    {
+      "path": "evidence/moriarty/probes/json-unique/Cargo.toml",
+      "sha256": "291ba0bcc15f183945d1dd1006b5b87cb39d1a2def0727ad55f91a554b6e708f",
+      "bytes": 236
+    },
+    {
+      "path": "evidence/moriarty/probes/json-unique/src/main.rs",
+      "sha256": "872fe67227c5750c1c480f220c003d112fd1ef66ec0c498c9db1a74ca28553ad",
+      "bytes": 4350
+    },
+    {
+      "path": "evidence/moriarty/probes/linux-adversarial-retry.sh",
+      "sha256": "5f5116f2543eb546283f30210ff667eafdad7d2bfc805e3b5e3d479e924a6e5a",
+      "bytes": 696
+    },
+    {
+      "path": "evidence/moriarty/probes/linux-adversarial.sh",
+      "sha256": "d867284abfd7d932d2c3e0ff63f550a343424bb99834f482e361965d6ca710b5",
+      "bytes": 4623
+    },
+    {
+      "path": "evidence/moriarty/probes/linux-lifecycle.sh",
+      "sha256": "2a4b6fdeb7404ece0cf9397e7101762863ab33e81536e20d836744e35f58e84f",
+      "bytes": 1848
+    },
+    {
+      "path": "evidence/moriarty/probes/linux-run.sh",
+      "sha256": "3ac30872eeccd7b62f595b1568a73246cf095eb16f71f50b373314a0c4b83f6e",
+      "bytes": 2813
+    },
+    {
+      "path": "evidence/moriarty/setup/run-capture.sh",
+      "sha256": "1d332f8e7b315bfbc00898d4641479ef89b997b3b1c284993571b1001a84126f",
+      "bytes": 587
+    }
+  ]
+}

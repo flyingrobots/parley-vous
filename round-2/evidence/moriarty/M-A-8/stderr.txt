@@ -1,0 +1,7 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running tests/host_context.rs ($TMPDIR/…)
+
+thread 'production_positive_establishes_local_user_context_without_supplied_path' (36021865) panicked at crates/parley-vous/tests/host_context.rs:152:13:
+expected zero-argument establish_local_user_context() to establish for user james (uid 501), got not_established(config_absent)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous --test host_context`

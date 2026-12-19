@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+date=2026-12-19T07:44:43Z
+command=docker run --rm --name moriarty-pr663-r2b --network none --memory 4g --cpus 4 -e RUSTUP_TOOLCHAIN=1.100.1-aarch64-unknown-linux-gnu -v $TMPDIR/… -v $TMPDIR/… df62ac7989cb bash /case/evidence/moriarty/probes/linux-run.sh
+note=retry after failed rustup channel sync; toolchain already present in image

@@ -1,0 +1,15 @@
+=== Positive production demonstration (user=pv_pos_606, uid=1000, poisoned HOME/XDG/cwd) ===
+
+running 1 test
+test production_positive_establishes_local_user_context_without_supplied_path ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+=== Negative production demonstration (user=pv_neg_606, launch-only + HC04 decoy) ===
+
+running 1 test
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+Production host-context demonstration passed (positive + launch-only + HC04).

@@ -1,0 +1,3 @@
+   Compiling parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.93s
+     Running tests/host_context.rs ($TMPDIR/…)

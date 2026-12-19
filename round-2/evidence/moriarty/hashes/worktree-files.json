@@ -1,0 +1,71 @@
+{
+  "retrieved_at": "2026-12-19T07:41:51Z",
+  "head": "e4a8d05f0db17a4d8232dd8b7e128dc398366fd5",
+  "files": [
+    {
+      "path": "crates/parley-vous/src/host_context/mod.rs",
+      "sha256": "ff935c069553cfeb135ce56bb6c06314e2203ab4025cc4c0ea4d6b5b45b3f6df",
+      "bytes": 10030
+    },
+    {
+      "path": "crates/parley-vous/src/host_context/unix.rs",
+      "sha256": "14365b117fb9bcd2f8352fb345b18141d83f4faa3412efe37d2c61827a461d86",
+      "bytes": 9774
+    },
+    {
+      "path": "crates/parley-vous/src/host_context/config.rs",
+      "sha256": "6d1950c5d1db7a6f4d28a2f9e6461083ce848da72718e49a12f2506ecae76ecc",
+      "bytes": 8937
+    },
+    {
+      "path": "crates/parley-vous/src/host_context/tests.rs",
+      "sha256": "6549cbf0efbe51faffd91a1567c1d911e4c1372ddcc2d2b2e0cd7f0880aee14f",
+      "bytes": 17874
+    },
+    {
+      "path": "crates/parley-vous/src/lib.rs",
+      "sha256": "6d2a5d0d29c8df388c2a775c73c4d82440ad7a379627e4a4d23d624cef797183",
+      "bytes": 1333
+    },
+    {
+      "path": "crates/parley-vous/tests/host_context.rs",
+      "sha256": "5341cbdc7768ab8bd118a186bb551ff595ac3c91ee5f0d6fc82af76c611c887a",
+      "bytes": 8374
+    },
+    {
+      "path": "crates/parley-vous/Cargo.toml",
+      "sha256": "a3fd9fc826e2c8685ed40c74838abc8a53453b7c0686861e6e58eca885fac39a",
+      "bytes": 1128
+    },
+    {
+      "path": "scripts/check-host-context-production.sh",
+      "sha256": "cfbba4b6cbf0061290a6a089f1fc8153d84a30a3d7a902ca4f174efa4926efcb",
+      "bytes": 3671
+    },
+    {
+      "path": "scripts/og-51-host-context.test.ts",
+      "sha256": "d4a82470345bf092cd91f2e8311bb721bd61c5e7ea60bf54c31d1804da81baf5",
+      "bytes": 3704
+    },
+    {
+      "path": "docs/topics/parley-read/host-context.md",
+      "sha256": "d3d0a7b19afc0cf7ad94ef5ef54764a1624604e4bcb594bbb1ba704b3aed0b78",
+      "bytes": 5681
+    },
+    {
+      "path": "conformance/og/OG-51/host-context/cases.json",
+      "sha256": "41ee9ba4608fa7a95de7e3344ca20f4f4a8d74ecb6c67e0232de600312c5f6ab",
+      "bytes": 12473
+    },
+    {
+      "path": "conformance/og/OG-51/host-context/record.md",
+      "sha256": "cac7dd110ec32e8d9e7b32d409541e477a6189fb472e429064bf526a605c12f9",
+      "bytes": 4485
+    },
+    {
+      "path": ".github/workflows/checks.yml",
+      "sha256": "d948e77fc35e4c667b4376c5071ade0334907166ddbbc6e41e86b5ee8e474831",
+      "bytes": 17581
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+The first public-API compile used `cargo build --offline --locked` in a probe crate with no Cargo.lock.
+Exit 101: cannot create the lock file because --locked was passed.
+This is a faulty probe setup, not a product result. The public-API compile is retried without --locked as M-A-2b.

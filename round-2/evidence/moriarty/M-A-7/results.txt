@@ -1,0 +1,8 @@
+=== first call trusted ===
+established uid=1000 user=Some("pv_life_1") sources=["/lifecycle-source"] allow_env_vars=[] allow_builtin_discovery=false
+=== newer refusal: chmod 0644 host.json ===
+not_established untrusted_file_permissions
+=== restore 0600 ===
+established uid=1000 user=Some("pv_life_1") sources=["/lifecycle-source"] allow_env_vars=[] allow_builtin_discovery=false
+=== disable local_user after prior success ===
+not_established local_user_disabled

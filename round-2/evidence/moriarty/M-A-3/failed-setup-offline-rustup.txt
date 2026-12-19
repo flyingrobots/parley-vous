@@ -1,0 +1,4 @@
+M-A-3 first container attempt failed setup, not a product RED.
+Cause: worktree rust-toolchain.toml requests 1.100.1; with --network none rustup could not download channel metadata.
+Image rustc --version already reported 1.100.1 before cargo ran.
+This attempt is preserved. The demonstration is retried after inspecting installed toolchains.

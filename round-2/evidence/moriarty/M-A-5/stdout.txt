@@ -1,0 +1,76 @@
+=== plain unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+unique: OK
+from_str Raw: OK Raw { format: "parley-vous.host-config/1", local_user: Local { enabled: true, uid: Some(501) } }
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":501}}
+=== dup-enabled unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY enabled
+unique: ERR duplicate JSON object key at line 1 column 77
+from_str Raw: ERR duplicate field `enabled` at line 1 column 77
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true}}
+=== unicode-escape-dup-format unique ===
+KEY format
+KEY format
+unique: ERR duplicate JSON object key at line 1 column 53
+from_str Raw: ERR duplicate field `format` at line 1 column 53
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true}}
+=== private-number-object unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+KEY $serde_json::private::Number
+unique: OK
+from_str Raw: ERR invalid type: map, expected u32 at line 1 column 73
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":501}}
+=== uid-float unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+KEY $serde_json::private::Number
+unique: OK
+from_str Raw: ERR invalid type: floating point `501.0`, expected u32 at line 1 column 78
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":501.0}}
+=== uid-string unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+unique: OK
+from_str Raw: ERR invalid type: string "501", expected u32 at line 1 column 78
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":"501"}}
+=== trailing unique ===
+KEY format
+KEY local_user
+KEY enabled
+unique: ERR trailing characters at line 1 column 70
+from_str Raw: ERR trailing characters at line 1 column 70
+from_str Value: ERR trailing characters at line 1 column 70
+=== bom unique ===
+unique: ERR expected value at line 1 column 1
+from_str Raw: ERR expected value at line 1 column 1
+from_str Value: ERR expected value at line 1 column 1
+=== huge-int-uid unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+unique: OK
+from_str Raw: ERR invalid value: integer `18446744073709551615`, expected u32 at line 1 column 93
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":18446744073709551615}}
+=== dup-unicode-nested unique ===
+KEY format
+KEY local_user
+KEY enabled
+KEY uid
+KEY uid
+unique: ERR duplicate JSON object key at line 1 column 85
+from_str Raw: ERR duplicate field `uid` at line 1 column 85
+from_str Value: {"format":"parley-vous.host-config/1","local_user":{"enabled":true,"uid":2}}

@@ -1,0 +1,3 @@
+cwd=$TMPDIR/…
+date=2026-12-19T07:44:28Z
+command=docker run --rm --name moriarty-pr663-r2 --network none --memory 4g --cpus 4 -v $TMPDIR/… -v $TMPDIR/… df62ac7989cb bash /case/evidence/moriarty/probes/linux-run.sh

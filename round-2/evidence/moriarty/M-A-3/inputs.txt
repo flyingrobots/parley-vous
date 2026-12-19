@@ -1,0 +1,4 @@
+hypothesis: the inspected production demonstration script, run as root in ephemeral Linux, establishes context for a real passwd user with trusted host.json and refuses launch-only/HC04 for a user without it.
+oracle: check-host-context-production.sh exits 0 and prints the two demonstration headings plus the success line; cargo host_context tests pass.
+setup: docker image df62ac7989cb; worktree $TMPDIR/… mounted read-only; case dir mounted rw; CARGO_HOME case-owned clone; no login-home mount; network none first.
+limits: container is not a full sandbox; script runs as root inside the container and creates passwd users there.

@@ -1,0 +1,3 @@
+   Compiling parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.82s
+     Running tests/host_context.rs (/case/cargo-target-moriarty-linux/debug/build/parley-vous/0e51d916a35067f0/out/host_context-0e51d916a35067f0)

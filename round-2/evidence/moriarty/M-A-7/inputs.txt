@@ -1,0 +1,3 @@
+date=2026-12-19T07:46:02Z
+hypothesis: a later trust or enabled=false refusal dominates a previously established result; the check does not cache a saved positive
+oracle: first established; after 0644 untrusted_file_permissions; after restore established; after enabled=false local_user_disabled
