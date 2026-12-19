@@ -4,7 +4,7 @@
 // hand-written vectors under conformance/identity/, and spec/parley-vous-v0.3.md.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1649,5 +1649,174 @@ test("all three independent oracles agree on every manifest vector", () => {
     };
     expect(stripOracle(tsMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
     expect(stripOracle(pyMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
+  }
+}, 30_000);
+
+// Red for PR 657 review threads 10, 24 and 25. The guards below still encode the
+// behaviour those threads rejected, so the new assertions fail until the repair.
+function bashScriptUsesOnlyPermittedCommands(script: string): boolean {
+  const codeLines = script
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  for (const forbidden of ["cat", "jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
+    const pattern = new RegExp(`(^|[\\s|;&(])${forbidden}(\\s|$|[;&|)])`, "m");
+    if (pattern.test(codeLines)) return false;
+  }
+  return true;
+}
+
+function crossCheckOgFixtures(caseId: string, parsed: JsonRecord): void {
+  const receiptByName = new Map(RECEIPT_VECTORS.map((v) => [v.name, v]));
+  const manifestByName = new Map(MANIFEST_VECTORS.map((v) => [v.name, v]));
+  if (Array.isArray(parsed.receipt_vectors)) {
+    for (const entry of parsed.receipt_vectors) {
+      if (!isRecord(entry)) throw new Error(`${caseId}: invalid receipt_vectors entry`);
+      const name = expectString(entry, "name", caseId);
+      const corpus = receiptByName.get(name);
+      if (corpus && isRecord(entry.expected)) {
+        if (isRecord(entry.expected.receipt_bytes_1)) {
+          expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
+        }
+      }
+    }
+  }
+  if (Array.isArray(parsed.manifest_vectors)) {
+    for (const entry of parsed.manifest_vectors) {
+      if (!isRecord(entry)) throw new Error(`${caseId}: invalid manifest_vectors entry`);
+      const name = expectString(entry, "name", caseId);
+      const corpus = manifestByName.get(name);
+      if (corpus && isRecord(entry.expected) && isRecord(entry.expected.evidence_set_1_hex)) {
+        expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
+      }
+    }
+  }
+}
+
+test("the bash oracle command guard rejects an external command outside the blacklist", () => {
+  // Oracle: flyingrobots/parley-vous#561 and PR 657 thread 10: the guard is a permitted-command check, not a blacklist.
+  expect(bashScriptUsesOnlyPermittedCommands("date\n")).toBe(false);
+  expect(bashScriptUsesOnlyPermittedCommands(readFileSync(BASH_ORACLE, "utf8"))).toBe(true);
+});
+
+test("the bash oracle runs receipts and manifests under Bash 3.2", () => {
+  // Oracle: conformance/identity/README.md, Bash 3.2+ and only printf, shasum, and Bash builtins.
+  const version = runCommand(["/bin/bash", "--version"]);
+  expect(version.exitCode).toBe(0);
+  expect(version.stdout.startsWith("GNU bash, version 3.2")).toBe(true);
+  const receipts = runCommand(["/bin/bash", BASH_ORACLE, "receipts"]);
+  expect(receipts.exitCode).toBe(0);
+  expect(parseOracleReceipts(receipts.stdout, "bash32:receipts").length).toBe(RECEIPT_VECTORS.length);
+  const manifests = runCommand(["/bin/bash", BASH_ORACLE, "manifests"]);
+  expect(manifests.exitCode).toBe(0);
+  expect(parseOracleManifests(manifests.stdout, "bash32:manifests").length).toBe(MANIFEST_VECTORS.length);
+}, 30_000);
+
+test("OG fixtures refuse a missing expectation and compare nested outcomes", () => {
+  // Oracle: conformance/og/OG-{14,24,25,45}/vectors.json and PR 657 thread 24.
+  const og14 = JSON.parse(readFileSync(join(OG_DIR, "OG-14", "vectors.json"), "utf8")) as unknown;
+  expect(isRecord(og14)).toBe(true);
+  if (!isRecord(og14)) return;
+
+  const missing = structuredClone(og14);
+  const missingRows = missing.receipt_vectors;
+  expect(Array.isArray(missingRows)).toBe(true);
+  if (!Array.isArray(missingRows) || !isRecord(missingRows[0])) throw new Error("OG-14 receipt row missing");
+  delete missingRows[0].expected;
+  expect(() => crossCheckOgFixtures("OG-14", missing)).toThrow();
+
+  const wrongDiff = structuredClone(og14);
+  const diffRows = wrongDiff.receipt_vectors;
+  if (!Array.isArray(diffRows) || !isRecord(diffRows[0]) || !isRecord(diffRows[0].expected)) {
+    throw new Error("OG-14 receipt expectation missing");
+  }
+  const receiptBytes = diffRows[0].expected.receipt_bytes_1;
+  if (!isRecord(receiptBytes)) throw new Error("OG-14 receipt_bytes_1 expectation missing");
+  receiptBytes.differs_from = "0".repeat(64);
+  expect(() => crossCheckOgFixtures("OG-14", wrongDiff)).toThrow();
+
+  const og45 = JSON.parse(readFileSync(join(OG_DIR, "OG-45", "vectors.json"), "utf8")) as unknown;
+  expect(isRecord(og45)).toBe(true);
+  if (!isRecord(og45)) return;
+  const wrongCatalog = structuredClone(og45);
+  const catalogRows = wrongCatalog.receipt_vectors;
+  if (!Array.isArray(catalogRows)) throw new Error("OG-45 receipt rows missing");
+  const m2 = catalogRows.find((row) => isRecord(row) && row.name === "og45-unknown-version-m2");
+  if (!isRecord(m2) || !isRecord(m2.expected) || !isRecord(m2.expected.structural_validity)) {
+    throw new Error("OG-45 M2 expectation missing");
+  }
+  m2.expected.structural_validity.with_catalog_9_9_9 = "invalid";
+  expect(() => crossCheckOgFixtures("OG-45", wrongCatalog)).toThrow();
+});
+
+test("OG-14 manifest defect follows the sidecar assessment, including a matching-sidecar control", () => {
+  // Oracle: spec §2.5, contracts Table 3 sidecar rows, and PR 657 thread 25.
+  const receiptPath = join(IDENTITY_DIR, "files", "sidecar-required-tampered.jsonl");
+  const invocations: [string, string[]][] = [
+    ["bash", [BASH_ORACLE, "assess-file", receiptPath]],
+    ["typescript", ["bun", "run", TS_ORACLE, "assess-file", receiptPath]],
+    ["python", ["python3", PY_ORACLE, "assess-file", receiptPath]],
+  ];
+  for (const [label, cmd] of invocations) {
+    const assessed = runCommand(cmd);
+    expect([label, assessed.exitCode]).toEqual([label, 0]);
+    const row = parseOracleReceipts(assessed.stdout, `${label}:og14-tampered`)[0];
+    expect([label, row?.reuse_eligible]).toEqual([label, false]);
+  }
+
+  const manifestInvocations: [string, string[]][] = [
+    ["bash", [BASH_ORACLE, "manifests"]],
+    ["typescript", ["bun", "run", TS_ORACLE, "manifests"]],
+    ["python", ["python3", PY_ORACLE, "manifests"]],
+  ];
+  for (const [label, cmd] of manifestInvocations) {
+    const res = runCommand(cmd);
+    expect([label, res.exitCode]).toEqual([label, 0]);
+    const row = parseOracleManifests(res.stdout, `${label}:og14-manifest`).find((item) => item.name === "og14-required-sidecar-tampered");
+    expect(row?.manifest_bytes?.includes('"code":"invalid"')).toBe(true);
+  }
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-og14-sidecar-control-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    const payload = Buffer.from(
+      '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"ok","because":"valid restored step","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+      "utf8",
+    );
+    writeFileSync(join(corpus, "files", "01M81NYC9E28S33150VJB8ZP7E", "2.json"), payload);
+    const digest = createHash("sha256").update(payload).digest("hex");
+    const copiedReceipt = join(corpus, "files", "sidecar-required-tampered.jsonl");
+    const rewritten = readFileSync(copiedReceipt, "utf8")
+      .replace('"bytes":16', `"bytes":${payload.length}`)
+      .replace("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", digest);
+    writeFileSync(copiedReceipt, rewritten);
+
+    for (const [label, cmd] of [
+      ["bash", [BASH_ORACLE, "assess-file", copiedReceipt]],
+      ["typescript", ["bun", "run", TS_ORACLE, "assess-file", copiedReceipt]],
+      ["python", ["python3", PY_ORACLE, "assess-file", copiedReceipt]],
+    ] as const) {
+      const assessed = runCommand([...cmd]);
+      expect([label, assessed.exitCode]).toEqual([label, 0]);
+      const row = parseOracleReceipts(assessed.stdout, `${label}:og14-control`)[0];
+      expect([label, row?.reuse_eligible, row?.structural_validity]).toEqual([label, true, "valid"]);
+    }
+
+    for (const [label, cmd] of [
+      ["bash", [BASH_ORACLE, "manifests", "--corpus", corpus]],
+      ["typescript", ["bun", "run", TS_ORACLE, "manifests", "--corpus", corpus]],
+      ["python", ["python3", PY_ORACLE, "manifests", "--corpus", corpus]],
+    ] as const) {
+      const res = runCommand([...cmd]);
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:og14-control-manifest`).find(
+        (item) => item.name === "og14-required-sidecar-tampered",
+      );
+      expect([label, row?.built]).toEqual([label, true]);
+      expect(row?.manifest_bytes?.includes('"code":"invalid"')).toBe(false);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 }, 30_000);
