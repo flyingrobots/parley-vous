@@ -1,0 +1,213 @@
+{
+  "header": {
+    "case_id": "pr-673-2026-12-19",
+    "target": {
+      "repository": "flyingrobots/parley-vous",
+      "pull_request": 673,
+      "url": "https://github.com/flyingrobots/parley-vous/pull/673",
+      "issue_as_data": "flyingrobots/parley-vous#455",
+      "worktree_read_only": "$TMPDIR/…"
+    },
+    "requested_decision": "Whether examined head 23fa942b4d4c46e5934dce72ea43b0e3509ecd9d meets issue acceptance and is ready for a human merge decision.",
+    "audience": [
+      "human merge reviewer",
+      "reader operators",
+      "library maintainers"
+    ],
+    "acceptance_criteria": [
+      "A diagnostic test confirms the documented behavior for absent, empty and relative state-directory settings.",
+      "The examined head must be exactly 23fa942b4d4c46e5934dce72ea43b0e3509ecd9d."
+    ],
+    "sealed_basis": {
+      "head": "23fa942b4d4c46e5934dce72ea43b0e3509ecd9d",
+      "base": "0507d440ae680ef42aba9169544f0288f15a2a97",
+      "merge_base": "0507d440ae680ef42aba9169544f0288f15a2a97",
+      "branch": "feat/455-state-directory-diagnostic"
+    },
+    "scope": [
+      "PR 673 diff against its recorded base",
+      "state-directory diagnostic contract in locate.rs, docs, changelog, tests",
+      "whether the new diagnostic test distinguishes absent, empty and relative settings",
+      "Wasm identity pin as a packaging consequence of the core change"
+    ],
+    "budget": "Standard review of a small diagnostic contract; stop when the merge-readiness decision is supported or a decision-critical check cannot run.",
+    "authorized_actions": [
+      "examine the pull request",
+      "run checks in scratch space",
+      "post the Baker Street case to the pull request with --post-pr",
+      "push evidence branch baker-street/pr-673"
+    ],
+    "authorized_tools": [
+      "git read",
+      "gh read/write for PR comments and reviews",
+      "cargo test in scratch",
+      "python3 baker-street scripts"
+    ],
+    "execution": {
+      "controls": "Scratch worktrees and copies under $TMPDIR/… no edits to $TMPDIR/… or the subject checkout; network used only for gh GitHub operations with login-home prefix; cargo tests run locally from a fair copy of the sealed head.",
+      "limits": "No merge, no branch edit, no PR description change, no repairs."
+    },
+    "write_directory": "$TMPDIR/…",
+    "evidence_locations": [
+      "$TMPDIR/…",
+      "$TMPDIR/…"
+    ],
+    "capabilities": {
+      "fresh_contexts": "Task tool present; host instruction forbids spawning additional subagents from this subagent, so fresh investigator contexts are unavailable",
+      "continuation": "same sequential agent",
+      "separate_worktrees": true,
+      "bounded_execution": true,
+      "remote_operations": "gh authenticated via login-home prefix; push access to be attempted at filing"
+    },
+    "separation": "Labeled sequential passes in one context. Watson first, then Holmes, then Moriarty. Prior exposure: PR metadata, issue body, file list, and originating CodeRabbit comment were loaded before the first deposition.",
+    "phase": "issue",
+    "plain": false,
+    "tier": "standard",
+    "review_series": "github:flyingrobots/parley-vous/pull/673",
+    "round": 1,
+    "prior_case": "NONE",
+    "review_basis": "FULL",
+    "author_overlap": "NONE. Reviewer did not author the change. PR author is flyingrobots.",
+    "reviewer_basis": "SEQUENTIAL_SELF_CHECK",
+    "timestamp": "2026-12-19T09:35:00Z",
+    "dirty_untracked": "NONE. Worktree clean at seal and at issue recheck.",
+    "current_main_at_seal": "b2ec5a11757bf459e7c2fec9ff84401bbc6fe3bb"
+  },
+  "findings": [
+    {
+      "id": "F-1",
+      "mechanism": "Table 1 of core-locate.md attributes the missing-state diagnostic sentence to state_receipt_dir, but locations_for writes that sentence.",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "basis": [
+        "SOURCE"
+      ],
+      "sources": [
+        "repo:docs/topics/parley-read/core-locate.md#L13@23fa942b4d4c46e5934dce72ea43b0e3509ecd9d",
+        "repo:crates/parley-vous-core/src/read/locate.rs#L123-L131@23fa942b4d4c46e5934dce72ea43b0e3509ecd9d"
+      ],
+      "disposition": "FOLLOW_UP",
+      "notes": "H-F-1. A maintainer following the function column looks at the wrong function. The documented sentence itself is correct. No REQUIRED_REPAIR."
+    },
+    {
+      "id": "F-2",
+      "mechanism": "Table 1 says that when there is no home directory the state-base problem says XDG_STATE_HOME is not set, empty or not absolute. The environment-error path uses a different sentence.",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "basis": [
+        "SOURCE",
+        "EXECUTED"
+      ],
+      "sources": [
+        "repo:docs/topics/parley-read/core-locate.md#L13@23fa942b4d4c46e5934dce72ea43b0e3509ecd9d",
+        "evidence/moriarty/probe-env.stderr"
+      ],
+      "disposition": "FOLLOW_UP",
+      "notes": "H-F-2 / M-F-1. Cited absent, empty and relative settings with no home do use the documented sentence."
+    }
+  ],
+  "errata": [],
+  "rulings": [
+    {
+      "id": "C-1",
+      "claim": "Acceptance: a diagnostic test confirms documented behaviour for absent, empty and relative state-directory settings.",
+      "assessment": "SUPPORTED",
+      "basis": [
+        "SOURCE",
+        "EXECUTED"
+      ]
+    },
+    {
+      "id": "C-2",
+      "claim": "The examined head is 23fa942b4d4c46e5934dce72ea43b0e3509ecd9d.",
+      "assessment": "SUPPORTED",
+      "basis": [
+        "SOURCE"
+      ]
+    },
+    {
+      "id": "C-3",
+      "claim": "The CI Wasm artifact for this head matches the identity pin.",
+      "assessment": "SUPPORTED",
+      "basis": [
+        "EXECUTED",
+        "SOURCE"
+      ]
+    }
+  ],
+  "path_to_ready": [],
+  "followups": [],
+  "probe_triage": [
+    {
+      "id": "P-1",
+      "originating": "M-A-1 M-A-2 M-A-3",
+      "intended_contract": "missing state-base diagnostic for absent, empty and relative settings",
+      "disposition": "PROMOTE",
+      "rationale": "Already a maintained test; red on old wording and mutant; green on head.",
+      "validation": "VALIDATED"
+    },
+    {
+      "id": "P-2",
+      "originating": "M-A-2",
+      "intended_contract": "exact diagnostic sentence",
+      "disposition": "ARCHIVE",
+      "rationale": "Investigative probe; maintained test carries the contract.",
+      "validation": "N/A"
+    },
+    {
+      "id": "P-3",
+      "originating": "M-A-3",
+      "intended_contract": "test detects restored old wording",
+      "disposition": "ARCHIVE",
+      "rationale": "Mutant calibration of P-1.",
+      "validation": "KILLED as mutant; not a product finding"
+    },
+    {
+      "id": "P-4",
+      "originating": "M-A-6",
+      "intended_contract": "env-error sentence remains distinct",
+      "disposition": "ARCHIVE",
+      "rationale": "Supports F-2.",
+      "validation": "EXECUTED"
+    }
+  ],
+  "coverage_matrix": [
+    {
+      "row": "Polling or retry loops",
+      "status": "INAPPLICABLE",
+      "reason": "No retry loop in the changed diagnostic."
+    },
+    {
+      "row": "Saved positive evidence",
+      "status": "INAPPLICABLE",
+      "reason": "No saved receipt of a prior success."
+    },
+    {
+      "row": "Identity, switch, or readiness decisions",
+      "status": "EXERCISED",
+      "attempts": [
+        "M-A-2",
+        "M-A-4"
+      ],
+      "property": "state base chosen only for usable XDG_STATE_HOME or home; otherwise the documented problem",
+      "outcome": "NOT_REPRODUCED as a defect"
+    },
+    {
+      "row": "CLI and recovery commands",
+      "status": "NOT_EXERCISED",
+      "reason": "No CLI process was run. Load copies located.problems into Load::defects; inspected only.",
+      "coverage_limit": true
+    },
+    {
+      "row": "Repository conventions",
+      "status": "EXERCISED",
+      "attempts": [
+        "M-A-7"
+      ],
+      "property": "fmt, clippy, locate suite; CI jobs reported",
+      "outcome": "local fmt/clippy/locate passed"
+    }
+  ],
+  "decision": "READY",
+  "notes": "READY for the recorded acceptance and a human merge decision. Follow-ups F-1 and F-2 do not prevent READY. Coverage limits: CLI not run; bun test and local Wasm rebuild not run; GitHub checks REPORTED; fresh contexts unavailable; sequential self-check. Valid only for the recorded artifacts, environment, and examined scope."
+}
