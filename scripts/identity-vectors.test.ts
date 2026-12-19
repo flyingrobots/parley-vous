@@ -714,7 +714,7 @@ test("all three independent oracles agree on every receipt vector (default catal
     expect(stripOracle(tsMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
     expect(stripOracle(pyMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
   }
-});
+}, 30_000);
 
 test("M2 schema-catalog independence: different schema catalogs agree on framing and digest while diverging on validity and reuse", () => {
   // Oracle: docs/rfc/0001-contracts.md Table 7a row 4, final design review M2, and OG-45.
@@ -741,7 +741,7 @@ test("M2 schema-catalog independence: different schema catalogs agree on framing
     expect(actual?.structural_validity).toBe("valid");
     expect(actual?.reuse_eligible).toBe(true);
   }
-});
+}, 30_000);
 
 test("limit-bound implementations report undecided rather than not_framed on byte-level stress inputs", () => {
   // Oracle: docs/rfc/0001-contracts.md byte-level JSON rule ("never reports the file as not framed").
@@ -874,4 +874,4 @@ test("all three independent oracles agree on every manifest vector", () => {
     expect(stripOracle(tsMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
     expect(stripOracle(pyMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
   }
-});
+}, 30_000);

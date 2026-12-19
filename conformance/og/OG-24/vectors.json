@@ -75,8 +75,8 @@
       "expected": {
         "framing": {
           "equals": "not_framed",
-          "failed_step": 3,
-          "because": "Contracts framing step 3 and OG-24: a projected copy is not an original receipt and has no receipt-bytes/1 identity."
+          "failed_step": 2,
+          "because": "Contracts framing steps 2-3 and OG-24: a projected copy opens with history.transform under the transform's run id rather than parley-vous.receipt.head, failing step 2 on run equality (and step 3 on head), so it has no receipt-bytes/1 identity."
         },
         "artifact_bytes_1": {
           "equals": "d8aaf34c7b8ec73ddf3ac7dd9c05a3e5f0dcc1bf838f3367cc41c93e3455acde",
