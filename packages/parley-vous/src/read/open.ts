@@ -259,6 +259,16 @@ function unresolvedPointer(id: RecordRef, pointer: LoadedRecord, bundleRuling: B
   };
 }
 
+/** Whether a loaded record is a protocol `sidecar` event (matching Rust core's `is_protocol("sidecar")`). */
+function isProtocolSidecar(record: LoadedRecord): boolean {
+  if (record.event !== "sidecar") return false;
+  const schema = record.record._schema;
+  if (schema !== null && typeof schema === "object" && "id" in schema && typeof schema.id === "string") {
+    return schema.id === "parley-vous.sidecar";
+  }
+  return true;
+}
+
 /** Resolve one id against the load. Pure over the load: it reads nothing further. */
 export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Opened {
   const bundle = bundles.get(id.run);
@@ -316,7 +326,7 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
   const resolvedSeqs = new Set(bundle.sidecars.map((s) => s.seq));
   const record = recordAt(id.seq);
   // A projected `sidecar` event the loader resolved no file for (§8) is unchecked.
-  if (record?.projected && record.event === "sidecar" && !resolvedSeqs.has(record.seq)) {
+  if (record?.projected && isProtocolSidecar(record) && !resolvedSeqs.has(record.seq)) {
     return unresolvedPointer(id, record, bundleRuling);
   }
 
@@ -348,7 +358,7 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
 
   if (!record) {
     const projectedPointer = bundle.records.find((r) =>
-      r.projected && r.event === "sidecar" && !resolvedSeqs.has(r.seq) && r.record.source === id.seq
+      r.projected && isProtocolSidecar(r) && !resolvedSeqs.has(r.seq) && r.record.source === id.seq
     );
     if (projectedPointer) return unresolvedPointer(id, projectedPointer, bundleRuling);
     // A line at this seq that the loader held back is not a missing record, and the answer says which it is.

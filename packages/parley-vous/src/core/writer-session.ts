@@ -219,6 +219,7 @@ export async function conductCoreWriter(
     if (!plan.selection || plan.selection.command === undefined || plan.selection.discovery !== undefined) {
       throw new TypeError("Core started a run without a matching command selection");
     }
+    if (opened.sinkFailed) return opened.end();
 
     capture.attach({
       get ended() { return opened.ended; },

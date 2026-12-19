@@ -13,7 +13,9 @@ const utf8 = new TextEncoder();
 export function recordRead(query: ReadRequest["query"], cwd: string, started: number, opts: QueryOptions) {
   const stdout = new Tee(opts.stdout);
   const stderr = new Tee(opts.stderr);
-  const ports = nodePorts({ cwd, env: opts.env, home: opts.home, now: opts.now, stdout, stderr });
+  const env = opts.env ?? process.env;
+  const session = (opts.session ?? env.PARLEY_VOUS_SESSION) || undefined;
+  const ports = nodePorts({ cwd, env, home: opts.home, now: opts.now, stdout, stderr });
   const { recordOrder, restore } = captureReadOrder(ports);
   if (opts.validate) ports.invokeCallback = validatorCallback(opts.validate, recordOrder);
   const clock = opts.clock ?? MONOTONIC;
@@ -37,7 +39,7 @@ export function recordRead(query: ReadRequest["query"], cwd: string, started: nu
       history: opts.history && [...opts.history],
       sidecars: opts.sidecars,
     },
-    query: { event: "query", _schema: QUERY_SCHEMA, ...query, session: opts.session },
+    query: { event: "query", _schema: QUERY_SCHEMA, ...query, ...(session === undefined ? {} : { session }) },
   };
   const result = response<ReadAnswer>(bridge.read(utf8.encode(exactText(request))));
   const lines = stdout.lines.flatMap((line) => {

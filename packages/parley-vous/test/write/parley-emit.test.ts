@@ -1361,6 +1361,24 @@ describe("PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8)", ()
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
   });
 
+  test("a stdout failure during startup skips the handler and ends with status 4", async () => {
+    // Oracle: spec §3.4 and origin/main writer contract (`if (run.sinkFailed) return;`).
+    const { dir, env } = scratch();
+    const s = streams();
+    let handlerCalled = false;
+    s.stdout.onWrite = (l) => { if (l.includes('"event":"run"')) throw new Error("EPIPE"); };
+    const status = await main(tool(), ["t", "count"], async (run) => {
+      handlerCalled = true;
+      run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
+    }, { cwd: dir, env, ...s });
+    expect(status).toBe(4);
+    expect(handlerCalled).toBe(false);
+    const file = readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!;
+    const { receiptLines } = check(dir, s, join(dir, ".parley-vous", "receipts", file));
+    expect(receiptLines.some((o) => o.event === "result")).toBe(false);
+    expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
+  });
+
   test("a sidecar write failure is an error line and the receipt still ends", async () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));

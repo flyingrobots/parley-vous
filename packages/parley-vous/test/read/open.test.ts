@@ -729,4 +729,95 @@ describe("planner strict JS validation, reader clock sanitization, and openOne d
       expect(fromCore.sidecar?.seq).toBe(4);
     }
   });
+
+  test("openOne treats a projected tool-owned record with event sidecar as a normal record, matching openRecords", async () => {
+    // Oracle: spec §4.6 / §8 and Rust core `LoadedRecord::is_protocol("sidecar")`.
+    const { dir, env } = scratch();
+    const historyDir = mkdtempSync(join(tmpdir(), "parley-open-history-"));
+    const historyPath = join(historyDir, "history.jsonl");
+    const transform = (run: string) => ({
+      event: "history.transform", t: T0 + 1, seq: 2, run, name: "strip", sha256: sha("strip"),
+      _schema: { id: "parley-vous.history.transform", version: "1.0.0" },
+    });
+    writeFileSync(
+      historyPath,
+      [
+        // RUN_A: projected tool-owned record whose event happens to be "sidecar" and has `source: 3`.
+        head(RUN_A),
+        transform(RUN_A),
+        { event: "sidecar", t: T0 + 2, seq: 4, run: RUN_A, source: 3, value: "tool-owned", _schema: { id: "t.sidecar", version: "1.0.0" } },
+        end(RUN_A, 5, historyPath),
+        // RUN_B: genuine projected protocol sidecar pointer (unresolved because no receipt dir exists).
+        head(RUN_B),
+        transform(RUN_B),
+        { event: "sidecar", t: T0 + 2, seq: 4, run: RUN_B, source: 3, path: `${RUN_B}/3.json`, bytes: 10, sha256: "0".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_B, 5, historyPath),
+      ].map((line) => JSON.stringify(line)).join("\n") + "\n",
+    );
+
+    const load = loadReceipts({ cwd: dir, env, history: [historyPath] });
+    const bundles = new Map(load.bundles.map((b) => [b.run, b]));
+    expect(bundles.get(RUN_A)!.records.find((r) => r.seq === 4)?.projected).toBe(true);
+    expect(bundles.get(RUN_B)!.records.find((r) => r.seq === 4)?.projected).toBe(true);
+
+    const ids = [
+      { run: RUN_A, seq: 4 },
+      { run: RUN_A, seq: 3 },
+      { run: RUN_B, seq: 4 },
+      { run: RUN_B, seq: 3 },
+    ];
+    const standalone = ids.map((id) => openOne(id, bundles));
+    const recorded = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: ids },
+      { cwd: dir, env, history: [historyPath] },
+    ));
+
+    expect(recorded.opened.map((o) => o.outcome)).toEqual(["opened", "seq_not_found", "sidecar_unavailable", "sidecar_unavailable"]);
+    expect(standalone.map((o) => o.outcome)).toEqual(recorded.opened.map((o) => o.outcome));
+    expect(standalone[0]!.record?.record).toEqual(recorded.opened[0]!.record?.record);
+  });
+
+  test("queryReceipts and openRecords inherit PARLEY_VOUS_SESSION from env unless opts.session overrides it", async () => {
+    // Oracle: spec §2.1 and writer `PARLEY_VOUS_SESSION` precedence (`opts.session ?? env.PARLEY_VOUS_SESSION`).
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir));
+    const envWithSession = { ...env, PARLEY_VOUS_SESSION: "ses_from_env" };
+
+    const qInherited = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: envWithSession },
+    ));
+    expect((qInherited.lines[0] as { session?: string }).session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, qInherited.run, 1).record.session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, qInherited.run, 2).record.session).toBe("ses_from_env");
+
+    const oInherited = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] },
+      { cwd: dir, env: envWithSession },
+    ));
+    expect((oInherited.lines[0] as { session?: string }).session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, oInherited.run, 1).record.session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, oInherited.run, 2).record.session).toBe("ses_from_env");
+
+    const qExplicit = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: envWithSession, session: "ses_explicit" },
+    ));
+    expect((qExplicit.lines[0] as { session?: string }).session).toBe("ses_explicit");
+    expect(loadedAt(dir, env, qExplicit.run, 1).record.session).toBe("ses_explicit");
+
+    const oSuppressed = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] },
+      { cwd: dir, env: envWithSession, session: "" },
+    ));
+    expect(oSuppressed.lines[0]).not.toHaveProperty("session");
+    expect(loadedAt(dir, env, oSuppressed.run, 1).record).not.toHaveProperty("session");
+
+    const qEmptyEnv = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: { ...env, PARLEY_VOUS_SESSION: "" } },
+    ));
+    expect(qEmptyEnv.lines[0]).not.toHaveProperty("session");
+    expect(loadedAt(dir, env, qEmptyEnv.run, 1).record).not.toHaveProperty("session");
+  });
 });
