@@ -1,0 +1,45 @@
+sanity.checkout.uses= actions/checkout@v4
+sanity.checkout.with= {"fetch-depth":0}
+sanity.checkout.fetch-depth= 0
+sanity.checkout.fetch-depth.typeof= number
+--- sanity steps ---
+sanity.step[0].uses= actions/checkout@v4
+sanity.step[0].run= undefined
+sanity.step[1].uses= oven-sh/setup-bun@v2
+sanity.step[1].run= undefined
+sanity.step[2].uses= 
+sanity.step[2].run= "TAG_VERSION=\"${GITHUB_REF_NAME#parley-vous-v}\"\nPKG_VERSION=$(bun -e \"console.log(JSON.parse(await Bun.file('$PACKAGE_DIR/package.json').text()).version)\")\nif [ \"$TAG_VERSION\" != \"$PKG_VERSION\" ]; then\n  echo \"::error::tag version ($TAG_VERSION) does not match $PACKAGE_DIR/package.json ($PKG_VERSION)\"\n  exit 1\nfi\necho \"version $TAG_VERSION\"\n"
+sanity.step[3].uses= 
+sanity.step[3].run= "TAG_VERSION=\"${GITHUB_REF_NAME#parley-vous-v}\"\nTAG_VERSION=\"$TAG_VERSION\" PACKAGE_DIR=\"$PACKAGE_DIR\" bun -e \"\n  import { whyNotReleasable } from './scripts/changelog-heading.ts';\n  const log = await Bun.file(process.env.PACKAGE_DIR + '/CHANGELOG.md').text();\n  const why = whyNotReleasable(log, process.env.TAG_VERSION);\n  if (why !== null) { console.error('::error::' + process.env.PACKAGE_DIR + '/CHANGELOG.md: ' + why); process.exit(1); }\n\"\n"
+sanity.step[4].uses= 
+sanity.step[4].run= "bun -e \"\n  const pkg = JSON.parse(await Bun.file('$PACKAGE_DIR/package.json').text());\n  const required = ['name', 'version', 'description', 'license', 'repository', 'files', 'engines', 'publishConfig'];\n  const missing = required.filter((f) => !pkg[f]);\n  if (missing.length) { console.error('missing package.json fields:', missing.join(', ')); process.exit(1); }\n  if (!pkg.files.length) { console.error('files is empty'); process.exit(1); }\n  if (pkg.publishConfig.access !== 'public') { console.error('publishConfig.access must be public'); process.exit(1); }\n  console.log('package.json fields present');\n\"\n"
+sanity.step[5].uses= 
+sanity.step[5].run= "bun install --frozen-lockfile"
+sanity.step[6].uses= actions/download-artifact@v4
+sanity.step[6].run= undefined
+sanity.step[7].uses= actions/download-artifact@v4
+sanity.step[7].run= undefined
+sanity.step[8].uses= 
+sanity.step[8].run= "for target in darwin-arm64 linux-x64; do\n  node_file=\"packages/parley-vous/native/${target}.node\"\n  sha_file=\"${node_file}.sha256\"\n  test -s \"$node_file\" || { echo \"::error::missing $node_file\"; exit 1; }\n  test -s \"$sha_file\" || { echo \"::error::missing $sha_file\"; exit 1; }\n  echo \"$(tr -d '\\r\\n' < \"$sha_file\")  $node_file\" | sha256sum -c -\ndone\n"
+sanity.step[9].uses= 
+sanity.step[9].run= "bun scripts/pack-core.ts --npm"
+sanity.step[10].uses= 
+sanity.step[10].run= "bun test"
+sanity.step[11].uses= 
+sanity.step[11].run= "bun run check"
+sanity.step[12].uses= 
+sanity.step[12].run= "bun run typecheck"
+sanity.step[13].uses= 
+sanity.step[13].run= "bun run generate:check"
+sanity.step[14].uses= 
+sanity.step[14].run= "cd \"$PACKAGE_DIR\"\ncp src/schemas.ts $TMPDIR/… run scripts/sync-schemas.ts > /dev/null\nif ! cmp -s <(grep -v '^export const SCHEMA_SOURCE' src/schemas.ts) <(grep -v '^export const SCHEMA_SOURCE' $TMPDIR/…); then\n  echo \"::error::src/schemas.ts is stale; run bun run sync-schemas in $PACKAGE_DIR\"\n  git diff --stat\n  exit 1\nfi\ngit checkout -- src/schemas.ts\n"
+sanity.step[15].uses= actions/setup-node@v4
+sanity.step[15].run= undefined
+sanity.step[16].uses= 
+sanity.step[16].run= "cd \"$PACKAGE_DIR\" && npm pack --dry-run"
+sanity.step[17].uses= 
+sanity.step[17].run= "cd \"$PACKAGE_DIR\"\nset +e\nnpx -y npm@latest publish --dry-run --access public > \"$RUNNER_TEMP/publish-dry-run.log\" 2>&1\nstatus=$?\nset -e\ncat \"$RUNNER_TEMP/publish-dry-run.log\"\nif grep -Eqi \"auto-corrected|errors corrected|was invalid and removed|was changed from|was normalized|was removed\" \"$RUNNER_TEMP/publish-dry-run.log\"; then\n  echo \"::error::npm would rewrite or remove part of $PACKAGE_DIR/package.json when publishing; run npm pkg fix there and commit the result\"\n  exit 1\nfi\nif [ \"$status\" -ne 0 ] && ! grep -q \"cannot publish over the previously published\" \"$RUNNER_TEMP/publish-dry-run.log\"; then\n  echo \"::error::npm publish --dry-run failed (exit $status)\"\n  exit 1\nfi\n"
+--- generate:check visibility ---
+{"job":"sanity","step":13,"runType":"string","run":"\"bun run generate:check\"","matchedByExistingGenerateCheckTest":true}
+{"job":"dry-run","step":7,"runType":"string","run":"\"bun run generate:check\"","matchedByExistingGenerateCheckTest":true}
+sanity.runs.bun.test.exact= true

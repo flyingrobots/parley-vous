@@ -1,0 +1,9 @@
+
+scripts/release-check.test.ts:
+(pass) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [156.80ms]
+
+ 1 pass
+ 60 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 1 test across 1 file. [468.00ms]

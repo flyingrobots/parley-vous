@@ -1,0 +1,1068 @@
+PE-1 conformance > golden run conforms line by line
+PE-1 conformance > tool-owned result validates against its declared schema
+PE-10 discovery > --help describes one command
+PE-10 discovery > --help lists parley-vous.startup.failed beside parley-vous.error when the command declares no errors
+PE-10 discovery > --schema is a run
+PE-10 discovery > a schema document is published as declared, even when a secret value occurs in it
+PE-11 sidecars > a large record is stored as a sidecar
+PE-12 one JSON object per line, always > --human renders prose and keeps the receipt
+PE-12 one JSON object per line, always > every line on every stream is one JSON object
+PE-12 one JSON object per line, always > library console output is captured
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > with humanVerbatim a renderer's empty string for a failed end writes no receipt note
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > with humanVerbatim a renderer's empty string writes nothing
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > with humanVerbatim a renderer's null still gives the default receipt note for a failed end
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > with humanVerbatim a renderer's string is written with no newline added
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > without humanVerbatim a renderer's empty string writes a lone newline
+PE-12d --human verbatim (ToolSpec.humanVerbatim) > without humanVerbatim a renderer's string gains a final newline
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > a declared secret the placeholder itself holds changes nothing: the line still names it
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > a secret in a declared input path does not enter inv
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > a secret that collides with an envelope word redacts payload values only
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > a secret that every receipt path would carry is a startup failure
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > a secret that is a substring of the working directory relocates the receipt and never appears in clear
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > discovery with a secret on the command line redacts it in the head
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > every other startup failure keeps the run's own id
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > no command selected: the startup line and nothing else, with no secret in it
+PE-14 secrets never reach a stream (F-1, F-2, F-3) > no run id free of a declared secret: the startup line names the public placeholder and the secret is on no stream
+PE-15 throws outside the handler (F-4) > a throwing human renderer falls back to the default rendering and the run completes
+PE-15 throws outside the handler (F-4) > a throwing resolved callback is a startup failure, exit 3, and leaves no receipt
+PE-15 throws outside the handler (F-4) > the example checks its arguments before the bootstrap line, so a usage error is a startup failure
+PE-16 retention and in-flight runs (F-5) > retention deletes a bundle's sidecar directory with its receipt
+PE-16 retention and in-flight runs (F-5) > retention deletes a complete receipt beyond the count whatever its age
+PE-16 retention and in-flight runs (F-5) > retention deletes an incomplete receipt once it is unmodified past the grace period
+PE-16 retention and in-flight runs (F-5) > retention never deletes a receipt that has not ended
+PE-16 retention and in-flight runs (F-5) > retention re-reads a receipt's age at the decision and spares one that moved
+PE-16 retention and in-flight runs (F-5) > retention spares an incomplete receipt written within the grace period
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > a head over the sidecar threshold is still the receipt's first line
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > a receiptExtra field that contradicts the payload is refused before either copy is written
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > a sidecar write failure is an error line and the receipt still ends
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > a stdout failure during startup skips the handler and ends with status 4
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > a stdout failure on the bootstrap write still puts the head first
+PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8) > envelope keys supplied by the tool are refused
+PE-18 console capture (F-9) > every console function is captured and nothing reaches a stream
+PE-18 console capture (F-9) > overlapping runs restore the original console once the last one ends
+PE-18b console capture before the handler and in a real process > a throw while emitting discovery is an error line and the run still ends
+PE-18b console capture before the handler and in a real process > a throwing renderer is reported once as a warning
+PE-18b console capture before the handler and in a real process > console output from a resolver or callback before the bootstrap line lands in the receipt
+PE-18b console capture before the handler and in a real process > in a real process, console.table and console.dir reach the receipt and not stdout
+PE-19 inputs (F-11, F-13, F-14) > a secret in receiptExtra is replaced and recorded
+PE-19 inputs (F-11, F-13, F-14) > a supplied stdin input is digested and an absolute path resolves
+PE-19 inputs (F-11, F-13, F-14) > a tree input skips .parley-vous and honours exclude, and its digest follows content
+PE-2 inv > PE-2l (#333): a declared file digested at settlement warns on receipt and stderr unless opted out
+PE-2 inv > a declared file never read through the writer is digested when the handler finishes
+PE-2 inv > a missing input is recorded and inv is omitted
+PE-2 inv > an input read through readInput and then rewritten is recorded as the bytes read
+PE-2 inv > an input the handler could not read is recorded unread, even when it appears later
+PE-2 inv > inv arrives in receipt.inputs when inputs are declared
+PE-2 inv > inv changes when an input changes
+PE-2 inv > inv excludes declared secrets
+PE-2 inv > inv is known at bootstrap when nothing is declared
+PE-2 inv > inv is stable across reruns
+PE-2 inv > readInput on a file that cannot be read throws and records the input unread
+PE-2 inv > readInput resolves like a declared input, keeps its digest, and refuses what it cannot record
+PE-20 smaller contract gaps (F-13) > an Object.prototype name is not a command
+PE-20 smaller contract gaps (F-13) > bookkeeping declares the state directory's retention and an empty secret is still recorded
+PE-20 smaller contract gaps (F-13) > end(0) after a reported error is refused
+PE-20 smaller contract gaps (F-13) > the ignore file is created whole
+PE-21 found by the blind pass over the repaired head > a secret equal to false or a small number leaves the writer's own scalars alone
+PE-21 found by the blind pass over the repaired head > a secret inside the session is a startup failure; one inside the public tool version is not
+PE-21 found by the blind pass over the repaired head > a secret parsed to a number or used as a key is still redacted and stays out of inv
+PE-21 found by the blind pass over the repaired head > a secret that contains another secret leaves no tail behind
+PE-21 found by the blind pass over the repaired head > a stalled pipe reader does not fail the stdout sink
+PE-21 found by the blind pass over the repaired head > a startup failure's problem never carries the secret
+PE-21 found by the blind pass over the repaired head > discovery lines are writer-built: a secret equal to a command name or schema version does not corrupt them
+PE-21 found by the blind pass over the repaired head > when a sidecar cannot be written the record is kept inline and the bundle is complete
+PE-22 a secret the stream's path or field name would carry > a secret in the stream's path means no stream, and the head is still the receipt's first line
+PE-22 a secret the stream's path or field name would carry > a secret that would rename the paths field means no stream
+PE-22 the retention window > an unusable PARLEY_VOUS_HISTORY_DAYS falls back to the default rather than failing the run
+PE-22 the shared history stream > a large record reaches the stream as its receipt line
+PE-22 the shared history stream > a run with no stream configured is untouched
+PE-22 the shared history stream > a stream that fails mid-run is one warning and leaves the status alone
+PE-22 the shared history stream > an existing state directory enables the stream and a created one is owner-only
+PE-22 the shared history stream > an unreachable stream is a warning, not a failure
+PE-22 the shared history stream > concurrent appends from separate processes never tear a line
+PE-22 the shared history stream > environment history places each line in its UTC day across midnight
+PE-22 the shared history stream > environment history refuses a symlink at the selected segment
+PE-22 the shared history stream > the native history adapter deletes stale segments only in live mode
+PE-22 the shared history stream > the stream can be switched off explicitly
+PE-22 the shared history stream > the stream carries the receipt's redaction and nothing more
+PE-22 the shared history stream > the stream receives the receipt's bytes exactly
+PE-22 the shared history stream > two tools in two repositories share one timeline ordered by t
+PE-23 the history sink's transform > a line the writer cannot re-validate is withheld rather than projected
+PE-23 the history sink's transform > a record that cannot be serialised is withheld, not a sink failure
+PE-23 the history sink's transform > a run with no transform is the run that existed before the transform did
+PE-23 the history sink's transform > a throwing transform withholds the line and leaves the status alone
+PE-23 the history sink's transform > a tool-owned type is re-validated against the schema the tool declared
+PE-23 the history sink's transform > a transform cannot see or restore a declared secret
+PE-23 the history sink's transform > a transform projects the stream copy and never the receipt
+PE-23 the history sink's transform > a transform that fails on every line cannot warn about its own warning
+PE-23 the history sink's transform > a transform that withholds everything leaves the opening line alone
+PE-23 the history sink's transform > a transform with no stream configured changes nothing
+PE-23 the history sink's transform > an identity transform changes nothing but the opening line
+PE-23 the history sink's transform > an invalid body is withheld and warned by seq
+PE-23 the history sink's transform > the doctor reports a segment's projection and its withheld gaps
+PE-23 the history sink's transform > the envelope is reattached after the transform
+PE-23 the history sink's transform > the stream copy opens with the transform line and the receipt explains the gap
+PE-23 the history sink's transform > the transform's identity is its name and the digest of its source
+PE-24 the built-in declaredProjection > a declared value inside a key is renamed on the stream and left alone in the receipt
+PE-24 the built-in declaredProjection > a declared value that coincides with the tool's own name does not corrupt the head's identity
+PE-24 the built-in declaredProjection > an empty declared set configures no transform at all
+PE-24 the built-in declaredProjection > declaredProjection's name and digest never disclose what it declared
+PE-24 the built-in declaredProjection > the envelope is never scrubbed, even when a declared value matches one of its fields
+PE-24 the built-in declaredProjection > the longer of two overlapping declared values wins, and both are gone from the stream
+PE-25 refuseSuspectedSecrets > a legitimate value that matches a pattern costs one withheld stream line
+PE-25 refuseSuspectedSecrets > a planted token is withheld from the stream, kept in the receipt and named by seq
+PE-25 refuseSuspectedSecrets > a transform refuses under its own code, and the writer still owns the namespace
+PE-25 refuseSuspectedSecrets > an undeclared token on the command line withholds the head itself
+PE-25 refuseSuspectedSecrets > declaredProjection then refuseSuspectedSecrets compose in a caller's own function
+PE-25 refuseSuspectedSecrets > it refuses and never rewrites: the receipt copy is the run that had no transform
+PE-25 refuseSuspectedSecrets > ten thousand lines of one segment terminate inside the stated bound
+PE-25 refuseSuspectedSecrets > the pointer a warning names cannot itself carry a suspected secret
+PE-26 retention is per tool > a file whose head cannot be read is not the tool's and is left alone
+PE-26 retention is per tool > fourteen reads beside fifty receipts do not push any of the tool's history out
+PE-26 retention is per tool > the decision counts the tool's own receipts
+PE-26 retention is per tool > the tool's own excess is still expired, oldest first, and a neighbour's receipts are never counted
+PE-27 the command is chosen by position (flyingrobots/parley#101) > a flag value equal to the command's name reaches the tool
+PE-27 the command is chosen by position (flyingrobots/parley#101) > a flag value naming another command does not select it
+PE-27 the command is chosen by position (flyingrobots/parley#101) > a one-command tool removes its name only from the first position
+PE-27 the command is chosen by position (flyingrobots/parley#101) > the command is the first argument once the writer's flags are set aside
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > -- with nothing after it gives the tool nothing, and only the first -- is removed
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > a writer flag before -- discovers the selected command with its declared schema
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > a writer flag before -- selects discovery and refuses an undocumented tool-owned output
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > after --, a writer flag's text reaches the tool
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > the command is never taken from after --
+PE-28 -- ends the writer's flags (flyingrobots/parley#103) > writer flags after -- are not the writer's
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > --human: the refusal is rendered as prose and the receipt holds the structured error
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > a distinctive numeric secret appears on no stream and in no receipt line
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > a handler that catches the refusal carries on: later records follow with no gap, and end(0) cannot bring the status back from 4
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > a tool's own error whose typed field the secret lands in is refused, not published invalid
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > a valid redaction is published only when the enum schema can be checked
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > a valid redaction is published only when the pattern schema can be checked
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > an integer field equal to a declared secret: the result is not published and the run ends with status 4 and one structured error
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > in a real process the exit status is 4 and stdout carries end with status 4
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > redaction in the enum schema names the affected fields
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > redaction in the pattern schema names the affected fields
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > scope of the enum schema for a record already invalid for another reason
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > scope of the pattern schema for a record already invalid for another reason
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > the error's own text is scrubbed without looping when the secret is the field's name
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > with receiptExtra, the enum schema withholds both copies
+PE-29 a record redaction made invalid is never published (flyingrobots/parley#131) > with receiptExtra, the pattern schema withholds both copies
+PE-3 bootstrap before work > bootstrap precedes work and the receipt exists
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > --human: the refusal is rendered as prose and the receipt holds the structured error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > a $ref into $defs: the result is withheld, the run ends with status 4 and one redaction.schema_unchecked error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > a handler that catches the refusal carries on: later records follow with no gap, and end(0) cannot bring the status back from 4
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > a record the scrub did not change is written under an unevaluable schema, and so is a changed record of a type with no schema document
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > an empty $defs: the result is withheld, the run ends with status 4 and one redaction.schema_unchecked error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > an unevaluable schema where the scrub replaced nothing: the record is written and the run ends with status 0
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > format date-time on an unrelated property: the result is withheld, the run ends with status 4 and one redaction.schema_unchecked error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > in a real process each variant exits 4 with one redaction.schema_unchecked error, and the doctor passes
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > multipleOf on an unrelated property: the result is withheld, the run ends with status 4 and one redaction.schema_unchecked error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > the control inside the checker's subset is a conflict, as before
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > the surprising case: a secret inside an unconstrained string, where the redacted record would still be valid, is withheld under an unevaluable schema
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > uniqueItems on an unrelated property: the result is withheld, the run ends with status 4 and one redaction.schema_unchecked error
+PE-30 a record redaction changed under a schema the writer cannot evaluate is withheld (flyingrobots/parley#144) > with receiptExtra, neither copy is written, whichever copy the secret is in
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > a history transform's projection under such a schema is withheld as uncheckable, with no engine message
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > additionalProperties: a string: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > additionalProperties: a string: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > allOf: a number: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > allOf: a number: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > anyOf: an object: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > anyOf: an object: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > enum: 5: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > enum: 5: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > format: a list: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > format: a list: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > items: a number: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > items: a number: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > maxLength: negative: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > maxLength: negative: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > minLength: a string: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > minLength: a string: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > minimum: a string: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > minimum: a string: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > not: null: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > not: null: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?<=Z.*)d, a lookbehind of any width: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?<=Z.*)d, a lookbehind of any width: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?i)^zed, an inline flag ECMAScript does not have: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?i)^zed, an inline flag ECMAScript does not have: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?i:zed), a modifier group some engines lack: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern (?i:zed), a modifier group some engines lack: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern ^Z(, which no engine compiles: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern ^Z(, which no engine compiles: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern ^\p{Lu}, a Unicode property: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern ^\p{Lu}, a Unicode property: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern that is not a string: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > pattern that is not a string: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > properties: a list: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > properties: a list: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > required: a list holding a number: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > required: a list holding a number: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > required: a string: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > required: a string: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > the core withholds a record even when an ECMAScript engine could prove its redacted value violates the pattern
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: a list holding a number: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: a list holding a number: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: a number: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: a number: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: an unknown name: a record the scrub did not change is written as before, with status 0
+PE-31 a schema the checker cannot evaluate never escapes as an exception (spec §5.3) > type: an unknown name: a redacted record is withheld as redaction.schema_unchecked with status 4
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > a head refused for its redaction pointer reaches no caller-owned history sink
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > a secret's value is still replaced where it is the tool's data, in the same writer-built records
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > a tool's own record is still scrubbed in full: a key that is the secret is renamed there
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > an unreadable input keeps the writer's token input.unreadable under the secrets input and unreadable, and a tool's code that carries a secret is recorded as that token
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the bookkeeping op keeps its token under the secrets create, delete and append, on the command line and in the head
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret /zq, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret /zq, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret /zq, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret append, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret append, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret append, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret argv, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret argv, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret argv, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret bookkeeping, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret bookkeeping, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret bookkeeping, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret code, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret code, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret code, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret command, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret command, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret command, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret count, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret count, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret count, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret create, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret create, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret create, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret delete, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret delete, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret delete, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret effects, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret effects, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret effects, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret emits, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret emits, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret emits, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret end, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret end, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret end, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret error, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret error, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret error, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret false, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret false, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret false, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret help, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret help, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret help, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret id, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret id, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret id, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret idempotent, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret idempotent, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret idempotent, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret input, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret input, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret input, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inputs, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inputs, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inputs, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret intent, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret intent, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret intent, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inv, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inv, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret inv, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret name, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret name, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret name, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret network, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret network, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret network, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret op, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret op, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret op, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret path, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret path, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret path, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret paths, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret paths, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret paths, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret problem, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret problem, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret problem, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret reads, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret reads, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret reads, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret redacted, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret redacted, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret redacted, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret remedy, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret remedy, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret remedy, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret resolved, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret resolved, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret resolved, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret role, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret role, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret role, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret run, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret run, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret run, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret schema, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret schema, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret schema, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret scope, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret scope, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret scope, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret secrets, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret secrets, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret secrets, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret sha256, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret sha256, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret sha256, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret status, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret status, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret status, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret stdin, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret stdin, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret stdin, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tool, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tool, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tool, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tree, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tree, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret tree, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret true, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret true, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret true, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unread, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unread, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unread, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unreadable, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unreadable, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret unreadable, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret version, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret version, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret version, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret writes, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret writes, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret writes, an ordinary command: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret zq7kx9control, --help: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret zq7kx9control, --schema: every line validates against its released snapshot
+PE-32 the protocol's own tokens and field names in a writer-built record are never scrubbed (spec §5.3) > the secret zq7kx9control, an ordinary command: every line validates against its released snapshot
+PE-33 the redaction exceptions carry what the published line carries, never the secret (spec §5.3) > a conflict at a property named by the secret: the exception's message and pointers are the line's, scrubbed (a plain secret)
+PE-33 the redaction exceptions carry what the published line carries, never the secret (spec §5.3) > a conflict at a property named by the secret: the exception's message and pointers are the line's, scrubbed (a secret holding / and ~, which a pointer escapes)
+PE-33 the redaction exceptions carry what the published line carries, never the secret (spec §5.3) > an ordinary conflict is unchanged: the pointers name the fields and the message is the line's problem
+PE-33 the redaction exceptions carry what the published line carries, never the secret (spec §5.3) > an unchecked refusal at a property named by the secret: the exception's message, redacted and construct carry no secret (a plain secret)
+PE-33 the redaction exceptions carry what the published line carries, never the secret (spec §5.3) > an unchecked refusal at a property named by the secret: the exception's message, redacted and construct carry no secret (a secret holding / and ~, which a pointer escapes)
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > a tool's value equal to the secret is replaced inside the writer's own record, beside the field name that stays
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > main never rejects: when its own report of the tool's failure fails, the run still ends, with status 4
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the core-owned reporter writes the handler failure independently of the directly constructed Run
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: a handler that emits a step of its own and then throws ends with status 4, the tool's step withheld
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: the projection step and the history-retention step are written, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret because: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret boom: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret boom: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret boom: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret boom: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret code: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret code: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret code: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret code: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: a handler that emits a step of its own and then throws ends with status 4, the tool's step withheld
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: the projection step and the history-retention step are written, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret decision: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: the projection step and the history-retention step are written, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret detail: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret event: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret event: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret event: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret event: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret method: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret problem: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret problem: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret problem: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret problem: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret remedy: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret remedy: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret remedy: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret remedy: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret segments: the projection step and the history-retention step are written, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret stack: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret status: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret status: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret status: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret status: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret text: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret uncaught.exception: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret uncaught.exception: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret uncaught.exception: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret uncaught.exception: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: a handler that emits a step of its own and then throws ends with status 2 and uncaught.exception
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: a handler that only throws ends with uncaught.exception, its field names intact, and status 2
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: captured console output is kept in a writer-built step, the text scrubbed, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: the projection step and the history-retention step are written, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the secret zq7kx9control: the writer's retention step is written with its field names intact, and the run ends with status 0
+PE-34 a record the writer raises on its own account is writer-built, and main always ends the run (spec §3.3, §5.3, flyingrobots/parley#161) > the writer snapshots caller-owned history metadata without reading it again for retention
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > a bigint in a step's detail, a diagnostic's detail, a page and receiptExtra is exact
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > a bigint inside the safe range is the same JSON number a number is
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > golden: a result holding 9007199254740993n is on stdout and in the receipt as 9007199254740993, and the run ends with status 0
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > receiptExtra that disagrees with the record by one beyond the safe range is refused, and one that agrees is not
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > the envelope the writer sets stays plain numbers beside a bigint
+PE-35 a bigint is written as exact unquoted digits (flyingrobots/parley#171) > two adjacent integers beyond the safe range stay two values on every sink
+PE-35 a history transform is handed exact values and writes exact values > a number the receipt writes beyond the safe range reaches the transform as the integer the text states
+PE-35 a history transform is handed exact values and writes exact values > a projected bigint under a bound the checker cannot compare it with exactly is withheld as uncheckable, not as invalid
+PE-35 a history transform is handed exact values and writes exact values > a transform that computes with the bigint writes its exact result
+PE-35 a history transform is handed exact values and writes exact values > a transform that restores a bigint secret is withheld as unredacted
+PE-35 a history transform is handed exact values and writes exact values > a transform that returns a bigint the writer could not read back is withheld
+PE-35 a history transform is handed exact values and writes exact values > a transform written for numbers that adds one to an integer beyond the safe range throws, and the line is withheld as failed
+PE-35 a history transform is handed exact values and writes exact values > an identity transform: the stream copy is the receipt line, digit for digit, and the transform saw a bigint
+PE-35 a history transform is handed exact values and writes exact values > declaredProjection beside a bigint: the declared value is replaced and the bigint survives exactly
+PE-35 a history transform is handed exact values and writes exact values > receipt text holding a number the writer cannot represent is never rounded for a transform: the line is withheld from the stream and warned
+PE-35 a history transform is handed exact values and writes exact values > the re-validation of a projected body decides a bigint exactly: one that breaks the schema is withheld as invalid, and the stream holds no rounded copy
+PE-35 a sidecar holds exact digits > a record over the threshold that holds bigints is stored as written, and the sidecar event describes those bytes
+PE-35 inv and the canonical form > resolved holding a bigint: the head carries it exactly, and the bootstrap line's inv is the canonical form's digest
+PE-35 inv and the canonical form > the public helpers and whole runs agree on canonical identity under the shared numeric corpus
+PE-35 nothing throws on a bigint > --human: a tool's renderer is handed the bigint
+PE-35 nothing throws on a bigint > --human: the default rendering of a record holding a bigint is its exact text
+PE-35 nothing throws on a bigint > a record that refers to itself is reported as it was before: an uncaught TypeError from the serialiser
+PE-35 nothing throws on a bigint > a thrown bigint, and an error carrying one, are reported as uncaught.exception
+PE-35 nothing throws on a bigint > an error with a bigint in its detail and measured is a structured line, and the run ends with status 2
+PE-35 nothing throws on a bigint > an integer past the cap that only a toJSON hook returns is refused before a seq is taken (review of flyingrobots/parley#175)
+PE-35 nothing throws on a bigint > captured console output of an object holding a bigint keeps its digits
+PE-35 redaction of and beside a bigint > PE-36 a Date, a boxed primitive and a hooked value are the same record with a secret present as without
+PE-35 redaction of and beside a bigint > PE-36 a URL holding a secret, and a hook's result that carries its own hook, are scrubbed as what is written
+PE-35 redaction of and beside a bigint > PE-36 a bigint equal to a declared secret is replaced whatever BigInt.prototype holds, including one a payload hook returns
+PE-35 redaction of and beside a bigint > PE-36 a function with a toJSON hook is scrubbed as what its hook returns, and a hook's callable result is never called again (review of flyingrobots/parley#179)
+PE-35 redaction of and beside a bigint > PE-36 a secret that only a toJSON hook returns is replaced, on every sink
+PE-35 redaction of and beside a bigint > PE-36 a toJSON installed on BigInt.prototype is never consulted: a bigint is its digits, and what that hook would return is written nowhere (case 2026-11-25, F-1)
+PE-35 redaction of and beside a bigint > PE-36 the scrub follows the serialiser's own rules for a hook's result and for a box (second review of flyingrobots/parley#179)
+PE-35 redaction of and beside a bigint > a bigint beside a redacted field, under a bound the checker cannot compare it with exactly, is unchecked: not invalid, not checked as a rounded number
+PE-35 redaction of and beside a bigint > a bigint beside another redacted field survives exactly, and the post-redaction check passes it as an integer
+PE-35 redaction of and beside a bigint > a bigint secret under a schema that requires an integer is a conflict, never a rounded or a quoted number
+PE-35 redaction of and beside a bigint > a bigint that equals a declared numeric secret is replaced, on every sink, and the redaction is recorded
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > cap-4096-digits: 999999999999999999999999… (4096 characters) is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > cap-exponent-4095: 1e4095 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > five-exponent: 5e0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > five-point-zero: 5.0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > five: 5 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-decimal: -2.5 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-five-point-zero: -5.0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-safe-min: -9007199254740991 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-unsafe-adjacent: -9007199254740993 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-unsafe-first: -9007199254740992 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > negative-zero: -0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > nested-adjacent: [9007199254740992,9007199254740993] is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > nested: {"a":[9007199254740993,{… (88 characters) is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > safe-max: 9007199254740991 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > sixteen-digit-decimal: 123456789012345.5 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > small-exponent: 1e-7 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > small-plain: 0.0000001 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > smallest-subnormal: 5e-324 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > string-holding-numbers: "1e400 \"0.10000000000000001\" 9007199254740993" is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > string-of-digits: "9007199254740993" is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > ten-to-21: 1e21 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > ten-to-400: 1e400 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > tenth-exponent: 1e-1 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > tenth-trailing-zero: 0.10 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > tenth: 0.1 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > thousand-exponent-upper: 1E+3 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > thousand-exponent: 1e3 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > three-tenths-sum: 0.30000000000000004 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > twelve-negative-exponent: 120e-1 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > uint64-max-plus-one: 18446744073709551616 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > uint64-max: 18446744073709551615 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > unsafe-adjacent-next: 9007199254740994 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > unsafe-adjacent: 9007199254740993 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > unsafe-exponent: 9.007199254740993e15 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > unsafe-first: 9007199254740992 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > unsafe-point-zero: 9007199254740993.0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > zero-enormous-exponent: 0e1000000000 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > zero-point-zero: 0.0 is read exactly and written as the expected text
+PE-35 the shared numeric corpus through the writer (conformance/numbers) > zero: 0 is read exactly and written as the expected text
+PE-35 what the writer refuses > a bigint of more digits than the writer can read back is refused before a seq is taken, and one at the cap is written
+PE-35 what the writer refuses > end refuses a bigint status with a TypeError that says so, and main reports it as a structured error with status 2
+PE-35 what the writer refuses > resolved holding a bigint the writer cannot read back is a startup failure, not a rejection
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a boxed primitive from another realm is its primitive: in resolved, in a record, with a secret present and without (fourth review of flyingrobots/parley#181)
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a field a hook leaves out is not read: resolved whose hook returns 42 beside a hidden NaN starts, and inv is over 42
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a hook on a boxed bigint is read before the box is, and receiptExtra is compared under each member's key (third review of flyingrobots/parley#181)
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a startup refusal over resolved closes the history stream it had opened
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a transform that returns one is withheld as invalid, and the receipt keeps the record
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > a value whose own toJSON gives null is still null: an invalid Date is what its hook says
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > deciding whether a value is a boxed bigint reads nothing of the value's own: a throwing Symbol.toStringTag getter changes nothing (review of flyingrobots/parley#182)
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > every emitting call refuses one before a seq is taken, wherever it sits, and finite extremes are still written
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > golden: a result of Infinity ends the run with uncaught.exception and status 2, and no sink holds a null in its place
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > resolved holding one is a startup failure
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > resolved is identified as it is written: a Date is its string in the head and in inv, and two Dates are two identities
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > resolved whose hook is on a function and returns NaN is a startup failure, and a hook's callable result is never asked for its own hook
+PE-37 a number that is not finite is refused, never written as null (flyingrobots/parley#177) > the guard refuses only what the serialiser would write: a hook is given its key, and a box's own properties are not read (review of flyingrobots/parley#181)
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-1: with a toJSON on BigInt.prototype, exactJson and a whole run still write exact unquoted digits
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-2: a transform cannot restore a declared secret that JSON escapes: a quote, a backslash, a newline, as a value or as a key
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-3: a function whose hook returns a bigint is written as its digits, and a record that refers to itself is refused before a seq is taken
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-3: a hook is called once for one emission, so a hook that answers differently the second time cannot put a null past the guard
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-3: a record is the same bytes with a bigint beside it as without, for a hook that returns a hooked box, a function whose hook reads its key, and a hook that returns a hooked function
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > F-4: an own member named __proto__ is written with a secret present as without
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > a result's event is checked on the one reading that is written, and a receipt-only __proto__ member is kept (second review of flyingrobots/parley#183)
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > a secret that is JSON text is not recognised in its parsed parts: ruled outside the contract, and pinned (review case 2026-11-25, F-8)
+PE-38 a payload is read once, and what is checked is what is written (review case 2026-11-25) > the transform guard keeps its wider rule for numbers: a number whose digits contain a declared secret is withheld (second review of flyingrobots/parley#183)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a --human renderer that changes the record it is handed changes nothing the receipt or the stream holds, and cannot change the end status
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a Run built directly holds its clock to the same rule (case 2026-11-27-parley-pr195-r2 F-9)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a bigint is its digits whatever the process has put on BigInt.prototype: toString and valueOf as well as toJSON
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock reading a run id cannot hold (2^48 ms and later) is not believed, and 2^48-1 is (flyingrobots/parley#189, case 2026-11-26-parley-pr195 F-1)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock reading that is negative, fractional or not a number is not believed, and 0 is (case 2026-11-27-parley-pr195-r2 F-9)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock that answers with something that is not a time does not put a null where t belongs
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock that is never a time gives a real run id and a real t, at startup too
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock that is never a time, with the history stream on, gives a real day file and real stream lines, and retention runs (case 2026-11-26-parley-pr195 F-4)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a clock that throws is not believed: the system's reading is used and main returns a status (case 2026-11-26-parley-pr195 F-2)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a declared value formed at a joint between unchanged members, by one dropped or by a new order, is withheld (Baker Street case 2026-11-27-parley-pr199-r2, F-9)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a declared value split across pieces the transform changed or added is withheld, the structure between them included (Baker Street case 2026-11-27-parley-pr199-r2, F-8)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a declared value that runs from a member the transform added into the envelope beside it is withheld (Baker Street case 2026-11-27-parley-pr199-r2, blind pass M-F-1)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a diagnostic is read once: each getter is called once, and the code that is checked is the code that is written
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a history transform's name is scrubbed like any other text of the tool's, on the stream's opening line too
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a number the transform changed is searched by its digits, and one it left alone is the line's own (F-1, F-6)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a page's event is page: a record that carries another is refused, whatever its type
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a place that held one declared value may not take another, and a declared value moved to another place is withheld (F-1)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a result whose event name carries a declared secret is refused before a seq is taken, and the secret is on no sink
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a secret is withheld though another declared value made its place held and its digits occur elsewhere in the line (F-1: --token red --pin 4821 beside 14821)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a secret is withheld when the tool version holds its digits (F-1: argv[5] set back to "2024", and a key "2024", with v 2024.1.0)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a secret that JSON escapes is replaced where the writer itself encodes a value as text: captured console output of an object, and a transform's refusal
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a secret that is a piece of [redacted], put back where the writer replaced it, is withheld (F-1: --token red and note restored to "red")
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > a transform's line is not withheld as unredacted for a declared value the line holds where the transform left it, and is for one the transform added (flyingrobots/parley#186, flyingrobots/parley#164)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > captured console output of a number that is not finite is its name, not null; a thrown error's stack is recorded only when it is text
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > every occurrence of a declared value is judged: one inside a number the transform left alone excuses no other (Baker Street case 2026-11-27-parley-pr199-r2, checker C-F-2)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > identity and narrowing transforms pass whatever the declared value equals in the writer's own lines (flyingrobots/parley#186, flyingrobots/parley#164)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > inv is the identity of resolved as the head writes it even when a declared secret is a piece of the text [redacted]
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > retention never deletes the history segment or the receipt this run holds open, however the clock's readings change between them (CodeRabbit on flyingrobots/parley#195)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > the run id's second reading, taken when the first id carries a declared secret, is held to the same rule (case 2026-11-27-parley-pr195-r2 F-9)
+PE-39 nothing a tool is handed, or hands over in parts, changes what was checked (fresh review pass, case 2026-11-25) > what the transform added is searched whole, structure and escaped spellings included
+PE-4 uncaught throws > a reported error closes the run with status 2
+PE-4 uncaught throws > an uncaught throw becomes an error line and a complete failed receipt
+PE-40 Parley-vous names > PARLEY_HISTORY is not read
+PE-40 Parley-vous names > PARLEY_SESSION is not read
+PE-40 Parley-vous names > a tree digest counts a .parley directory as content
+PE-40 Parley-vous names > a tree digest skips a .parley-vous directory
+PE-40 Parley-vous names > the session comes from PARLEY_VOUS_SESSION
+PE-5 retention > a dry run deletes nothing and says so
+PE-5 retention > retention by count deletes the oldest bundles
+PE-6 repository hygiene > a .gitignore that is a symbolic link is never the writer's own, because git does not read one
+PE-6 repository hygiene > a last line `*` ending in CR with no final newline is the line `*`, as git reads it
+PE-6 repository hygiene > a negation that can re-include receipts/ sends the receipt to the fallback
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: * alone
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: a class without the letter
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: a comment
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: a negated class holding the letter
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: a reversed range
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: an escaped bang
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: another name
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: braces, which git reads literally
+PE-6 repository hygiene > a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: the files re-included, the directory not
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: CRLF line endings
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a Kelvin sign
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a NUL byte after the pattern
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a POSIX class at the start
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a POSIX class beside a literal
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a POSIX class in the middle
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a class whose first member is ]
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a collating symbol
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a long s
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a negated POSIX class
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a negated class
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a negated class whose first member is ]
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a range
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a range then a literal dash
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: a tab after the pattern
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: an equivalence class
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: an unterminated bracket
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: no final newline
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: the same with !
+PE-6 repository hygiene > a negation the writer cannot evaluate exactly counts as one that matches: upper case
+PE-6 repository hygiene > a user's ignore file sends the receipt to the fallback
+PE-6 repository hygiene > an existing ignore file is never overwritten
+PE-6 repository hygiene > concurrent runs do not collide
+PE-6 repository hygiene > first write creates the ignore file
+PE-7 redaction > a secret in a later record is replaced and recorded
+PE-7 redaction > declared secrets are redacted in the head
+PE-7 redaction > no redaction field when nothing was redacted
+PE-7 redaction > scrub widely, resolve narrowly: another command's variable is scrubbed and listed, its source is never resolved
+PE-8 locations and startup failure > a read-only working directory falls back to the state directory
+PE-8 locations and startup failure > no writable location is a startup failure
+PE-9 sinks and end > a sink failure before end is reported and exits 4
+PE-9 sinks and end > nothing follows end
+RD-1 locations > a missing location is reported as absent
+RD-1 locations > a receipt the writer put in the state directory is found there
+RD-100 a fold never hides a different resolved > runs of one inv whose resolved differs are not folded
+RD-100 a run section carries the head's resolved > a redacted value in resolved stays redacted in the section
+RD-100 a run section carries the head's resolved > a resolved larger than the section is dropped whole, before argv
+RD-100 a run section carries the head's resolved > a run section carries the resolved interpretation off its head
+RD-100 a run section carries the head's resolved > a run section's resolved cannot drift from the head
+RD-100 a run section carries the head's resolved > only an object resolved is carried, and only off a head in the window
+RD-100 a run section carries the head's resolved > the byte search is exact with resolved in the sections
+RD-11 quarantine is not evidence > a quarantined end is not termination, not a record and not validation evidence
+RD-110 a fold never hides a record that differs > a byte budget never shortens the ids a fold names: the section is whole or absent
+RD-110 a fold never hides a record that differs > a fold lists its runs by their latest record, then by the greater id, an undated run last
+RD-110 a fold never hides a record that differs > a fold names runs, not records: a folded run's result can sit at another seq
+RD-110 a fold never hides a record that differs > a fold names the runs it stands for, and their records open
+RD-110 a fold never hides a record that differs > a fold that is not a boolean is refused
+RD-110 a fold never hides a record that differs > a read that states fold false folds nothing and says so
+RD-110 a fold never hides a record that differs > a tool's own session field is part of its result: runs that differ only in it do not fold (flyingrobots/parley#146)
+RD-110 a fold never hides a record that differs > only runs whose result records are all equal fold
+RD-110 a fold never hides a record that differs > runs whose decisions differ do not fold under a view that states decisions
+RD-110 a fold never hides a record that differs > the ids a fold names are outside the section's bound and inside the byte budget
+RD-110 a fold never hides a record that differs > the reader holds parley-vous.query and parley-vous.lens at 1.0.0, and no pre-rename pair
+RD-110 a fold never hides a record that differs > two runs of one inv whose results differ are both returned
+RD-112 a fold compares what the window holds, and a run only partly inside it says so > a run redacted only after the window closes folds: the window shows nothing redacted
+RD-112 a fold compares what the window holds, and a run only partly inside it says so > the window closes inside two runs whose records so far agree: they fold, and the section says no end is in the window
+RD-112 a fold compares what the window holds, and a run only partly inside it says so > the window opens after one run's first result: they fold on what follows, and the section says the head is not in the window
+RD-112 a fold compares what the window holds, and a run only partly inside it says so > two runs the window shows to have failed fold across its closing edge, and the section does not say the end is outside
+RD-12 writer-produced receipts > a writer run that redacted a secret is unavailable for reuse
+RD-12 writer-produced receipts > a writer run whose result went to a sidecar loads with the record restored
+RD-12 writer-produced receipts > the receipts the writer leaves behind load with zero quarantines and every parley record validates
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > 1e400 and 2e400 are two integers, not one Infinity
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > a line that is not JSON is quarantined as before, whatever numbers it holds
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > a number and a string of the same digits are different values
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > a record stored in a sidecar is loaded under the same rule
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > integral exponent notation is the integer it writes: equal to the same digits, different from the neighbour
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > load, then exactJson: the digits that went in are the digits that come out, as a JSON number
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > materialisation is bounded: an integer past the cap, an enormous exponent or a very long token is held back, not built
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > ordinary numbers load as they always did, whichever path parsed the line
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > the boundary is the safe-integer range, decided from the token: inside it a number, outside it a bigint, always
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > the negative pair, a nested pair, and a pair that never shared a double
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > the receipt copy and the sidecar copy of one record disagree when they differ only in such an integer
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > two copies of one (run, seq) that differ only in such an integer disagree
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > two runs that both answered 9007199254740993 still fold, and the representative's value is exact
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > two runs whose results are 9007199254740992 and 9007199254740993 are two sections, each value exact
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > two runs whose results are one decimal spelt two ways fold; a longer spelling of the same double is held back
+RD-120 an integer beyond a double's range is loaded exactly and compared exactly > with fold false each value comes back exactly
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > a head whose t is beyond the range: the schema's constraints on t are decided exactly, so the record is invalid, and the reader cannot date it
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > a known parley-vous.* schema: an end whose status is beyond the range is invalid under the shipped maximum, and the run still failed
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > a record that holds no such integer goes to the schema validator, as before
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > an unrelated integer beyond the range never erases an ordinary failure beside it
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > structure around the integer is decided as it always was: members, items and counts
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > the combining keywords are sound: a failing branch proves nothing by itself
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > the numeric keywords are decided with the integer's exact value
+RD-121 a record holding such an integer is validated exactly: invalid on one conclusive failure, partial only when undecided > what cannot be decided stays partial, and never hides a failure that can
+RD-122 a number the reader cannot hold exactly is held back whole and said so > a held-back line names its own run, even in a file that holds two runs
+RD-122 a number the reader cannot hold exactly is held back whole and said so > a read over receipts that hold no such number warns of nothing and counts none
+RD-122 a number the reader cannot hold exactly is held back whole and said so > a seq no double holds does not place the line at another seq: the line is held back
+RD-122 a number the reader cannot hold exactly is held back whole and said so > a sidecar whose contents hold such a number is not restored, and the bundle says so
+RD-122 a number the reader cannot hold exactly is held back whole and said so > a t no double holds stays exact in the record, and the record is undated
+RD-122 a number the reader cannot hold exactly is held back whole and said so > an integer place written with a fraction is quarantined, a free number is not
+RD-122 a number the reader cannot hold exactly is held back whole and said so > an unknown pair or a tool's own line with a t beyond 2^53-1 is invalid
+RD-122 a number the reader cannot hold exactly is held back whole and said so > foldRuns and digestFor fold nothing into or out of a run they are told holds such a line
+RD-122 a number the reader cannot hold exactly is held back whole and said so > its run never folds, the answer counts it, and the read warns
+RD-122 a number the reader cannot hold exactly is held back whole and said so > opening the held-back line's id says why it does not open, and does not throw
+RD-122 a number the reader cannot hold exactly is held back whole and said so > the line is kept verbatim under its own code, attributed, and is not a record
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > a head whose resolved holds such an integer: the lens line that was written carries it, digit for digit
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > a large receipt of ordinary lines loads in bounded time with the scan in place
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > an oversized resolved holding such an integer is left out for size and named, in the line that was written
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > exactJson writes the integer's digits as a JSON number, where JSON.stringify throws
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > the byte budget is right for a section holding such an integer: the exact size holds every record and one byte less does not
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > the drill-down opens the record exactly, and sizes it by its exact text
+RD-123 no emitting or measuring path throws on such an integer, and none rounds it > the lens line that holds such an integer is validated against parley-vous.lens 1.0.0, by exact evaluation
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: cap-4096-digits loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: cap-exponent-4095 loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: five loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: five-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: five-point-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-decimal loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-five-point-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-safe-min loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-unsafe-adjacent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-unsafe-first loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: negative-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: nested loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: nested-adjacent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: safe-max loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: sixteen-digit-decimal loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: small-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: small-plain loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: smallest-subnormal loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: string-holding-numbers loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: string-of-digits loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: ten-to-21 loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: ten-to-400 loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: tenth loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: tenth-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: tenth-trailing-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: thousand-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: thousand-exponent-upper loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: three-tenths-sum loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: twelve-negative-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: uint64-max loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: uint64-max-plus-one loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: unsafe-adjacent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: unsafe-adjacent-next loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: unsafe-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: unsafe-first loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: unsafe-point-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: zero-enormous-exponent loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > exact: zero-point-zero loads from a receipt line and from a sidecar, and is written back as the corpus says
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: cap-4097-digits is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: cap-exponent-4096 is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: enormous-exponent is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: half-past-unsafe is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: negative-decimal-longer is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: nested-unrepresentable is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: smallest-subnormal-longer is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: tenth-nineteen-digits is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: tenth-seventeen-digits is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: underflow is held back verbatim, warned of, and its run never folds
+RD-124 the shared numeric corpus through the reader (conformance/numbers) > unrepresentable: underflow-enormous is held back verbatim, warned of, and its run never folds
+RD-125 a tool's integers beyond the safe range survive the writer, the receipt and the reader > a bigint that is a declared secret is redacted by the writer, and the integers beside it reach the reader exactly
+RD-125 a tool's integers beyond the safe range survive the writer, the receipt and the reader > two runs with adjacent ids do not fold, two with one id do, and every line the reader writes holds the exact digits
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > F-1: with a toJSON on BigInt.prototype in the reading process, adjacent integers still do not fold and the lens states the exact digits
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > F-5: digestFor and foldRuns, called as 0.2.0 called them, never fold a run the loader held a line back from
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > F-6: a line held back from a receipt rules reuse out, as the same record held back in a sidecar does
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > F-9: the defect for a held-back line quotes a long token in part and says its length; the line itself is kept whole
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > decision check: a line too deep to walk names its run by its text, so in a segment holding several runs the right run is held back and nothing folds
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > fresh pass: a held-back line in another source holds its run back too
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > fresh pass: a line nested too deep to read exactly is held back and said to be, never called not an object, and its run does not fold
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > fresh pass: a record nested very deep, with ordinary numbers, does not make a read fail, and is held back, not folded (spec 1.5: 127 levels)
+RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same > fresh pass: a toJSON on Array.prototype or Object.prototype in the reading process does not make different results the same
+RD-13 stress > a thousand small receipts load in bounded time
+RD-14 a query without an asker, a view or a window is refused > a budget that admits no records is refused
+RD-14 a query without an asker, a view or a window is refused > a missing, half-stated, malformed or inverted window is refused
+RD-14 a query without an asker, a view or a window is refused > a query whose asker names no tool is refused rather than defaulted
+RD-14 a query without an asker, a view or a window is refused > a query with no view is refused rather than guessed
+RD-14 a query without an asker, a view or a window is refused > a refusal is structured, and a refused query records nothing
+RD-14 a query without an asker, a view or a window is refused > a view outside the five tokens is refused and the vocabulary is named
+RD-14 a query without an asker, a view or a window is refused > an asker that parley-vous.query could not carry is refused
+RD-14 a query without an asker, a view or a window is refused > planQuery refuses and accepts without reading or writing anything
+RD-15 an accepted query is recorded and reads back > a query that supplies no budget records the documented default and says it defaulted
+RD-15 an accepted query is recorded and reads back > a read never expires the history it reads
+RD-15 an accepted query is recorded and reads back > a read records its own identity at this package's name and version
+RD-15 an accepted query is recorded and reads back > a read that states no cwd records the directory it read
+RD-15 an accepted query is recorded and reads back > a read with PARLEY_VOUS_TASK set and no stated task records no asker.task
+RD-15 an accepted query is recorded and reads back > an accepted query leaves exactly one query record, carried by the read's own run
+RD-15 an accepted query is recorded and reads back > the query line the read put on its stream validates on its own
+RD-15 an accepted query is recorded and reads back > the recorded query loads as validated against parley-vous.query 1.0.0 in its own bundle
+RD-16 the window, echoed verbatim, and the read's own records left out > a query over an empty directory answers with no records and is still recorded
+RD-16 the window, echoed verbatim, and the read's own records left out > a read does not answer itself
+RD-16 the window, echoed verbatim, and the read's own records left out > a window no record falls in answers with no records
+RD-16 the window, echoed verbatim, and the read's own records left out > a window returns the records inside it, ascending by t, and is echoed verbatim
+RD-16 the window, echoed verbatim, and the read's own records left out > records written out of order come back in one ascending sequence by t
+RD-16 the window, echoed verbatim, and the read's own records left out > the view ranks the answer and hides none of it
+RD-17 the view's surface orders the answer > a record with no usable t sorts last in its tier rather than anywhere
+RD-17 the view's surface orders the answer > a view no record touches leaves the time order alone and hides nothing
+RD-17 the view's surface orders the answer > how-it-decided puts the decisions first
+RD-17 the view's surface orders the answer > rankRecords is pure and its order does not depend on the input order
+RD-17 the view's surface orders the answer > the identity view ranks nothing
+RD-17 the view's surface orders the answer > the view's surface ranks above the records that do not touch it
+RD-17 the view's surface orders the answer > two records stamped the same millisecond are ordered by run and seq
+RD-17 the view's surface orders the answer > what-ran puts the heads and the ends first
+RD-18 a purpose that implies a change puts the failures first > a change purpose puts the failure surface first
+RD-18 a purpose that implies a change puts the failures first > a run whose end the window does not hold is undetermined, not guessed
+RD-18 a purpose that implies a change puts the failures first > a view that implies no change promotes no failure
+RD-18 a purpose that implies a change puts the failures first > a warning in a run that succeeded is not promoted and does not make its run a failed one
+RD-18 a purpose that implies a change puts the failures first > a window with only successes ranks by surface and then by time
+RD-19 ranking reorders and never filters > all five views answer with the same records and only the order differs
+RD-19 ranking reorders and never filters > six thousand records rank in bounded time
+RD-19 ranking reorders and never filters > the golden case on receipts a real tool wrote
+RD-2 every run > a non-jsonl file in a receipt directory is ignored
+RD-2 every run > an empty directory yields no bundles
+RD-2 every run > an unreadable receipt is reported, not thrown, and the rest of the directory loads
+RD-2 every run > every run under both locations is returned with its records in seq order
+RD-2 every run > records out of order in the file come back in seq order
+RD-20 the first response is a digest > a read answers with one lens record carried by its own run
+RD-20 the first response is a digest > the digest loads as validated against parley-vous.lens 1.0.0 in its own bundle
+RD-20 the first response is a digest > the digest names the records the answer holds, in rank order
+RD-20 the first response is a digest > the lens line the read put on its stream validates on its own
+RD-21 the digest is bounded by the budget > a bytes budget bounds the digest line and raises the excluded count
+RD-21 the digest is bounded by the budget > a digest names at most the budget's records and counts the rest as excluded
+RD-21 the digest is bounded by the budget > a window that fits the budget excludes nothing and says the loss is none
+RD-21 the digest is bounded by the budget > an empty history answers with an empty digest that excludes nothing
+RD-21 the digest is bounded by the budget > what the bound excluded is nowhere in the answer, and the count accounts for all of it
+RD-22 a digest never reads as complete > a truncated digest says count-only and a nonzero count
+RD-22 a digest never reads as complete > an unreadable receipt in scope makes the digest count-only and the read warns
+RD-22 a digest never reads as complete > the digest on receipts a real tool wrote validates against its schema
+RD-22 a digest never reads as complete > the digest's size stays under its bound as history grows
+RD-23 the least-projected copy > a copy that is only on the stream is returned and marked projected
+RD-23 the least-projected copy > a history segment that cannot be read is reported, not thrown
+RD-23 the least-projected copy > a projected copy that changed the envelope is still a disagreement
+RD-23 the least-projected copy > a read over a projected copy answers with the receipt's bodies and names the projection
+RD-23 the least-projected copy > a real writer run with a transform loads to the receipt's bodies with one projection note
+RD-23 the least-projected copy > a seq the projected copy withholds is attributed to its transform
+RD-23 the least-projected copy > a transform line names a run, so the other runs in a segment are unaffected
+RD-23 the least-projected copy > identical copies dedupe as they did before projections
+RD-23 the least-projected copy > the least-projected copy wins whichever file was read first
+RD-23 the least-projected copy > the receipt's bodies win over a projected stream copy
+RD-23 the least-projected copy > two projections of one run disagree as projections, not as a writer's copies
+RD-30 a drill-down opens records by identity, in full > a drill-down answers every id in the order asked, in full
+RD-30 a drill-down opens records by identity, in full > a drill-down sees the history segments a load would
+RD-30 a drill-down opens records by identity, in full > an id asked twice is answered twice
+RD-30 a drill-down opens records by identity, in full > every id a digest names opens to the record the read answered with
+RD-31 a sidecar opens with its contents, or says why not > a mismatched sidecar is reported, not opened
+RD-31 a sidecar opens with its contents, or says why not > a missing sidecar is that id's outcome and does not lose the others
+RD-31 a sidecar opens with its contents, or says why not > a record stored in a sidecar opens with its contents
+RD-31 a sidecar opens with its contents, or says why not > opening the sidecar pointer brings the record it holds
+RD-31 a sidecar opens with its contents, or says why not > with resolution off a sidecar is unchecked, never intact
+RD-32 an id that does not resolve, and a bundle that cannot be reused > a record whose bundle is unavailable for reuse still opens and says so
+RD-32 an id that does not resolve, and a bundle that cannot be reused > an id that does not resolve says which half did not
+RD-33 a drill-down is a recorded read > a drill-down is recorded as a query naming the ids it opens
+RD-33 a drill-down is a recorded read > a drill-down that cannot state its question is refused and writes nothing
+RD-33 a drill-down is a recorded read > a drill-down's own record can be opened by the next one
+RD-34 every id a real digest names opens > every id a real digest names opens
+RD-4 quarantine > a JSON array or scalar on a line is quarantined
+RD-4 quarantine > a blank line is quarantined
+RD-4 quarantine > a stray line is quarantined and never a record
+RD-4 quarantine > an object with no usable run and seq is quarantined
+RD-40 under a change view a warning ranks with its run's failure > a failed run's warning is promoted with its failure and a succeeded run's is not
+RD-40 under a change view a warning ranks with its run's failure > a history of runs that warned and went on still names the change surface first
+RD-40 under a change view a warning ranks with its run's failure > a warning in a run whose outcome is undetermined is not promoted
+RD-40 under a change view a warning ranks with its run's failure > what-failed keeps every warning on its surface
+RD-5 the unterminated tail > a newline-terminated end establishes termination
+RD-5 the unterminated tail > an unterminated final line is ignored and reported
+RD-50 a lens names each record with a summary of it > a lens entry's outcome is the window's, not the digest's prefix's
+RD-50 a lens names each record with a summary of it > a lens entry's summary cannot drift from the record it names
+RD-50 a lens names each record with a summary of it > a lens names each real record with the event and t the loader reports
+RD-50 a lens names each record with a summary of it > a tool-owned event token is carried verbatim
+RD-50 a lens names each record with a summary of it > an undated record is named with no t rather than a made-up one
+RD-6 run and seq > a copy may carry a field another omits, and a disagreement is reported
+RD-6 run and seq > copies of one event are deduplicated by run and seq
+RD-6 run and seq > the same run found in both locations is one bundle
+RD-6 run and seq > two runs interleaved on one stream are separated by run
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > a bound smaller than the first record refuses it and still opens a later small one
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > a bound that fits two of three large records opens two and refuses the third
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > a malformed byte bound is refused and writes nothing
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > a record is never cut part-way
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > a sidecar record is sized by its contents
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > outcomes that return no contents cost nothing
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > the bound is inclusive
+RD-60 a byte budget on the drill-down: whole records up to the bound, over_budget past it > the recorded budget is the one applied
+RD-7 validation > a line with no _schema is unvalidated
+RD-7 validation > a parley line is validated against the schema for its exact pair
+RD-7 validation > a parley line of a version the reader does not ship is partial, never validated
+RD-7 validation > a parley line that breaks its schema is reported invalid
+RD-7 validation > a tool-owned line is passed through as unvalidated
+RD-70 budget.ms is a deadline for the whole read, checked between phases > a deadline passed before the digest names the ms that suffices
+RD-70 budget.ms is a deadline for the whole read, checked between phases > a deadline passed during the ranking declines before the digest
+RD-70 budget.ms is a deadline for the whole read, checked between phases > a load that alone passes the deadline declines before ranking
+RD-70 budget.ms is a deadline for the whole read, checked between phases > an ms deadline met exactly answers
+RD-71 a read that declines is a recorded run that ends with a structured error > a decline is not a refusal: the next read sees it
+RD-71 a read that declines is a recorded run that ends with a structured error > a declined read is a recorded run that ends with a structured error
+RD-72 a bytes budget that cannot hold an empty digest declines and names the size that would > a bytes budget that cannot hold an empty digest declines and names the size that would
+RD-72 a bytes budget that cannot hold an empty digest declines and names the size that would > a read over both bounds at the last check names both
+RD-72 a bytes budget that cannot hold an empty digest declines and names the size that would > the smallest sufficient bytes is exact against the lens line as digestFor writes it
+RD-73 a read that states no ms has no deadline > a read that states no ms has no deadline
+RD-73 a read that states no ms has no deadline > an ms no realistic history reaches is met
+RD-74 the drill-down applies the same deadline > a drill-down past its deadline declines and opens nothing
+RD-8 sidecars > a sidecar is resolved and the record it holds is returned in its place
+RD-8 sidecars > with sidecar resolution off a sidecar is unchecked, never intact
+RD-80 a lens states each run it names once > a large argv is dropped whole and the section says so
+RD-80 a lens states each run it names once > a lens states each real run's identity off its head
+RD-80 a lens states each run it names once > a run section cannot drift from the head it summarises
+RD-80 a lens states each run it names once > a run whose head is outside the window still has a section
+RD-80 a lens states each run it names once > an undetermined outcome says why, and only an undetermined one
+RD-80 a lens states each run it names once > only an error or a warning entry carries its code, and only a well-formed one
+RD-80 a lens states each run it names once > ten thousand run sections are built in one bounded pass
+RD-80 a lens states each run it names once > the byte search is exact with run sections in the line
+RD-9 reuse availability > a missing sidecar marks its bundle unavailable for reuse
+RD-9 reuse availability > a non-zero status is unavailable for reuse
+RD-9 reuse availability > a receipt with no end is unavailable for reuse
+RD-9 reuse availability > a redacted receipt is unavailable for reuse
+RD-9 reuse availability > a sidecar path that would leave the bundle is never read
+RD-9 reuse availability > a sidecar with a wrong digest marks its bundle unavailable for reuse
+RD-9 reuse availability > an intact bundle is not ruled out for reuse
+RD-90 runs of one invocation with one result are folded > a cut representative takes its others' count with it, and the loss shows the gap
+RD-90 runs of one invocation with one result are folded > a redacted run is never folded
+RD-90 runs of one invocation with one result are folded > a run with no inv is never folded
+RD-90 runs of one invocation with one result are folded > a thousand identical runs fold into one section in a bounded pass
+RD-90 runs of one invocation with one result are folded > a window with no fold states one run per section
+RD-90 runs of one invocation with one result are folded > equal inv with a different outcome is never folded
+RD-90 runs of one invocation with one result are folded > five identical runs are named once and the section says five
+RD-90 runs of one invocation with one result are folded > the byte search and the sufficient size are exact with a fold
+RD-90 runs of one invocation with one result are folded > the loss separates what the fold left out from what the budget cut
+RD-90 runs of one invocation with one result are folded > the run count a cold reader states from the sections is the window's
+RD-90 runs of one invocation with one result are folded > three real runs of one invocation fold into one
+a held-back line that names no run holds back every run of its file, a file named for a run included (#202)
+a line at the limit is read, and one past it is held back as beyond the reader's limit, not invalid
+a line past the limit that is invalid by its text is quarantined, not held back
+a relative history segment is read from the stated cwd, not the process's
+a stored record that is not the event's record is not restored
+a symbolic link out of the receipt's directory is never read
+a tool-owned record named error never supplies protocol failure evidence
+an intact sidecar is still restored
+bindBridge validates negative run handles before entering Wasm without discarding the instance
+conductCoreWriter preserves a host-port throw during reserveStart instead of masking it in finally
+constructing Run must load the shared core before writing to the supplied receipt
+direct Run [CLOSE]() before end() throws bridge.run_open without closing receiptFd
+direct Run closes receiptFd on internal abort and close
+direct Run preserves inexactNumbers schema provenance on redaction
+direct Run refuses non-finite resolved numbers and normalizes Date even with BigInt.prototype.toJSON
+direct Run rejects >4096-digit BigInt in init.resolved immediately and survives Object.prototype.toJSON
+examples/hello/typescript (#217) > builds and runs from the packed parley-vous artifact outside the workspace and passes the doctor
+foldRuns agrees with direct core fold on boxed String inv (with or without bigint), never calls toJSON hooks, and validates invalid outcomes/view
+foldRuns keeps non-candidate runs in rank order while folding shared-inv groups through the core
+folding compares the full body of a tool-owned result named sidecar
+human renderer returning undefined falls back to default prose without disabling later events
+interactive writer: SIGINT unwinds the active handler and restores the terminal
+interactive writer: a capture directory symlink is refused without touching its target
+interactive writer: blocked fails before starting the UI
+interactive writer: both streams on the terminal
+interactive writer: both streams redirected
+interactive writer: callback callback preserves redirected output
+interactive writer: capture paths are available for callback
+interactive writer: capture paths are available for help
+interactive writer: capture paths are available for schema
+interactive writer: capture paths are available for startup
+interactive writer: handler failure restores terminal and closes owned resources
+interactive writer: headless fails before starting the UI
+interactive writer: help callback preserves redirected output
+interactive writer: only stderr redirected
+interactive writer: only stdout redirected
+interactive writer: repeated sessions close terminal descriptors without waiting for keys
+line vectors (spec 1.5) > typescript runs every case, once, and gives it the file's verdict unless it pins it
+line vectors through the reader (spec 1.5) > 1: a-millisecond-time
+line vectors through the reader (spec 1.5) > 1: empty
+line vectors through the reader (spec 1.5) > 1: exponent
+line vectors through the reader (spec 1.5) > 1: exponent-capital
+line vectors through the reader (spec 1.5) > 1: exponent-huge
+line vectors through the reader (spec 1.5) > 1: exponent-huge-on-zero
+line vectors through the reader (spec 1.5) > 1: exponent-negative
+line vectors through the reader (spec 1.5) > 1: exponent-on-the-maximum
+line vectors through the reader (spec 1.5) > 1: exponent-on-zero
+line vectors through the reader (spec 1.5) > 1: exponent-plus
+line vectors through the reader (spec 1.5) > 1: exponent-zero
+line vectors through the reader (spec 1.5) > 1: fifteen-digits
+line vectors through the reader (spec 1.5) > 1: four-hundred-digits
+line vectors through the reader (spec 1.5) > 1: four-thousand-and-ninety-seven-digits
+line vectors through the reader (spec 1.5) > 1: fraction
+line vectors through the reader (spec 1.5) > 1: fraction-of-four-hundred-digits
+line vectors through the reader (spec 1.5) > 1: fraction-on-the-maximum
+line vectors through the reader (spec 1.5) > 1: fraction-small
+line vectors through the reader (spec 1.5) > 1: fraction-zero
+line vectors through the reader (spec 1.5) > 1: hex
+line vectors through the reader (spec 1.5) > 1: infinity
+line vectors through the reader (spec 1.5) > 1: leading-zero
+line vectors through the reader (spec 1.5) > 1: leading-zeros
+line vectors through the reader (spec 1.5) > 1: long-run-of-zeros
+line vectors through the reader (spec 1.5) > 1: minus-one-below-the-minimum
+line vectors through the reader (spec 1.5) > 1: minus-sign-alone
+line vectors through the reader (spec 1.5) > 1: negative-leading-zero
+line vectors through the reader (spec 1.5) > 1: negative-zero
+line vectors through the reader (spec 1.5) > 1: negative-zero-exponent
+line vectors through the reader (spec 1.5) > 1: negative-zero-fraction
+line vectors through the reader (spec 1.5) > 1: no-digits-after-point
+line vectors through the reader (spec 1.5) > 1: no-digits-before-point
+line vectors through the reader (spec 1.5) > 1: no-schema-seq-fraction
+line vectors through the reader (spec 1.5) > 1: no-schema-seq-plain
+line vectors through the reader (spec 1.5) > 1: no-schema-seq-two-to-the-53
+line vectors through the reader (spec 1.5) > 1: no-schema-t-exponent
+line vectors through the reader (spec 1.5) > 1: no-schema-t-fraction
+line vectors through the reader (spec 1.5) > 1: no-schema-t-negative-zero
+line vectors through the reader (spec 1.5) > 1: no-schema-t-plain
+line vectors through the reader (spec 1.5) > 1: no-schema-t-two-to-the-53
+line vectors through the reader (spec 1.5) > 1: no-schema-t-two-to-the-53-minus-1
+line vectors through the reader (spec 1.5) > 1: not-a-number
+line vectors through the reader (spec 1.5) > 1: one
+line vectors through the reader (spec 1.5) > 1: plus-sign
+line vectors through the reader (spec 1.5) > 1: seq-exponent
+line vectors through the reader (spec 1.5) > 1: seq-fraction
+line vectors through the reader (spec 1.5) > 1: seq-leading-zero
+line vectors through the reader (spec 1.5) > 1: seq-minus-one
+line vectors through the reader (spec 1.5) > 1: seq-negative-zero
+line vectors through the reader (spec 1.5) > 1: seq-one
+line vectors through the reader (spec 1.5) > 1: seq-two-to-the-53
+line vectors through the reader (spec 1.5) > 1: seq-two-to-the-53-minus-1
+line vectors through the reader (spec 1.5) > 1: sixteen-digits-above-the-maximum
+line vectors through the reader (spec 1.5) > 1: status-exponent
+line vectors through the reader (spec 1.5) > 1: status-fraction
+line vectors through the reader (spec 1.5) > 1: status-max
+line vectors through the reader (spec 1.5) > 1: status-negative
+line vectors through the reader (spec 1.5) > 1: status-negative-zero
+line vectors through the reader (spec 1.5) > 1: status-over
+line vectors through the reader (spec 1.5) > 1: status-two-to-the-53-minus-1
+line vectors through the reader (spec 1.5) > 1: status-zero
+line vectors through the reader (spec 1.5) > 1: two-to-the-53
+line vectors through the reader (spec 1.5) > 1: two-to-the-53-minus-1
+line vectors through the reader (spec 1.5) > 1: two-to-the-53-plus-1
+line vectors through the reader (spec 1.5) > 1: two-to-the-63
+line vectors through the reader (spec 1.5) > 1: two-to-the-63-minus-1
+line vectors through the reader (spec 1.5) > 1: two-to-the-64
+line vectors through the reader (spec 1.5) > 1: underscore
+line vectors through the reader (spec 1.5) > 1: zero
+line vectors through the reader (spec 1.5) > 1: zero-fraction
+line vectors through the reader (spec 1.5) > 1: zero-with-leading-zero
+line vectors through the reader (spec 1.5) > 2: names-that-differ-only-by-case
+line vectors through the reader (spec 1.5) > 2: names-that-differ-only-by-normalisation
+line vectors through the reader (spec 1.5) > 2: repeat-deep
+line vectors through the reader (spec 1.5) > 2: repeat-empty-name
+line vectors through the reader (spec 1.5) > 2: repeat-in-a-free-value
+line vectors through the reader (spec 1.5) > 2: repeat-in-an-array-of-objects
+line vectors through the reader (spec 1.5) > 2: repeat-in-an-unnamed-member
+line vectors through the reader (spec 1.5) > 2: repeat-in-the-schema-stamp
+line vectors through the reader (spec 1.5) > 2: repeat-seq-not-adjacent
+line vectors through the reader (spec 1.5) > 2: repeat-status-the-forbidden-value-first
+line vectors through the reader (spec 1.5) > 2: repeat-t-one-spelt-with-an-escape
+line vectors through the reader (spec 1.5) > 2: repeat-t-same-value
+line vectors through the reader (spec 1.5) > 2: repeat-t-two-values
+line vectors through the reader (spec 1.5) > 2: repeat-with-a-solidus-escape
+line vectors through the reader (spec 1.5) > 2: repeat-with-a-surrogate-pair-escape
+line vectors through the reader (spec 1.5) > 2: the-same-name-in-two-array-items
+line vectors through the reader (spec 1.5) > 2: the-same-name-in-two-objects
+line vectors through the reader (spec 1.5) > 3: null-in-a-free-value-field
+line vectors through the reader (spec 1.5) > 3: null-in-a-nested-free-value
+line vectors through the reader (spec 1.5) > 3: null-in-a-required-boolean
+line vectors through the reader (spec 1.5) > 3: null-in-a-required-integer
+line vectors through the reader (spec 1.5) > 3: null-in-a-required-string
+line vectors through the reader (spec 1.5) > 3: null-in-an-optional-boolean
+line vectors through the reader (spec 1.5) > 3: null-in-an-optional-string
+line vectors through the reader (spec 1.5) > 3: null-in-an-unnamed-member
+line vectors through the reader (spec 1.5) > 3: null-in-an-unnamed-nested-member
+line vectors through the reader (spec 1.5) > 3: null-in-the-envelope-t
+line vectors through the reader (spec 1.5) > limits: nesting-arrays-at-the-minimum
+line vectors through the reader (spec 1.5) > limits: nesting-objects-at-the-minimum
+loadWriterBridge resolves core directory even when imported with a cache-busting query string
+nested members in another order are one value, not a disagreement
+objects count as arrays do, and no depth throws
+ordinary main writes to inherited destinations without creating captures
+parley-emit-py: identity and vendoring > PY-19b a vendored copy alone in a directory runs a tool the doctor passes
+parley-emit-py: identity and vendoring > PY-21e both writers select the same command and pass the same arguments
+parley-emit-py: identity and vendoring > PY-22f both writers end their flags at the first --
+parley-emit-py: secrets, the counter and stray output, checked by the doctor > PY-6c a declared secret on the command line and in the environment reaches no stream
+parley-emit-py: secrets, the counter and stray output, checked by the doctor > PY-7a ten thousand results keep one gapless seq counter, and the doctor passes
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-1a success: the doctor passes and the receipt loads clean
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-1b every example run in one directory: the loader reads them all clean
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-2a usage error: checked before the bootstrap line, so a startup failure, exit 3, and the doctor passes
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-3a runtime failure: exit 2, the traceback in the receipt only, and the doctor passes
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-4a --schema: every message type the writer can emit, and the doctor passes
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-4b --help: the command, its success schema and every error type, and the doctor passes
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-4c the two writers' example tools list the same types under --help, startup.failed among them
+parley-emit-py: the doctor over captured runs of examples/count.py > PY-5a --human: prose on stdout, and the receipt alone passes the doctor
+pathPorts refuses FIFOs without hanging on read, readAt, append, receipt read, and sidecar load
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > openOne distinguishes line.beyond_reader_limit from line.number_unrepresentable
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > openOne matches openRecords on intact sidecar disagreement and missing-then-intact sidecar recovery
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > openOne treats a projected tool-owned record with event sidecar as a normal record, matching openRecords
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > planQuery and planOpen refuse boxed primitives, bigint, toJSON objects, bad note/cwd, and non-array records
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > queryReceipts and openRecords handle fractional and NaN opts.now without crashing
+planner strict JS validation, reader clock sanitization, and openOne defect fidelity > queryReceipts and openRecords inherit PARLEY_VOUS_SESSION from env unless opts.session overrides it
+public handler Run retains writer operations and routes their copies through one sequence
+publicly loaded sidecars fold their restored results without exposing bridge provenance
+release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-21: a tarball packed from a real package here is read as that package's source tree is
+standalone history retention spares yesterday and recently modified segments
+standalone tree digest refuses to follow a link to a file
+the clean consumer (flyingrobots/parley#147) > CONS-1: a reader and a writer installed from the registry into a directory outside the workspace pass, and the writer's version and integrity are recorded
+the runner > OG-06 is compared member by member in each reader that ran
+the runner > a TypeScript read with status 4 cannot pass with a matching lens
+the shared-core direct constructor orders projection announcement, head, note, result, and end
+the shared-core direct constructor writes to and closes the supplied descriptor
+writer bridge envelopes survive Object.prototype.toJSON and Array.prototype.toJSON pollution

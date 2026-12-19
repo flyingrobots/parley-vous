@@ -1,0 +1,19 @@
+mutated $TMPDIR/… mode=omit
+mutated $TMPDIR/… mode=depth1
+=== omit fetch-depth: new pin-history test ===
+mut-omit-pin-test_exit=1
+=== omit fetch-depth: existing generate:check history test ===
+mut-omit-generate-history_exit=1
+=== depth 1: new pin-history test ===
+mut-depth1-pin-test_exit=1
+=== omit copy still has gate fetch-depth 0? ===
+49:core-build:      - uses: actions/checkout@v4
+66:directory-build:      - uses: actions/checkout@v4
+84:sanity:      - uses: actions/checkout@v4
+208:gate:      - uses: actions/checkout@v4
+210:gate:          fetch-depth: 0
+275:release:      - uses: actions/checkout@v4
+375:dry-run-core-build:      - uses: actions/checkout@v4
+392:dry-run-directory-build:      - uses: actions/checkout@v4
+410:dry-run:      - uses: actions/checkout@v4
+412:dry-run:          fetch-depth: 0

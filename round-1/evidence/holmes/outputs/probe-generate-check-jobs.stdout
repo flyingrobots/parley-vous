@@ -1,0 +1,7 @@
+{"file":"checks.yml","job":"generate","fetchDepth":0}
+{"file":"release-parley-vous.yml","job":"sanity","fetchDepth":0}
+{"file":"release-parley-vous.yml","job":"dry-run","fetchDepth":0}
+{"file":"release-parley-emit-py.yml","job":"gate","fetchDepth":0}
+{"file":"release-parley-emit-py.yml","job":"dry-run","fetchDepth":0}
+seen=5
+legacy_expected=5

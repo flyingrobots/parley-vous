@@ -1,0 +1,27 @@
+
+scripts/release-check.test.ts:
+1193 |   // is judged against the baseline (origin/main), so on a branch it holds until the pinned commit
+1194 |   // is merged; what is held here is that the commit is an ancestor of HEAD, and no other pin.*.
+1195 |   test("RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker)", () => {
+1196 |     const lines = check({ phase: "development", repo: REPO });
+1197 |     for (const p of packages(lines)) {
+1198 |       expect(p.blockers.filter((c) => c.startsWith("pin.") && c !== "pin.unreachable"), `${p.package} pin ${p.pin}`).toEqual([]);
+                                                                                                                            ^
+error: @flyingrobots/parley-emit-py pin 83dd6931ec980e295221e7a9dbbb89fb708fa0bf
+
+- []
++ [
++   "pin.commit_missing",
++ ]
+
+- Expected  - 1
++ Received  + 3
+
+      at <anonymous> ($TMPDIR/…)
+(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [77.17ms]
+
+ 0 pass
+ 60 filtered out
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [814.00ms]

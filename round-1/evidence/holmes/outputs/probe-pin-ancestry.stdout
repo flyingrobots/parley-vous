@@ -1,0 +1,15 @@
+source_head=76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+pin=83dd6931ec980e295221e7a9dbbb89fb708fa0bf
+shallow_head=76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+shallow_is_shallow=true
+shallow_commit_count=1
+shallow_pin_object=absent
+shallow_pin_cat_file_stderr=fatal: git cat-file: could not get object info
+shallow_is_ancestor_exit=128
+full_head=76e5d1f225f0d9edd623205c69a1d2e9f92f3177
+full_is_shallow=false
+full_pin_object=present
+full_is_ancestor_exit=0
+toy_parent=4850722dbdd3966481b950ed3d01f2f68a365dea
+toy_shallow_is_ancestor_exit=128
+toy_deep_is_ancestor_exit=0
