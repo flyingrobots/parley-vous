@@ -79,6 +79,8 @@ jobs:
     needs: [core-build, directory-build]
     runs-on: ubuntu-latest
     steps:
+      # Full history: bun test runs the pin ancestry check. A shallow clone does not
+      # contain the commit a package pin names (flyingrobots/parley-vous#470).
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
