@@ -1,0 +1,6 @@
+cwd=$TMPDIR/…
+command=bun run check
+bun=1.4.5
+start=2026-12-19T08:29:35Z
+exit=0
+end=2026-12-19T08:29:35Z
