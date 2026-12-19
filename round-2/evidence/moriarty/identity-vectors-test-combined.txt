@@ -1,0 +1,18 @@
+
+scripts/identity-vectors.test.ts:
+(pass) raw vector files preserve exact byte invariants on disk without pre-decoding or normalisation [2.09ms]
+(pass) manifest vectors cover every required acceptance edge and unusable sidecar path rule [0.13ms]
+(pass) OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-check cleanly [0.84ms]
+(pass) spec/parley-vous-v0.3.md states the three domains, framing grammar with Table 7a, and canonical manifest encoding [0.52ms]
+(pass) the bash oracle is executable and uses only printf, shasum, and bash builtins [5.52ms]
+(pass) all three independent oracles agree on every receipt vector (default catalog) [3262.00ms]
+(pass) M2 schema-catalog independence: different schema catalogs agree on framing and digest while diverging on validity and reuse [4988.89ms]
+(pass) limit-bound implementations report undecided rather than not_framed on byte-level stress inputs [264.94ms]
+(pass) all three oracles agree on targeted edge cases (raw NUL, sidecar digest, backslash path, schema & manifest checks) [9073.62ms]
+(pass) all three independent oracles agree on every manifest vector [952.07ms]
+
+ 10 pass
+ 0 fail
+ 3231 expect() calls
+Ran 10 tests across 1 file. [18.57s]
+bun test v1.4.5 (826ef2a6f)
