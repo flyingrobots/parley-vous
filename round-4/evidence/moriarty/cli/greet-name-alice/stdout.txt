@@ -1,0 +1,3 @@
+{"event":"run","t":1797669194678,"seq":0,"run":"01MA6PY2XGBE33V99NHD4HJQ0R","tool":"hello-typescript","v":"0.1.0","inv":"d64cc2934ec4bc96f7f57a552f2aba393bba0c804b1d0c417f17bf362ee6a73e","paths":{"receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"result","t":1797669194683,"seq":3,"run":"01MA6PY2XGBE33V99NHD4HJQ0R","greeting":"hello, alice","target":"alice","_schema":{"id":"hello.greeting","version":"1.0.0"}}
+{"event":"end","t":1797669194683,"seq":4,"run":"01MA6PY2XGBE33V99NHD4HJQ0R","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
