@@ -1,0 +1,118 @@
+{
+  "case": "OG-58",
+  "section": "policy-table-3a-iv",
+  "source": "docs/rfc/0001-contracts.md, Table 3a-iv ('Policy and the ledger') and 'Fixtures (round 3, R1)'",
+  "author": "Written by hand from contracts Table 3a-iv for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
+  "cases": [
+    {
+      "id": "POL01",
+      "table_row": 1,
+      "situation": "The policy may make the authorized scope smaller than the scope asked for.",
+      "expected": {
+        "authority_narrowing": "possible",
+        "loss_by": [],
+        "coverage_inventory": "established",
+        "coverage_examined": "whole",
+        "loss_bound": "none_in_scope"
+      },
+      "because": "Table 3a-iv row 1: authority.narrowing is possible, and nothing is written in the ledger; with an established inventory and clean authorized scope, Tables 3a-ii and 3a-iii give whole and none_in_scope."
+    },
+    {
+      "id": "POL02",
+      "table_row": 2,
+      "situation": "A unit exists outside the authorized scope.",
+      "expected": {
+        "loss_by": [],
+        "coverage_inventory": "established",
+        "coverage_examined": "whole",
+        "loss_bound": "none_in_scope"
+      },
+      "because": "Table 3a-iv row 2: a unit outside the authorized scope is never a loss entry."
+    },
+    {
+      "id": "POL03",
+      "table_row": 3,
+      "situation": "It is established, and the policy lets it be stated, that examination of a unit in the authorized scope (a sidecar) was blocked by the policy.",
+      "expected": {
+        "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }],
+        "coverage_inventory": "established",
+        "coverage_examined": "partial",
+        "loss_bound": "unknown"
+      },
+      "because": "Table 3a-iv row 3: an entry of kind not_permitted, quantity unknown and no count; Table 3a-i places not_permitted in not examined so Table 3a-ii row 2 gives partial, and Table 3a-iii row 2 gives unknown."
+    },
+    {
+      "id": "POL04",
+      "table_row": 4,
+      "situation": "The policy forbids a class of operation (reading runs of a withheld class), and whether any unit in scope was affected may not be stated (noninterference pair).",
+      "noninterference_pair": {
+        "query": {
+          "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 }
+        },
+        "policy": {
+          "forbids_class": { "unit": "run", "predicate": "tool == 'secret-audit'" },
+          "disclose_whether_affected": false
+        },
+        "store_with_affected_unit": {
+          "description": "Authorized store holds a run of the policy-forbidden class (01M81NYC9E28S33150VJB58002, tool 'secret-audit') beside an ordinary permitted run (01M81NYC9E28S33150VJB58001, tool 't').",
+          "store_path": "tables/pol04-noninterference/store-with-forbidden-run",
+          "receipt_files": [
+            "receipts/01M81NYC9E28S33150VJB58001.jsonl",
+            "receipts/01M81NYC9E28S33150VJB58002.jsonl"
+          ],
+          "affected_unit_present": true,
+          "expected_lens": {
+            "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "unknown" },
+            "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+            "loss": { "bound": "unknown", "by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }] }
+          }
+        },
+        "store_without_affected_unit": {
+          "description": "Authorized store holds only the byte-for-byte identical ordinary permitted run (01M81NYC9E28S33150VJB58001, tool 't') and no run of the policy-forbidden class.",
+          "store_path": "tables/pol04-noninterference/store-without-forbidden-run",
+          "receipt_files": [
+            "receipts/01M81NYC9E28S33150VJB58001.jsonl"
+          ],
+          "affected_unit_present": false,
+          "expected_lens": {
+            "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "unknown" },
+            "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+            "loss": { "bound": "unknown", "by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }] }
+          }
+        },
+        "must_produce_identical_ledger_and_posture": true
+      },
+      "expected": {
+        "loss_by": [{ "kind": "unknown", "unit": "run", "quantity": "unknown" }],
+        "coverage_inventory": "established",
+        "coverage_examined": "unknown",
+        "loss_bound": "unknown"
+      },
+      "because": "Table 3a-iv row 4 (and Table 3d row 6): both concrete stores under tables/pol04-noninterference/ write the exact same expected lens and fixed marker (kind unknown, quantity unknown, policy-named unit 'run', no count) as a function of query and policy alone; Table 3a-ii row 3 gives examined unknown and Table 3a-iii row 2 gives loss.bound unknown."
+    },
+    {
+      "id": "POL05",
+      "table_row": 5,
+      "situation": "The policy forbids a class of operation, whether a unit was affected may be stated, and it could not be established because listing the source failed.",
+      "expected": {
+        "loss_by": [],
+        "coverage_inventory": "unknown",
+        "coverage_examined": "unknown",
+        "loss_bound": "unknown"
+      },
+      "because": "Table 3a-iv row 5 and Table 3 caption: a source that could not be enumerated at all gets no ledger entry and sets coverage.inventory to unknown; Tables 3a-ii row 1 and 3a-iii row 1 give unknown and unknown, varying only with the store failure and nothing the policy forbids."
+    },
+    {
+      "id": "POL06",
+      "table_row": 6,
+      "situation": "The policy forbids a class of operation, and it is established and may be stated that no unit in scope was affected.",
+      "expected": {
+        "loss_by": [],
+        "coverage_inventory": "established",
+        "coverage_examined": "whole",
+        "loss_bound": "none_in_scope"
+      },
+      "because": "Table 3a-iv row 6: nothing is written in the ledger when it is established and disclosable that no unit in scope was affected."
+    }
+  ]
+}

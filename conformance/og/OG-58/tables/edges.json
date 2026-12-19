@@ -1,0 +1,22 @@
+{
+  "case": "OG-58",
+  "section": "edges",
+  "source": "docs/rfc/0001-contracts.md, LossEntry definition (Table 2) and flyingrobots/parley-vous#565 Test Plan",
+  "author": "Written by hand from contracts for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
+  "cases": [
+    {
+      "id": "EDGE01",
+      "about": "An entry with a count of 0 is invalid and must never be written by a producer.",
+      "entry": { "kind": "budget", "unit": "record", "quantity": "exact", "count": 0 },
+      "expected": { "valid_entry": false, "minimum_count": 1 },
+      "because": "Contracts Table 2 LossEntry.count (@parley_vous_minimum(value: 1)): 'At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written.'"
+    },
+    {
+      "id": "EDGE02",
+      "about": "A not_permitted entry carrying a count is invalid and must never be written by a producer.",
+      "entry": { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown", "count": 1 },
+      "expected": { "valid_entry": false, "forbidden_member": "count" },
+      "because": "Contracts Table 3a-iv row 3 and RFC OG-58: a not_permitted entry has quantity unknown and carries no count; disclosing a count would leak how many blocked units exist."
+    }
+  ]
+}

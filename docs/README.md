@@ -8,6 +8,7 @@
 | [Glossary](../GLOSSARY.md) | The project's terms, one canonical word per concept, including core, port and adapter |
 | [Schemas](../schemas/README.md) | JSON Schema per message type, versioned independently; the table lists each schema and its current version |
 | [Runner tool-record schemas](topics/runner-schemas/README.md) | The three draft runner-owned tool schemas (`parley_runner.started`, `parley_runner.artifact`, `parley_runner.completed`) under `runner/schemas/`, kept separate from the protocol catalog |
+| [Wrapper-to-recorder boundary](topics/runner-boundary/README.md) | What the core writer does when a simulated outer wrapper keeps the child's console apart from dedicated protocol sinks, and that the native adapter cannot yet bind those sinks; its [test plan](topics/runner-boundary/test-plan.md) is the contract ledger |
 | [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that is the source of the 20 messages (spec §4.4), and that generates the schemas: its interim directives and the Wesley issue that retires each, how `bun run generate` and its freshness checks hold the schemas to it; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |
 | [Output contract](topics/output-contract/README.md) | Why the rules are what they are |
 | [Related work](topics/related-work/README.md) | The neighbouring specifications and formats, what parley borrows from each, and what is its own |
