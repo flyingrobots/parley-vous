@@ -43,7 +43,10 @@ pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<(String, bool)>) {
     let mut runs: BTreeSet<(String, bool)> = load
         .bundles
         .iter()
-        .filter(|b| b.held_back().next().is_some())
+        .filter(|b| {
+            b.held_back()
+                .any(|d| d.code == DefectCode::BeyondReaderLimit)
+        })
         .map(|b| (b.run.clone(), false))
         .collect();
     let mut lines = 0;
@@ -136,16 +139,21 @@ pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
     if lines == 0 {
         return Ok(());
     }
+    // Only the runs of the lines this warning counts. A run held back for another reason, such as
+    // a line beyond the reader limit, is not one of them (flyingrobots/parley-vous#466).
     let mut runs: BTreeSet<&str> = load
         .bundles
         .iter()
-        .filter(|b| b.held_back().next().is_some())
+        .filter(|b| {
+            b.held_back()
+                .any(|d| d.code == DefectCode::NumberUnrepresentable)
+        })
         .map(|b| b.run.as_str())
         .collect();
     runs.extend(
         load.quarantined
             .iter()
-            .filter(|d| d.code.is_held_back())
+            .filter(|d| d.code == DefectCode::NumberUnrepresentable)
             .filter_map(|d| d.run.as_deref()),
     );
     let record=Record::from_map(object(json!({
