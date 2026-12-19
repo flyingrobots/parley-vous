@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ctrl-truncated-with-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "truncated-without-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "ctrl-handled-interrupt-exit-0",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "handled-interrupt-as-signal-death",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  }
+]

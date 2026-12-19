@@ -1,0 +1,14 @@
+GitHub Actions run 50454683572, job checks (155684111325), head b241259a2dcdb696a19b5408030efa4694fc69d8.
+
+Step "bun test, leaving TMPDIR as it found it":
+scripts/runner-schemas.test.ts: 11 pass
+  2112 pass
+  11 skip
+  0 fail
+Ran 2123 tests across 62 files. [174.19s]
+
+Step "Run bun run check": success
+Step "Run bun run typecheck": success
+
+The full job log was withheld from the public evidence set because it contains GitHub runner home paths.
+Source inspection of this excerpt is REPORTED evidence of CI execution, not a local re-run.
