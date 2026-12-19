@@ -1,0 +1,84 @@
+{
+  "pkg": "$TMPDIR/…",
+  "results": {
+    "namelessDepth": {
+      "numberRun": "01M81NYC9E28S33150VJB00001",
+      "a": "01M81NYC9E28S33150VJB00002",
+      "b": "01M81NYC9E28S33150VJB00003",
+      "held": [
+        null
+      ],
+      "reuse": [
+        {
+          "run": "01M81NYC9E28S33150VJB00001",
+          "reuse": {
+            "unavailable": true,
+            "reasons": [
+              "line.number_unrepresentable"
+            ]
+          }
+        },
+        {
+          "run": "01M81NYC9E28S33150VJB00002",
+          "reuse": {
+            "unavailable": true,
+            "reasons": [
+              "line.beyond_reader_limit"
+            ]
+          }
+        },
+        {
+          "run": "01M81NYC9E28S33150VJB00003",
+          "reuse": {
+            "unavailable": true,
+            "reasons": [
+              "line.beyond_reader_limit"
+            ]
+          }
+        }
+      ],
+      "warnings": {
+        "status": 0,
+        "number": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001"
+          ],
+          "runs_total": 1
+        },
+        "depth": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00002",
+            "01M81NYC9E28S33150VJB00003"
+          ],
+          "runs_total": 2
+        }
+      }
+    },
+    "historyNumber": {
+      "r1": "01M81NYC9E28S33150VJB00001",
+      "r2": "01M81NYC9E28S33150VJB00002",
+      "defects": [
+        "line.number_unrepresentable"
+      ],
+      "warnings": {
+        "status": 0,
+        "number": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001"
+          ],
+          "runs_total": 1
+        },
+        "depth": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+64 |   bytes: Uint8Array, metadata: unknown, instantiate: (module: WebAssembly.Module) => T,
+65 | ): T {
+66 |   const pins = corePins(metadata);
+67 |   const snapshot = Uint8Array.from(bytes);
+68 |   if (createHash("sha256").update(snapshot).digest("hex") !== pins.coreSha256) {
+69 |     throw new CoreIdentityError("bridge.core_digest_mismatch", "The bundled module differs from its package's SHA-256.");
+               ^
+CoreIdentityError: The bundled module differs from its package's SHA-256.
+ code: "bridge.core_digest_mismatch"
+
+      at loadVerifiedCore ($TMPDIR/…)
+      at $TMPDIR/…
+
+Bun v1.4.5 (macOS arm64)

@@ -1,0 +1,3 @@
+error: Cannot find module 'ajv/dist/2020.js' from '$TMPDIR/…'
+
+Bun v1.4.5 (macOS arm64)

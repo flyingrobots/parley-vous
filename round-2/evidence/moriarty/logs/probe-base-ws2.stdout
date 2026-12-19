@@ -1,0 +1,270 @@
+{
+  "pkg": "$TMPDIR/…",
+  "results": {
+    "mixed": {
+      "status": 0,
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "numberRun": "01M81NYC9E28S33150VJB00001",
+      "depthRun": "01M81NYC9E28S33150VJB00002",
+      "counts": {
+        "scanned": 7,
+        "inWindow": 4,
+        "answered": 4,
+        "excluded": 0,
+        "folded": 0,
+        "undated": 0,
+        "own": 3,
+        "unrepresentable": 1
+      },
+      "folded": 0
+    },
+    "numberOnly": {
+      "status": 0,
+      "codes": [
+        "read.number_unrepresentable"
+      ],
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001"
+        ],
+        "runs_total": 1,
+        "runs_escaped": null
+      },
+      "numberRun": "01M81NYC9E28S33150VJB00001"
+    },
+    "depthOnly": {
+      "status": 0,
+      "codes": [
+        "read.beyond_reader_limit"
+      ],
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 1,
+        "runs_escaped": null
+      },
+      "depthRun": "01M81NYC9E28S33150VJB00002"
+    },
+    "sameRunBoth": {
+      "run": "01M81NYC9E28S33150VJB00001",
+      "other": "01M81NYC9E28S33150VJB00002",
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001"
+        ],
+        "runs_total": 1,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001"
+        ],
+        "runs_total": 1,
+        "runs_escaped": null
+      }
+    },
+    "twoNumbersOneDepth": {
+      "n1": "01M81NYC9E28S33150VJB00001",
+      "n2": "01M81NYC9E28S33150VJB00002",
+      "d": "01M81NYC9E28S33150VJB00003",
+      "number": {
+        "lines": 2,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002",
+          "01M81NYC9E28S33150VJB00003"
+        ],
+        "runs_total": 3,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002",
+          "01M81NYC9E28S33150VJB00003"
+        ],
+        "runs_total": 3,
+        "runs_escaped": null
+      }
+    },
+    "seqMixed": {
+      "seqRun": "01M81NYC9E28S33150VJB00001",
+      "depthRun": "01M81NYC9E28S33150VJB00002",
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "quarantined": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    },
+    "surrogateMixed": {
+      "numberRun": "01M81NYC9E28S33150VJB00001",
+      "surrogateRun": "01M81NYC9E28S33150VJB00002",
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "quarantined": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001",
+          "problem": "the line holds a number this reader cannot represent exactly (0.1000000000000000055): a non-integral decimal a double does not give back, or an integer of more than 4096 digits; the line is kept verbatim and is not returned as a record with the number rounded"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002",
+          "problem": "the line holds a surrogate escape with no partner, which this reader cannot hold in a string; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+        }
+      ]
+    },
+    "foldOrdinary": {
+      "folded": 1,
+      "reuse": [
+        {
+          "run": "01M81NYC9E28S33150VJB00001",
+          "reuse": {
+            "unavailable": false,
+            "reasons": []
+          }
+        },
+        {
+          "run": "01M81NYC9E28S33150VJB00002",
+          "reuse": {
+            "unavailable": false,
+            "reasons": []
+          }
+        },
+        {
+          "run": "01M81NYC9E28S33150VJB00003",
+          "reuse": {
+            "unavailable": true,
+            "reasons": [
+              "line.number_unrepresentable"
+            ]
+          }
+        },
+        {
+          "run": "01M81NYC9E28S33150VJB00004",
+          "reuse": {
+            "unavailable": true,
+            "reasons": [
+              "line.beyond_reader_limit"
+            ]
+          }
+        }
+      ],
+      "number": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00003",
+          "01M81NYC9E28S33150VJB00004"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      },
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00003",
+          "01M81NYC9E28S33150VJB00004"
+        ],
+        "runs_total": 2,
+        "runs_escaped": null
+      }
+    },
+    "namedCap": {
+      "depthRun": "01M81NYC9E28S33150VJB00022",
+      "lines": 21,
+      "runs_total": 22,
+      "named": 20,
+      "namedIncludesDepth": false,
+      "namedEqualsFirstTwenty": true,
+      "depth": {
+        "lines": 1,
+        "runs": [
+          "01M81NYC9E28S33150VJB00001",
+          "01M81NYC9E28S33150VJB00002",
+          "01M81NYC9E28S33150VJB00003",
+          "01M81NYC9E28S33150VJB00004",
+          "01M81NYC9E28S33150VJB00005",
+          "01M81NYC9E28S33150VJB00006",
+          "01M81NYC9E28S33150VJB00007",
+          "01M81NYC9E28S33150VJB00008",
+          "01M81NYC9E28S33150VJB00009",
+          "01M81NYC9E28S33150VJB00010",
+          "01M81NYC9E28S33150VJB00011",
+          "01M81NYC9E28S33150VJB00012",
+          "01M81NYC9E28S33150VJB00013",
+          "01M81NYC9E28S33150VJB00014",
+          "01M81NYC9E28S33150VJB00015",
+          "01M81NYC9E28S33150VJB00016",
+          "01M81NYC9E28S33150VJB00017",
+          "01M81NYC9E28S33150VJB00018",
+          "01M81NYC9E28S33150VJB00019",
+          "01M81NYC9E28S33150VJB00020"
+        ],
+        "runs_total": 22,
+        "runs_escaped": null
+      }
+    }
+  }
+}

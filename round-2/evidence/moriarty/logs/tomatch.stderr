@@ -1,0 +1,8 @@
+
+../../../../private/tmp/baker-street-pr679-r2/scratch/moriarty/probes/tomatch-oracle.ts:
+(pass) toMatchObject array subset behavior [0.11ms]
+
+ 1 pass
+ 0 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [7.00ms]
