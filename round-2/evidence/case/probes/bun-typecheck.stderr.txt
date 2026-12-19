@@ -1,0 +1,2 @@
+$ tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json
+error: script "typecheck" exited with code 1

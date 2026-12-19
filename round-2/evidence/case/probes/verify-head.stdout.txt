@@ -1,0 +1,4 @@
+CMD: bun verify-head.mjs
+CWD: $TMPDIR/…
+HEAD: b241259a2dcdb696a19b5408030efa4694fc69d8
+EXIT:1

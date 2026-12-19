@@ -1,0 +1,28 @@
+CMD: bun extra-schema-gaps.mjs
+CWD: $TMPDIR/…
+HEAD: b241259a2dcdb696a19b5408030efa4694fc69d8
+{
+  "results": [
+    {
+      "id": "inverted-retained-range",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "inherit-mode-with-always-capture",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "non-hex-head-oid",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "retained-artifact-under-inherit",
+      "valid": true,
+      "errors": []
+    }
+  ]
+}
+EXIT:0
