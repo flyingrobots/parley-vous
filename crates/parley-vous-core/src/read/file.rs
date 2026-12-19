@@ -517,6 +517,37 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
     scan_for(file, n, bytes, super::NumberProfile::Exact)
 }
 
+/// The line rules a sidecar's stored bytes are read by, under the load's integer profile.
+///
+/// A number a JavaScript reader cannot hold is left for the sidecar's own check, which reports
+/// `NumberUnrepresentable` rather than treating the bytes as no record.
+pub(super) fn scan_stored(
+    file: &str,
+    bytes: &[u8],
+    numbers: super::NumberProfile<'_>,
+) -> LineOutcome {
+    scan_for(file, 1, bytes, without_javascript(numbers))
+}
+
+fn without_javascript(numbers: super::NumberProfile<'_>) -> super::NumberProfile<'_> {
+    match numbers {
+        super::NumberProfile::Exact | super::NumberProfile::JavaScript => {
+            super::NumberProfile::Exact
+        }
+        super::NumberProfile::Ordered {
+            validator, order, ..
+        } => super::NumberProfile::Ordered {
+            javascript: false,
+            validator,
+            order,
+        },
+        super::NumberProfile::Custom { validator, .. } => super::NumberProfile::Custom {
+            javascript: false,
+            validator,
+        },
+    }
+}
+
 fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_>) -> LineOutcome {
     let (text, ins) = match text_of_object(file, n, bytes, numbers.validator().is_some()) {
         Ok(found) => found,
