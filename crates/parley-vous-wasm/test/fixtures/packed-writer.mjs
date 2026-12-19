@@ -325,12 +325,19 @@ for (const engine of ["public", "core"]) {
   assert.ok(!text.includes(secret));
 }
 
-// Every public metadata getter reflects the same core run before and after its handle closes.
-let failedRun, metadata;
+// A startup sink failure skips the handler and closes the run with status 4.
+let startupEntered = false;
 const refusedOutput = { write() { throw new Error("unwritable stream"); } };
 assert.equal(await conductCoreWriter(declaration, { argv: ["--dry-run", "go"], session: "writer-session" },
-  { ...options, stdout: refusedOutput }, run => {
+  { ...options, stdout: refusedOutput }, () => { startupEntered = true; }), 4);
+assert.equal(startupEntered, false);
+
+// Every public metadata getter reflects the same core run before and after its handle closes.
+let failedRun, metadata;
+assert.equal(await conductCoreWriter(declaration, { argv: ["--dry-run", "go"], session: "writer-session" },
+  { ...options, stderr: refusedOutput }, run => {
     failedRun = run;
+    run.warning({ code: "tool.warning", problem: "visible" });
     metadata = [run.tool, run.v, run.session, run.cwd, run.dryRun, run.sinkFailed, run.redactionRefused, run.withheldFromHistory];
   }), 4);
 assert.deepEqual(metadata, [declaration.name, declaration.version, "writer-session", options.cwd, true, true, false, 0]);
