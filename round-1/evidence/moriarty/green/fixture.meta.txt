@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+head=44474dc5d40273a83ff104c4f7803124400628a2
+wasm=847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f  packages/parley-vous/core/parley-vous.wasm
+command=bun test packages/parley-vous/test/read/exact.test.ts -t 'the number warning names only the runs whose lines hold such a number'
+2026-12-19T11:07:32Z

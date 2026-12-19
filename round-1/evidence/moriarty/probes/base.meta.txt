@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+head=8cb135f478d43d732103760c77714a400ac5fa15
+wasm=8451bc5b0fcd281d66dc569f01786f4398664193aad4261ec8f6f9492a6c85aa  packages/parley-vous/core/parley-vous.wasm
+command=bun https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-679/round-1/evidence/moriarty/probe-warnings.ts

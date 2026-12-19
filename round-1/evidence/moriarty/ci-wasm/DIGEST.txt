@@ -1,0 +1,7 @@
+CI artifact parley-vous-core-wasm from run 50478166605
+file parley_vous_wasm.wasm
+sha256 847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f
+bytes 2187344
+The Wasm bytes are withheld from the evidence branch because they are not UTF-8 text.
+The worktree module at packages/parley-vous/core/parley-vous.wasm hashed to the same digest.
+The base pin used for RED hashed to 8451bc5b0fcd281d66dc569f01786f4398664193aad4261ec8f6f9492a6c85aa.
