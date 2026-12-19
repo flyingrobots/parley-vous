@@ -1,0 +1,53 @@
+CMD: bun test packages/parley-vous/test/core-host.test.ts -t 'writer bridge envelopes'
+CWD: $TMPDIR/…
+HEAD: 19734a5c2d722cf866c3e7bf06696e1b6c55359c
+HOME=~
+XDG_STATE_HOME=UNSET
+START: 2026-12-19T07:10:04Z
+--- special files ---
+--- wasm sha256 ---
+f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758  packages/parley-vous/core/parley-vous.wasm
+--- interactive-tests count ---
+      34
+unreadable_or_stat_fail 0
+bun test v1.4.5 (826ef2a6f)
+
+packages/parley-vous/test/write/standalone-files.test.ts:
+74 |   const cwd = process.cwd();
+75 |   const bridge = loadWriterBridge(nodePorts({ cwd }));
+76 |   const request: DigestTreeRequest = { root: resolve(cwd, root), exclude: [...exclude] };
+77 |   const reply = response<DigestTreeOutcome>(bridge.digestTree(Buffer.from(exactNoHooks(request))));
+78 |   if (reply.outcome.code !== "tree.digested" || typeof reply.digest !== "string") {
+79 |     throw new Error(reply.outcome.code);
+                                           ^
+error: input.unreadable
+      at digestTree ($TMPDIR/…)
+      at <anonymous> ($TMPDIR/…)
+(fail) standalone tree digest refuses to follow a link to a file [30.62ms]
+27 |   const now = new Date("2026-01-04T12:00:00Z");
+28 |   for (const name of names) {
+29 |     const modified = name === names[1] || name === names[3] ? now : old;
+30 |     utimesSync(join(root, name), modified, modified);
+31 |   }
+32 |   expect(retainHistory(root, 1, now.getTime(), true)).toEqual([names[0]]);
+                                                           ^
+error: expect(received).toEqual(expected)
+
+- [
+-   "2026-01-01.jsonl",
+- ]
++ []
+
+- Expected  - 3
++ Received  + 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) standalone history retention spares yesterday and recently modified segments [26.50ms]
+(pass) bookkeepingFor includes the append scope for the repository receipt directory [0.26ms]
+
+ 1 pass
+ 2 fail
+ 2 expect() calls
+Ran 3 tests across 1 file. [74.00ms]
+EXIT:1
+END: 2026-12-19T07:10:04Z

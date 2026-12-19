@@ -1,0 +1,283 @@
+CMD: bun test scripts/schemas.test.ts scripts/generate.test.ts scripts/message-sdl.test.ts scripts/shape-table.test.ts scripts/bridge-sdl.test.ts
+bun test v1.4.5 (826ef2a6f)
+
+scripts/schemas.test.ts:
+(pass) schemas/ > there is at least one schema [0.02ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: $id names its own location and a SemVer version [0.03ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: compiles under strict ajv and meta-validates [8.18ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: envelope fields are required (§1.3) [0.03ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: _schema pins id and the exact version by const (§4.5) [0.01ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: open everywhere except _schema (§4.5) [0.06ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1) [0.02ms]
+(pass) schemas/ > parley-vous.cache.hit.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3) [0.01ms]
+(pass) schemas/ > parley-vous.command.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.command.schema.json: compiles under strict ajv and meta-validates [6.40ms]
+(pass) schemas/ > parley-vous.command.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.command.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.command.schema.json: open everywhere except _schema (§4.5) [0.02ms]
+(pass) schemas/ > parley-vous.command.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.command.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.end.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.end.schema.json: compiles under strict ajv and meta-validates [6.57ms]
+(pass) schemas/ > parley-vous.end.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.end.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.end.schema.json: open everywhere except _schema (§4.5) [0.01ms]
+(pass) schemas/ > parley-vous.end.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.end.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.error.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.error.schema.json: compiles under strict ajv and meta-validates [5.86ms]
+(pass) schemas/ > parley-vous.error.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.error.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.error.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.error.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.error.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.history.transform.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.history.transform.schema.json: compiles under strict ajv and meta-validates [4.71ms]
+(pass) schemas/ > parley-vous.history.transform.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.history.transform.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.history.transform.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.history.transform.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.history.transform.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.lens.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.lens.schema.json: compiles under strict ajv and meta-validates [8.43ms]
+(pass) schemas/ > parley-vous.lens.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.lens.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.lens.schema.json: open everywhere except _schema (§4.5) [0.04ms]
+(pass) schemas/ > parley-vous.lens.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.lens.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.page.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.page.schema.json: compiles under strict ajv and meta-validates [6.92ms]
+(pass) schemas/ > parley-vous.page.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.page.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.page.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.page.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.page.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.query.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.query.schema.json: compiles under strict ajv and meta-validates [5.21ms]
+(pass) schemas/ > parley-vous.query.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.query.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.query.schema.json: open everywhere except _schema (§4.5) [0.02ms]
+(pass) schemas/ > parley-vous.query.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.query.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.head.schema.json: compiles under strict ajv and meta-validates [6.60ms]
+(pass) schemas/ > parley-vous.receipt.head.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: open everywhere except _schema (§4.5) [0.03ms]
+(pass) schemas/ > parley-vous.receipt.head.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.head.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: compiles under strict ajv and meta-validates [4.83ms]
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.inputs.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: compiles under strict ajv and meta-validates [4.56ms]
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: open everywhere except _schema (§4.5) [0.01ms]
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.outputs.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.receipt.step.schema.json: compiles under strict ajv and meta-validates [3.91ms]
+(pass) schemas/ > parley-vous.receipt.step.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.receipt.step.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.redaction.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.redaction.schema.json: compiles under strict ajv and meta-validates [4.54ms]
+(pass) schemas/ > parley-vous.redaction.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.redaction.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.redaction.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.redaction.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.redaction.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: compiles under strict ajv and meta-validates [3.87ms]
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.run.bootstrap.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.schema.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.schema.schema.json: compiles under strict ajv and meta-validates [5.17ms]
+(pass) schemas/ > parley-vous.schema.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.schema.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.schema.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.schema.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.schema.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.sidecar.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.sidecar.schema.json: compiles under strict ajv and meta-validates [5.17ms]
+(pass) schemas/ > parley-vous.sidecar.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.sidecar.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.sidecar.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.sidecar.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.sidecar.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.startup.failed.schema.json: compiles under strict ajv and meta-validates [3.87ms]
+(pass) schemas/ > parley-vous.startup.failed.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.startup.failed.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > parley-vous.warning.schema.json: $id names its own location and a SemVer version
+(pass) schemas/ > parley-vous.warning.schema.json: compiles under strict ajv and meta-validates [5.45ms]
+(pass) schemas/ > parley-vous.warning.schema.json: envelope fields are required (§1.3)
+(pass) schemas/ > parley-vous.warning.schema.json: _schema pins id and the exact version by const (§4.5)
+(pass) schemas/ > parley-vous.warning.schema.json: open everywhere except _schema (§4.5)
+(pass) schemas/ > parley-vous.warning.schema.json: t is a non-negative integer and identities are non-empty (§1.3, §2.1)
+(pass) schemas/ > parley-vous.warning.schema.json: seq is const 0 only for the bootstrap and startup-failure lines, otherwise minimum 1 (§1.3)
+(pass) schemas/ > the receipt head names its tool and version (§5) [0.10ms]
+(pass) schemas/ > the error code is a dotted identifier and the problem is non-empty (§6) [0.04ms]
+(pass) schemas/ > constraints reject what the spec forbids > baselines validate [0.83ms]
+(pass) schemas/ > constraints reject what the spec forbids > negative t [0.01ms]
+(pass) schemas/ > constraints reject what the spec forbids > empty problem
+(pass) schemas/ > constraints reject what the spec forbids > empty identities [0.08ms]
+(pass) schemas/ > constraints reject what the spec forbids > another version of the same id does not validate against this schema [0.01ms]
+(pass) schemas/ > constraints reject what the spec forbids > unknown fields are still accepted at the exact version
+(pass) schemas/ > constraints reject what the spec forbids > receipt head without tool or v [0.03ms]
+(pass) schemas/ > constraints reject what the spec forbids > inv is optional in v0.2 and inputs may lack a digest [0.03ms]
+(pass) schemas/ > constraints reject what the spec forbids > each new schema's own constraints reject what the spec forbids [3.96ms]
+(pass) schemas/ > constraints reject what the spec forbids > the query record carries asker, view and budget, and the view is a closed set (§9) [1.46ms]
+(pass) schemas/ > constraints reject what the spec forbids > a drill-down query names the records it opens by (run, seq), at least one (flyingrobots/parley#51) [0.08ms]
+(pass) schemas/ > constraints reject what the spec forbids > a lens names its query, its budget, its loss bound and its records (§9) [3.80ms]
+(pass) schemas/ > constraints reject what the spec forbids > a page with has_more needs a cursor; the last page does not (§7.2) [0.86ms]
+(pass) schemas/ > constraints reject what the spec forbids > redacted marker shape [0.08ms]
+(pass) schemas/ > schemas/released/ holds no parley.* snapshot (flyingrobots/parley-vous#213) [0.02ms]
+(pass) schemas/ > no two schema files claim the same (id, version) pair with different JSON values (§4.5) [1.88ms]
+(pass) schemas/ > the loader resolves a released snapshot by its exact pair and rejects a collision [1.20ms]
+(pass) schemas/ > a top-level file may carry a released pair with the snapshot's exact bytes [0.59ms]
+(pass) schemas/ > REL-1e: a top-level file that re-serialises a released pair is that released version [1.97ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a description changed [0.95ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: the order of required changed [0.62ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a member added [0.58ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a const retyped [0.92ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a member removed [0.60ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: the last item of required removed [0.57ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: a string changed only in case [0.80ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 2^53 to 2^53+1, which share a double [0.87ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 2^64-1 to 2^64, which share a double [0.69ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 1e400 to 2e400, which overflow a double alike [0.71ms]
+(pass) schemas/ > REL-1b: a top-level file that changes a released pair's value is refused: 1 to the string "1" [0.81ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 1 as 1.0 [0.61ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 1 as 1e0 [0.69ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 0 as -0 [0.69ms]
+(pass) schemas/ > REL-1e: a top-level file that spells a released pair's number another way is that released version: 2^53+1 as 9007199254740993.0 [0.59ms]
+(pass) schemas/ > REL-1f: a schema holding a number the repository cannot hold is refused: a decimal no double states [0.37ms]
+(pass) schemas/ > REL-1f: a schema holding a number the repository cannot hold is refused: a decimal that underflows [0.30ms]
+(pass) schemas/ > REL-1f: a top-level file that repeats a member name is refused, though its last value is the snapshot's [0.56ms]
+(pass) schemas/ > every schema under schemas/ states one exact value: no number it cannot hold, no repeated member name [0.99ms]
+(pass) schemas/ > every top-level schema is a released version's JSON value or is a draft under Unreleased [1.54ms]
+(pass) schemas/ > every released snapshot is named by a dated release entry [0.04ms]
+(pass) schemas/ > every schema is exercised by a validated example in the repository [27.48ms]
+
+scripts/generate.test.ts:
+(pass) the committed generated files are fresh (what bun test runs) > the repository's own generated files match the manifest [8.13ms]
+(pass) the committed generated files are fresh (what bun test runs) > calibration: editing the SDL without regenerating fails, naming the SDL [14.89ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated typescript module edited by hand, or gone, fails the cheap check, naming the file [36.73ms]
+(pass) the committed generated files are fresh (what bun test runs) > the image's typescript module that differs, is not committed, or is not written is reported by the Docker comparison [39.93ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated python module edited by hand, or gone, fails the cheap check, naming the file [32.62ms]
+(pass) the committed generated files are fresh (what bun test runs) > the image's python module that differs, is not committed, or is not written is reported by the Docker comparison [37.01ms]
+(pass) the committed generated files are fresh (what bun test runs) > a generated schema edited by hand fails, naming the file [10.31ms]
+(pass) the committed generated files are fresh (what bun test runs) > a schema file the manifest does not record, and one it records that is gone, both fail [20.48ms]
+(pass) the committed generated files are fresh (what bun test runs) > the bundle edited by hand fails, and a bundle carrying a root $id is refused [10.68ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated Rust module edited by hand fails, naming the file [11.02ms]
+(pass) the committed generated files are fresh (what bun test runs) > the generated Rust module gone fails [11.28ms]
+(pass) the committed generated files are fresh (what bun test runs) > a different generator version in package.json fails until the files are regenerated [10.89ms]
+(pass) the committed generated files are fresh (what bun test runs) > a changed Dockerfile fails: the pipeline that made the files is not the one committed [10.22ms]
+(pass) the committed generated files are fresh (what bun test runs) > no manifest fails [2.15ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > calibration: editing the bridge SDL without regenerating fails, naming it [10.50ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge SDL gone fails, naming it [10.31ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge Rust module edited by hand, or gone, fails the cheap check, naming the file [21.80ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge Rust module that differs, is not committed, or is not written is reported by the Docker comparison [45.48ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge TypeScript module edited by hand, or gone, fails the cheap check, naming the file [24.24ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge TypeScript module that differs, is not committed, or is not written is reported by the Docker comparison [63.17ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the bridge Python module edited by hand, or gone, fails the cheap check, naming the file [43.22ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > the image's bridge Python module that differs, is not committed, or is not written is reported by the Docker comparison [59.01ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema edited by hand fails, naming the file [12.77ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema the manifest does not record, and one it records that is gone, both fail [27.47ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema carrying an $id is refused: a payload has no identity [15.76ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a bridgeSetDigest that is not the digest of the payload schemas the manifest records fails [15.19ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a manifest with no bridge section is unreadable [3.38ms]
+(pass) the bridge's generated files are fresh (flyingrobots/parley-vous#330) > a payload schema the image writes differently, writes and is not committed, or no longer writes, fails the Docker comparison [37.49ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/../../package.json" is refused by name, not read [12.55ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/../bridge/EmitRequest.schema.json" is refused by name, not read [11.41ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "/etc/hosts" is refused by name, not read [12.05ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/sub/EmitRequest.schema.json" is refused by name, not read [12.76ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/EmitRequest.json" is refused by name, not read [12.55ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/.schema.json" is refused by name, not read [11.85ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "generated/bridge/Emit-Request.schema.json" is refused by name, not read [18.16ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a manifest entry "schemas/parley-vous.end.schema.json" is refused by name, not read [11.48ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a symbolic link is refused, even to the same bytes [13.00ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema reached through a linked generated/bridge is refused, even to the same bytes [15.82ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a directory is refused as not a regular file [12.06ms]
+(pass) the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1) > a payload schema that is a FIFO is refused without blocking the check [36.18ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/../package.json" is refused by name, not read [13.31ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/../schemas/parley-vous.end.schema.json" is refused by name, not read [14.24ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "/etc/hosts" is refused by name, not read [12.97ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/released/parley-vous.end/1.0.0.schema.json" is refused by name, not read [14.40ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley-vous.end.json" is refused by name, not read [12.37ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/.schema.json" is refused by name, not read [11.99ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley-vous..end.schema.json" is refused by name, not read [11.28ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "schemas/parley vous.end.schema.json" is refused by name, not read [12.34ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a manifest entry "generated/bridge/EmitRequest.schema.json" is refused by name, not read [12.82ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a symbolic link is refused, even to the same bytes [15.77ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema reached through a linked schemas directory is refused, even to the same bytes [13.88ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a directory is refused as not a regular file [12.38ms]
+(pass) the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338) > a protocol schema that is a FIFO is refused without blocking the check [30.56ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas linked to an outside directory is refused by name, and nothing in it is listed [24.87ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas linked to a regular file is refused by name, and the check does not throw [11.48ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > schemas that is a regular file is refused by name, and the check does not throw [10.77ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge linked to an outside directory is refused by name, and nothing in it is listed [16.32ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge linked to a regular file is refused by name, and the check does not throw [7.94ms]
+(pass) the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1) > generated/bridge that is a regular file is refused by name, and the check does not throw [7.24ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas linked to an outside directory is refused by name, and nothing in it is listed [22.41ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas linked to a regular file is refused by name, and the comparison does not throw [19.99ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > schemas that is a regular file is refused by name, and the comparison does not throw [19.90ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > a committed schema in schemas that is a symbolic link is refused, even to the same bytes [19.52ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge linked to an outside directory is refused by name, and nothing in it is listed [25.96ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge linked to a regular file is refused by name, and the comparison does not throw [16.53ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > generated/bridge that is a regular file is refused by name, and the comparison does not throw [15.99ms]
+(pass) the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347) > a committed schema in generated/bridge that is a symbolic link is refused, even to the same bytes [21.62ms]
+(pass) the bundle is packaging, not a schema identity > it has no $id of its own, and no version [0.03ms]
+(pass) the bundle is packaging, not a schema identity > no check counts it as a message schema: it is not among the schema files [0.16ms]
+(pass) the bundle is packaging, not a schema identity > it embeds each message schema, unchanged, under its id [2.18ms]
+(pass) the bundle is packaging, not a schema identity > the manifest pins it to the set of schemas it was generated from, and gives it no version [0.09ms]
+(pass) the generated schemas are the hand-written ones as JSON values (rule (A)) > every top-level schema states one exact value [0.91ms]
+(pass) the comparison CI runs after a real generation > what the image writes equals the committed files [12.36ms]
+(pass) the comparison CI runs after a real generation > calibration: a file the image would write differently fails, naming it [12.59ms]
+(pass) the comparison CI runs after a real generation > a message the image writes that is not committed, and one committed that it no longer writes, fail [32.67ms]
+(pass) the script's own output > its result line validates against its schema [8.63ms]
+(pass) the script's own output > the generator versions come from package.json config, exact [0.05ms]
+
+scripts/bridge-sdl.test.ts:
+(pass) the bridge SDL is apart from the protocol > it declares the payloads of ADR 0001 and the bridge's exports, and no message [1.12ms]
+(pass) the bridge SDL is apart from the protocol > each payload has one schema file under generated/bridge, and nothing else is there [0.09ms]
+(pass) the bridge SDL is apart from the protocol > a payload schema has no $id and names no message schema: a payload has no identity [0.95ms]
+(pass) the bridge SDL is apart from the protocol > no payload is in the bundle, which holds the 18 messages [0.20ms]
+(pass) the bridge SDL is apart from the protocol > the manifest pins the payload schemas by bridgeSetDigest, apart from schemaSetDigest [0.12ms]
+(pass) the bridge SDL is apart from the protocol > the modules carry no schema identity and no Line [0.52ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > the SDL carries protocol messages and open tool objects as JSON objects [0.05ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > each embedded field's schema is `type: object` with its description, and no other keyword [1.97ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > a payload valid against its schema does not make the message inside it valid [98.83ms]
+(pass) an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04) > the payload refuses only its own shape: a message that is not an object, a null, an unknown member [3.76ms]
+
+scripts/shape-table.test.ts:
+(pass) crates/parley-vous-core/src/write/shape_table.rs is what the schemas derive (bun run scripts/shape-table.ts --write) [1.34ms]
+(pass) every message schema has a row, and the derivation finds the fields the spec names [0.58ms]
+
+scripts/message-sdl.test.ts:
+(pass) interim directives are declared and documented (SDL-5) > SDL-5a: the SDLs' declarations and the docs table list the same directives and issues [0.49ms]
+(pass) interim directives are declared and documented (SDL-5) > a directive both SDLs declare is declared alike in each [0.17ms]
+(pass) interim directives are declared and documented (SDL-5) > SDL-1a: the SDL declares exactly the messages the manifest records, one schema each [0.14ms]
+(pass) interim directives are declared and documented (SDL-5) > SDL-6g: a type defined twice is refused before Wesley merges the two [0.35ms]
+(pass) integers are bounded (spec 4.4, flyingrobots/parley-vous#256) > every integer in every message schema has a maximum, and none is above 2^53-1 [0.95ms]
+(pass) integers are bounded (spec 4.4, flyingrobots/parley-vous#256) > the maximum directive takes an Int64, not a GraphQL Int, so a GraphQL validator accepts 2^53-1 [0.06ms]
+
+ 265 pass
+ 0 fail
+ 1269 expect() calls
+Ran 265 tests across 5 files. [2.10s]
+EXIT:0

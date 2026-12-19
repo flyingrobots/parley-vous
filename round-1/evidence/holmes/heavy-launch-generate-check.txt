@@ -1,0 +1,17 @@
+project: parley-vous review
+source: $TMPDIR/… at 19734a5c2d722cf866c3e7bf06696e1b6c55359c
+session: baker-street pr-659-r1
+measured-at: see resource-snapshot.json
+reused worker + image: Docker/OrbStack generate image from spec/generate/Dockerfile; no existing local generate image observed
+lock: none acquired; local review, not a shared worker job
+command: bun run generate:check
+owned output paths: Docker build cache; case logs under $TMPDIR/…
+build used/20 GiB: 557233672 bytes
+data used/4 GiB: 1014437 bytes
+logs used/128 MiB: 858875 bytes
+host free: 98802683904 bytes
+VM backing free: 95352840192 bytes (docker alpine df, recorded before launch)
+expected peak growth: Docker image build for generate; check mode should not rewrite committed generated files
+enforced disk/CPU/memory limits: none beyond host free space and command timeout
+deadline: 12 minutes
+admission: GO from resource_budget.py, budget_preflight_only

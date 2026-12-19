@@ -1,0 +1,12 @@
+date 2026-12-19T07:10:29Z
+TMPDIR=$TMPDIR/…
+$TMPDIR/… islink False realpath $TMPDIR/…
+/tmp islink True realpath /private/tmp
+/var islink True realpath /private/var
+/var/folders islink False realpath /private/var/folders
+/private/tmp islink False realpath /private/tmp
+/private/var islink False realpath /private/var
+--- digest via /tmp ---
+/tmp fail input.unreadable
+/private/tmp fail input.unreadable
+$TMPDIR/… fail input.unreadable

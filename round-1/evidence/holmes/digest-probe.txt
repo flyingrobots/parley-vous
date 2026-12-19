@@ -1,0 +1,18 @@
+CWD: $TMPDIR/…
+HEAD: 19734a5c2d722cf866c3e7bf06696e1b6c55359c
+TMPDIR=$TMPDIR/…
+START: 2026-12-19T07:10:16Z
+root $TMPDIR/…
+throw input.unreadable 74 |   const cwd = process.cwd();
+75 |   const bridge = loadWriterBridge(nodePorts({ cwd }));
+76 |   const request: DigestTreeRequest = { root: resolve(cwd, root), exclude: [...exclude] };
+77 |   const reply = response<DigestTreeOutcome>(bridge.digestTree(Buffer.from(exactNoHooks(request))));
+78 |   if (reply.outcome.code !== "tree.digested" || typeof reply.digest !== "string") {
+79 |     throw new Error(reply.outcome.code);
+                   ^
+error: input.unreadable
+      at digestTree ($TMPDIR/…)
+      at $TMPDIR/…]:10:25
+
+EXIT:0
+END: 2026-12-19T07:10:16Z
