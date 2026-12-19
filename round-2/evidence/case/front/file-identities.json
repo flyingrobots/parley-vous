@@ -1,0 +1,151 @@
+{
+  "head": "fd4b7e6693a274649c574af04aefd45723b2defe",
+  "status": "",
+  "files": [
+    {
+      "path": "conformance/og/OG-58/.keep",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "conformance/og/OG-58/README.md",
+      "sha256": "17cacc3c0271a0a15b620560302cc3d247d1fb1a8224eb8921bdf93b749aad92",
+      "bytes": 5050
+    },
+    {
+      "path": "conformance/og/OG-58/observed-5fb06102.jsonl",
+      "sha256": "58c835f7418922f82622b6a2540ba3af9ef734df079d8205d597b94c5634b0d2",
+      "bytes": 23263
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-clean/fixture.json",
+      "sha256": "885436a2c81c7d39af1ed427a1ff6e25c8cd2ca277a7244c2b5027fb72a256c9",
+      "bytes": 1904
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-clean/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-coarser/fixture.json",
+      "sha256": "d2bbccf138dbd09877807de2201c080cb336a58ed9395625bc418a19a6f499db",
+      "bytes": 1980
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-coarser/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined/fixture.json",
+      "sha256": "9b9a3367df00d97caddb8fd5212b8f3edebf0dce1351ad37e121fcfef5b7089b",
+      "bytes": 2098
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined/receipts/01M81NYC9E28S33150VJB58002.jsonl",
+      "sha256": "aa27b97de8ac2351a032feae5c8538d1b2562fea84fd98588911d7f7bd03c3fd",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined-and-coarser/fixture.json",
+      "sha256": "66d58bafd0d7e60a3b80f3f7b979d9e4e43977f88bbbe2cd4cbc8e8ff27f4378",
+      "bytes": 2280
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined-and-coarser/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/producer-established-not-examined-and-coarser/receipts/01M81NYC9E28S33150VJB58002.jsonl",
+      "sha256": "aa27b97de8ac2351a032feae5c8538d1b2562fea84fd98588911d7f7bd03c3fd",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/record.md",
+      "sha256": "f776407663fd9ecbc888d3a97103c9fa9c67978e61bc5e934d12f8f2c96202da",
+      "bytes": 3006
+    },
+    {
+      "path": "conformance/og/OG-58/tables/consumer-table-3a-v.json",
+      "sha256": "acf5f76a958d7f598895561e36355a9bd01d1e4aadf17f74fd26089f10cc6765",
+      "bytes": 6166
+    },
+    {
+      "path": "conformance/og/OG-58/tables/drilldown-records.json",
+      "sha256": "27f219a089aa723ea9e63a88668dfd676b0af5236522f05b078fa8513839daa4",
+      "bytes": 4142
+    },
+    {
+      "path": "conformance/og/OG-58/tables/edges.json",
+      "sha256": "2dc456deb5a6b01ea8c5489e22ced67c60f027aa0d1be09fde99f45ff744f2a0",
+      "bytes": 1302
+    },
+    {
+      "path": "conformance/og/OG-58/tables/pol04-noninterference/store-with-forbidden-run/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/tables/pol04-noninterference/store-with-forbidden-run/receipts/01M81NYC9E28S33150VJB58002.jsonl",
+      "sha256": "12799e9b26e64e324c514cf3327068158776d07e91d21edbf24eda9560af02bd",
+      "bytes": 491
+    },
+    {
+      "path": "conformance/og/OG-58/tables/pol04-noninterference/store-without-forbidden-run/receipts/01M81NYC9E28S33150VJB58001.jsonl",
+      "sha256": "d2e74cd4b340d57911b8e1def2f8726d9d40fbcfa9c89612dd89fd1b555a7a0d",
+      "bytes": 471
+    },
+    {
+      "path": "conformance/og/OG-58/tables/policy-table-3a-iv.json",
+      "sha256": "b11fec2178bddf96fb2183d586f62ef3400871000115a43134013a7e5ae3cd9f",
+      "bytes": 6093
+    },
+    {
+      "path": "conformance/og/OG-58/tables/producer-combinations.json",
+      "sha256": "b7af1a69842a066e98922102e08b5daaa944beb63f644de2cc4e3a793b4a1324",
+      "bytes": 20853
+    },
+    {
+      "path": "scripts/og-58.test.ts",
+      "sha256": "b471de59915fe1bb7e72395baa8fd21f12056886ac6e0f0255c331c3a194ac2c",
+      "bytes": 17345
+    },
+    {
+      "path": "docs/rfc/0001-contracts.md",
+      "sha256": "0ebb97c23a974f7efc0dc215f75709014a4afe452b76c29e8c4ed31f797dea2b",
+      "bytes": 134958
+    },
+    {
+      "path": "docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md",
+      "sha256": "14c379622aee45a7ba4a837efc3d6abe7b6caacff1a98ace9eea678f3bcfab67",
+      "bytes": 148307
+    },
+    {
+      "path": "conformance/og/README.md",
+      "sha256": "5e5052365b6e58601db58730f5170e257582a5db470ab961d0b9e949dc04e3f9",
+      "bytes": 10786
+    },
+    {
+      "path": "conformance/og/index.jsonl",
+      "sha256": "c82a28dd3d15e5446af7932719838c5f2f4c78ff67be79947d10cb89d6bfa456",
+      "bytes": 14597
+    },
+    {
+      "path": "scripts/conformance.ts",
+      "sha256": "757a3458e322fe63284312787b1ae52c99407367a297d87bdeaaa4e322eb7d62",
+      "bytes": 36443
+    },
+    {
+      "path": "packages/parley-vous/core/identity.json",
+      "sha256": "1c88c96a5c420e7f9e31b8ebb348c71c5dfb1d0250d8cb6dacc45168484655dd",
+      "bytes": 284
+    }
+  ]
+}
