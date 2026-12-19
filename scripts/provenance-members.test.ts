@@ -64,6 +64,18 @@ function loadFixtures(): ProvenanceFixture[] {
   return fixtures;
 }
 
+/** Contracts: from and origin are mutually exclusive on one descriptor. */
+function descriptorsKeepFromAndOriginApart(record: Record<string, unknown>): boolean {
+  const inputs = record.inputs;
+  if (!Array.isArray(inputs)) return true;
+  for (const item of inputs) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const descriptor = item as Record<string, unknown>;
+    if (Object.hasOwn(descriptor, "from") && Object.hasOwn(descriptor, "origin")) return false;
+  }
+  return true;
+}
+
 function descriptorItems(schema: Record<string, unknown>): Record<string, unknown> {
   const props = schema.properties as Record<string, Record<string, unknown>>;
   const items = props.inputs?.items;
@@ -107,7 +119,7 @@ describe("provenance and invocation members (#572 / T7a)", () => {
       expect((props.from?.required as string[] | undefined) ?? []).toEqual(["run", "slot"]);
       expect(fromProps?.seq?.minimum).toBe(1);
       const exclusive = item.not as { required?: string[] } | undefined;
-      expect(exclusive?.required?.slice().sort()).toEqual(["from", "origin"]);
+      expect(exclusive?.required?.slice().sort()).toEqual(["error", "sha256"]);
     }
     expect(schemaSubsetGap(head)).toBeNull();
     expect(schemaSubsetGap(inputs)).toBeNull();
@@ -151,6 +163,7 @@ describe("provenance and invocation members (#572 / T7a)", () => {
     const fixtures = loadFixtures();
     expect(fixtures.filter((f) => f.group === "golden").length).toBeGreaterThanOrEqual(10);
     expect(fixtures.filter((f) => f.group === "schema_negative").length).toBeGreaterThanOrEqual(8);
+    expect(fixtures.filter((f) => f.group === "contract_negative").length).toBeGreaterThanOrEqual(2);
 
     for (const fx of fixtures) {
       if (!schemas.has(fx.id)) {
@@ -165,6 +178,11 @@ describe("provenance and invocation members (#572 / T7a)", () => {
       if (fx.schema_valid) {
         const coreCheck = checkRecord(fx.record, schemas.get(fx.id)!);
         expect(coreCheck.ok, `${fx.name} failed checkRecord: ${JSON.stringify(coreCheck)}`).toBe(true);
+      }
+      if (fx.name.includes("from-beside-origin")) {
+        expect(descriptorsKeepFromAndOriginApart(fx.record), `${fx.name} (${fx.because})`).toBe(false);
+      } else if (fx.group === "golden" && Array.isArray(fx.record.inputs)) {
+        expect(descriptorsKeepFromAndOriginApart(fx.record), `${fx.name} golden descriptors keep from and origin apart`).toBe(true);
       }
     }
   });

@@ -442,6 +442,20 @@ pub struct InputDescriptor {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub error: ::core::option::Option<::alloc::string::String>,
+    /// The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_descriptor_from",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub from: ::core::option::Option<OccurrenceRef>,
+    /// Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_descriptor_origin",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub origin: ::core::option::Option<::alloc::string::String>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -588,6 +602,22 @@ pub struct MessageSchema {
     /// Always `{"id": "parley-vous.schema", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema_2: SchemaRef,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct OccurrenceRef {
+    pub run: ::alloc::string::String,
+    /// The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production.
+    pub slot: ::alloc::string::String,
+    /// The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_occurrence_ref_seq",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub seq: ::core::option::Option<i64>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -779,6 +809,20 @@ pub struct ReceiptHead {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+    /// The derivation that produced inv, as \<name\>/\<version\>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_head_inv_derivation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inv_derivation: ::core::option::Option<::alloc::string::String>,
+    /// The record of the explicit request that initiated this run (contracts Table 5, ruled A1).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_head_triggered_by",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub triggered_by: ::core::option::Option<RecordId>,
     #[serde(
         default,
         deserialize_with = "deserialize_receipt_head_session",
@@ -797,6 +841,13 @@ pub struct ReceiptHead {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub effects: ::core::option::Option<HeadEffects>,
+    /// The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_head_inputs_complete",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inputs_complete: ::core::option::Option<FootprintComplete>,
     /// Always `{"id": "parley-vous.receipt.head", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
@@ -838,6 +889,20 @@ pub struct ReceiptInputs {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+    /// The derivation that produced inv, as \<name\>/\<version\>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_inputs_inv_derivation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inv_derivation: ::core::option::Option<::alloc::string::String>,
+    /// The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_inputs_complete",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub complete: ::core::option::Option<FootprintComplete>,
     /// Always `{"id": "parley-vous.receipt.inputs", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
@@ -989,6 +1054,20 @@ pub struct RunBootstrap {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+    /// The derivation that produced inv, as \<name\>/\<version\>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_bootstrap_inv_derivation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inv_derivation: ::core::option::Option<::alloc::string::String>,
+    /// The record of the explicit request that initiated this run (contracts Table 5, ruled A1).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_bootstrap_triggered_by",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub triggered_by: ::core::option::Option<RecordId>,
     /// Unique, lexicographically sortable identity of this execution.
     pub run: ::alloc::string::String,
     /// Working period spanning runs. Supplied by the caller or inherited.
@@ -1453,6 +1532,16 @@ fn deserialize_input_descriptor_error<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "error")
 }
+fn deserialize_input_descriptor_from<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<OccurrenceRef>, D::Error> {
+    refuse_null_field(deserializer, "from")
+}
+fn deserialize_input_descriptor_origin<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "origin")
+}
 fn deserialize_input_descriptor_role<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -1505,6 +1594,11 @@ fn deserialize_lens_loss_folded<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "folded")
+}
+fn deserialize_occurrence_ref_seq<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "seq")
 }
 fn deserialize_output_descriptor_bytes<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1579,10 +1673,20 @@ fn deserialize_receipt_head_effects<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<HeadEffects>, D::Error> {
     refuse_null_field(deserializer, "effects")
 }
+fn deserialize_receipt_head_inputs_complete<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<FootprintComplete>, D::Error> {
+    refuse_null_field(deserializer, "inputs_complete")
+}
 fn deserialize_receipt_head_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_receipt_head_inv_derivation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "inv_derivation")
 }
 fn deserialize_receipt_head_redacted<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1594,10 +1698,25 @@ fn deserialize_receipt_head_session<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
 }
+fn deserialize_receipt_head_triggered_by<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<RecordId>, D::Error> {
+    refuse_null_field(deserializer, "triggered_by")
+}
+fn deserialize_receipt_inputs_complete<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<FootprintComplete>, D::Error> {
+    refuse_null_field(deserializer, "complete")
+}
 fn deserialize_receipt_inputs_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_receipt_inputs_inv_derivation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "inv_derivation")
 }
 fn deserialize_receipt_outputs_complete<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1639,10 +1758,20 @@ fn deserialize_run_bootstrap_inv<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
 }
+fn deserialize_run_bootstrap_inv_derivation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "inv_derivation")
+}
 fn deserialize_run_bootstrap_session<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
+}
+fn deserialize_run_bootstrap_triggered_by<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<RecordId>, D::Error> {
+    refuse_null_field(deserializer, "triggered_by")
 }
 fn deserialize_run_folded_stands_for<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

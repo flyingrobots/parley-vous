@@ -129,12 +129,14 @@ const SHIPPED: &[Shipped] = &[
             SEQ,
             place!(0, M; "redacted", "argv", *),
             place!(0, M; "redacted", "inputs", *),
+            place!(0, M; "triggered_by", "seq"),
+            place!(1, M; "inputs", *, "from", "seq"),
         ],
     },
     Shipped {
         id: "parley-vous.receipt.inputs",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, place!(1, M; "inputs", *, "from", "seq")],
     },
     Shipped {
         id: "parley-vous.receipt.outputs",
@@ -154,7 +156,7 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.run.bootstrap",
         version: V1,
-        places: &[T],
+        places: &[T, place!(0, M; "triggered_by", "seq")],
     },
     Shipped {
         id: "parley-vous.schema",

@@ -5,7 +5,7 @@ Hand-written fixtures for `flyingrobots/parley-vous#572` (RFC 0001 task T7a, gat
 `records.jsonl` holds:
 
 - **`golden`**: a `from` that names a producer the schema does not require to be held; `origin: "external"`; an `origin` value the schema does not list, which validates because `origin` is reserved-open and not a `const`.
-- **`schema_negative`**: empty `origin`; `origin` beside `from`.
-- **`contract_negative`**: none beyond the schema.
+- **`schema_negative`**: empty `origin`; `origin` as `null`.
+- **`contract_negative`**: `from` beside `origin: "external"`.
 
 Validated by `bun test scripts/provenance-members.test.ts`.

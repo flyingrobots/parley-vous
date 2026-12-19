@@ -5,8 +5,8 @@ Hand-written fixtures for `flyingrobots/parley-vous#572` (RFC 0001 task T7a, gat
 `records.jsonl` holds four groups:
 
 - **`golden`**: two input descriptors that share one `sha256` and name different producers in `from`; a third descriptor with the same digest and no `from` or `origin`, so the origin stays unstated; and a head that carries `inv`, `inv_derivation`, `triggered_by` and `inputs_complete`.
-- **`schema_negative`**: `from` beside `origin`; `from` or `origin` as `null`; a `from` missing `slot`; an `inputs_complete` value outside the closed set.
-- **`contract_negative`**: combinations the schema admits and a later reader check refuses (`inv_derivation` with no `inv` beside it).
+- **`schema_negative`**: `from` or `origin` as `null`; a `from` missing `slot`; an `inputs_complete` value outside the closed set.
+- **`contract_negative`**: `from` beside `origin` (the pinned generator refuses a second `@parley_vous_exclusive` on `InputDescriptor`); `inv_derivation` with no `inv` beside it.
 - **`known_failure`**: `complete` on an input descriptor, which C5 places at the footprint-record level only. Open descriptors still validate an unknown member, so the suite pins that `complete` is not a named descriptor property.
 
 Validated by `bun test scripts/provenance-members.test.ts`.
