@@ -1,0 +1,17 @@
+
+running 12 tests
+test pre_bootstrap_receipt_failure_uses_the_startup_path_and_never_writes_end ... ok
+test protocol_end_status_is_never_3 ... ok
+test healthy_child_exit_0_ends_with_status_0_and_outer_wrapper_returns_0 ... ok
+test mid_run_required_sink_failure_ends_with_status_4 ... ok
+test declared_secret_in_runner_args_and_metadata_is_redacted_independently_of_any_artifact_filter ... ok
+test invalid_tool_record_triggers_output_record_invalid_after_redaction ... ok
+test child_exit_3_records_child_code_3_a_structured_error_and_end_status_2 ... ok
+test post_end_close_failure_leaves_end_unamended ... ok
+test recorder_bytes_never_enter_child_stdout_or_stderr_across_the_lifecycle ... ok
+test valid_redacted_runner_records_are_written_without_the_declared_secret ... ok
+test end_redacted_matches_core_receipt_rules ... ok
+test discovery_run_writes_protocol_lines_to_dedicated_sinks_only ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
