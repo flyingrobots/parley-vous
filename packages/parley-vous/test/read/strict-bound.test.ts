@@ -38,6 +38,20 @@ test("inspection keeps a bounded set of paths once a line nests past the reader 
   expect(seen.loose.length).toBeGreaterThan(0);
 });
 
+test("inspection keeps duplicate pointers bounded once a line nests past the reader limit", () => {
+  // One repeated name at every level. Each pointer is two characters per level
+  // (`/k` and `/a`), so keeping every one retains characters with the square of
+  // the depth. A walk that stops keeping pointers once the line is past the
+  // reader's limit keeps none longer than `2 * MAX_DEPTH`.
+  let text = "1";
+  for (let n = 0; n < 2_000; n++) text = `{"a":1,"a":2,"k":${text}}`;
+  const seen = inspect(text);
+  expect(seen.depth).toBeGreaterThan(MAX_DEPTH);
+  expect(seen.duplicates.length).toBeGreaterThan(0);
+  const longest = seen.duplicates.reduce((max, pointer) => Math.max(max, pointer.length), 0);
+  expect(longest).toBeLessThanOrEqual(2 * MAX_DEPTH);
+});
+
 test("a valid line at the reader limit is still one record", () => {
   const inner = "[".repeat(MAX_DEPTH - 1) + "]".repeat(MAX_DEPTH - 1);
   const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${inner},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
