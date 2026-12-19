@@ -1,0 +1,26 @@
+=== date ===
+2026-12-19T07:40:29Z
+=== docker image inspect ===
+Id=sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 RepoTags=["rust@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2"] Os=linux Arch=arm64 Created=2026-12-04T22:49:48.210626391Z
+=== docker image tools ===
+uname=Linux 6a03f130eb61 7.2.12-orbstack-00394-gbecdd6130068 #1 SMP PREEMPT Thu Oct 22 22:17:17 UTC 2026 aarch64 GNU/Linux
+rustc=
+cargo=
+rustup=
+useradd=/usr/sbin/useradd
+userdel=/usr/sbin/userdel
+su=/usr/bin/su
+getent=/usr/bin/getent
+id=uid=0(root) gid=0(root) groups=0(root)
+os=Debian GNU/Linux 13 (trixie)
+cargo
+cargo-clippy
+cargo-fmt
+cargo-miri
+clippy-driver
+rls
+rust-analyzer
+rust-gdb
+rust-gdbgui
+rust-lldb
+HOME=<container-home>

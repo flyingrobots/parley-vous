@@ -1,0 +1,7 @@
+passwd_home ~
+/ uid=0 gid=0 mode=0o40755 islnk=False isdir=True
+/Users uid=0 gid=80 mode=0o40755 islnk=False isdir=True
+~ uid=501 gid=20 mode=0o40750 islnk=False isdir=True
+~/.config uid=501 gid=20 mode=0o40755 islnk=False isdir=True
+~/.config/parley-vous MISSING
+~/.config/parley-vous/host.json MISSING

@@ -1,0 +1,3 @@
+=== bun run typecheck ===
+$ tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json
+BUN_TYPECHECK_EXIT:0

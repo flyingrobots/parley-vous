@@ -1,0 +1,140 @@
+{
+  "retrieved_at": "2026-12-19T07:50:00Z",
+  "files": [
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "bc8c7b17ffb5c3bcb2ad96546f9f06f795de3fb28ee5f5995ddce40a53a66318",
+      "bytes": 737
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "af81267181ebc6ec858b75d6650d2425813b1f242c61cdf30a1b3162ea15aa39",
+      "bytes": 316
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "6afb697469a513d31661a3930741fdf2db8137ae51da29289bfffabd2789ebab",
+      "bytes": 260
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "dbd5b95b7ad6d5fcd4dea5e0f5f77ef2c893a38b6d3c6fd85c62bd8d2454c31f",
+      "bytes": 1968
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "35f2795007acbcf20fcb68e45d1a1135a390df5d9bf4dfef497cda9330348407",
+      "bytes": 1052
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "94fe34e3c3946896b837efb84df00f7eee5b994d02ce85ab5a1c59f7adbc97d9",
+      "bytes": 359
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "ef4651614350731ccbd3f613500db25b1a69c8a7ba8a589bd8c15cf515708abc",
+      "bytes": 265
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "3d9d504c3c5f75072c419fc288223c13c1bad07ca03515952ef993f51eea420c",
+      "bytes": 1126
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "49d547768f6439f5ff230a6ab7e205cd2fad7f5bf5a2148876423fce3c8e2527",
+      "bytes": 2829
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "86208e86cd122108eaa72f887ef0547a2b1f04ad78eb2857c8e4f113da2c6ed5",
+      "bytes": 1803
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "b6eb18602d9c59ec2355a4bff6ce852303d992ed5d9e179bc5a8acbd4c9874ca",
+      "bytes": 1136
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "c3617bb3754b74d71fee13edd0d315da199839ec452be753c1f19e91eb0ca2bf",
+      "bytes": 6102
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "d05f0754b42a4294a36da7c6d44971cba45b27d94d8f71bee701c4bcbdf5bd17",
+      "bytes": 509
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "7eb6c99fe8ec392f0ae294ce10a04cc9d0c567e6f4e20cd46bd8149c7975b9b1",
+      "bytes": 257
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "28333d1521a500ab5ed9f75f6449435eb4a2d8c3aad537b785125ec3b09de955",
+      "bytes": 297
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "2032156074de74ebca8849614fa20165b3262d38035c7360f74c08ade1364bfe",
+      "bytes": 2630
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "634b52bd1d1543da15c51ba1abdd25f9bfbca40e32bd51c86c3431cf13a55b76",
+      "bytes": 760
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "b67b7b87c9382fdf976254ca2c00320870152b6ccb1fc98c399f643981015ff0",
+      "bytes": 333
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "aca51f3ddaffac3fbcb014ea374b9e48198a00589c20fb8ae1c559b676305736",
+      "bytes": 2278
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "36b548080bda799117f4d2933b1f62a23207ba3767367ba48fdd52505e92810f",
+      "bytes": 1551
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "1b607325de247dccd4b8a31fa77ef19e4fc5a066f5d8d988ebf45a46924a62fa",
+      "bytes": 855148
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "8d0c0ac9da5e9bab732d92c55431877c8040cd5320692a376e56cc3470a7295d",
+      "bytes": 375
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "a2895c6af8584ac79be1a0c965c2eac935965ee2a398f848a940e63637cc60fc",
+      "bytes": 98
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "883e6e4c02085e2d814fd19f38755e0495da6295d89b2b71cf865c7dc742060e",
+      "bytes": 34770
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "eb4853ab19538085cf99158412f5dac679e4c50a969a24bab9beacd7a0935b54",
+      "bytes": 115
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "0400b5c79ef10e2fda1c93f57e5b13cb132a560e107912d3133160d765ecf779",
+      "bytes": 5817
+    },
+    {
+      "path": "$TMPDIR/…",
+      "sha256": "f238c6327b3cfe982361935719faec88af2aaa769ebd9ea8b8bcd24026e0edce",
+      "bytes": 2886
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+uname=Linux 92fc74e24778 7.2.12-orbstack-00394-gbecdd6130068 #1 SMP PREEMPT Thu Oct 22 22:17:17 UTC 2026 aarch64 GNU/Linux
+id=uid=0(root) gid=0(root) groups=0(root)
+rustc=rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo=cargo 1.100.1 (3acc79c0c 2026-11-05)
+HEAD=
+pwd=/src
+=== cargo test host_context --no-run ===
+BIN=$TMPDIR/…
+=== default cargo test host_context (ignored skipped) ===
+
+running 4 tests
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ignored, run as an ephemeral OS user without host.json via scripts/check-host-context-production.sh
+test production_positive_establishes_local_user_context_without_supplied_path ... ignored, run as an ephemeral OS user with a real <pw_dir>/.config/parley-vous/host.json via scripts/check-host-context-production.sh
+test production_launch_only_without_host_config_is_not_established ... ok
+test production_hc04_caller_supplied_path_channels_never_establish_context ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== production demonstration script ===
+=== Positive production demonstration (user=pv_pos_1271, uid=1000, poisoned HOME/XDG/cwd) ===
+
+running 1 test
+test production_positive_establishes_local_user_context_without_supplied_path ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+=== Negative production demonstration (user=pv_neg_1271, launch-only + HC04 decoy) ===
+
+running 1 test
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+Production host-context demonstration passed (positive + launch-only + HC04).
+LINUX_DEMO_DONE

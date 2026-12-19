@@ -1,0 +1,7 @@
+PWD=$TMPDIR/…
+HEAD=e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+CARGO_TARGET_DIR=$TMPDIR/…
+rustc=rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo=cargo 1.100.1 (3acc79c0c 2026-11-05)
+=== cargo fmt --all --check ===
+FMT_EXIT:0
