@@ -1104,4 +1104,80 @@ mod tests {
             }
         }
     }
+
+    /// Fails on the first `integer_places` call and records how many calls followed.
+    struct FailingAfterFirst {
+        calls: core::cell::Cell<usize>,
+        failed: core::cell::Cell<bool>,
+    }
+
+    impl ReadValidator for FailingAfterFirst {
+        fn failed(&self) -> bool {
+            self.failed.get()
+        }
+        fn integer_places(&self, _source: &str, _paths: &[&[Seg]]) -> Vec<String> {
+            self.calls.set(self.calls.get() + 1);
+            self.failed.set(true);
+            Vec::new()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            self.failed
+                .get()
+                .then(|| (String::from("callback failed"), None))
+        }
+    }
+
+    #[test]
+    fn a_custom_read_stops_asking_integer_places_after_the_validator_fails() {
+        // A nest of 2,000 levels is asked in several batches. Once the validator has
+        // failed, later batches must not be prepared. A validator that has not failed
+        // is still asked again, including after the three-pointer cap.
+        let text = nested_fractions(2_000);
+        let failing = FailingAfterFirst {
+            calls: core::cell::Cell::new(0),
+            failed: core::cell::Cell::new(false),
+        };
+        let _ = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &failing,
+            },
+        );
+        assert_eq!(
+            failing.calls.get(),
+            1,
+            "integer_places was asked {} times after the validator failed",
+            failing.calls.get()
+        );
+
+        let recording = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let _ = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &recording,
+            },
+        );
+        assert!(
+            recording.calls.borrow().len() > 1,
+            "a validator that had not failed was asked only once, so later batches were skipped"
+        );
+    }
 }
