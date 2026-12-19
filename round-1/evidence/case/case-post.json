@@ -1,0 +1,8 @@
+{
+  "title": "The writer records its outputs, and silence stays silence",
+  "opening": "The submitter brought a change to the core writer: each output of a run should take a slot of its own, and the record of those outputs should carry the caller's completeness claim only when the caller made one. They asked whether the work was ready to merge against issue 571, the ruling of 10 December 2026, and the repository gates.",
+  "update": null,
+  "verdict": "READY",
+  "closing": "The papers support READY for the examined head. One living page still says no writer emits the record; that lag is a follow-up, not a missing emitter. Acceptance of the change, and the merge itself, remain with the reviewer or code owner after every other requirement is met.",
+  "plain": false
+}

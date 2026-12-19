@@ -1,0 +1,92 @@
+[
+  {
+    "path": "CHANGELOG.md",
+    "sha256": "1c853ada729e6beb8e3c7703333f1fc1e770a4a0c9c78c74813c485122581f84",
+    "bytes": 235775
+  },
+  {
+    "path": "conformance/og/OG-05/README.md",
+    "sha256": "4ae5928b7131be721958160f4d29134fe9fa06d7440639eca75fd110ddb48f5b",
+    "bytes": 1008
+  },
+  {
+    "path": "conformance/og/OG-05/scenarios.jsonl",
+    "sha256": "f5554e19267321402ab9a7f860ac85b407c21673aebd8977b34bd2b9d5382388",
+    "bytes": 2447
+  },
+  {
+    "path": "conformance/og/OG-18/README.md",
+    "sha256": "cfa9698d231896fb959d203dc4a5fd2ea5dc3b151d9283b2560177716fa116dd",
+    "bytes": 600
+  },
+  {
+    "path": "conformance/og/OG-18/scenarios.jsonl",
+    "sha256": "7d84914a5f18fa652c2c17ffb19453c2fd4c01c61ab372cff9ba8e03277439c6",
+    "bytes": 1647
+  },
+  {
+    "path": "conformance/og/OG-33/README.md",
+    "sha256": "f145f8f21d4e84f591b76043a7342adea109f4f0f969b376d74dd9e3b21fb048",
+    "bytes": 1156
+  },
+  {
+    "path": "conformance/og/OG-33/scenarios.jsonl",
+    "sha256": "22c4340b58e5eebc3f4bd066e0345200a45ad035e0efcbca52ccb0f16ecdd397",
+    "bytes": 6203
+  },
+  {
+    "path": "conformance/og/OG-50/README.md",
+    "sha256": "81d904e4304b90a96bfcb5bd70c137ff36997f58df469acfa58ab25c58803f0e",
+    "bytes": 653
+  },
+  {
+    "path": "conformance/og/OG-50/scenarios.jsonl",
+    "sha256": "4bebab417c24167ec85a7194fb5c68546a060bedba065e28ebdcea2c3cd927bc",
+    "bytes": 3275
+  },
+  {
+    "path": "crates/parley-vous-core/src/bridge/outcome.rs",
+    "sha256": "c3e82cdde6b4ce49d91b12f599f668e8982fcd2652e3d684dfad239a501398bb",
+    "bytes": 7701
+  },
+  {
+    "path": "crates/parley-vous-core/src/lib.rs",
+    "sha256": "4ac2537973be0054521b662bd922582002ed263198c89c515b15bf1f8fff0909",
+    "bytes": 3674
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/mod.rs",
+    "sha256": "5e88cd1dce6649d9bd07c89c090e2c546a07cbedcecf4561bd17fc3f27f817e9",
+    "bytes": 19519
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/outputs.rs",
+    "sha256": "e82433f449a2c78e13bcea9eb224920f46c7b7f6bc69898631ba8893449131f9",
+    "bytes": 10470
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/refusal.rs",
+    "sha256": "b724313ce8f91c6ce346e74c77d98228e078d7b17c205763169fb4de8e4e7948",
+    "bytes": 13077
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/run.rs",
+    "sha256": "22c35da9e90ee091bfba547a609c002a93e8bfe484dcb3c14c0142e1384680d3",
+    "bytes": 109094
+  },
+  {
+    "path": "crates/parley-vous-core/tests/write_outputs.rs",
+    "sha256": "720bc4d70f6bb16231335addff4582c66cf79c22cbdbada67ce4edb555b4f7d7",
+    "bytes": 13450
+  },
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "sha256": "d3c63e369b5a798c8cbc8c6bf4d62adf5edb285b9d4867a21e17cf5c2698f425",
+    "bytes": 120583
+  },
+  {
+    "path": "packages/parley-vous/core/identity.json",
+    "sha256": "7987a99036151eab2fbdeb0a2ff941056ccee4b8582da5b124cba8fe3a759192",
+    "bytes": 284
+  }
+]

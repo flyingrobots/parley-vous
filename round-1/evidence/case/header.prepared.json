@@ -1,0 +1,72 @@
+{
+  "case_id": "2026-12-19-pr-667-round-1",
+  "review_series": "github:flyingrobots/parley-vous/pull/667",
+  "round": 1,
+  "prior_case": "NONE",
+  "round_budget": 2,
+  "review_basis": "FULL",
+  "target": "flyingrobots/parley-vous pull request 667 at head 4e052da48823a0f065128d86e7e18b8da7635638 against origin/main 0507d440ae680ef42aba9169544f0288f15a2a97; issue flyingrobots/parley-vous#571",
+  "requested_decision": "Whether pull request 667 is ready to merge against issue 571 acceptance, the 2026-12-10 completeness ruling, and the repository gates",
+  "audience": [
+    "maintainer deciding merge",
+    "core writer callers",
+    "later reader implementers of receipt.outputs"
+  ],
+  "acceptance_criteria": [
+    "Issue 571 acceptance: a run that fails after a write records the write; a run that emits no record is read as unknown, never as no writes",
+    "Issue 571 acceptance: a slot is unique within the run; the writer refuses to bind a slot twice and allocates a new slot when the same bytes or the same path are produced again",
+    "Issue 571 acceptance: output-footprint completeness is the producer's testimony; the writer states complete on a record only when its caller makes a claim; multi-record scope follows the 2026-12-10 ruling",
+    "Issue 571 acceptance: claimed_complete is only the claim of the run that calls the writer; the writer does not treat claimed_complete as verified or as a footprint authority",
+    "2026-12-10 completeness ruling: the value of optional complete is the caller's statement; claimed_complete, known_partial, unknown, or omitted when the caller makes no claim; never defaulted and never written as null",
+    "A test-plan line that says no claim gives complete unknown is superseded by the 2026-12-10 ruling",
+    "Issue 571 acceptance: a missing completeness claim never stops the writer recording an output it knows of; a handled failure after a write records that write in a record with no complete",
+    "Issue 571 evidence: fixtures for OG-05, OG-18, the writer's portion of OG-33, and the writer half of OG-50",
+    "Issue 571 definition of done: the pull request holds the runs of those fixtures on the named origin/main commit and at its own head",
+    "Issue 571 docs and changelog: CHANGELOG.md Unreleased records the writer's emission; writer documentation of slots and of what complete does and does not claim",
+    "Repository gates for this change: bun test, bun run check, bun run typecheck, and the cargo CI checks that the repository names for core writer changes",
+    "No schema change is in scope; reader resolution of slots is out of scope"
+  ],
+  "sealed_basis": {
+    "repository": "github.com/flyingrobots/parley-vous",
+    "head": "4e052da48823a0f065128d86e7e18b8da7635638",
+    "base": "0507d440ae680ef42aba9169544f0288f15a2a97",
+    "merge_base": "0507d440ae680ef42aba9169544f0288f15a2a97",
+    "requested_head": "4e052da48823a0f065128d86e7e18b8da7635638",
+    "working_tree": "clean detached clone at the requested head",
+    "pr_title": "feat(writer): record outputs under run-unique slots (#571)",
+    "pr_body_sha256": "798e39620dd6ccb116e8a89d7717617ef3a74185af4f7d5d9a2a373e9c063ab4",
+    "bakerstreetrc": "ABSENT at the sealed worktree root"
+  },
+  "scope": "The pull request diff, the writer interface and emission it adds, the hand-written OG fixtures it owns, the tests that observe them, changelog and writer documentation, and the repository gates that bear on merge readiness. Reader resolution, schema changes, TypeScript and Python package emission, and input-footprint completeness are out of scope except as they constrain this writer's contract.",
+  "exclusions": [
+    "Reader resolution of a reference to a slot and the reader half of OG-50 (T12)",
+    "Message schema and OG-47 (T10a / #570)",
+    "Input-footprint completeness and inv_derivation (T8d)",
+    "Verifying a completeness claim against an actual footprint",
+    "Reader portion of OG-33 (T8c3)",
+    "TypeScript and Python package emission (T17)",
+    "Merging, closing the issue, or pushing to the pull request branch"
+  ],
+  "tier": "standard",
+  "plain": false,
+  "budget": "One standard examination of the sealed head: source inspection of the diff and governing contracts, bounded local probes of the writer tests and completeness/slot invariants, repository-gate sampling where feasible, then reconciliation, recall, decision check, and posting. Stop when merge readiness is supported or the remaining questions cannot change the decision within this round.",
+  "authorized_actions": "Inspect; run bounded probes in the case clone and scratch space; write case files outside the original checkout; post the Baker Street case, evidence branch baker-street/pr-667, one case comment, and a formal review. Do not push to the pull request branch, merge, or close the issue.",
+  "authorized_tools": "git, gh with the login home, cargo/rustc 1.100.1 from rustup, bun, python3.12 for Baker Street scripts, local filesystem reads",
+  "execution": "Probes run in the fresh clone or a separate scratch copy under the case directory. Original checkout ~/git/parley-vous and existing worktrees including $TMPDIR/… are not modified. Network is used for GitHub fetch, gh, and cargo if needed. No sandbox beyond ordinary process isolation. CPU/memory/time limits are the host defaults plus command timeouts recorded with each probe.",
+  "write_directory": "~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667",
+  "evidence_locations": [
+    "~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject",
+    "~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/evidence"
+  ],
+  "capabilities": {
+    "fresh_contexts": "unsupported in this host assignment; sequential labeled passes required",
+    "continuation": "same agent sequential",
+    "separate_worktrees": "fresh clone created; existing worktrees not modified",
+    "bounded_execution": "available",
+    "remote_operations": "gh authenticated as flyingrobots; post-pr authorized by the request"
+  },
+  "separation": "One sequential reviewer. Watson first deposition is written before Holmes and Moriarty inspection of sibling testimony, but the same agent already saw truncated PR comments and the Codex rate-limit notice. Blindness is not claimed. Author overlap: this reviewer did not write the change under review.",
+  "phase": "open",
+  "author_overlap": "NONE; this reviewer did not author the pull request commits",
+  "dirty_untracked_inputs": "NONE in the sealed clone"
+}

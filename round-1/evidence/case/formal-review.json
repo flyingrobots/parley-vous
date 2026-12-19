@@ -1,0 +1,9 @@
+{
+  "basis": {
+    "base": "0507d440ae680ef42aba9169544f0288f15a2a97",
+    "title": "feat(writer): record outputs under run-unique slots (#571)",
+    "body_sha256": "798e39620dd6ccb116e8a89d7717617ef3a74185af4f7d5d9a2a373e9c063ab4"
+  },
+  "summary": "READY for pull request 667 at 4e052da48823a0f065128d86e7e18b8da7635638 against issue 571, the 2026-12-10 completeness ruling, and the repository gates examined in this case. The core writer records outputs under run-unique slots and omits complete when the caller makes no claim. One LOW follow-up: docs/topics/parley-emit/README.md still says no writer emits the record. Merge remains with the reviewer or code owner. Case: see the Baker Street comment on this pull request.",
+  "comments": []
+}
