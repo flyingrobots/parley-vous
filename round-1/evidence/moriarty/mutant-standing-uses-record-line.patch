@@ -1,0 +1,18 @@
+diff --git a/crates/parley-vous-core/src/read/bundle.rs b/crates/parley-vous-core/src/read/bundle.rs
+index 79959c03..c76cf276 100644
+--- a/crates/parley-vous-core/src/read/bundle.rs
++++ b/crates/parley-vous-core/src/read/bundle.rs
+@@ -404,12 +404,7 @@ fn fold(
+             }
+             Some(have) if values_equal(have, value) => {}
+             Some(have) => {
+-                let (stood_file, stood_line) = seen
+-                    .field_at
+-                    .get(key)
+-                    .map_or((seen.file.as_str(), seen.line), |(file, line)| {
+-                        (file.as_str(), *line)
+-                    });
++                let (stood_file, stood_line) = (seen.file.as_str(), seen.line);
+                 let mut d = defect(
+                     DefectCode::CopiesDisagree,
+                     "§1.3",

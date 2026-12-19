@@ -1,0 +1,9 @@
+
+running 1 test
+PROBE two-sidecars
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("kept-from-sidecar"))
+  defect code=copies.disagree section=§1.3 file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl line=3 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 2 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "kept-from-sidecar"; the copy at line 3 states "later-conflict", which is not used
+test probe_later_sidecar_supplies_field_then_second_sidecar_disagrees ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+

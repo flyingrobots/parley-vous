@@ -1,0 +1,37 @@
+Head regression:
+  cwd: $TMPDIR/…
+  CARGO_TARGET_DIR=$TMPDIR/…
+  cargo test -p parley-vous-core --test read_bundles a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source -- --exact --nocapture
+  exit 0
+
+Bundle suite:
+  cargo test -p parley-vous-core --test read_bundles -- --test-threads=1
+  exit 0; 62 passed
+
+Red commit 29252ff78ac4b860b4e393b56890823f0e7c4eb5:
+  cwd: scratch/red
+  cargo test ... a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source -- --exact --nocapture
+  exit 101; diagnostic named line 1 as standing
+
+Mutant standing-uses-record-line:
+  patch sha256 68d94ff0928316e63181cd01031a0502c34c8434abb5535d48fe044d7cd633ea
+  cwd: scratch/mutant
+  same regression command
+  exit 101; diagnostic named line 1 as standing
+
+Head probes:
+  cwd: scratch/head
+  cargo test -p parley-vous-core --test baker_probe -- --nocapture --test-threads=1
+  exit 0; 7 passed after compile repair of the probe
+
+Sidecar standing probe:
+  cargo test -p parley-vous-core --test baker_probe probe_later_sidecar_supplies_field_then_second_sidecar_disagrees -- --exact --nocapture
+  exit 0
+
+Holmes checks on the subject worktree, CARGO_TARGET_DIR outside:
+  cargo fmt --all --check  exit 0
+  cargo clippy -p parley-vous-core --all-targets --all-features --locked -- -D warnings  exit 0
+
+Isolation: separate CARGO_TARGET_DIR and cloned scratch trees. Not a sandbox. No network during cargo.
+
+Archived baker_probe.rs replaces the in-memory home /example/u with /example/u so the evidence scan can accept the file. The executed probe used /example/u.

@@ -1,0 +1,38 @@
+
+running 7 tests
+test probe_acceptance_fixture_prints_the_diagnostic ... PROBE acceptance
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("kept-from-second"))
+  defect code=copies.disagree section=§1.3 file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl line=3 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 2 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "kept-from-second"; the copy at line 3 states "later-conflict", which is not used
+ok
+test probe_agreeing_later_copy_does_not_emit_disagree ... PROBE agreeing-later
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("kept-from-second"))
+ok
+test probe_first_copy_that_carried_the_field_still_stands ... PROBE first-carried
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("from-first"))
+  defect code=copies.disagree section=§1.3 file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl line=3 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 1 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "from-first"; the copy at line 3 states "later-conflict", which is not used
+ok
+test probe_later_copy_in_a_second_file_is_named ... PROBE second-file
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("kept-from-history"))
+  defect code=copies.disagree section=§1.3 file=/work/h/01M81NYC9E28S33150VJB00001.jsonl line=2 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 1 of /work/h/01M81NYC9E28S33150VJB00001.jsonl stands and states "kept-from-history"; the copy at line 2 states "later-conflict", which is not used
+ok
+test probe_projection_later_copy_supplies_field_then_disagrees ... PROBE projection-later-field
+  record.file=/work/h/a.jsonl record.line=2 copies=3 projected=true body=Some(String("kept-from-second"))
+  defect code=copies.projected_disagree section=§8 file=/work/h/b.jsonl line=1 seq=None problem=seq 9: two projections of one event disagree on name, and neither copy is the less projected one, so neither is preferred
+  defect code=copies.projected_disagree section=§8 file=/work/h/b.jsonl line=1 seq=None problem=seq 9: two projections of one event disagree on sha256, and neither copy is the less projected one, so neither is preferred
+  defect code=copies.projected_disagree section=§8 file=/work/h/c.jsonl line=1 seq=None problem=seq 9: two projections of one event disagree on name, and neither copy is the less projected one, so neither is preferred
+  defect code=copies.projected_disagree section=§8 file=/work/h/c.jsonl line=1 seq=None problem=seq 9: two projections of one event disagree on sha256, and neither copy is the less projected one, so neither is preferred
+  defect code=copies.projected_disagree section=§8 file=/work/h/c.jsonl line=2 seq=None problem=seq 1: two projections of one event disagree on body, and neither copy is the less projected one, so neither is preferred
+projection record projected_by=["a", "b", "c"] copies.disagree=0 projected_disagree=5
+ok
+test probe_receipt_omits_sidecar_supplies_and_is_standing_if_sidecar_is_first_holder ... PROBE sidecar-after-later-receipt-copy
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("later-conflict"))
+  defect code=copies.disagree section=§1.3 file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl line=2 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 3 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "later-conflict"; the copy at line 2 states "kept-from-sidecar", which is not used
+sidecar-after diagnostic: seq 1: copies of one event disagree on body: the copy at line 3 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "later-conflict"; the copy at line 2 states "kept-from-sidecar", which is not used
+ok
+test probe_sidecar_supplies_then_history_disagrees ... PROBE sidecar-then-history
+  record.file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl record.line=1 copies=3 projected=false body=Some(String("later-conflict"))
+  defect code=copies.disagree section=§1.3 file=/work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl line=2 seq=Some(1) problem=seq 1: copies of one event disagree on body: the copy at line 1 of /work/h/plain.jsonl stands and states "later-conflict"; the copy at line 2 states "kept-from-sidecar", which is not used
+ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

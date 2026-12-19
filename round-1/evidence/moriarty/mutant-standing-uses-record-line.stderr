@@ -1,0 +1,33 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling typenum v1.20.1
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling generic-array v0.14.7
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling indexmap v2.14.2
+   Compiling foldhash v0.2.0
+   Compiling cfg-if v1.0.5
+   Compiling syn v3.0.10
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling cpufeatures v0.2.17
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.229
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.11s
+     Running tests/read_bundles.rs ($TMPDIR/…)
+
+thread 'a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source' (37635783) panicked at crates/parley-vous-core/tests/read_bundles.rs:215:5:
+seq 1: copies of one event disagree on body: the copy at line 1 of /work/.parley-vous/receipts/01M81NYC9E28S33150VJB00001.jsonl stands and states "kept-from-second"; the copy at line 3 states "later-conflict", which is not used
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --test read_bundles`

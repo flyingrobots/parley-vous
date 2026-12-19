@@ -1,0 +1,11 @@
+
+running 1 test
+test a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source ... FAILED
+
+failures:
+
+failures:
+    a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.00s
+
