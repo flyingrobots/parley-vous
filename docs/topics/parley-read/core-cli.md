@@ -85,4 +85,4 @@ _Table 3. Exit statuses._ The status of a read that ran is the read's own, as th
 
 ## What is not done
 
-`doctor --history` is not built ([core-doctor.md](core-doctor.md)). `open` cannot print the records it opened as JSON Lines until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision); `--human` renders the bridge's opened records as prose.
+`doctor --history` is not built ([core-doctor.md](core-doctor.md)). `open` cannot print the records it opened as JSON Lines until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision); `--human` renders the bridge's opened records as prose. The host authority-context check for `local-user` ([host-context.md](host-context.md), flyingrobots/parley-vous#580) exists in `parley_vous::host_context`, and wiring it into read refusal before acquisition is flyingrobots/parley-vous#581.
