@@ -1,0 +1,7 @@
+
+running 2 tests
+test a_file_the_port_cannot_inspect_is_a_problem_naming_its_run ... ok
+test a_directory_that_cannot_be_listed_is_a_problem_and_the_other_location_is_still_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+

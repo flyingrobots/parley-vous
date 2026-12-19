@@ -1,0 +1,3 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running tests/read_locate.rs (target/debug/build/parley-vous-core/aa7a85b79ab97005/out/read_locate-aa7a85b79ab97005)

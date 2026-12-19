@@ -1,0 +1,12 @@
+diff --git a/crates/parley-vous-core/src/read/load.rs b/crates/parley-vous-core/src/read/load.rs
+index 88518c9..76194fc 100644
+--- a/crates/parley-vous-core/src/read/load.rs
++++ b/crates/parley-vous-core/src/read/load.rs
+@@ -159,7 +159,6 @@ pub(super) fn assemble(
+     };
+     load.defects.extend(loaded.located.problems.iter().cloned());
+     let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
+-    attribute_located_receipts(&loaded.located.problems, &mut defects_by_run);
+     for (_, error) in &loaded.unreadable {
+         if let ReadError::Unreadable { defect, .. } = error {
+             load.defects.push((**defect).clone());

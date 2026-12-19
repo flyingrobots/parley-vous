@@ -1,0 +1,7 @@
+{
+  "name": "drop-located-receipt-attribution",
+  "base_head": "0c7817a861d8028eb97e5d8529291aa1c13cbd62",
+  "patch": {"path": "drop-located-attribution.diff", "sha256": "f5fffd5b5655793f353138d7618474b4206f8304d9866f1316ffe347b9f770fd"},
+  "command": ["cargo", "test", "-p", "parley-vous-core", "--test", "read_bundles", "--locked", "--", "a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run"],
+  "expected_red": "the named location-stage receipt failure leaves the run foldable when another source names that run"
+}

@@ -1,0 +1,44 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling generic-array v0.14.7
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling indexmap v2.14.2
+   Compiling itoa v1.0.19
+   Compiling foldhash v0.2.0
+   Compiling syn v3.0.10
+   Compiling cpufeatures v0.2.17
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.229
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+warning: function `attribute_located_receipts` is never used
+   --> crates/parley-vous-core/src/read/load.rs:257:4
+    |
+257 | fn attribute_located_receipts(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `parley-vous-core` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.63s
+     Running tests/read_bundles.rs (target/debug/build/parley-vous-core/9aa305e2af0fb339/out/read_bundles-9aa305e2af0fb339)
+
+thread 'a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run' (37770550) panicked at crates/parley-vous-core/tests/read_bundles.rs:1505:5:
+assertion `left == right` failed
+  left: ([3], true)
+ right: ([3], false)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p parley-vous-core --test read_bundles`

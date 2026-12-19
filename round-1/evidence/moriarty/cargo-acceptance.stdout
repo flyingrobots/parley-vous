@@ -1,0 +1,9 @@
+
+running 4 tests
+test a_receipt_the_locator_cannot_inspect_and_no_other_source_names_builds_no_bundle ... ok
+test a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_bundle ... ok
+test a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run ... ok
+test a_location_that_cannot_be_listed_stays_a_load_defect_and_names_no_run ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 0.01s
+

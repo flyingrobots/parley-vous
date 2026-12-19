@@ -1,0 +1,11 @@
+
+running 1 test
+test a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run ... FAILED
+
+failures:
+
+failures:
+    a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 63 filtered out; finished in 0.00s
+

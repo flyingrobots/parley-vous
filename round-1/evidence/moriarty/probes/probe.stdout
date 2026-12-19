@@ -1,0 +1,11 @@
+
+running 6 tests
+test probe_uninspectable_receipt_is_absent_from_located_files ... ok
+test probe_reuse_is_unavailable_when_named_location_failure_reaches_the_run ... ok
+test probe_state_copy_names_the_run_when_repo_receipt_cannot_be_inspected ... ok
+test probe_named_inspect_failure_does_not_enter_a_different_run ... ok
+test probe_inspect_failure_that_names_no_run_stays_load_only ... ok
+test probe_other_run_stays_foldable_when_a_named_receipt_cannot_be_inspected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
