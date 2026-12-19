@@ -1,0 +1,12 @@
+(skip) the bridge exports: PARLEY_VOUS_WASM_MODULE is not set
+(skip) the conformance exports: PARLEY_VOUS_WASM_MODULE is not set
+(skip) opened writer run: PARLEY_VOUS_WASM_MODULE is not set
+(skip) docs tables against the WIT: PARLEY_VOUS_WIT_JSON is not set
+(skip) leaves a directory behind, in this process and in a child, then fails
+(skip) interactive writer: Node 22 runs the packed public export
+
+ 2103 pass
+ 11 skip
+ 0 fail
+ 97873 expect() calls
+Ran 2114 tests across 62 files. [175.62s]
