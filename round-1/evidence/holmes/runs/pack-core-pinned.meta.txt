@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+cmd=PARLEY_VOUS_WASM_MODULE=$TMPDIR/… bun scripts/pack-core.ts --npm
+provenance=copied from $TMPDIR/… (ignored, not in HEAD); SHA-256 matched identity.json coreSha256
+start=2026-12-19T09:58:22Z
+end=2026-12-19T09:58:22Z

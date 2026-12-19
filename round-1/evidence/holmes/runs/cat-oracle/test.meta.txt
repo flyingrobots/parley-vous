@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+cmd=bun test scripts/hello-rust.test.ts  # after cat-oracle mutant of examples/hello/rust/src/main.rs
+start=2026-12-19T10:01:11Z
+end=2026-12-19T10:01:46Z

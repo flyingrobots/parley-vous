@@ -1,0 +1,2 @@
+cwd=~/git/parley-vous
+cmd=gh issue view 221 --repo flyingrobots/parley-vous --json number,title,state,body,url,author,labels,assignees,comments

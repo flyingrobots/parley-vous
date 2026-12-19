@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+cmd=PATH=~/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH bun scripts/pack-core.ts --npm
+reason=Homebrew rustc 1.100.1 lacks wasm32-unknown-unknown; rustup 1.100.1 has it
+start=2026-12-19T09:57:29Z
+end=2026-12-19T09:58:16Z

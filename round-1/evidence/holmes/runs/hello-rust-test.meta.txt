@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+cmd=PATH=~/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH bun test scripts/hello-rust.test.ts
+start=2026-12-19T09:58:25Z
+end=2026-12-19T09:58:51Z

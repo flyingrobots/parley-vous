@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+cmd=python3 scripts/check-native-identity.py
+start=2026-12-19T10:00:18Z
+end=2026-12-19T10:00:58Z

@@ -1,0 +1,40 @@
+which rustc: /opt/homebrew/bin/rustc
+which cargo: /opt/homebrew/bin/cargo
+which rustup: /opt/homebrew/bin/rustup
+/opt/homebrew/Cellar/rust/1.100.1
+rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.6
+Default host: aarch64-apple-darwin
+rustup home:  ~/.rustup
+
+installed toolchains
+--------------------
+stable-aarch64-apple-darwin (default)
+1.94.0-aarch64-apple-darwin
+1.96.0-aarch64-apple-darwin
+1.97.1-aarch64-apple-darwin
+1.100.1-aarch64-apple-darwin (active)
+
+active toolchain
+----------------
+name: 1.100.1-aarch64-apple-darwin
+active because: overridden by '$TMPDIR/…'
+installed targets:
+  aarch64-apple-darwin
+  wasm32-unknown-unknown
+  wasm32v1-none
+  x86_64-pc-windows-msvc
+aarch64-apple-darwin
+wasm32-unknown-unknown
+wasm32v1-none
+x86_64-pc-windows-msvc
+aarch64-apple-darwin
+components
+etc
+rust-installer-version
+src

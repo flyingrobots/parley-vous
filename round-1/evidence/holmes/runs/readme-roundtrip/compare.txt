@@ -1,0 +1,7 @@
+hello_bytes 898
+echo_bytes 898
+bytes_equal True
+json_equal True
+hello_line_count 3
+contains_hello_greeting True
+hello_runs ['01MA6VXAP4NTV3WM4B2NHG4TQC', '01MA6VXAP4NTV3WM4B2NHG4TQC', '01MA6VXAP4NTV3WM4B2NHG4TQC']

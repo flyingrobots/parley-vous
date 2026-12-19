@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+cmd=bun scripts/pack-core.ts --npm
+start=2026-12-19T09:57:17Z
+env: PARLEY_VOUS_WASM_MODULE unset
+end=2026-12-19T09:57:20Z

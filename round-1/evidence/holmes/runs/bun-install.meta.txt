@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+cmd=bun install --frozen-lockfile
+start=2026-12-19T09:57:15Z
+end=2026-12-19T09:57:15Z

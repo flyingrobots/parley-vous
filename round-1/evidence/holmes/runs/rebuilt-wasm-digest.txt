@@ -1,0 +1,6 @@
+rebuilt=$TMPDIR/…
+3000d57c5a315feaec81a5a2885aa260af39d8167e2280097aea67c7c7395658  $TMPDIR/…
+rebuilt_sha256 3000d57c5a315feaec81a5a2885aa260af39d8167e2280097aea67c7c7395658
+pin f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758
+match False
+rebuilt_bytes 2181146

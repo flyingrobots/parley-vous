@@ -1,0 +1,30 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.229
+   Compiling unicode-ident v1.0.27
+   Compiling zmij v1.0.23
+   Compiling quote v1.0.47
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.3
+   Compiling bitflags v2.13.2
+   Compiling semver v1.0.28
+   Compiling anyhow v1.0.105
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling serde v1.0.229
+   Compiling version_check v0.9.5
+   Compiling memchr v2.8.3
+   Compiling generic-array v0.14.7
+   Compiling itoa v1.0.19
+   Compiling prettyplease v0.3.0
+   Compiling id-arena v2.3.0
+   Compiling log v0.4.35
+   Compiling typenum v1.20.1
+error[E0463]: can't find crate for `core`
+  |
+  = note: the `wasm32-unknown-unknown` target may not be installed
+  = help: consider downloading the target with `rustup target add wasm32-unknown-unknown`
+
+For more information about this error, try `rustc --explain E0463`.
+error: could not compile `typenum` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+{"event":"error","code":"core.pack_failed","problem":"Command failed: cargo build --locked -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --message-format=json-render-diagnostics","_schema":{"id":"parley-vous.tooling.core_artifact","version":"1.0.0"}}

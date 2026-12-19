@@ -1,0 +1,301 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8a14bc4f..a46512b9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,7 @@ the entry under it names each schema version it releases, and those are separate
+ 
+ ### Added to examples
+ 
++- **Hello-world Rust round-trip (`examples/hello/rust`)** ([#221](https://github.com/flyingrobots/parley-vous/issues/221)). The program reads the TypeScript hello tool's output with the crate's reader and writes each accepted line back unchanged. `scripts/hello-rust.test.ts` builds the example, runs the packed TypeScript tool, and checks that the output equals the input as JSON. The example is a workspace member, and `scripts/check-native-identity.py` copies that member into the workspace it builds, so the identity check can still load the copied manifest.
+ - **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3, unless `--help` or `--schema` is present. The example page documents how `hello-typescript` derives `inv` and that the tool has no declared inputs.
+ 
+ ### Added to the Rust adapter
+diff --git a/Cargo.lock b/Cargo.lock
+index 18745228..09263f7c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -245,6 +245,13 @@ version = "0.5.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+ 
++[[package]]
++name = "hello-rust"
++version = "0.0.0"
++dependencies = [
++ "parley-vous",
++]
++
+ [[package]]
+ name = "id-arena"
+ version = "2.3.0"
+diff --git a/Cargo.toml b/Cargo.toml
+index c60f4cc4..1cdb995b 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@
+ # flyingrobots/parley-vous#242). Each member sets `[lints] workspace = true`.
+ [workspace]
+ resolver = "3"
+-members = ["crates/*"]
++members = ["crates/*", "examples/hello/rust"]
+ 
+ [workspace.package]
+ edition = "2024"
+diff --git a/examples/hello/rust/Cargo.toml b/examples/hello/rust/Cargo.toml
+new file mode 100644
+index 00000000..4c59fc4f
+--- /dev/null
++++ b/examples/hello/rust/Cargo.toml
+@@ -0,0 +1,14 @@
++[package]
++name = "hello-rust"
++version = "0.0.0"
++edition.workspace = true
++rust-version.workspace = true
++license.workspace = true
++repository.workspace = true
++publish = false
++
++[lints]
++workspace = true
++
++[dependencies]
++parley-vous = { path = "../../../crates/parley-vous" }
+diff --git a/examples/hello/rust/README.md b/examples/hello/rust/README.md
+new file mode 100644
+index 00000000..c5846d0a
+--- /dev/null
++++ b/examples/hello/rust/README.md
+@@ -0,0 +1,16 @@
++# Hello-world Rust round-trip (`examples/hello/rust`)
++
++This program reads the TypeScript hello tool's standard output with the `parley-vous` crate's reader and writes each accepted line back unchanged.
++
++The crate's writer starts a new run. A new run would carry a new run id, time and sequence, so the written lines would not be the input. The round-trip therefore writes the text the reader accepted.
++
++## Build and run
++
++From the repository root, after the TypeScript hello tool has written its lines:
++
++```sh
++cargo build --manifest-path examples/hello/rust/Cargo.toml --locked
++examples/hello/rust/target/debug/hello-rust < hello.jsonl
++```
++
++`scripts/hello-rust.test.ts` builds the example, runs the packed TypeScript hello tool, feeds that output to this program, and checks that the output equals the input as JSON.
+diff --git a/examples/hello/rust/src/main.rs b/examples/hello/rust/src/main.rs
+new file mode 100644
+index 00000000..29dc3d4d
+--- /dev/null
++++ b/examples/hello/rust/src/main.rs
+@@ -0,0 +1,34 @@
++//! Read the TypeScript hello tool's lines with the crate's reader and write each accepted
++//! line back unchanged.
++//!
++//! The crate's writer starts a new run, so it would stamp a new run id, time and sequence.
++//! That would not be the input. This program uses the reader, then writes the record's own
++//! text.
++
++use std::io::{self, BufRead, Write};
++use std::process::ExitCode;
++
++use parley_vous::read::{LineOutcome, scan_line};
++
++fn main() -> ExitCode {
++    let stdin = io::stdin();
++    let mut stdout = io::stdout();
++    for (index, line) in stdin.lock().lines().enumerate() {
++        let Ok(line) = line else {
++            return ExitCode::from(1);
++        };
++        if line.is_empty() {
++            continue;
++        }
++        let n = index.saturating_add(1);
++        match scan_line("stdin", n, line.as_bytes()) {
++            LineOutcome::Record(record) => {
++                if writeln!(stdout, "{}", record.raw).is_err() {
++                    return ExitCode::from(1);
++                }
++            }
++            LineOutcome::Defect(_) => return ExitCode::from(1),
++        }
++    }
++    ExitCode::SUCCESS
++}
+diff --git a/scripts/check-native-identity.py b/scripts/check-native-identity.py
+index 0dddeb85..9d6a19a6 100644
+--- a/scripts/check-native-identity.py
++++ b/scripts/check-native-identity.py
+@@ -17,8 +17,12 @@ class NativeIdentity(unittest.TestCase):
+             workspace.mkdir()
+             for file in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+                 shutil.copy2(ROOT / file, workspace / file)
+-            for directory in ("crates", "generated", "schemas"):
+-                shutil.copytree(ROOT / directory, workspace / directory)
++            # The root manifest names crates/* and examples/hello/rust. Cargo refuses
++            # to load the workspace when a named member is missing from this copy.
++            for directory in ("crates", "generated", "schemas", "examples/hello/rust"):
++                destination = workspace / directory
++                destination.parent.mkdir(parents=True, exist_ok=True)
++                shutil.copytree(ROOT / directory, destination)
+             example = workspace / "crates/parley-vous/examples/native_tool.rs"
+             source = example.read_text(encoding="utf-8")
+             constructor = "Adapter::new()"
+diff --git a/scripts/hello-rust.test.ts b/scripts/hello-rust.test.ts
+new file mode 100644
+index 00000000..6c4eea1d
+--- /dev/null
++++ b/scripts/hello-rust.test.ts
+@@ -0,0 +1,151 @@
++// Issue #221: examples/hello/rust builds, reads the TypeScript hello tool's output with the
++// crate's reader, and writes it back unchanged with its writer. The test builds and runs it
++// and checks that the output equals its input as JSON.
++import { describe, expect, test } from "bun:test";
++import { spawnSync } from "node:child_process";
++import {
++  cpSync,
++  existsSync,
++  mkdirSync,
++  mkdtempSync,
++  readFileSync,
++  realpathSync,
++} from "node:fs";
++import { tmpdir } from "node:os";
++import { join, resolve, sep } from "node:path";
++import { liftDefaultTimeout, PROCESS_TEST_TIMEOUT } from "./test-timeout.ts";
++
++liftDefaultTimeout();
++
++const REPO = realpathSync(resolve(import.meta.dir, ".."));
++const TYPESCRIPT = join(REPO, "examples", "hello", "typescript");
++const RUST = join(REPO, "examples", "hello", "rust");
++const PKG_CORE_WASM = join(REPO, "packages", "parley-vous", "core", "parley-vous.wasm");
++
++const within = (child: string, parent: string) =>
++  child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
++
++function runChecked(
++  bin: string,
++  args: string[],
++  opts: {
++    cwd: string;
++    env: Record<string, string | undefined>;
++    input?: string;
++    timeout?: number;
++  },
++): { stdout: string; stderr: string } {
++  const result = spawnSync(bin, args, {
++    cwd: opts.cwd,
++    env: opts.env,
++    input: opts.input,
++    encoding: "utf8",
++    timeout: opts.timeout ?? PROCESS_TEST_TIMEOUT,
++  });
++  if (result.status !== 0) {
++    throw new Error(
++      `${bin} ${args.join(" ")} exited ${String(result.status)}\nstdout:\n${result.stdout ?? ""}\nstderr:\n${result.stderr ?? ""}${result.error ? `\nerror: ${String(result.error)}` : ""}`,
++    );
++  }
++  return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
++}
++
++function jsonLines(text: string): unknown[] {
++  return text
++    .split("\n")
++    .filter((line) => line.length > 0)
++    .map((line) => JSON.parse(line) as unknown);
++}
++
++function packWorkspacePackage(
++  workspaceName: string,
++  dest: string,
++  env: Record<string, string | undefined>,
++): string {
++  const { stdout } = runChecked(
++    "npm",
++    ["pack", "--ignore-scripts", "--workspace", workspaceName, "--pack-destination", dest],
++    { cwd: REPO, env },
++  );
++  const filename = stdout.trim().split("\n").pop()?.trim();
++  if (!filename) throw new Error(`npm pack for ${workspaceName} returned no filename`);
++  const tarball = join(dest, filename);
++  if (!existsSync(tarball)) throw new Error(`expected tarball at ${tarball}`);
++  return tarball;
++}
++
++describe("examples/hello/rust (#221)", () => {
++  test("builds, reads the TypeScript hello output, and writes the same JSON back", () => {
++    expect(existsSync(join(RUST, "Cargo.toml")), `expected ${RUST}/Cargo.toml`).toBe(true);
++    expect(existsSync(join(RUST, "src", "main.rs")), `expected ${RUST}/src/main.rs`).toBe(true);
++    expect(
++      existsSync(PKG_CORE_WASM),
++      `staged Wasm core missing at ${PKG_CORE_WASM}; run bun scripts/pack-core.ts --npm`,
++    ).toBe(true);
++
++    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "hello-rust-")));
++    expect(within(scratch, REPO)).toBe(false);
++
++    const env: Record<string, string | undefined> = {
++      ...process.env,
++      HOME: scratch,
++      XDG_STATE_HOME: join(scratch, "state"),
++      PARLEY_VOUS_HISTORY: "off",
++      CARGO_TARGET_DIR: join(scratch, "target"),
++      npm_config_cache: join(scratch, "npm-cache"),
++      npm_config_userconfig: join(scratch, "user.npmrc"),
++      npm_config_globalconfig: join(scratch, "global.npmrc"),
++    };
++
++    const tarballs = join(scratch, "tarballs");
++    const consumer = join(scratch, "consumer");
++    const runDir = join(scratch, "run");
++    mkdirSync(tarballs, { recursive: true });
++    mkdirSync(runDir, { recursive: true });
++
++    const parleyTarball = packWorkspacePackage("parley-vous", tarballs, env);
++    const secretShapesTarball = packWorkspacePackage("@flyingrobots/secret-shapes", tarballs, env);
++    cpSync(TYPESCRIPT, consumer, { recursive: true });
++    runChecked(
++      "npm",
++      [
++        "install",
++        "--ignore-scripts",
++        "--no-audit",
++        "--no-fund",
++        "--prefer-offline",
++        parleyTarball,
++        secretShapesTarball,
++      ],
++      { cwd: consumer, env, timeout: 60_000 },
++    );
++    runChecked("bun", ["run", "build"], { cwd: consumer, env, timeout: 60_000 });
++    const builtEntry = join(consumer, "dist", "hello.js");
++    expect(existsSync(builtEntry), `expected ${builtEntry}`).toBe(true);
++    const hello = runChecked("bun", ["run", builtEntry, "greet"], {
++      cwd: runDir,
++      env,
++      timeout: 60_000,
++    });
++    expect(hello.stdout.length).toBeGreaterThan(0);
++
++    runChecked(
++      "cargo",
++      ["build", "--manifest-path", join(RUST, "Cargo.toml"), "--locked"],
++      { cwd: REPO, env, timeout: 180_000 },
++    );
++    const binary = join(scratch, "target", "debug", "hello-rust");
++    expect(existsSync(binary), `expected ${binary}`).toBe(true);
++
++    const echoed = runChecked(binary, [], {
++      cwd: runDir,
++      env,
++      input: hello.stdout,
++      timeout: 60_000,
++    });
++    expect(jsonLines(echoed.stdout)).toEqual(jsonLines(hello.stdout));
++    // The reader saw the TypeScript tool's own result, not an empty stream.
++    expect(hello.stdout).toContain("hello.greeting");
++    expect(readFileSync(join(RUST, "src", "main.rs"), "utf8")).toContain("parley_vous");
++  }, 600_000);
++});
