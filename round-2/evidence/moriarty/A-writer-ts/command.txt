@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun $TMPDIR/… files
+started: 2026-12-19T09:58:49Z
+finished: 2026-12-19T09:58:49Z
+exit: 0

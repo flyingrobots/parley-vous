@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun test
+started: 2026-12-19T09:59:20Z
+finished: 2026-12-19T10:04:15Z
+exit: 0

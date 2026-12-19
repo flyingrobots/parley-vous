@@ -1,0 +1,11 @@
+
+scripts/provenance-members.test.ts:
+(pass) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 each hold a hand-written records.jsonl [0.51ms]
+(pass) provenance and invocation members (#572 / T7a) > descriptor names optional from and reserved-open origin, mutually exclusive; complete is not a descriptor member [2.80ms]
+(pass) provenance and invocation members (#572 / T7a) > bootstrap, head and receipt.inputs carry inv_derivation; head carries inputs_complete; receipt.inputs carries complete [0.95ms]
+(pass) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 fixtures match schema and contract validation [54.16ms]
+
+ 4 pass
+ 0 fail
+ 197 expect() calls
+Ran 4 tests across 1 file. [112.00ms]

@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun test scripts/provenance-members.test.ts
+started: 2026-12-19T09:58:53Z
+finished: 2026-12-19T09:58:53Z
+exit: 1

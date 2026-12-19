@@ -1,0 +1,112 @@
+[
+  {
+    "path": "scripts/provenance-members.test.ts",
+    "sha256": "c64ff4ac44ce8466fd2ecec1184a6cee7ab20883d8d6deeb68a0f0a04237c0b6",
+    "bytes": 10527
+  },
+  {
+    "path": "conformance/og/OG-01/records.jsonl",
+    "sha256": "7acda58b19738ca760c85fea86d235144683dd93d931e605f279359119afa802",
+    "bytes": 8710
+  },
+  {
+    "path": "conformance/og/OG-02/records.jsonl",
+    "sha256": "04b3402ade544fd54e5fe7155d4d95ead469437aea113ab99b418e8b8483e84f",
+    "bytes": 3961
+  },
+  {
+    "path": "conformance/og/OG-17/records.jsonl",
+    "sha256": "e8f8f85a163b8950b82dc6ddad5a0e27d83f1f653b25a5397d404a272966bdfe",
+    "bytes": 4263
+  },
+  {
+    "path": "conformance/og/OG-01/README.md",
+    "sha256": "876777b0e39324ed301ca3d5de381cdff507fa67c84dcf453301216683b593e1",
+    "bytes": 1454
+  },
+  {
+    "path": "conformance/og/OG-02/README.md",
+    "sha256": "d54c4137586fa142442f49d08613a1d990081d972a7b8cac6a0a0fdbd52ce559",
+    "bytes": 1011
+  },
+  {
+    "path": "conformance/og/OG-17/README.md",
+    "sha256": "ebdbf93b33a2b47c712152780b75f2304987c887063ca16f89b3e5298ce034df",
+    "bytes": 867
+  },
+  {
+    "path": "docs/topics/parley-emit/README.md",
+    "sha256": "9ed61fd321df5bea2de3f8b45639c86c511ed0bd68853a2dee4ba03665839e54",
+    "bytes": 43305
+  },
+  {
+    "path": "CHANGELOG.md",
+    "sha256": "c0e0c8aa8ed16d4fb89701dfe87a4e4d126b7ccbe71d52034fc95ccb67296d11",
+    "bytes": 235890
+  },
+  {
+    "path": "spec/parley-vous.graphql",
+    "sha256": "4d0bea6cba22c48682db030653a618394d32c2fac973ba5ebe0c95ae793ca58c",
+    "bytes": 56701
+  },
+  {
+    "path": "spec/parley-vous-v0.3.md",
+    "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625",
+    "bytes": 103072
+  },
+  {
+    "path": "schemas/parley-vous.receipt.head.schema.json",
+    "sha256": "4e3b83cfee62b5c860b7512f522ae4a2f45c259b599af59c9e9f12d9f43192b4",
+    "bytes": 9918
+  },
+  {
+    "path": "schemas/parley-vous.receipt.inputs.schema.json",
+    "sha256": "ad3aa8413fa355a502b0bb02b3462dc8c738de12a8a16f5a6ff69ee6df29a704",
+    "bytes": 4758
+  },
+  {
+    "path": "schemas/parley-vous.run.bootstrap.schema.json",
+    "sha256": "dea68aff1452dc89c4658e7302b57a0b87c8c111fde798ed9a154a8c39996a96",
+    "bytes": 3650
+  },
+  {
+    "path": "packages/parley-vous/src/schemas.ts",
+    "sha256": "fd2349933aaa6466cfd9fcbbb4752276421149c2f4b0bbd81898b3b37d34c466",
+    "bytes": 86708
+  },
+  {
+    "path": "packages/parley-vous/src/read/validate.ts",
+    "sha256": "8b2b24e39bd60fb12232c651ba8138ac3ac9983086b273fd396d09d42de55544",
+    "bytes": 10127
+  },
+  {
+    "path": "packages/parley-vous/src/write/inv.ts",
+    "sha256": "5f574f1054588503af0e13d70a84701c6ca13ef79975fdf6a7c5feff069f508d",
+    "bytes": 5843
+  },
+  {
+    "path": "packages/parley-emit-py/parley_emit.py",
+    "sha256": "4be8f4baabb973c684fee8b11011f0af117768c7d407f321f5c2deef7c07b841",
+    "bytes": 216868
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/head.rs",
+    "sha256": "6fab0ab70135e0a0ce0a07461024fb68a27c280e3a640440df4c8a29b300b170",
+    "bytes": 24996
+  },
+  {
+    "path": "crates/parley-vous-core/src/write/inputs.rs",
+    "sha256": "4d7eb3cb87f3e80fbab1e2e4863218f5c7752b804ef5dd72ed7e15416a6ea95f",
+    "bytes": 37141
+  },
+  {
+    "path": "generated/manifest.json",
+    "sha256": "424b3735b48cd3956bf302b65917fe139a0ce4c0c0eea806ab4f65289b04d7b2",
+    "bytes": 8486
+  },
+  {
+    "path": "docs/rfc/0001-contracts.md",
+    "sha256": "0ebb97c23a974f7efc0dc215f75709014a4afe452b76c29e8c4ed31f797dea2b",
+    "bytes": 134958
+  }
+]

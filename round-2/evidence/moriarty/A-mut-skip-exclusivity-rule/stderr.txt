@@ -1,0 +1,24 @@
+
+scripts/provenance-members.test.ts:
+(pass) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 each hold a hand-written records.jsonl [0.91ms]
+(pass) provenance and invocation members (#572 / T7a) > descriptor names optional from and reserved-open origin, mutually exclusive; complete is not a descriptor member [2.96ms]
+(pass) provenance and invocation members (#572 / T7a) > bootstrap, head and receipt.inputs carry inv_derivation; head carries inputs_complete; receipt.inputs carries complete [1.23ms]
+188 |         const coreCheck = checkRecord(fx.record, schemas.get(fx.id)!);
+189 |         expect(coreCheck.ok, `${fx.name} failed checkRecord: ${JSON.stringify(coreCheck)}`).toBe(true);
+190 |       }
+191 |       expect(typeof fx.contract_valid, `${fx.name} has no contract_valid expectation`).toBe("boolean");
+192 |       const okContract = okAjv && satisfiesProvenanceContract(fx.record);
+193 |       expect(okContract, `${fx.name} (${fx.because}) contract=${okContract}`).toBe(fx.contract_valid);
+                                                                                    ^
+error: neg-contract-from-beside-origin (#572 edge: from beside origin is invalid. wesley-parley-vous 0.1.0-alpha.3 refuses a repeated @parley_vous_exclusive, so the schema admits the pair. contract_valid is false, and the T7a suite evaluates that expectation. No reader refuses the pair in this task.) contract=true
+
+Expected: false
+Received: true
+
+      at <anonymous> ($TMPDIR/…)
+(fail) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 fixtures match schema and contract validation [48.02ms]
+
+ 3 pass
+ 1 fail
+ 118 expect() calls
+Ran 4 tests across 1 file. [112.00ms]

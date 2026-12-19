@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun run generate:check -- --offline
+started: 2026-12-19T09:58:37Z
+finished: 2026-12-19T09:58:37Z
+exit: 0

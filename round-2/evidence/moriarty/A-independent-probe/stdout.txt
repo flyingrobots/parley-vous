@@ -1,0 +1,662 @@
+{
+  "descriptorFacts": {
+    "parley-vous.receipt.head": {
+      "from": {
+        "type": "object",
+        "required": [
+          "run",
+          "slot"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1
+          },
+          "slot": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid."
+          }
+        },
+        "description": "The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin."
+      },
+      "origin": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from."
+      },
+      "complete_named": false,
+      "origin_const": null,
+      "origin_enum": null,
+      "origin_type": "string",
+      "origin_minLength": 1,
+      "exclusive_not_required": [
+        "error",
+        "sha256"
+      ],
+      "additionalProperties": "ABSENT",
+      "schemaSubsetGap": null
+    },
+    "parley-vous.receipt.inputs": {
+      "from": {
+        "type": "object",
+        "required": [
+          "run",
+          "slot"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1
+          },
+          "slot": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid."
+          }
+        },
+        "description": "The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin."
+      },
+      "origin": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from."
+      },
+      "complete_named": false,
+      "origin_const": null,
+      "origin_enum": null,
+      "origin_type": "string",
+      "origin_minLength": 1,
+      "exclusive_not_required": [
+        "error",
+        "sha256"
+      ],
+      "additionalProperties": "ABSENT",
+      "schemaSubsetGap": null
+    }
+  },
+  "shippedDigestMatch": {
+    "parley-vous.cache.hit": true,
+    "parley-vous.command": true,
+    "parley-vous.end": true,
+    "parley-vous.error": true,
+    "parley-vous.history.transform": true,
+    "parley-vous.lens": true,
+    "parley-vous.page": true,
+    "parley-vous.query": true,
+    "parley-vous.receipt.head": true,
+    "parley-vous.receipt.inputs": true,
+    "parley-vous.receipt.outputs": true,
+    "parley-vous.receipt.step": true,
+    "parley-vous.redaction": true,
+    "parley-vous.run.bootstrap": true,
+    "parley-vous.schema": true,
+    "parley-vous.sidecar": true,
+    "parley-vous.startup.failed": true,
+    "parley-vous.warning": true
+  },
+  "fixtureResults": [
+    {
+      "name": "og01-identical-bytes-from-producer-a",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og01-identical-bytes-from-producer-b",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og01-identical-bytes-origin-unstated",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og01-head-invocation-and-footprint-claim",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og01-bootstrap-invocation-pair-and-trigger",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og01-receipt-inputs-complete-and-derivation",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-contract-from-beside-origin",
+      "group": "contract_negative",
+      "schema_valid_expected": true,
+      "contract_valid_expected": false,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": true,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-null",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from",
+          "schemaPath": "#/properties/inputs/items/properties/from/type",
+          "keyword": "type",
+          "params": {
+            "type": "object"
+          },
+          "message": "must be object"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-missing-slot",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from",
+          "schemaPath": "#/properties/inputs/items/properties/from/required",
+          "keyword": "required",
+          "params": {
+            "missingProperty": "slot"
+          },
+          "message": "must have required property 'slot'"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-inputs-complete-closed",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs_complete",
+          "schemaPath": "#/properties/inputs_complete/enum",
+          "keyword": "enum",
+          "params": {
+            "allowedValues": [
+              "claimed_complete",
+              "known_partial",
+              "unknown"
+            ]
+          },
+          "message": "must be equal to one of the allowed values"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-inputs-complete-null",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs_complete",
+          "schemaPath": "#/properties/inputs_complete/enum",
+          "keyword": "enum",
+          "params": {
+            "allowedValues": [
+              "claimed_complete",
+              "known_partial",
+              "unknown"
+            ]
+          },
+          "message": "must be equal to one of the allowed values"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-complete-closed-on-receipt-inputs",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/complete",
+          "schemaPath": "#/properties/complete/enum",
+          "keyword": "enum",
+          "params": {
+            "allowedValues": [
+              "claimed_complete",
+              "known_partial",
+              "unknown"
+            ]
+          },
+          "message": "must be equal to one of the allowed values"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-contract-inv-derivation-without-inv",
+      "group": "contract_negative",
+      "schema_valid_expected": true,
+      "contract_valid_expected": false,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": true,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "known-failure-complete-on-descriptor",
+      "group": "known_failure",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og02-missing-producer-from-unresolved-reference",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og02-declared-external-root",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og02-unknown-origin-validates",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og02-from-may-accompany-error",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-empty-origin",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/origin",
+          "schemaPath": "#/properties/inputs/items/properties/origin/minLength",
+          "keyword": "minLength",
+          "params": {
+            "limit": 1
+          },
+          "message": "must NOT have fewer than 1 characters"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-origin-null",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/origin",
+          "schemaPath": "#/properties/inputs/items/properties/origin/type",
+          "keyword": "type",
+          "params": {
+            "type": "string"
+          },
+          "message": "must be string"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-contract-from-beside-origin-external",
+      "group": "contract_negative",
+      "schema_valid_expected": true,
+      "contract_valid_expected": false,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": true,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og17-from-without-seq-before-producer-end",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og17-from-with-corroborating-seq",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og17-producer-outputs-without-end",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "og17-receipt-inputs-from-without-seq",
+      "group": "golden",
+      "schema_valid_expected": true,
+      "contract_valid_expected": true,
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-missing-run",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from",
+          "schemaPath": "#/properties/inputs/items/properties/from/required",
+          "keyword": "required",
+          "params": {
+            "missingProperty": "run"
+          },
+          "message": "must have required property 'run'"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-empty-slot",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from/slot",
+          "schemaPath": "#/properties/inputs/items/properties/from/properties/slot/minLength",
+          "keyword": "minLength",
+          "params": {
+            "limit": 1
+          },
+          "message": "must NOT have fewer than 1 characters"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-seq-zero",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from/seq",
+          "schemaPath": "#/properties/inputs/items/properties/from/properties/seq/minimum",
+          "keyword": "minimum",
+          "params": {
+            "comparison": ">=",
+            "limit": 1
+          },
+          "message": "must be >= 1"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "neg-schema-from-empty-run",
+      "group": "schema_negative",
+      "schema_valid_expected": false,
+      "contract_valid_expected": false,
+      "ajv": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/inputs/0/from/run",
+          "schemaPath": "#/properties/inputs/items/properties/from/properties/run/minLength",
+          "keyword": "minLength",
+          "params": {
+            "limit": 1
+          },
+          "message": "must NOT have fewer than 1 characters"
+        }
+      ],
+      "checkRecord_ok": false,
+      "reader": "invalid",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": false
+    }
+  ],
+  "extraResults": [
+    {
+      "name": "head-inv-without-inv-derivation",
+      "ajv": true,
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": false,
+      "inv_without_derivation": true
+    },
+    {
+      "name": "head-from-beside-unknown-origin",
+      "ajv": true,
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": true,
+      "derivation_without_inv": false,
+      "inv_without_derivation": true
+    },
+    {
+      "name": "inputs-inv-derivation-without-inv",
+      "ajv": true,
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": true,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "bootstrap-inv-derivation-without-inv",
+      "ajv": true,
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": false,
+      "derivation_without_inv": true,
+      "inv_without_derivation": false
+    },
+    {
+      "name": "head-second-descriptor-from-beside-origin",
+      "ajv": true,
+      "checkRecord_ok": true,
+      "reader": "validated",
+      "from_beside_origin": true,
+      "derivation_without_inv": false,
+      "inv_without_derivation": true
+    }
+  ],
+  "origin_const_mutant_rejects_vendor_mirror": true,
+  "complete_named_on_descriptor_in_committed_schema": false,
+  "complete_named_mutant_would_name_complete": true
+}

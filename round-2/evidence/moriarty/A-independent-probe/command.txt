@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun independent-probe.ts
+started: 2026-12-19T09:58:35Z
+finished: 2026-12-19T09:58:36Z
+exit: 0
