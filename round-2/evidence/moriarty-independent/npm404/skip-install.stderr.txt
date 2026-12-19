@@ -1,0 +1,6 @@
+$ bun build ./src/index.ts --target=bun --packages=external --outfile=dist/hello.js
+error: Cannot find module 'parley-vous/write' from '$TMPDIR/…'
+
+note: GET https://registry.npmjs.org/parley-vous - 404
+
+Bun v1.4.5 (macOS arm64)
