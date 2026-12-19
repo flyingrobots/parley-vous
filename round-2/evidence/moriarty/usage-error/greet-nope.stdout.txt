@@ -1,0 +1,2 @@
+{"event":"run","t":1797666229316,"seq":0,"run":"01MA6M3K1Y13ZR4ZYJ4C8RY67H","tool":"hello-typescript","v":"0.1.0","inv":"b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b","paths":{"history":"~/.local/state/parley-vous/history/2026-12-19.jsonl","receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797666229326,"seq":3,"run":"01MA6M3K1Y13ZR4ZYJ4C8RY67H","receipt":"$TMPDIR/…","redacted":false,"status":2,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}

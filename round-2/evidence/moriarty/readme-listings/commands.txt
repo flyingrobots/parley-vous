@@ -1,0 +1,5 @@
+Oracle: follow examples/hello/typescript/README.md listings 1-4 at head a7b13ed81cdd1b643ae6f2dec762a70a12ef32ad.
+WASM substituted with the pinned module whose SHA-256 matches packages/parley-vous/core/identity.json.
+TMPDIR set to a scratch directory so CONSUMER stays outside the checkout.
+Each listing exited 0. Happy-path stdout was run/result/end. stderr was empty. Doctor summary passed true, violations 0, status 0, partial 2.
+Home-directory history paths that appeared because the listing did not isolate HOME were replaced with ~ in the saved exhibits.

@@ -1,0 +1,42 @@
+{
+  "greet-default": {
+    "argv": [
+      "hello-typescript",
+      "greet"
+    ],
+    "end_status": 0,
+    "exit": "0",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "receipt": "$TMPDIR/…",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "stderr": "",
+    "stdout_events": [
+      "run",
+      "result",
+      "end"
+    ]
+  },
+  "greet-nope": {
+    "argv": [
+      "hello-typescript",
+      "greet",
+      "--nope"
+    ],
+    "end_status": 2,
+    "exit": "2",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "receipt": "$TMPDIR/…",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "stderr": "{\"event\":\"error\",\"t\":1797666229325,\"seq\":2,\"run\":\"01MA6M3K1Y13ZR4ZYJ4C8RY67H\",\"code\":\"hello.arguments_invalid\",\"problem\":\"unrecognised argument \\\"--nope\\\"\",\"remedy\":\"pass --name <target> with a non-empty target, or omit it to greet world\",\"_schema\":{\"id\":\"parley-vous.error\",\"version\":\"1.0.0\"}}\n",
+    "stdout_events": [
+      "run",
+      "end"
+    ]
+  }
+}
