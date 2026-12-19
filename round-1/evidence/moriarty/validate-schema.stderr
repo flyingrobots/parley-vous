@@ -1,0 +1,15 @@
+143 |     ) {
+144 |         let v;
+145 |         if (typeof schemaKeyRef == "string") {
+146 |             v = this.getSchema(schemaKeyRef);
+147 |             if (!v)
+148 |                 throw new Error(`no schema with key or ref "${schemaKeyRef}"`);
+                                ^
+error: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"
+      at validate (~/.bun/install/cache/ajv@8.20.0@@@1/dist/core.js:148:27)
+      at validateSchema (~/.bun/install/cache/ajv@8.20.0@@@1/dist/core.js:261:28)
+      at _addSchema (~/.bun/install/cache/ajv@8.20.0@@@1/dist/core.js:461:18)
+      at compile (~/.bun/install/cache/ajv@8.20.0@@@1/dist/core.js:159:26)
+      at ~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/evidence/moriarty/validate-schema.ts:13:22
+
+Bun v1.4.5 (macOS arm64)

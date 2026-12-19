@@ -1,0 +1,2 @@
+{"probe":"uncaught_with_context_flush","before_end_count":1,"after_end_count":1,"after_end_complete_present":false,"after_end_path":"out/hello.txt"}
+{"probe":"uncaught_flush_before_end","before_end_count":1,"complete_present":false}

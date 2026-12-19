@@ -1,0 +1,13 @@
+[package]
+name = "baker-probe-667-context"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+parley-vous-core = { path = "../../../subject/crates/parley-vous-core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[[bin]]
+name = "probe-context"
+path = "src/main.rs"
