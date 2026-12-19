@@ -1,0 +1,504 @@
+{
+  "inspection": {
+    "originConst": null,
+    "originEnum": null,
+    "originType": "string",
+    "completeOnDescriptor": null,
+    "descriptorNot": {
+      "type": "object",
+      "required": [
+        "sha256",
+        "error"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "headRequired": [
+      "event",
+      "t",
+      "seq",
+      "run",
+      "tool",
+      "v",
+      "argv",
+      "resolved",
+      "inputs",
+      "_schema"
+    ],
+    "inputsRequired": [
+      "event",
+      "t",
+      "seq",
+      "run",
+      "inputs",
+      "_schema"
+    ],
+    "bootstrapRequired": [
+      "event",
+      "t",
+      "seq",
+      "tool",
+      "v",
+      "run",
+      "paths",
+      "_schema"
+    ],
+    "headInputsComplete": {
+      "enum": [
+        "claimed_complete",
+        "known_partial",
+        "unknown"
+      ],
+      "description": "The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown."
+    },
+    "inputsComplete": {
+      "enum": [
+        "claimed_complete",
+        "known_partial",
+        "unknown"
+      ],
+      "description": "The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim."
+    },
+    "completeOnHead": null,
+    "inputsCompleteOnBootstrap": null,
+    "schemaDigests": {
+      "head": "4e3b83cfee62b5c860b7512f522ae4a2f45c259b599af59c9e9f12d9f43192b4",
+      "inputs": "ad3aa8413fa355a502b0bb02b3462dc8c738de12a8a16f5a6ff69ee6df29a704",
+      "bootstrap": "dea68aff1452dc89c4658e7302b57a0b87c8c111fde798ed9a154a8c39996a96"
+    }
+  },
+  "independentCases": [
+    {
+      "name": "golden-descriptor-with-from",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "golden-head-invocation-members",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "from-beside-origin",
+      "schemaValid": true,
+      "contractValid": false,
+      "expectSchema": true,
+      "expectContract": false,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "unlisted-origin",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "complete-on-descriptor",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "inv-derivation-without-inv",
+      "schemaValid": true,
+      "contractValid": false,
+      "expectSchema": true,
+      "expectContract": false,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "inv-without-inv-derivation",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "inv-derivation-not-name-slash-version",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "inputs-complete-closed-reject",
+      "schemaValid": false,
+      "contractValid": false,
+      "expectSchema": false,
+      "expectContract": false,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": [
+        {
+          "instancePath": "/inputs_complete",
+          "schemaPath": "#/properties/inputs_complete/enum",
+          "keyword": "enum",
+          "params": {
+            "allowedValues": [
+              "claimed_complete",
+              "known_partial",
+              "unknown"
+            ]
+          },
+          "message": "must be equal to one of the allowed values"
+        }
+      ]
+    },
+    {
+      "name": "origin-const-would-reject-unlisted",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": null,
+      "schemaMatch": true,
+      "contractMatch": null,
+      "errors": []
+    },
+    {
+      "name": "bootstrap-golden",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "receipt-inputs-complete-and-from",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "receipt-inputs-from-beside-origin",
+      "schemaValid": true,
+      "contractValid": false,
+      "expectSchema": true,
+      "expectContract": false,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    },
+    {
+      "name": "og17-from-without-seq",
+      "schemaValid": true,
+      "contractValid": true,
+      "expectSchema": true,
+      "expectContract": true,
+      "schemaMatch": true,
+      "contractMatch": true,
+      "errors": []
+    }
+  ],
+  "fixtureReplay": {
+    "count": 29,
+    "schemaMismatches": [],
+    "contractMismatches": [],
+    "skipped": [
+      {
+        "name": "og17-producer-outputs-without-end",
+        "skipped": true,
+        "reason": "no compiled schema for parley-vous.receipt.outputs"
+      }
+    ],
+    "results": [
+      {
+        "name": "og01-identical-bytes-from-producer-a",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og01-identical-bytes-from-producer-b",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og01-identical-bytes-origin-unstated",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og01-head-invocation-and-footprint-claim",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og01-bootstrap-invocation-pair-and-trigger",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og01-receipt-inputs-complete-and-derivation",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-contract-from-beside-origin",
+        "schemaValid": true,
+        "contractValid": false,
+        "expectSchema": true,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-null",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-missing-slot",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-inputs-complete-closed",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-inputs-complete-null",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-complete-closed-on-receipt-inputs",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-contract-inv-derivation-without-inv",
+        "schemaValid": true,
+        "contractValid": false,
+        "expectSchema": true,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "known-failure-complete-on-descriptor",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og02-missing-producer-from-unresolved-reference",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og02-declared-external-root",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og02-unknown-origin-validates",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og02-from-may-accompany-error",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-empty-origin",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-origin-null",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-contract-from-beside-origin-external",
+        "schemaValid": true,
+        "contractValid": false,
+        "expectSchema": true,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og17-from-without-seq-before-producer-end",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og17-from-with-corroborating-seq",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "og17-producer-outputs-without-end",
+        "skipped": true,
+        "reason": "no compiled schema for parley-vous.receipt.outputs"
+      },
+      {
+        "name": "og17-receipt-inputs-from-without-seq",
+        "schemaValid": true,
+        "contractValid": true,
+        "expectSchema": true,
+        "expectContract": true,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-missing-run",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-empty-slot",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-seq-zero",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      },
+      {
+        "name": "neg-schema-from-empty-run",
+        "schemaValid": false,
+        "contractValid": false,
+        "expectSchema": false,
+        "expectContract": false,
+        "schemaMatch": true,
+        "contractMatch": true
+      }
+    ]
+  },
+  "independentMismatches": []
+}

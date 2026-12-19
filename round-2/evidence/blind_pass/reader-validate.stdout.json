@@ -1,0 +1,30 @@
+{
+  "golden": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "fromBesideOrigin": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "derivationWithoutInv": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "unlistedOrigin": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  }
+}

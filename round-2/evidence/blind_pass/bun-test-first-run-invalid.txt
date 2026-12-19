@@ -1,0 +1,6 @@
+First bun test used TMPDIR=$TMPDIR/…
+That path contains the substring "tree" inside "street".
+The Python writer tests call scratch_free("tree") and failed with:
+  RuntimeError: no temporary directory free of tree could be made
+That failure is a probe setup fault, not a product result.
+The first run is retained at bun-test.stdout.txt and bun-test.stderr.txt.

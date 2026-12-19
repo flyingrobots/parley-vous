@@ -1,0 +1,29 @@
+{
+  "commit_pins": {
+    "parley-vous": "1a0d9a874ced70651d1a247411bb42c92ccdba77",
+    "parley-emit-py": "1a0d9a874ced70651d1a247411bb42c92ccdba77"
+  },
+  "files": {
+    "parley-vous.receipt.head.schema.json": {
+      "sha256": "4e3b83cfee62b5c860b7512f522ae4a2f45c259b599af59c9e9f12d9f43192b4",
+      "core_schema_data_equal": true,
+      "ts_source_records_digest": true,
+      "py_source_records_digest": true,
+      "py_embeds_inv_derivation": true
+    },
+    "parley-vous.receipt.inputs.schema.json": {
+      "sha256": "ad3aa8413fa355a502b0bb02b3462dc8c738de12a8a16f5a6ff69ee6df29a704",
+      "core_schema_data_equal": true,
+      "ts_source_records_digest": true,
+      "py_source_records_digest": true,
+      "py_embeds_inv_derivation": true
+    },
+    "parley-vous.run.bootstrap.schema.json": {
+      "sha256": "dea68aff1452dc89c4658e7302b57a0b87c8c111fde798ed9a154a8c39996a96",
+      "core_schema_data_equal": true,
+      "ts_source_records_digest": true,
+      "py_source_records_digest": true,
+      "py_embeds_inv_derivation": true
+    }
+  }
+}
