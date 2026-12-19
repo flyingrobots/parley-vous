@@ -1,0 +1,18 @@
+
+scripts/runner-schemas.test.ts:
+(pass) runner tool-record schemas (#628) > protocol catalog isolation: runner schemas stay outside schemas/ and generated/manifest.json [0.42ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [23.79ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [13.58ms]
+(pass) runner tool-record schemas (#628) > parley_runner.started > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [10.94ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [10.07ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [9.68ms]
+(pass) runner tool-record schemas (#628) > parley_runner.artifact > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [9.14ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > compiles under strict JSON Schema 2020-12 and satisfies Parley-vous writer-subset invariants [8.50ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > all positive fixtures validate under both strict Ajv 2020-12 and Parley-vous checkRecord [8.99ms]
+(pass) runner tool-record schemas (#628) > parley_runner.completed > all negative fixtures fail validation under strict Ajv 2020-12 (and checkRecord where structural) [7.79ms]
+(pass) runner tool-record schemas (#628) > runner schema reference doc exists and every fenced parley_runner.* example validates [18.56ms]
+
+ 11 pass
+ 0 fail
+ 186 expect() calls
+Ran 11 tests across 1 file. [176.00ms]

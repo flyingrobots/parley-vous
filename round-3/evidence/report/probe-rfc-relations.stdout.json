@@ -1,0 +1,32 @@
+[
+  {
+    "id": "control-consistent",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "complete-sanitized-mismatch",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "artifact-bytes-ne-retained",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "range-start-after-end",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "overlapping-ranges-with-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  }
+]
