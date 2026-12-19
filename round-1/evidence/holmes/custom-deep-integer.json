@@ -1,0 +1,11 @@
+{
+  "nest": 135,
+  "ms": 409.8,
+  "records": 0,
+  "codes": [
+    "line.quarantined"
+  ],
+  "problems": [
+    "invalid line: /value/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k is an integer field written with a fraction, an exponent or -0; quarantined and kept, never a record and never read as one value"
+  ]
+}

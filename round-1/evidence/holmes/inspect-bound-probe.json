@@ -1,0 +1,249 @@
+{
+  "maxDepth": 127,
+  "bound": 16129,
+  "deepHeadMeetsLooseBound": true,
+  "deepBaseExceedsLooseBound": true,
+  "rows": [
+    {
+      "levels": 1,
+      "headFrac": {
+        "depth": 1,
+        "loose": 2,
+        "pathEntries": 2,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 1,
+        "loose": 2,
+        "pathEntries": 2,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 1,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 1,
+        "longestDup": 2,
+        "dupChars": 2
+      },
+      "baseRep": {
+        "depth": 1,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 1,
+        "longestDup": 2,
+        "dupChars": 2
+      }
+    },
+    {
+      "levels": 126,
+      "headFrac": {
+        "depth": 126,
+        "loose": 127,
+        "pathEntries": 8127,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 126,
+        "loose": 127,
+        "pathEntries": 8127,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 126,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 126,
+        "longestDup": 252,
+        "dupChars": 16002
+      },
+      "baseRep": {
+        "depth": 126,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 126,
+        "longestDup": 252,
+        "dupChars": 16002
+      }
+    },
+    {
+      "levels": 127,
+      "headFrac": {
+        "depth": 127,
+        "loose": 128,
+        "pathEntries": 8255,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 127,
+        "loose": 128,
+        "pathEntries": 8255,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 127,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 127,
+        "longestDup": 254,
+        "dupChars": 16256
+      },
+      "baseRep": {
+        "depth": 127,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 127,
+        "longestDup": 254,
+        "dupChars": 16256
+      }
+    },
+    {
+      "levels": 128,
+      "headFrac": {
+        "depth": 128,
+        "loose": 127,
+        "pathEntries": 8128,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 128,
+        "loose": 129,
+        "pathEntries": 8384,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 128,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 127,
+        "longestDup": 254,
+        "dupChars": 16256
+      },
+      "baseRep": {
+        "depth": 128,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 128,
+        "longestDup": 256,
+        "dupChars": 16512
+      }
+    },
+    {
+      "levels": 135,
+      "headFrac": {
+        "depth": 135,
+        "loose": 127,
+        "pathEntries": 8128,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 135,
+        "loose": 136,
+        "pathEntries": 9315,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 135,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 127,
+        "longestDup": 254,
+        "dupChars": 16256
+      },
+      "baseRep": {
+        "depth": 135,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 135,
+        "longestDup": 270,
+        "dupChars": 18360
+      }
+    },
+    {
+      "levels": 2000,
+      "headFrac": {
+        "depth": 2000,
+        "loose": 127,
+        "pathEntries": 8128,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "baseFrac": {
+        "depth": 2000,
+        "loose": 2001,
+        "pathEntries": 2003000,
+        "duplicates": 0,
+        "longestDup": 0,
+        "dupChars": 0
+      },
+      "headRep": {
+        "depth": 2000,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 127,
+        "longestDup": 254,
+        "dupChars": 16256
+      },
+      "baseRep": {
+        "depth": 2000,
+        "loose": 0,
+        "pathEntries": 0,
+        "duplicates": 2000,
+        "longestDup": 4000,
+        "dupChars": 4002000
+      }
+    }
+  ],
+  "atLimitLoose": {
+    "depth": 127,
+    "keptAtPath127": true,
+    "baseKept": true
+  },
+  "pastLimitLoose": {
+    "depth": 128,
+    "keptAtPath128": false,
+    "baseKept": true,
+    "headLoose": 0
+  },
+  "repeatAt": {
+    "depth": 127,
+    "head": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ],
+    "base": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  },
+  "repeatPast": {
+    "depth": 128,
+    "head": [],
+    "baseCount": 1
+  },
+  "arrays": {
+    "atDepth": 127,
+    "atKept": true,
+    "pastDepth": 128,
+    "pastKeptDeep": false
+  }
+}

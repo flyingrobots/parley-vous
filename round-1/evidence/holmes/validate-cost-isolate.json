@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "name": "count-2000",
+      "levels": 2000,
+      "ms": 1602.7,
+      "rssDelta": 447201688,
+      "codes": [
+        "line.beyond_reader_limit"
+      ]
+    },
+    {
+      "name": "shipped-2000",
+      "levels": 2000,
+      "ms": 15474.5,
+      "rssDelta": 1652442528,
+      "codes": [
+        "line.beyond_reader_limit"
+      ]
+    }
+  ]
+}

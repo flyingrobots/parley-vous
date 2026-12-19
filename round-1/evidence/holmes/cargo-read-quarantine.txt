@@ -1,0 +1,53 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.19s
+     Running tests/read_quarantine.rs ($TMPDIR/…)
+
+running 45 tests
+test a_crlf_line_is_a_record_and_a_bom_or_invalid_utf8_is_not ... ok
+test a_file_with_one_run_attributes_to_it_whatever_it_is_called ... ok
+test a_file_that_fails_after_a_good_chunk_is_an_error_and_gives_none_of_its_lines ... ok
+test a_deep_line_that_is_not_json_or_repeats_a_name_is_still_judged_by_its_text ... ok
+test a_bound_broken_by_an_integer_is_a_violation_of_the_record_not_a_defect_of_the_line ... ok
+test a_file_with_several_runs_and_no_run_in_its_name_leaves_a_stray_line_unattributed ... ok
+test a_line_beyond_the_limit_alone_is_held_back ... ok
+test a_line_that_is_only_quarantined_is_not_held_back ... ok
+test a_lens_integer_four_deep_is_checked_for_spelling_and_range ... ok
+test a_member_name_with_a_lone_surrogate_is_its_own_name_and_a_repeat_of_it_is_a_repeat ... ok
+test a_reserved_key_line_with_no_seq_keeps_the_run_it_named ... ok
+test a_quarantined_line_is_attributed_to_the_run_of_the_file_that_names_it ... ok
+test a_run_with_a_lone_surrogate_is_kept_as_the_line_spelt_it_never_rewritten ... ok
+test a_null_in_an_integer_field_of_a_shipped_pair_is_a_violation_of_the_record ... ok
+test a_lone_surrogate_escape_and_the_reserved_number_key_are_beyond_this_reader_not_invalid ... ok
+test a_missing_file_and_a_history_segment_are_unreadable_under_their_own_codes ... ok
+test a_seq_outside_zero_to_two_to_the_53_minus_1_cannot_place_the_line_and_is_quarantined ... ok
+test a_record_keeps_its_line_verbatim_and_its_numbers_as_written ... ok
+test a_nameless_held_back_line_in_a_file_of_one_run_holds_that_run_back_whatever_the_name ... ok
+test a_t_or_seq_of_a_pair_no_schema_covers_binds_to_the_range_of_spec_1_3 ... ok
+test an_integer_field_of_a_shipped_schema_not_written_as_digits_quarantines_the_line ... ok
+test an_envelope_integer_not_written_as_digits_quarantines_the_line ... ok
+test an_integer_inside_a_nested_array_of_a_shipped_schema_is_found_by_its_place ... ok
+test rd_11a_a_quarantined_end_is_no_record_of_an_end ... ok
+test flyingrobots_parley_vous_198_a_held_back_run_is_named_though_the_file_holds_no_other_line_of_it ... ok
+test rd_2e_a_file_that_cannot_be_read_is_an_error_a_caller_cannot_mistake_for_an_empty_file ... ok
+test rd_127b_a_repeated_member_name_quarantines_the_line_wherever_it_is ... ok
+test rd_4b_a_json_array_or_scalar_on_a_line_is_quarantined ... ok
+test rd_4c_a_blank_line_is_quarantined_as_blank ... ok
+test rd_4d_an_object_with_no_usable_run_and_seq_is_quarantined_as_no_envelope ... ok
+test rd_127c_the_same_spelling_in_a_free_value_or_an_unknown_pair_is_not_an_integer_field ... ok
+test rd_5a_an_unterminated_final_line_is_ignored_and_reported ... ok
+test rd_128_one_level_past_the_limit_is_held_back_not_invalid_and_keeps_its_run_and_seq ... ok
+test flyingrobots_parley_vous_202_a_file_named_for_one_run_that_holds_two_holds_back_both ... ok
+test flyingrobots_parley_vous_202_a_held_back_line_that_names_no_run_counts_against_every_run_of_the_file ... ok
+test rd_128_the_limit_is_127_levels_counting_the_lines_own_object_and_the_line_at_it_is_a_record ... ok
+test rd_4a_a_stray_line_is_quarantined_with_its_bytes_and_is_in_no_record ... ok
+test rd_5b_the_same_file_with_its_newline_has_the_end_as_its_last_record ... ok
+test rd_6a_two_runs_in_one_file_are_two_runs_and_records_keep_file_order ... ok
+test spec_1_4_a_line_that_names_its_run_is_attributed_to_that_run_when_it_can_be_read ... ok
+test the_pair_a_record_names_says_what_the_core_could_check ... ok
+test spec_1_5_a_line_beyond_the_limit_that_is_invalid_by_its_text_is_invalid_for_every_reader ... ok
+test the_same_name_in_two_objects_or_names_that_differ_are_not_repeats ... ok
+test a_line_of_objects_nested_past_the_limit_is_held_back_and_a_nested_array_line_is_not_an_object ... ok
+test flyingrobots_parley_vous_201_a_line_too_deep_to_walk_keeps_its_seq_for_a_drill_down ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
