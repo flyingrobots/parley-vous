@@ -1,0 +1,4 @@
+levels=127 paths=128 segs=8383 max=128 ms=2 outcome=BeyondReaderLimit
+levels=200 paths=201 segs=20501 max=201 ms=3 outcome=BeyondReaderLimit
+levels=500 paths=501 segs=126251 max=501 ms=26 outcome=BeyondReaderLimit
+levels=2000 paths=2001 segs=2005001 max=2001 ms=372 outcome=BeyondReaderLimit

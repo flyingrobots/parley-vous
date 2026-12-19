@@ -1,0 +1,62 @@
+[
+  {
+    "levels": 127,
+    "ms": 160,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "stats": {
+      "calls": 1,
+      "places": 128,
+      "segs": 8383,
+      "maxPath": 128,
+      "selected": 0
+    }
+  },
+  {
+    "levels": 200,
+    "ms": 120,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "stats": {
+      "calls": 1,
+      "places": 201,
+      "segs": 20501,
+      "maxPath": 201,
+      "selected": 0
+    }
+  },
+  {
+    "levels": 500,
+    "ms": 352,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "stats": {
+      "calls": 1,
+      "places": 501,
+      "segs": 126251,
+      "maxPath": 501,
+      "selected": 0
+    }
+  },
+  {
+    "levels": 2000,
+    "ms": 15959,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "stats": {
+      "calls": 1,
+      "places": 2001,
+      "segs": 2005001,
+      "maxPath": 2001,
+      "selected": 0
+    }
+  }
+]

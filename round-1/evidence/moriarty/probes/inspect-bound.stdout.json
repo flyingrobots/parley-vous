@@ -1,0 +1,288 @@
+[
+  {
+    "MAX_DEPTH": 127
+  },
+  {
+    "label": "head-frac-126",
+    "depth": 126,
+    "loose": 127,
+    "retained": 8127,
+    "maxPath": 126,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-frac-126",
+    "depth": 126,
+    "loose": 127,
+    "retained": 8127,
+    "maxPath": 126,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "head-frac-127",
+    "depth": 127,
+    "loose": 128,
+    "retained": 8255,
+    "maxPath": 127,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-frac-127",
+    "depth": 127,
+    "loose": 128,
+    "retained": 8255,
+    "maxPath": 127,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "head-frac-128",
+    "depth": 128,
+    "loose": 127,
+    "retained": 8128,
+    "maxPath": 127,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-frac-128",
+    "depth": 128,
+    "loose": 129,
+    "retained": 8384,
+    "maxPath": 128,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 2,
+    "deepDup": 0
+  },
+  {
+    "label": "head-frac-135",
+    "depth": 135,
+    "loose": 127,
+    "retained": 8128,
+    "maxPath": 127,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-frac-135",
+    "depth": 135,
+    "loose": 136,
+    "retained": 9315,
+    "maxPath": 135,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 9,
+    "deepDup": 0
+  },
+  {
+    "label": "head-frac-2000",
+    "depth": 2000,
+    "loose": 127,
+    "retained": 8128,
+    "maxPath": 127,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-frac-2000",
+    "depth": 2000,
+    "loose": 2001,
+    "retained": 2003000,
+    "maxPath": 2000,
+    "duplicates": 0,
+    "longestDup": 0,
+    "dupChars": 0,
+    "deepLoose": 1874,
+    "deepDup": 0
+  },
+  {
+    "label": "head-rep-126",
+    "depth": 126,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 126,
+    "longestDup": 252,
+    "dupChars": 16002,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-rep-126",
+    "depth": 126,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 126,
+    "longestDup": 252,
+    "dupChars": 16002,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "head-rep-127",
+    "depth": 127,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 127,
+    "longestDup": 254,
+    "dupChars": 16256,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-rep-127",
+    "depth": 127,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 127,
+    "longestDup": 254,
+    "dupChars": 16256,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "head-rep-128",
+    "depth": 128,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 127,
+    "longestDup": 254,
+    "dupChars": 16256,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-rep-128",
+    "depth": 128,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 128,
+    "longestDup": 256,
+    "dupChars": 16512,
+    "deepLoose": 0,
+    "deepDup": 1
+  },
+  {
+    "label": "head-rep-2000",
+    "depth": 2000,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 127,
+    "longestDup": 254,
+    "dupChars": 16256,
+    "deepLoose": 0,
+    "deepDup": 0
+  },
+  {
+    "label": "base-rep-2000",
+    "depth": 2000,
+    "loose": 0,
+    "retained": 0,
+    "maxPath": 0,
+    "duplicates": 2000,
+    "longestDup": 4000,
+    "dupChars": 4002000,
+    "deepLoose": 0,
+    "deepDup": 1873
+  },
+  {
+    "label": "head-at-limit-loose",
+    "depth": 127,
+    "hasLimitLoose": true,
+    "maxPath": 127
+  },
+  {
+    "label": "head-past-limit-loose",
+    "depth": 128,
+    "hasPastLoose": false,
+    "maxPath": 0
+  },
+  {
+    "label": "head-at-limit-repeat",
+    "depth": 127,
+    "duplicates": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  },
+  {
+    "label": "head-past-limit-repeat",
+    "depth": 128,
+    "duplicates": []
+  },
+  {
+    "label": "base-past-limit-repeat",
+    "depth": 128,
+    "duplicates": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  },
+  {
+    "label": "head-array-loose-126",
+    "depth": 127,
+    "paths": [
+      127
+    ]
+  },
+  {
+    "label": "head-array-loose-127",
+    "depth": 128,
+    "paths": []
+  },
+  {
+    "label": "head-array-loose-128",
+    "depth": 129,
+    "paths": []
+  },
+  {
+    "label": "head-escaped-at",
+    "depth": 127,
+    "duplicates": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  },
+  {
+    "label": "head-escaped-past",
+    "depth": 128,
+    "duplicates": []
+  },
+  {
+    "label": "base-escaped-past",
+    "depth": 128,
+    "duplicates": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  }
+]

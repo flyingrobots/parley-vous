@@ -1,0 +1,18 @@
+{
+  "default": {
+    "validate": false,
+    "ms": 83,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  "validated": {
+    "validate": true,
+    "ms": 361453,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  }
+}

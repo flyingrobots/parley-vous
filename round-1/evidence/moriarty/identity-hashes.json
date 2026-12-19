@@ -1,0 +1,72 @@
+{
+  "evidence_wasm": {
+    "path": "$TMPDIR/…",
+    "sha256": "80074c7a41795b4afdd03a18c418b43475e3ee64a2e5679c1679e2af7f7504d5",
+    "bytes": 2203426
+  },
+  "pin_dir_wasm": {
+    "path": "$TMPDIR/…",
+    "sha256": "80074c7a41795b4afdd03a18c418b43475e3ee64a2e5679c1679e2af7f7504d5",
+    "bytes": 2203426
+  },
+  "package_wasm": {
+    "path": "$TMPDIR/…",
+    "sha256": "80074c7a41795b4afdd03a18c418b43475e3ee64a2e5679c1679e2af7f7504d5",
+    "bytes": 2203426
+  },
+  "package_identity": {
+    "path": "$TMPDIR/…",
+    "sha256": "1f97585929bc295dc35bcaef87f0bd1620bf79c0a02fa1dbf8fbf89fc2b19cfc",
+    "bytes": 284
+  },
+  "candidate_identity": {
+    "path": "$TMPDIR/…",
+    "sha256": "1f97585929bc295dc35bcaef87f0bd1620bf79c0a02fa1dbf8fbf89fc2b19cfc",
+    "bytes": 284
+  },
+  "candidate_strict": {
+    "path": "$TMPDIR/…",
+    "sha256": "2964d2700e7c03ae46d023d0744fcc1eacda8e6a64463e3f1f06ba313746a9bd",
+    "bytes": 5119
+  },
+  "worktree_strict": {
+    "path": "$TMPDIR/…",
+    "sha256": "2964d2700e7c03ae46d023d0744fcc1eacda8e6a64463e3f1f06ba313746a9bd",
+    "bytes": 5119
+  },
+  "candidate_scan": {
+    "path": "$TMPDIR/…",
+    "sha256": "26e26ca2cb4b63b95c528eae6e2208ba40e906962a827193962475d0a2f95615",
+    "bytes": 27816
+  },
+  "worktree_scan": {
+    "path": "$TMPDIR/…",
+    "sha256": "26e26ca2cb4b63b95c528eae6e2208ba40e906962a827193962475d0a2f95615",
+    "bytes": 27816
+  },
+  "candidate_file": {
+    "path": "$TMPDIR/…",
+    "sha256": "91985c0e20b3c66cd4308d12314ea22aa5b77791d855906b48f6f8cec4ba6807",
+    "bytes": 32081
+  },
+  "worktree_file": {
+    "path": "$TMPDIR/…",
+    "sha256": "91985c0e20b3c66cd4308d12314ea22aa5b77791d855906b48f6f8cec4ba6807",
+    "bytes": 32081
+  },
+  "candidate_test": {
+    "path": "$TMPDIR/…",
+    "sha256": "7f44ebe3f25faa66a9da7539af4a17cbd2a4d43838b0b18f8d3925b859d9a6b1",
+    "bytes": 4500
+  },
+  "worktree_test": {
+    "path": "$TMPDIR/…",
+    "sha256": "7f44ebe3f25faa66a9da7539af4a17cbd2a4d43838b0b18f8d3925b859d9a6b1",
+    "bytes": 4500
+  },
+  "diff": {
+    "path": "$TMPDIR/…",
+    "sha256": "8441a7fe48d7b81defe3dc6c87760a644ef714b480763f3b7f42f9e42e3be209",
+    "bytes": 32689
+  }
+}

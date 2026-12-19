@@ -1,0 +1,93 @@
+[
+  {
+    "name": "at-limit",
+    "records": 1,
+    "codes": [],
+    "problems": []
+  },
+  {
+    "name": "past-limit",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 128 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "deep-valid-2000",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 2001 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "deep-repeat",
+    "records": 0,
+    "codes": [
+      "line.quarantined"
+    ],
+    "problems": [
+      "invalid line: it repeats a member name (\"a\"), so it states no single value; quarantined and kept, never a record and never read as one value"
+    ]
+  },
+  {
+    "name": "deep-repeat-validated",
+    "records": 0,
+    "codes": [
+      "line.quarantined"
+    ],
+    "problems": [
+      "invalid line: it repeats a member name (\"a\"), so it states no single value; quarantined and kept, never a record and never read as one value"
+    ]
+  },
+  {
+    "name": "deep-frac-default",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 136 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "deep-frac-validated",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 136 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "custom-n-1.0-top",
+    "records": 0,
+    "codes": [
+      "line.quarantined"
+    ]
+  },
+  {
+    "name": "custom-n-1.0-deep",
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 142 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "name": "validated-2000-frac",
+    "ms": 8256,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  }
+]

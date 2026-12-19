@@ -1,0 +1,9 @@
+
+running 4 tests
+test read::file::tests::a_custom_integer_fraction_at_the_reader_limit_is_quarantined ... ok
+test read::file::tests::a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back ... ok
+test read::scan::tests::a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit ... ok
+test read::scan::tests::custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 0.35s
+

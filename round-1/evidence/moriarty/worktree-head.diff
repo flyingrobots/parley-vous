@@ -1,0 +1,567 @@
+diff --git a/crates/parley-vous-core/src/read/file.rs b/crates/parley-vous-core/src/read/file.rs
+index 18f40a36..647b35a4 100644
+--- a/crates/parley-vous-core/src/read/file.rs
++++ b/crates/parley-vous-core/src/read/file.rs
+@@ -541,7 +541,8 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
+         &mut why,
+     );
+     if let Some(validator) = custom {
+-        let candidates: Vec<_> = ins
++        let deep = ins.deep.hits();
++        let mut ordered: Vec<(usize, &[Seg])> = ins
+             .hits
+             .iter()
+             .filter(|hit| {
+@@ -550,8 +551,11 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
+                     && !is_top_level(hit, "t")
+                     && !is_top_level(hit, "seq")
+             })
+-            .map(|hit| hit.path.as_slice())
++            .map(|hit| (hit.order, hit.path.as_slice()))
+             .collect();
++        ordered.extend(deep.iter().map(|(order, path)| (*order, path.as_slice())));
++        ordered.sort_by_key(|candidate| candidate.0);
++        let candidates: Vec<_> = ordered.into_iter().map(|candidate| candidate.1).collect();
+         if !candidates.is_empty() {
+             let selected = validator.integer_places(text, &candidates);
+             if !selected.is_empty() {
+@@ -784,3 +788,76 @@ pub(super) fn read_file_for(
+     }
+     Ok(read)
+ }
++
++#[cfg(test)]
++mod tests {
++    #![allow(clippy::panic, reason = "test code fails loudly")]
++
++    use super::{DefectCode, LineOutcome, scan_for};
++    use crate::read::bundle::LoadedRecord;
++    use crate::read::scan::{READER_DEPTH_LIMIT, Seg};
++    use crate::read::{NumberProfile, ReadValidator, Validation};
++    use alloc::string::String;
++    use alloc::vec::Vec;
++
++    struct DeepInteger;
++
++    impl ReadValidator for DeepInteger {
++        fn failed(&self) -> bool {
++            false
++        }
++        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
++            paths
++                .iter()
++                .filter(|path| path.len() > 6)
++                .map(|path| alloc::format!("deep:{}", path.len()))
++                .collect()
++        }
++        fn take_captures(&self) -> Vec<crate::write::Record> {
++            Vec::new()
++        }
++        fn validate(
++            &self,
++            _record: &LoadedRecord,
++            _sidecar_sha: Option<&str>,
++        ) -> Option<Validation> {
++            None
++        }
++        fn take_failure(&self) -> Option<(String, Option<String>)> {
++            None
++        }
++    }
++
++    /// A receipt line whose `x` nests a fraction, `levels` counting the line's own object.
++    fn nested_fraction(levels: usize) -> String {
++        let mut inner = String::from("0.5");
++        for _ in 0..levels.saturating_sub(1) {
++            inner = alloc::format!("{{\"k\":{inner}}}");
++        }
++        alloc::format!(
++            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{inner}}}"
++        )
++    }
++
++    fn custom_code(levels: usize) -> DefectCode {
++        let text = nested_fraction(levels);
++        let numbers = NumberProfile::Custom {
++            javascript: false,
++            validator: &DeepInteger,
++        };
++        match scan_for("f.jsonl", 1, text.as_bytes(), numbers) {
++            LineOutcome::Defect(defect) => defect.code,
++            LineOutcome::Record(_) => panic!("a custom integer fraction was read as a record"),
++        }
++    }
++
++    #[test]
++    fn a_custom_integer_fraction_at_the_reader_limit_is_quarantined() {
++        assert_eq!(custom_code(READER_DEPTH_LIMIT), DefectCode::Quarantined);
++    }
++
++    #[test]
++    fn a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back() {
++        assert_eq!(custom_code(READER_DEPTH_LIMIT + 8), DefectCode::Quarantined);
++    }
++}
+diff --git a/crates/parley-vous-core/src/read/scan.rs b/crates/parley-vous-core/src/read/scan.rs
+index 32c62fad..5f9d5050 100644
+--- a/crates/parley-vous-core/src/read/scan.rs
++++ b/crates/parley-vous-core/src/read/scan.rs
+@@ -66,8 +66,13 @@ pub(super) struct Inspection {
+     /// The first member names repeated in one object, at any depth.
+     pub(super) repeated: Vec<String>,
+     pub(super) repeated_total: usize,
+-    /// Shipped integer fields and, with a custom validator, every non-integer spelling.
++    /// Shipped integer fields and, with a custom validator, every non-integer spelling
++    /// whose path is within [`READER_DEPTH_LIMIT`].
+     pub(super) hits: Vec<Hit>,
++    /// Custom non-integer spellings past the reader limit. The names are kept once, in a
++    /// prefix tree, so a caller's integer-place callback can still see them without a copy
++    /// of every deeper path.
++    pub(super) deep: DeepPaths,
+     /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
+     /// with no partner, as the line spelt it (`run_is_escaped`).
+     pub(super) run: Option<String>,
+@@ -80,6 +85,107 @@ pub(super) struct Inspection {
+     pub(super) lone_surrogate: bool,
+ }
+ 
++/// Custom loose numbers past the reader limit, stored as a prefix tree.
++#[derive(Debug, Default)]
++pub(super) struct DeepPaths {
++    nodes: Vec<DeepNode>,
++    roots: Vec<usize>,
++}
++
++#[derive(Debug)]
++struct DeepNode {
++    seg: Seg,
++    children: Vec<usize>,
++    hit: Option<(usize, String)>,
++}
++
++impl DeepPaths {
++    fn insert(&mut self, path: &[Seg], order: usize, token: String) {
++        let mut parent = None;
++        for seg in path {
++            let id = if let Some(id) = self.child(parent, seg) {
++                id
++            } else {
++                let id = self.nodes.len();
++                self.nodes.push(DeepNode {
++                    seg: seg.clone(),
++                    children: Vec::new(),
++                    hit: None,
++                });
++                match parent {
++                    None => self.roots.push(id),
++                    Some(parent) => {
++                        if let Some(node) = self.nodes.get_mut(parent) {
++                            node.children.push(id);
++                        }
++                    }
++                }
++                id
++            };
++            parent = Some(id);
++        }
++        if let Some(id) = parent
++            && let Some(node) = self.nodes.get_mut(id)
++        {
++            node.hit = Some((order, token));
++        }
++    }
++
++    fn child(&self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
++        let ids = match parent {
++            None => self.roots.as_slice(),
++            Some(id) => self.nodes.get(id)?.children.as_slice(),
++        };
++        ids.iter()
++            .copied()
++            .find(|id| self.nodes.get(*id).is_some_and(|node| node.seg == *seg))
++    }
++
++    /// Each deep hit, in the order the line wrote it, with its path rebuilt once.
++    pub(super) fn hits(&self) -> Vec<(usize, Vec<Seg>)> {
++        let mut out = Vec::new();
++        let mut stack: Vec<(usize, usize)> = Vec::new();
++        let mut path: Vec<Seg> = Vec::new();
++        let mut roots = self.roots.iter().copied();
++        loop {
++            let next = if let Some((id, child_at)) = stack.last_mut() {
++                let Some(node) = self.nodes.get(*id) else {
++                    break;
++                };
++                if *child_at < node.children.len() {
++                    let child = node.children.get(*child_at).copied();
++                    *child_at = child_at.saturating_add(1);
++                    child
++                } else {
++                    path.pop();
++                    stack.pop();
++                    continue;
++                }
++            } else {
++                roots.next()
++            };
++            let Some(id) = next else {
++                break;
++            };
++            let Some(node) = self.nodes.get(id) else {
++                continue;
++            };
++            path.push(node.seg.clone());
++            if let Some((order, _)) = &node.hit {
++                out.push((*order, path.clone()));
++            }
++            stack.push((id, 0));
++        }
++        out.sort_by_key(|hit| hit.0);
++        out
++    }
++
++    #[cfg(test)]
++    fn segments(&self) -> usize {
++        self.nodes.len()
++    }
++}
++
+ /// The text is not JSON.
+ #[derive(Debug)]
+ pub(super) struct NotJson;
+@@ -310,6 +416,7 @@ struct Walk<'a> {
+     order_bytes: usize,
+     path_limit: usize,
+     path: Vec<Seg>,
++    next_hit: usize,
+     out: Inspection,
+ }
+ 
+@@ -416,12 +523,17 @@ impl Walk<'_> {
+             && (bounds::is_place_anywhere(&self.path)
+                 || (self.custom && !bounds::is_plain_integer(token)))
+         {
+-            let order = self.out.hits.len();
+-            self.out.hits.push(Hit {
+-                order,
+-                path: self.path.clone(),
+-                token: token.to_owned(),
+-            });
++            let order = self.next_hit;
++            self.next_hit = self.next_hit.saturating_add(1);
++            if self.path.len() <= READER_DEPTH_LIMIT {
++                self.out.hits.push(Hit {
++                    order,
++                    path: self.path.clone(),
++                    token: token.to_owned(),
++                });
++            } else if self.custom && !bounds::is_plain_integer(token) {
++                self.out.deep.insert(&self.path, order, token.to_owned());
++            }
+         }
+         Ok(())
+     }
+@@ -438,8 +550,9 @@ impl Walk<'_> {
+             b'f' => self.s.literal(b"false")?,
+             b'n' => {
+                 self.s.literal(b"null")?;
+-                if bounds::is_place_anywhere(&self.path) {
+-                    let order = self.out.hits.len();
++                if self.path.len() <= READER_DEPTH_LIMIT && bounds::is_place_anywhere(&self.path) {
++                    let order = self.next_hit;
++                    self.next_hit = self.next_hit.saturating_add(1);
+                     self.out.hits.push(Hit {
+                         order,
+                         path: self.path.clone(),
+@@ -533,7 +646,9 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
+         keep_order,
+         order_bytes: 0,
+         // The shipped schemas bind only shallow paths. A caller's integer-place callback
+-        // can name any depth, even on a line the reader will subsequently hold back.
++        // can name any depth, including on a line the reader will not return, so a custom
++        // walk keeps the names. Past the reader limit those names go into a prefix tree,
++        // not onto a copied path for every deeper number.
+         path_limit: if custom || keep_order {
+             usize::MAX
+         } else {
+@@ -541,6 +656,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
+         },
+         frames: Vec::new(),
+         path: Vec::new(),
++        next_hit: 0,
+         out: Inspection {
+             top: Top::Other,
+             order: crate::write::MemberOrder::new(),
+@@ -548,6 +664,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
+             repeated: Vec::new(),
+             repeated_total: 0,
+             hits: Vec::new(),
++            deep: DeepPaths::default(),
+             run: None,
+             run_is_escaped: false,
+             reserved_key: false,
+@@ -616,3 +733,73 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String>
+     }
+     if seen == 1 { found } else { None }
+ }
++
++#[cfg(test)]
++mod tests {
++    #![allow(clippy::expect_used, reason = "test code fails loudly")]
++
++    use super::{READER_DEPTH_LIMIT, inspect};
++    use alloc::string::String;
++
++    /// An object nested `levels` deep, with a fractional number at every level.
++    /// `levels` counts the line's own object as the first.
++    fn nested_fractions(levels: usize) -> String {
++        let mut text = String::from("0.5");
++        for _ in 0..levels {
++            text = alloc::format!("{{\"a\":0.5,\"k\":{text}}}");
++        }
++        text
++    }
++
++    fn retained_path_entries(text: &str, custom: bool) -> usize {
++        inspect(text, custom)
++            .expect("the nested line is JSON")
++            .hits
++            .iter()
++            .map(|hit| hit.path.len())
++            .sum()
++    }
++
++    #[test]
++    fn custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit() {
++        // A caller's validator makes the scan keep every non-integer spelling, and each
++        // kept hit copies the path to it. Nested 2,000 levels, those copies grow with
++        // the square of the depth, before the reader's depth limit is applied. A walk
++        // that stops keeping paths once the line is past that limit stays under the
++        // square of the limit; one that does not cannot.
++        let text = nested_fractions(2_000);
++        let seen = inspect(&text, true).expect("the nested line is JSON");
++        assert!(
++            seen.depth > READER_DEPTH_LIMIT,
++            "depth {} is not past the reader limit",
++            seen.depth
++        );
++        assert!(
++            !seen.hits.is_empty(),
++            "a fraction within the limit is still a hit"
++        );
++        let retained = retained_path_entries(&text, true);
++        assert!(
++            retained <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
++            "custom inspection retained {retained} path entries, more than the square of the reader limit"
++        );
++        let kept = seen.deep.segments();
++        assert!(
++            kept <= 2_000 * 4,
++            "custom inspection kept {kept} deep path segments, more than the line's own nesting"
++        );
++    }
++
++    #[test]
++    fn a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit() {
++        let text = nested_fractions(READER_DEPTH_LIMIT);
++        let seen = inspect(&text, true).expect("the nested line is JSON");
++        assert_eq!(seen.depth, READER_DEPTH_LIMIT);
++        assert!(
++            seen.hits
++                .iter()
++                .any(|hit| hit.path.len() == READER_DEPTH_LIMIT && hit.token == "0.5"),
++            "the fraction at the reader limit was not kept"
++        );
++    }
++}
+diff --git a/docs/topics/parley-read/core-lines.md b/docs/topics/parley-read/core-lines.md
+index 45d1b4fb..c1cd65b1 100644
+--- a/docs/topics/parley-read/core-lines.md
++++ b/docs/topics/parley-read/core-lines.md
+@@ -88,6 +88,7 @@ Table 4 maps each row of this rule area to the core test that gives it its resul
+ | RD-6a | `read_quarantine.rs`: `rd_6a_…` (the runs of one file; deduplication is the folding slice's) |
+ | RD-127a, RD-127b, RD-127c | `line_vectors.rs` (every case of `conformance/lines/cases.jsonl`), `rd_127b_…`, `rd_127c_…` |
+ | RD-128 | `read_quarantine.rs`: `rd_128_…`, and 5,000, 50,000 and 500,000 levels |
++| RD-128b | `scan.rs`: `custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit` and `a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit`; `file.rs`: `a_custom_integer_fraction_at_the_reader_limit_is_quarantined` and `a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back` |
+ | flyingrobots/parley-vous#198, #201, #202 | `read_quarantine.rs`: the tests named for them, #202 with a file named for one run that holds two; `depth.test.ts` for the TypeScript reader's repair |
+ | `read/lines.ts:66`, `read/load.ts:811`, `readFileLines` and path normalisation (#246 review) | `read_paths.rs` |
+ 
+diff --git a/docs/topics/parley-read/test-plan.md b/docs/topics/parley-read/test-plan.md
+index f81bb1f2..34f81b89 100644
+--- a/docs/topics/parley-read/test-plan.md
++++ b/docs/topics/parley-read/test-plan.md
+@@ -268,6 +268,8 @@ writer (`parley-vous/write`) and load what it left behind.
+ | RD-127b | An `end` line with `"status":3,"status":0`, one with `"t":1,"t":2`, one with a repeat inside `_schema`, and one with a repeat inside an unnamed member | each is `line.quarantined` with its bytes and section `§1.5`, no record, and the run has no `end` | `repeat-status-the-forbidden-value-first` and the other `repeat-*` cases of RD-124a | implemented |
+ | RD-127c | A `receipt.head` whose `redacted.argv` holds `1.0`, and a result of a tool's own pair whose `value` holds `1.0` | the first is quarantined, section `§1.5`, because the schema says the item is an integer; the second is a record with `1.0` read as the number it states, because the reader has no schema for the tool's field | `an integer place written with a fraction is quarantined, a free number is not` | implemented |
+ | RD-128 | A line whose `x` nests 126 arrays (127 levels with the line's own object), one with 127, and lines with 5,000, 50,000 and 500,000; the same with objects; each read with `readReceiptFile` | the first is a record with no defect; every deeper one is `line.beyond_reader_limit`, section `§1.5`, naming its depth and saying it is not invalid, with its run named, no record, no `line.quarantined`, and nothing throws | `a line at the limit is read, and one past it is held back as beyond the reader's limit, not invalid`; `objects count as arrays do, and no depth throws` | implemented |
++| RD-128a | `inspect` of an object nested 2,000 levels, with a fractional number at every level; the same nest with a repeated name at every level; a loose number and a repeated name at 127 levels; a valid receipt line at the limit; a receipt line whose repeated name is nested past the limit | the deep fraction nest reports a depth past 127, keeps at least one loose number, and retains at most `127 * 127` path entries; the deep repeat nest keeps at least one duplicate pointer, and none longer than `2 * 127` characters; the number and the repeat at 127 levels are still reported; the valid line is one record; the deep repeat is `line.quarantined`, not a record | `inspection keeps a bounded set of paths once a line nests past the reader limit`; `inspection keeps duplicate pointers bounded once a line nests past the reader limit`; `a loose number and a repeated name at the reader limit are still reported`; `a valid line at the reader limit is still one record`; `a repeated name nested past the limit is still quarantined` | implemented |
++| RD-128b | The core's custom inspection of an object nested 2,000 levels, with a fractional number at every level; a fraction at 127 levels; a custom integer fraction at the limit, and one nested 8 levels past it | the deep nest reports a depth past 127, keeps at least one hit, retains at most `127 * 127` hit path entries, and keeps at most `2,000 * 4` deep path segments; the fraction at 127 levels is still a hit; both custom integer fractions are `line.quarantined`, not held back | `custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit`; `a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit`; `a_custom_integer_fraction_at_the_reader_limit_is_quarantined`; `a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back` | implemented |
+ | RD-121d | A caller's schema for `value` over `…993`, `…992`, `1e400` and the negative: `type` (one and several), the four bounds, `const`, `enum`, `multipleOf`, keywords for other kinds of value; then objects and arrays holding the integer under `required`, `additionalProperties: false`, nested `properties`, `items`, `minItems`, `maxItems`, `uniqueItems`, `minProperties` | each verdict is the exact one, with the validator's message for each failure: `/value must be <= 255`, `/value must be multiple of 2`, `/value/tags/1 must be >= 0`, `/value must NOT have duplicate items` for `…993` beside `…993.0`, and so on | `the numeric keywords are decided with the integer's exact value`, `structure around the integer is decided as it always was: members, items and counts` | implemented |
+ | RD-121e | `anyOf`, `not`, `oneOf`, `if` and `allOf` over the integer, each with branches that pass, fail, and cannot be decided (a numeric `format`) | `anyOf` is `invalid` only when every branch fails and `partial` beside an undecided one; `not` of a failure is `validated`, of a pass `invalid`, of an undecided schema `partial`; `oneOf` wants exactly one; `if` takes the branch its condition selects, and with an undecided condition is `invalid` only when both branches fail; `allOf` is `invalid` on one failure whatever else is undecided | `the combining keywords are sound: a failing branch proves nothing by itself` | implemented |
+ | RD-121f | The integer under a numeric `format`, `multipleOf: 0.5`, a `const`, an `enum` member and a `maximum` that are themselves beyond the range, a `$ref`, an unknown keyword, `contains` with `minContains`; a `$ref` on a sibling member that holds no such integer; the same undecided keywords beside a wrong type and a missing required member | each alone is `partial` with `number_undecided` and that one defect; beside a conclusive failure the record is `invalid` | `what cannot be decided stays partial, and never hides a failure that can` | implemented |
+diff --git a/packages/parley-vous/CHANGELOG.md b/packages/parley-vous/CHANGELOG.md
+index 95ab88f2..83101af8 100644
+--- a/packages/parley-vous/CHANGELOG.md
++++ b/packages/parley-vous/CHANGELOG.md
+@@ -83,6 +83,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
+ 
+ ### Fixed
+ 
++- **Strict inspection no longer keeps a path past this reader's depth limit** (flyingrobots/parley-vous#462). `inspect` copied the path of every loose number and built a pointer for every repeated name, including on a line nested far past the 127 levels this reader reads. Those copies grow with the square of the depth, before any depth check. It still walks the whole line and still reports the depth. It keeps a path or a pointer only while that path is within the limit. The live reader walks the line in the core. When a caller supplies a validator, that walk kept every non-integer spelling and copied the path to it, with the same square growth. It now copies a path only within the limit. A deeper custom spelling is kept once, in a prefix tree, so a custom integer fraction nested past the limit is still quarantined. A line at the limit is still one record, and a repeated name nested past the limit is still quarantined.
++
+ - **A read whose load could not read a source no longer says nothing was lost** (flyingrobots/parley-vous#532). With an unreadable receipt or history segment in `load.defects`, a query wrote `loss: {"bound": "none", "excluded": 0}`, gave no warning and exited 0, because the loss was counted only from the records that loaded. Such a source has no readable `t`, so its records may be in any window. The lens now says `count-only` whenever `load.defects` is not empty, and `excluded` still counts only the records the reader saw. The read writes one `warning` on its own run, code `read.source_unreadable`, with `detail` `{sources, codes, runs, runs_total}`. The status stays 0. `digestFor` and `sufficientBytes` take a trailing `unread` argument, false by default. No schema moves: the spec defines no value for "evidence may be missing", and `count-only` is the closest existing value that does not claim completeness.
+ 
+ - **Every fallback to the state directory says why, in all its causes** (spec §5 "Say why", draft under Unreleased; flyingrobots/parley-vous#222). The writer explained only two causes of a `receipt.relocated` fallback (a user's ignore file and a declared secret in the path) and fell back without a word for the rest. It now writes the warning, with the core's causes and words and a `remedy_target`, for each: a secret in the name of any file it would create, a user's ignore file (no line `*`, a negation that can match `receipts`, a NUL), an ignore file that is a symbolic link, that cannot be read or cannot be made (the temporary file taken, no permission, no hard links), `.parley-vous` not a directory or unusable, `receipts` unusable, the receipt not creatable. The temporary ignore file is removed only when this run made it. Tests plant each cause (`relocation.test.ts` / `tests/test_relocation.py`), with a fixed run id so a file can be put at the receipt's own name.
+diff --git a/packages/parley-vous/core/identity.json b/packages/parley-vous/core/identity.json
+index 58eb2312..25f873d2 100644
+--- a/packages/parley-vous/core/identity.json
++++ b/packages/parley-vous/core/identity.json
+@@ -1,6 +1,6 @@
+ {
+   "core": "0.0.0",
+-  "coreSha256": "8451bc5b0fcd281d66dc569f01786f4398664193aad4261ec8f6f9492a6c85aa",
++  "coreSha256": "80074c7a41795b4afdd03a18c418b43475e3ee64a2e5679c1679e2af7f7504d5",
+   "schemaSetDigest": "854d78a4b6f72d5d47ce39146dede3f431c5520c99cfae254d2c7aca72c5bd23",
+   "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+ }
+diff --git a/packages/parley-vous/src/read/strict.ts b/packages/parley-vous/src/read/strict.ts
+index 1ee81dcd..136f7bbb 100644
+--- a/packages/parley-vous/src/read/strict.ts
++++ b/packages/parley-vous/src/read/strict.ts
+@@ -3,14 +3,17 @@
+ // known to be JSON and reports both, without building a value, so no repeated name is ever
+ // resolved to one of its values and no number is ever read back from a double. It does not
+ // recurse, so a line of any depth is walked the same way, and says how deep it was.
++// Paths and duplicate pointers are kept only while they are within `MAX_DEPTH`: a deeper
++// one is never read, and keeping every one of them allocates with the square of the depth.
++// The walk still finishes, and still reports how deep the line was.
+ 
+ /** A path to a value: member names and array indexes, outermost first. */
+ export type Path = ReadonlyArray<string | number>;
+ 
+ export interface Inspection {
+-  /** One entry for each repeated member name, as a path to it (names decoded, so `"a"` and `"a"` are one). */
++  /** One entry for each repeated member name within `MAX_DEPTH`, as a path to it (names decoded, so `"a"` and `"a"` are one). A repeat past that limit is not listed: its pointer is not kept. */
+   readonly duplicates: string[];
+-  /** Each number not written as plain digits (a fraction, an exponent, `-0`), with where it stands. */
++  /** Each number within `MAX_DEPTH` that is not written as plain digits (a fraction, an exponent, `-0`), with where it stands. A deeper one is not kept. */
+   readonly loose: Array<{ readonly path: Path; readonly token: string }>;
+   /** How many levels the text nests: the outermost object is 1, and an empty object or array counts. */
+   readonly depth: number;
+@@ -51,7 +54,10 @@ export function inspect(text: string): Inspection {
+     const key = string();
+     ws();
+     i++; // :
+-    if (frame.keys!.has(key)) duplicates.push(pointer(path, key));
++    // The member stands one level past the container path. A pointer past the
++    // reader's limit is not kept: the line is not read, and each deeper pointer
++    // grows with the depth. The walk itself continues, so the depth is still known.
++    if (frame.keys!.has(key) && path.length < MAX_DEPTH) duplicates.push(pointer(path, key));
+     frame.keys!.add(key);
+     path.push(key);
+   };
+@@ -81,7 +87,10 @@ export function inspect(text: string): Inspection {
+       }
+       const token = text.slice(i, end);
+       i = end;
+-      if (!PLAIN_INTEGER.test(token)) loose.push({ path: [...path], token });
++      // A path past the reader's limit is never consulted: the line is held back or
++      // quarantined whole. Copying it would retain an entry for every deeper level,
++      // and the copies grow with the square of the depth, before any depth check.
++      if (!PLAIN_INTEGER.test(token) && path.length <= MAX_DEPTH) loose.push({ path: [...path], token });
+     }
+     if (!complete) continue;
+     // A value is complete: step out of every container it closes, or on to the next member.
+diff --git a/packages/parley-vous/test/read/strict-bound.test.ts b/packages/parley-vous/test/read/strict-bound.test.ts
+new file mode 100644
+index 00000000..76d5faf9
+--- /dev/null
++++ b/packages/parley-vous/test/read/strict-bound.test.ts
+@@ -0,0 +1,87 @@
++// Issue #462: strict inspection must apply the reader's depth limit before it keeps
++// the paths a deeper line would allocate. A line nested past the limit with a loose
++// number at every level is the witness: each retained path grows with the depth, so
++// keeping every one allocates with the square of the depth. Ordinary records at the
++// limit stay records. A repeated name nested past the limit is still invalid text.
++import { expect, test } from "bun:test";
++import { mkdtempSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { readReceiptFile } from "../../src/read/index.ts";
++import { MAX_DEPTH, inspect } from "../../src/read/strict.ts";
++
++const RUN = "01M81NYC9E28S33150VJB00001";
++const dir = mkdtempSync(join(tmpdir(), "parley-strict-bound-"));
++
++/** An object nested `levels` deep, with a fractional number at every level. */
++function nestedFractions(levels: number): string {
++  let text = "0.5";
++  for (let n = 0; n < levels; n++) text = `{"a":0.5,"k":${text}}`;
++  return text;
++}
++
++function retainedPathEntries(text: string): number {
++  return inspect(text).loose.reduce((sum, item) => sum + item.path.length, 0);
++}
++
++test("inspection keeps a bounded set of paths once a line nests past the reader limit", () => {
++  const levels = 2_000;
++  const text = nestedFractions(levels);
++  const seen = inspect(text);
++  expect(seen.depth).toBeGreaterThan(MAX_DEPTH);
++  // Each of `levels` loose numbers copies a path as long as its depth, so an
++  // unbounded walk retains on the order of levels squared entries. The bound
++  // is the square of the reader's own limit: a walk that stops keeping paths
++  // once the line is past that limit stays under it, and one that does not
++  // cannot.
++  expect(retainedPathEntries(text)).toBeLessThanOrEqual(MAX_DEPTH * MAX_DEPTH);
++  expect(seen.loose.length).toBeGreaterThan(0);
++});
++
++test("inspection keeps duplicate pointers bounded once a line nests past the reader limit", () => {
++  // One repeated name at every level. Each pointer is two characters per level
++  // (`/k` and `/a`), so keeping every one retains characters with the square of
++  // the depth. A walk that stops keeping pointers once the line is past the
++  // reader's limit keeps none longer than `2 * MAX_DEPTH`.
++  let text = "1";
++  for (let n = 0; n < 2_000; n++) text = `{"a":1,"a":2,"k":${text}}`;
++  const seen = inspect(text);
++  expect(seen.depth).toBeGreaterThan(MAX_DEPTH);
++  expect(seen.duplicates.length).toBeGreaterThan(0);
++  const longest = seen.duplicates.reduce((max, pointer) => Math.max(max, pointer.length), 0);
++  expect(longest).toBeLessThanOrEqual(2 * MAX_DEPTH);
++});
++
++test("a loose number and a repeated name at the reader limit are still reported", () => {
++  let looseText = "0.5";
++  for (let n = 0; n < MAX_DEPTH; n++) looseText = `{"k":${looseText}}`;
++  const loose = inspect(looseText);
++  expect(loose.depth).toBe(MAX_DEPTH);
++  expect(loose.loose.some((item) => item.path.length === MAX_DEPTH && item.token === "0.5")).toBe(true);
++
++  let repeatText = `{"a":1,"a":2}`;
++  for (let n = 1; n < MAX_DEPTH; n++) repeatText = `{"k":${repeatText}}`;
++  const repeated = inspect(repeatText);
++  expect(repeated.depth).toBe(MAX_DEPTH);
++  expect(repeated.duplicates).toHaveLength(1);
++});
++
++test("a valid line at the reader limit is still one record", () => {
++  const inner = "[".repeat(MAX_DEPTH - 1) + "]".repeat(MAX_DEPTH - 1);
++  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${inner},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
++  const file = join(dir, "at-limit.jsonl");
++  writeFileSync(file, text + "\n");
++  const read = readReceiptFile(file);
++  expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(1);
++});
++
++test("a repeated name nested past the limit is still quarantined", () => {
++  const deep = nestedFractions(MAX_DEPTH + 8).replace('{"a":0.5,"k":0.5}', '{"a":0.5,"a":1,"k":0.5}');
++  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${deep},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
++  const file = join(dir, "deep-repeat.jsonl");
++  writeFileSync(file, text + "\n");
++  const read = readReceiptFile(file);
++  const defects = [...read.quarantined, ...read.bundles.flatMap((bundle) => bundle.defects)];
++  expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
++  expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
++});

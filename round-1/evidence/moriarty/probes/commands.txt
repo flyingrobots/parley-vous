@@ -1,0 +1,69 @@
+Isolation: scratch copies under $TMPDIR/… Worktree $TMPDIR/… was not written. Scratch is not a sandbox. No network during local probes except the earlier GitHub artifact download.
+
+1. HEAD
+   git -C $TMPDIR/… rev-parse HEAD
+   result: c11c50fa7410cdcd807ee6572d44bf907262fedd
+
+2. Independent Wasm download
+   HOME=~ GH_CONFIG_DIR=~/.config/gh gh run download 50480282634 --repo flyingrobots/parley-vous --name parley-vous-core-wasm --dir $TMPDIR/…
+   sha256 80074c7a41795b4afdd03a18c418b43475e3ee64a2e5679c1679e2af7f7504d5
+
+3. Inspect probe, first attempt
+   cwd $TMPDIR/…
+   bun probes/inspect-bound.ts
+   exit 1, Cannot find module '../../repo/...'
+   faulty setup, retained
+
+4. Inspect probe, corrected
+   bun probes/inspect-bound.ts
+   exit 0
+   stdout evidence/probes/inspect-bound.stdout.json
+
+5. Candidate reader tests on head copy
+   cwd scratch/moriarty/repo
+   bun test packages/parley-vous/test/read/strict-bound.test.ts packages/parley-vous/test/read/depth.test.ts
+   exit 0, 10 pass
+
+6. Same strict-bound tests against base strict.ts
+   cwd scratch/moriarty/repo-base-inspect
+   bun test packages/parley-vous/test/read/strict-bound.test.ts
+   exit 1
+   retained 2003000 > 16129; longest duplicate pointer 4000 > 254
+
+7. Core lib tests
+   PATH rust 1.100.1 first
+   CARGO_TARGET_DIR scratch/moriarty/cargo-target
+   cargo test -p parley-vous-core --lib -- <four candidate tests>
+   exit 0, 4 passed
+
+8. Live reader outcomes
+   bun probes/reader-outcomes.ts
+   exit 0
+
+9. Validated cost
+   bun probes/validated-cost.ts
+   exit 0
+
+10. integerPlaces path count
+    bun probes/integer-places-count.ts
+    exit 0
+    levels 2000: places 2001, segs 2005001, maxPath 2001, 15959 ms
+
+11. Native CountPlaces, first compile
+    exit 101, no_std could not find std
+    faulty setup, retained
+
+12. Native CountPlaces, corrected, head and base
+    exit 0
+    head and base both: levels=2000 paths=2001 segs=2005001 max=2001
+
+13. 5000-level default and validated
+    bun probes/validated-5000.ts
+    exit 0
+    default 83 ms beyond_reader_limit
+    validated 361453 ms beyond_reader_limit
+    observed bun RSS samples during the validated read: 2230912 KiB at 04:15, 1624416 KiB at 04:23, 1768096 KiB at 04:39
+
+14. Default-only 5000
+    bun probes/default-5000.ts
+    exit 0, 99 ms, beyond_reader_limit

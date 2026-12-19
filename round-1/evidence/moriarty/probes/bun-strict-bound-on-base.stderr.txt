@@ -1,0 +1,38 @@
+
+packages/parley-vous/test/read/strict-bound.test.ts:
+32 |   // Each of `levels` loose numbers copies a path as long as its depth, so an
+33 |   // unbounded walk retains on the order of levels squared entries. The bound
+34 |   // is the square of the reader's own limit: a walk that stops keeping paths
+35 |   // once the line is past that limit stays under it, and one that does not
+36 |   // cannot.
+37 |   expect(retainedPathEntries(text)).toBeLessThanOrEqual(MAX_DEPTH * MAX_DEPTH);
+                                         ^
+error: expect(received).toBeLessThanOrEqual(expected)
+
+Expected: <= 16129
+Received: 2003000
+
+      at <anonymous> ($TMPDIR/…)
+(fail) inspection keeps a bounded set of paths once a line nests past the reader limit [21.18ms]
+47 |   for (let n = 0; n < 2_000; n++) text = `{"a":1,"a":2,"k":${text}}`;
+48 |   const seen = inspect(text);
+49 |   expect(seen.depth).toBeGreaterThan(MAX_DEPTH);
+50 |   expect(seen.duplicates.length).toBeGreaterThan(0);
+51 |   const longest = seen.duplicates.reduce((max, pointer) => Math.max(max, pointer.length), 0);
+52 |   expect(longest).toBeLessThanOrEqual(2 * MAX_DEPTH);
+                       ^
+error: expect(received).toBeLessThanOrEqual(expected)
+
+Expected: <= 254
+Received: 4000
+
+      at <anonymous> ($TMPDIR/…)
+(fail) inspection keeps duplicate pointers bounded once a line nests past the reader limit [196.03ms]
+(pass) a loose number and a repeated name at the reader limit are still reported [0.39ms]
+(pass) a valid line at the reader limit is still one record [102.04ms]
+(pass) a repeated name nested past the limit is still quarantined [85.49ms]
+
+ 3 pass
+ 2 fail
+ 12 expect() calls
+Ran 5 tests across 1 file. [765.00ms]

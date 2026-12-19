@@ -1,0 +1,7 @@
+Failed setup, retained.
+
+Head and base CountPlaces probes failed to compile because parley-vous-core is no_std and the probe used std:: without extern crate std.
+exit 101
+This is not a product result.
+Head stderr: https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-678/round-1/evidence/moriarty/probes/head-places.stderr.txt
+Base stderr: https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-678/round-1/evidence/moriarty/probes/base-places.stderr.txt

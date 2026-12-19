@@ -1,0 +1,8 @@
+Failed setup, retained.
+
+command: bun probes/inspect-bound.ts
+cwd: $TMPDIR/…
+exit: 1
+stderr: Cannot find module '../../repo/packages/parley-vous/src/read/strict.ts'
+reason: probe imported two directories up; the copied repo is one directory up from probes/.
+This is not a product result.

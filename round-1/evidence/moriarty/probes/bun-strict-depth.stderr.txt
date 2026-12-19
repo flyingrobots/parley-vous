@@ -1,0 +1,19 @@
+
+packages/parley-vous/test/read/depth.test.ts:
+(pass) this reader's limit is 127 levels, above the 64 every reader must read [0.03ms]
+(pass) a line at the limit is read, and one past it is held back as beyond the reader's limit, not invalid [130.00ms]
+(pass) objects count as arrays do, and no depth throws [282.66ms]
+(pass) a held-back line that names no run holds back every run of its file, a file named for a run included (#202) [87.15ms]
+(pass) a line past the limit that is invalid by its text is quarantined, not held back [115.96ms]
+
+packages/parley-vous/test/read/strict-bound.test.ts:
+(pass) inspection keeps a bounded set of paths once a line nests past the reader limit [5.46ms]
+(pass) inspection keeps duplicate pointers bounded once a line nests past the reader limit [3.34ms]
+(pass) a loose number and a repeated name at the reader limit are still reported [0.40ms]
+(pass) a valid line at the reader limit is still one record [42.51ms]
+(pass) a repeated name nested past the limit is still quarantined [39.84ms]
+
+ 10 pass
+ 0 fail
+ 31 expect() calls
+Ran 10 tests across 2 files. [1181.00ms]
