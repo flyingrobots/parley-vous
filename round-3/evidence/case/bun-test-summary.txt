@@ -1,0 +1,12 @@
+bun test on sealed head e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+scratch copy with a real node_modules directory
+PARLEY_VOUS_WASM_MODULE set to packages/parley-vous/core/parley-vous.wasm
+sha256 80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4
+PARLEY_VOUS_WIT_JSON unset
+2445 pass
+3 skip
+0 fail
+exit 0
+CONS-3 passed
+CONS-4 passed
+docs tables against the WIT skipped
