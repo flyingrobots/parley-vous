@@ -1,0 +1,66 @@
+[
+  {
+    "id": "ctrl-truncated-with-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "truncated-without-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "ctrl-exact-16mib-zero-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "exact-16mib-with-spurious-gap",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "complete-sanitized-mismatch",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "ctrl-handled-interrupt-exit-0",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "handled-interrupt-as-signal-death",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  },
+  {
+    "id": "started-relative-cwd",
+    "ajv_valid": false,
+    "ajv_errors": [
+      {
+        "instancePath": "/cwd",
+        "schemaPath": "#/properties/cwd/format",
+        "keyword": "format",
+        "params": {
+          "format": "parley-vous-absolute-path"
+        },
+        "message": "must match format \"parley-vous-absolute-path\""
+      }
+    ],
+    "checkRecord_ok": true
+  },
+  {
+    "id": "head_oid_40_nonhex",
+    "ajv_valid": true,
+    "ajv_errors": null,
+    "checkRecord_ok": true
+  }
+]
