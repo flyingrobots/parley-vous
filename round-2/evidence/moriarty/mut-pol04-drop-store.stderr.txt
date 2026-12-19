@@ -1,0 +1,31 @@
+
+scripts/og-58.test.ts:
+(pass) OG-58 hand-written decision-table corpus (#565) > producer-combinations covers all 30 valid tuples and matches Tables 3a-i to 3a-iii oracle [0.36ms]
+221 |     const withDir = join(OG58, pair.store_with_affected_unit.store_path, "receipts");
+222 |     const withoutDir = join(OG58, pair.store_without_affected_unit.store_path, "receipts");
+223 |     const withFiles = readdirSync(withDir).sort();
+224 |     const withoutFiles = readdirSync(withoutDir).sort();
+225 |     expect(withFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl", "01M81NYC9E28S33150VJB58002.jsonl"]);
+226 |     expect(withoutFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl"]);
+                               ^
+error: expect(received).toEqual(expected)
+
+- [
+-   "01M81NYC9E28S33150VJB58001.jsonl",
+- ]
++ []
+
+- Expected  - 3
++ Received  + 1
+
+      at <anonymous> ($TMPDIR/…)
+(fail) OG-58 hand-written decision-table corpus (#565) > policy-table-3a-iv covers all 6 rows including concrete two-store POL04 noninterference pair [0.26ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > drilldown-records covers all 5 drill-down outcomes under scope records [0.09ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > consumer-table-3a-v covers all 6 consumer fallback rows with verified producer/consumer postures [0.08ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > edges explicitly records count=0 and counted not_permitted as invalid [0.04ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > conformance runner discovers all 4 runnable OG-58 fixtures with zero index problems [288.87ms]
+
+ 5 pass
+ 1 fail
+ 521 expect() calls
+Ran 6 tests across 1 file. [316.00ms]
