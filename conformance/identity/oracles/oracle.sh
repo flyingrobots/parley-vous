@@ -3,11 +3,11 @@
 #
 # Purpose:
 #   Independently evaluates every receipt/artifact vector in conformance/identity/files/
-#   and builds every canonical manifest from its inputs using only printf, shasum, cat,
-#   and Bash 3.2+ builtins (RFC 0001 task T15a, flyingrobots/parley-vous#561).
+#   and builds every canonical manifest from manifest-vectors.jsonl using only printf,
+#   shasum, and Bash 3.2+ builtins (RFC 0001 task T15a, flyingrobots/parley-vous#561).
 #   Stays permanently in the corpus as the hand-built oracle (ADR 0010, ruling A5).
 #
-# Required external tools: shasum, cat (plus Bash builtins including printf).
+# Required external tools: shasum (plus Bash builtins including printf).
 # Arguments: [receipts|manifests|all|assess-file FILE] [--corpus DIR] [--catalog default|with-9.9.9]
 # Outputs:   JSON Lines on stdout (one object per vector in corpus order).
 # Exit codes: 0 on success, 2 on usage error, 1 on runtime error.
@@ -57,7 +57,7 @@ SCAN_SC_SHA_IS_STR=0
 SCAN_SC_SHA_HAS_CTRL=0
 SCAN_SC_SHA_CP_COUNT=0
 
-# --- Low-level hashing helpers (printf + cat + shasum only) ---
+# --- Low-level hashing helpers (printf + shasum + Bash builtins only) ---
 
 sha256_file() {
   local file_path=$1
@@ -69,8 +69,19 @@ sha256_file() {
 domain_hash_file() {
   local over=$1
   local file_path=$2
-  local out
-  out=$({ printf 'parley-vous:%s\0' "$over"; command cat -- "$file_path"; } | shasum -a 256) || return 1
+  [[ -f $file_path && -r $file_path ]] || return 1
+  local out seg=""
+  out=$({
+    printf 'parley-vous:%s\0' "$over"
+    {
+      while IFS= read -r -d '' seg; do
+        printf '%s\0' "$seg"
+      done
+      if [[ -n $seg ]]; then
+        printf '%s' "$seg"
+      fi
+    } < "$file_path"
+  } | shasum -a 256) || return 1
   printf '%s' "${out%% *}"
 }
 
@@ -1841,9 +1852,9 @@ join_by_comma() {
 }
 
 emit_manifest_built() {
-  local name=$1
-  local inv=$2
-  local stab=$3
+  local name_json=$1
+  local inv_json=$2
+  local stab_json=$3
   local has_receipt_id=$4
   local receipt_id=$5
   local src_count=$6
@@ -1868,19 +1879,18 @@ emit_manifest_built() {
   i=1
   while ((i < n)); do
     if [[ ${SORTED_ITEMS[i - 1]} == "${SORTED_ITEMS[i]}" ]]; then
-      emit_manifest_refused "$name" "duplicate_entry_bytes" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$name_json" "duplicate_entry_bytes" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     i=$((i + 1))
   done
 
-  local entries_joined manifest digest escaped_manifest name_json
+  local entries_joined manifest digest escaped_manifest
   entries_joined=$(join_by_comma ${SORTED_ITEMS[@]+"${SORTED_ITEMS[@]}"})
-  manifest=$(printf '{"manifest":"evidence-set/1","sources":[%s],"inventory":"%s","stable":"%s","entries":[%s]}' \
-    "$srcs_joined" "$inv" "$stab" "$entries_joined")
+  manifest=$(printf '{"manifest":"evidence-set/1","sources":[%s],"inventory":%s,"stable":%s,"entries":[%s]}' \
+    "$srcs_joined" "$inv_json" "$stab_json" "$entries_joined")
   digest=$(domain_hash_string "evidence-set/1" "$manifest") || return 1
   escaped_manifest=$(canon_str "$manifest")
-  name_json=$(canon_str "$name")
 
   if ((has_receipt_id == 1)); then
     if [[ -n $receipt_id ]]; then
@@ -1897,12 +1907,10 @@ emit_manifest_built() {
 }
 
 emit_manifest_refused() {
-  local name=$1
+  local name_json=$1
   local reason=$2
   local has_receipt_id=$3
   local receipt_id=$4
-  local name_json
-  name_json=$(canon_str "$name")
   if ((has_receipt_id == 1)); then
     if [[ -n $receipt_id ]]; then
       printf '{"oracle":"bash","name":%s,"built":false,"reason":"%s","manifest_bytes":null,"evidence_set_1_hex":null,"lens_identity_disclosing":"unidentified","lens_identity_withholding":"withheld","receipt_bytes_1":"%s"}\n' \
@@ -2008,7 +2016,7 @@ mv_parse_string() {
   MV_STR_CP_COUNT=0
 
   local bs=$'\\'
-  local rest chunk ascii_prefix ch esc u1 u2 cp b0
+  local rest chunk ascii_prefix ch esc u1 u2 cp b0 lone_esc
   while ((MV_POS < MV_LEN)); do
     rest=${MV_LINE:MV_POS}
     chunk=${rest%%[\"\\]*}
@@ -2069,9 +2077,13 @@ mv_parse_string() {
               fi
             fi
             MV_STR_LONE=1
+            printf -v lone_esc '\\u%04x' "$u1"
+            MV_STR_CANON="${MV_STR_CANON}${lone_esc}"
             MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
           elif ((u1 >= 56320 && u1 <= 57343)); then
             MV_STR_LONE=1
+            printf -v lone_esc '\\u%04x' "$u1"
+            MV_STR_CANON="${MV_STR_CANON}${lone_esc}"
             MV_STR_CP_COUNT=$((MV_STR_CP_COUNT + 1))
           else
             mv_append_canon_cp "$u1"
@@ -2366,6 +2378,18 @@ extract_receipt_id_from_file() {
   fi
 }
 
+# Preserve decoded controls & lone surrogates on constrained fields (keys, enums, hex):
+# returns MV_STR_PLAIN only when control-free and surrogate-free; otherwise returns MV_STR_CANON
+# (which begins with '"' and never aliases any valid ASCII key, enum, or hex token).
+MV_EXACT=""
+mv_set_exact() {
+  if ((MV_STR_HAS_CTRL == 0 && MV_STR_LONE == 0)); then
+    MV_EXACT=$MV_STR_PLAIN
+  else
+    MV_EXACT=$MV_STR_CANON
+  fi
+}
+
 evaluate_manifest_vector_line() {
   local raw_line=$1
   local corpus_dir=$2
@@ -2376,7 +2400,7 @@ evaluate_manifest_vector_line() {
   MV_LEN=${#raw_line}
   MV_POS=0
 
-  local vec_name="" has_name=0 has_input=0
+  local vec_name_c="" has_name=0 has_input=0
   local inv_val="" stab_val=""
   local has_sources_arr=0 has_iu_arr=0 has_entries_arr=0
 
@@ -2400,14 +2424,14 @@ evaluate_manifest_vector_line() {
     while :; do
       mv_skip_ws
       mv_parse_string || return 1
-      top_key=$MV_STR_PLAIN
+      mv_set_exact; top_key=$MV_EXACT
       mv_skip_ws
       ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
       MV_POS=$((MV_POS + 1))
       mv_skip_ws
       if [[ $top_key == "name" ]]; then
         mv_parse_string || return 1
-        vec_name=$MV_STR_PLAIN
+        vec_name_c=$MV_STR_CANON
         has_name=1
       elif [[ $top_key == "input" ]]; then
         ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '{' ]] || return 1
@@ -2420,7 +2444,7 @@ evaluate_manifest_vector_line() {
           while :; do
             mv_skip_ws
             mv_parse_string || return 1
-            in_key=$MV_STR_PLAIN
+            mv_set_exact; in_key=$MV_EXACT
             mv_skip_ws
             ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
             MV_POS=$((MV_POS + 1))
@@ -2429,7 +2453,7 @@ evaluate_manifest_vector_line() {
               inventory)
                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
                   mv_parse_string || return 1
-                  inv_val=$MV_STR_PLAIN
+                  mv_set_exact; inv_val=$MV_EXACT
                 else
                   mv_skip_value || return 1
                   inv_val=""
@@ -2438,7 +2462,7 @@ evaluate_manifest_vector_line() {
               stable)
                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
                   mv_parse_string || return 1
-                  stab_val=$MV_STR_PLAIN
+                  mv_set_exact; stab_val=$MV_EXACT
                 else
                   mv_skip_value || return 1
                   stab_val=""
@@ -2466,7 +2490,7 @@ evaluate_manifest_vector_line() {
                           while :; do
                             mv_skip_ws
                             mv_parse_string || return 1
-                            obj_key=$MV_STR_PLAIN
+                            mv_set_exact; obj_key=$MV_EXACT
                             mv_skip_ws
                             ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
                             MV_POS=$((MV_POS + 1))
@@ -2543,7 +2567,7 @@ evaluate_manifest_vector_line() {
                           while :; do
                             mv_skip_ws
                             mv_parse_string || return 1
-                            obj_key=$MV_STR_PLAIN
+                            mv_set_exact; obj_key=$MV_EXACT
                             mv_skip_ws
                             ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
                             MV_POS=$((MV_POS + 1))
@@ -2562,8 +2586,9 @@ evaluate_manifest_vector_line() {
                               unit_hex)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
                                   mv_parse_string || return 1
+                                  mv_set_exact
                                   i_ukind="hex"
-                                  if mv_decode_unit_hex "$MV_STR_PLAIN"; then
+                                  if mv_decode_unit_hex "$MV_EXACT"; then
                                     i_u_c=$MV_STR_CANON
                                     i_u_err=""
                                   else
@@ -2658,7 +2683,7 @@ evaluate_manifest_vector_line() {
                           while :; do
                             mv_skip_ws
                             mv_parse_string || return 1
-                            obj_key=$MV_STR_PLAIN
+                            mv_set_exact; obj_key=$MV_EXACT
                             mv_skip_ws
                             ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
                             MV_POS=$((MV_POS + 1))
@@ -2666,14 +2691,14 @@ evaluate_manifest_vector_line() {
                             case $obj_key in
                               kind)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_kind=$MV_STR_PLAIN
+                                  mv_parse_string || return 1; mv_set_exact; en_kind=$MV_EXACT
                                 else
                                   mv_skip_value || return 1; en_kind=""
                                 fi
                                 ;;
                               origin)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_origin=$MV_STR_PLAIN
+                                  mv_parse_string || return 1; mv_set_exact; en_origin=$MV_EXACT
                                 else
                                   mv_skip_value || return 1; en_origin=""
                                 fi
@@ -2700,8 +2725,9 @@ evaluate_manifest_vector_line() {
                               unit_hex)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
                                   mv_parse_string || return 1
+                                  mv_set_exact
                                   en_ukind="hex"
-                                  if mv_decode_unit_hex "$MV_STR_PLAIN"; then
+                                  if mv_decode_unit_hex "$MV_EXACT"; then
                                     en_u_c=$MV_STR_CANON; en_u_plain=$MV_STR_PLAIN
                                     en_u_ctrl=$MV_STR_HAS_CTRL; en_u_cpcnt=$MV_STR_CP_COUNT
                                     en_u_err=""
@@ -2739,28 +2765,31 @@ evaluate_manifest_vector_line() {
                                 ;;
                               unit_state)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_ustate=$MV_STR_PLAIN
+                                  mv_parse_string || return 1; mv_set_exact; en_ustate=$MV_EXACT
                                 else
                                   mv_skip_value || return 1
                                 fi
                                 ;;
                               copy)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_copy=$MV_STR_PLAIN
+                                  mv_parse_string || return 1; mv_set_exact; en_copy=$MV_EXACT
                                 else
                                   mv_skip_value || return 1
                                 fi
                                 ;;
                               code)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_code=$MV_STR_PLAIN
+                                  mv_parse_string || return 1; mv_set_exact; en_code=$MV_EXACT
                                 else
                                   mv_skip_value || return 1
                                 fi
                                 ;;
                               file)
                                 if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
-                                  mv_parse_string || return 1; en_file=$MV_STR_PLAIN
+                                  mv_parse_string || return 1
+                                  if ((MV_STR_HAS_CTRL == 0 && MV_STR_LONE == 0)); then
+                                    en_file=$MV_STR_PLAIN
+                                  fi
                                 else
                                   mv_skip_value || return 1
                                 fi
@@ -2777,7 +2806,7 @@ evaluate_manifest_vector_line() {
                                     while :; do
                                       mv_skip_ws
                                       mv_parse_string || return 1
-                                      id_key=$MV_STR_PLAIN
+                                      mv_set_exact; id_key=$MV_EXACT
                                       mv_skip_ws
                                       ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == ':' ]] || return 1
                                       MV_POS=$((MV_POS + 1))
@@ -2785,9 +2814,10 @@ evaluate_manifest_vector_line() {
                                       if [[ $id_key == "over" || $id_key == "alg" || $id_key == "hex" ]]; then
                                         if ((MV_POS < MV_LEN)) && [[ ${MV_LINE:MV_POS:1} == '"' ]]; then
                                           mv_parse_string || return 1
-                                          if [[ $id_key == "over" ]]; then en_id_over=$MV_STR_PLAIN
-                                          elif [[ $id_key == "alg" ]]; then en_id_alg=$MV_STR_PLAIN
-                                          else en_id_hex=$MV_STR_PLAIN
+                                          mv_set_exact
+                                          if [[ $id_key == "over" ]]; then en_id_over=$MV_EXACT
+                                          elif [[ $id_key == "alg" ]]; then en_id_alg=$MV_EXACT
+                                          else en_id_hex=$MV_EXACT
                                           fi
                                         else
                                           mv_skip_value || return 1
@@ -2887,15 +2917,15 @@ evaluate_manifest_vector_line() {
   # Validate top-level enums and non-empty unique sources (Table 8).
   local n_sources=${#src_ok[@]}
   if ((has_sources_arr == 0 || n_sources == 0)); then
-    emit_manifest_refused "$vec_name" "empty_sources" "$has_receipt_id" "$receipt_id"
+    emit_manifest_refused "$vec_name_c" "empty_sources" "$has_receipt_id" "$receipt_id"
     return 0
   fi
   if [[ $inv_val != "established" && $inv_val != "unknown" ]]; then
-    emit_manifest_refused "$vec_name" "invalid_inventory" "$has_receipt_id" "$receipt_id"
+    emit_manifest_refused "$vec_name_c" "invalid_inventory" "$has_receipt_id" "$receipt_id"
     return 0
   fi
   if [[ $stab_val != "stable" && $stab_val != "unstable" && $stab_val != "unknown" ]]; then
-    emit_manifest_refused "$vec_name" "invalid_stable" "$has_receipt_id" "$receipt_id"
+    emit_manifest_refused "$vec_name_c" "invalid_stable" "$has_receipt_id" "$receipt_id"
     return 0
   fi
 
@@ -2905,15 +2935,15 @@ evaluate_manifest_vector_line() {
   i=0
   while ((i < n_sources)); do
     if ((src_ok[i] == 0)); then
-      emit_manifest_refused "$vec_name" "invalid_source" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_source" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     if ((src_lone[i] == 1)); then
-      emit_manifest_refused "$vec_name" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     if [[ $seen_sources == *"${nl}${src_key_c[i]}${nl}"* ]]; then
-      emit_manifest_refused "$vec_name" "duplicate_source_key" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "duplicate_source_key" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     seen_sources="${seen_sources}${src_key_c[i]}${nl}"
@@ -2922,7 +2952,7 @@ evaluate_manifest_vector_line() {
   done
 
   if ((has_iu_arr == 0)); then
-    emit_manifest_refused "$vec_name" "invalid_inventory" "$has_receipt_id" "$receipt_id"
+    emit_manifest_refused "$vec_name_c" "invalid_inventory" "$has_receipt_id" "$receipt_id"
     return 0
   fi
 
@@ -2932,19 +2962,19 @@ evaluate_manifest_vector_line() {
   i=0
   while ((i < n_iu)); do
     if ((iu_ok[i] == 0 || iu_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${iu_src_c[i]}${nl}"* ]]; then
-      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     if [[ -n ${iu_u_err[i]} ]]; then
-      emit_manifest_refused "$vec_name" "${iu_u_err[i]}" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "${iu_u_err[i]}" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     if [[ ${iu_ukind[i]} == "none" || ${iu_ukind[i]} == "other" ]]; then
-      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     if ! is_valid_inventory_unit_canon "${iu_u_c[i]}"; then
-      emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     pair_key="${iu_src_c[i]} ${iu_u_c[i]}"
@@ -2956,7 +2986,7 @@ evaluate_manifest_vector_line() {
   done
 
   if ((has_entries_arr == 0)); then
-    emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+    emit_manifest_refused "$vec_name_c" "invalid_defect" "$has_receipt_id" "$receipt_id"
     return 0
   fi
 
@@ -2970,40 +3000,40 @@ evaluate_manifest_vector_line() {
   i=0
   while ((i < n_entries)); do
     if ((e_ok[i] == 0)); then
-      emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_defect" "$has_receipt_id" "$receipt_id"
       return 0
     fi
     origin=${e_origin[i]}
     kind=${e_kind[i]}
     if [[ $origin != "inventory" && $origin != "sidecar" ]]; then
-      emit_manifest_refused "$vec_name" "invalid_origin" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "invalid_origin" "$has_receipt_id" "$receipt_id"
       return 0
     fi
 
     if [[ $origin == "inventory" ]]; then
       if ((e_has_ru[i] == 1)); then
-        emit_manifest_refused "$vec_name" "inventory_entry_forbids_receipt_unit" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "inventory_entry_forbids_receipt_unit" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
-        emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ -n ${e_u_err[i]} ]]; then
-        emit_manifest_refused "$vec_name" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ ${e_ukind[i]} == "none" || ${e_ukind[i]} == "other" ]]; then
-        emit_manifest_refused "$vec_name" "invalid_unit" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_unit" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if ! is_valid_inventory_unit_canon "${e_u_c[i]}"; then
-        emit_manifest_refused "$vec_name" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_inventory_unit" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       pair_key="${e_src_c[i]} ${e_u_c[i]}"
       if [[ $expected_inv_set != *"${nl}${pair_key}${nl}"* ]]; then
-        emit_manifest_refused "$vec_name" "unlisted_inventory_unit" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "unlisted_inventory_unit" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ $covered_inv_set != *"${nl}${pair_key}${nl}"* ]]; then
@@ -3012,7 +3042,7 @@ evaluate_manifest_vector_line() {
 
       if [[ $kind == "receipt" ]]; then
         if ((e_id_ok[i] == 0)) || [[ ${e_id_over[i]} != "receipt-bytes/1" || ${e_id_alg[i]} != "sha256" ]] || ! is_hex64_lower_str "${e_id_hex[i]}"; then
-          emit_manifest_refused "$vec_name" "invalid_commitment" "$has_receipt_id" "$receipt_id"
+          emit_manifest_refused "$vec_name_c" "invalid_commitment" "$has_receipt_id" "$receipt_id"
           return 0
         fi
         if [[ $receipt_pairs_set != *"${nl}${pair_key}${nl}"* ]]; then
@@ -3021,56 +3051,56 @@ evaluate_manifest_vector_line() {
         encoded_entries+=("{\"kind\":\"receipt\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${e_id_hex[i]}\"}}")
       elif [[ $kind == "artifact" ]]; then
         if [[ ${e_copy[i]} != "incomplete" && ${e_copy[i]} != "segment" && ${e_copy[i]} != "projected" ]]; then
-          emit_manifest_refused "$vec_name" "invalid_artifact" "$has_receipt_id" "$receipt_id"
+          emit_manifest_refused "$vec_name_c" "invalid_artifact" "$has_receipt_id" "$receipt_id"
           return 0
         fi
         if ((e_id_ok[i] == 0)) || [[ ${e_id_over[i]} != "artifact-bytes/1" || ${e_id_alg[i]} != "sha256" ]] || ! is_hex64_lower_str "${e_id_hex[i]}"; then
-          emit_manifest_refused "$vec_name" "invalid_artifact" "$has_receipt_id" "$receipt_id"
+          emit_manifest_refused "$vec_name_c" "invalid_artifact" "$has_receipt_id" "$receipt_id"
           return 0
         fi
         encoded_entries+=("{\"kind\":\"artifact\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"copy\":\"${e_copy[i]}\",\"id\":{\"over\":\"artifact-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${e_id_hex[i]}\"}}")
       elif [[ $kind == "defect" ]]; then
         if [[ ${e_code[i]} != "unavailable" && ${e_code[i]} != "invalid" ]]; then
-          emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+          emit_manifest_refused "$vec_name_c" "invalid_defect" "$has_receipt_id" "$receipt_id"
           return 0
         fi
         encoded_entries+=("{\"kind\":\"defect\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"code\":\"${e_code[i]}\"}")
       else
-        emit_manifest_refused "$vec_name" "invalid_defect" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
     else
       # Sidecar defect entry (origin == "sidecar").
       if [[ $kind != "defect" ]] || ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
-        emit_manifest_refused "$vec_name" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if ((e_ru_str[i] == 0)) || [[ ${e_code[i]} != "unavailable" && ${e_code[i]} != "invalid" ]]; then
-        emit_manifest_refused "$vec_name" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if ((e_ru_lone[i] == 1)); then
-        emit_manifest_refused "$vec_name" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "unpaired_surrogate" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ ${e_ustate[i]} == "missing" ]] || [[ ${e_ukind[i]} == "none" && ${e_ustate[i]} != "not_string" ]]; then
-        emit_manifest_refused "$vec_name" "sidecar_path_missing" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "sidecar_path_missing" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ ${e_ustate[i]} == "not_string" || ${e_ukind[i]} == "other" ]]; then
-        emit_manifest_refused "$vec_name" "sidecar_path_not_string" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "sidecar_path_not_string" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ -n ${e_u_err[i]} ]]; then
-        emit_manifest_refused "$vec_name" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "${e_u_err[i]}" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if [[ ${e_ustate[i]} == "empty" ]] || ((e_u_cpcnt[i] == 0)); then
-        emit_manifest_refused "$vec_name" "sidecar_path_empty" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "sidecar_path_empty" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       if ! is_valid_relative_sidecar_path "${e_u_plain[i]}" "${e_u_ctrl[i]}" "${e_u_cpcnt[i]}"; then
-        emit_manifest_refused "$vec_name" "sidecar_path_escapes" "$has_receipt_id" "$receipt_id"
+        emit_manifest_refused "$vec_name_c" "sidecar_path_escapes" "$has_receipt_id" "$receipt_id"
         return 0
       fi
       sidecar_refs+=("${e_src_c[i]} ${e_ru_c[i]}")
@@ -3090,7 +3120,7 @@ evaluate_manifest_vector_line() {
   local item
   for item in ${expected_inv_list[@]+"${expected_inv_list[@]}"}; do
     if [[ $covered_inv_set != *"${nl}${item}${nl}"* ]]; then
-      emit_manifest_refused "$vec_name" "inventory_unit_unopened" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "inventory_unit_unopened" "$has_receipt_id" "$receipt_id"
       return 0
     fi
   done
@@ -3098,12 +3128,12 @@ evaluate_manifest_vector_line() {
   # Every sidecar defect must reference a receipt entry present in this manifest.
   for item in ${sidecar_refs[@]+"${sidecar_refs[@]}"}; do
     if [[ $receipt_pairs_set != *"${nl}${item}${nl}"* ]]; then
-      emit_manifest_refused "$vec_name" "unknown_sidecar_receipt" "$has_receipt_id" "$receipt_id"
+      emit_manifest_refused "$vec_name_c" "unknown_sidecar_receipt" "$has_receipt_id" "$receipt_id"
       return 0
     fi
   done
 
-  emit_manifest_built "$vec_name" "$inv_val" "$stab_val" "$has_receipt_id" "$receipt_id" "${#encoded_sources[@]}" \
+  emit_manifest_built "$vec_name_c" "\"${inv_val}\"" "\"${stab_val}\"" "$has_receipt_id" "$receipt_id" "${#encoded_sources[@]}" \
     ${encoded_sources[@]+"${encoded_sources[@]}"} \
     ${encoded_entries[@]+"${encoded_entries[@]}"}
 }

@@ -634,7 +634,7 @@ test("spec/parley-vous-v0.3.md states the three domains, framing grammar with Ta
   }
 });
 
-test("the bash oracle is executable and uses only printf, shasum, cat and bash builtins", () => {
+test("the bash oracle is executable and uses only printf, shasum, and bash builtins", () => {
   // Oracle: flyingrobots/parley-vous#561 ("a bash script using only printf and shasum").
   expect(existsSync(BASH_ORACLE)).toBe(true);
   const mode = statSync(BASH_ORACLE).mode;
@@ -645,7 +645,7 @@ test("the bash oracle is executable and uses only printf, shasum, cat and bash b
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#"))
     .join("\n");
-  for (const forbidden of ["jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
+  for (const forbidden of ["cat", "jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
     // Check as command tokens so words inside comments or string explanations do not false-positive.
     const pattern = new RegExp(`(^|[\\s|;&(])${forbidden}(\\s|$|[;&|)])`, "m");
     expect([forbidden, pattern.test(codeLines)]).toEqual([forbidden, false]);
@@ -1373,6 +1373,42 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
         },
         expectedBuilt: false,
         expectedReason: "inventory_entry_forbids_receipt_unit",
+      },
+      {
+        name: "escaped-control-in-stable",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "sta\nble",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [{ kind: "defect", origin: "inventory", source: "repository", unit: "a.jsonl", code: "unavailable" }],
+        },
+        expectedBuilt: false,
+        expectedReason: "invalid_stable",
+      },
+      {
+        name: "escaped-control-in-inventory",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "est\nablished",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [{ kind: "defect", origin: "inventory", source: "repository", unit: "a.jsonl", code: "unavailable" }],
+        },
+        expectedBuilt: false,
+        expectedReason: "invalid_inventory",
+      },
+      {
+        name: "escaped-control-in-member-key",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          "st\nable": "stable",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [{ kind: "defect", origin: "inventory", source: "repository", unit: "a.jsonl", code: "unavailable" }],
+        },
+        expectedBuilt: false,
+        expectedReason: "invalid_stable",
       },
       {
         name: "dynamic-custom-built",
