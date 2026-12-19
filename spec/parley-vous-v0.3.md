@@ -724,6 +724,19 @@ Every message type starts at `1.0.0` under the `parley-vous.` prefix, under this
 Its first release is the first dated heading in `CHANGELOG.md` that names its version. A schema
 released under the protocol's former name is not one of these versions ([History](#history)).
 
+How a reader treats a line it cannot fully read. The validation status is this section's. The last
+column is what the Law of Non-Overstatement (§1.2a) requires of a reader:
+
+| The line | Validation status | May the reader fold on it, resolve `from` through it, or rule it eligible for reuse? |
+| --- | --- | --- |
+| A known `(id, version)` with a member the schema does not define | Validated | Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn |
+| A known pair with an unknown value in a reserved-open member | Validated | Only as far as that member's stated fallback allows. Where the fallback is "unknown", every conclusion that depends on the member is not drawn |
+| A known pair with a value outside a closed set | Invalid | No |
+| A protocol id at a version the reader has no schema for | Partial, reported as partial | No |
+| A tool-owned id | Tool-owned; validated only against a schema the tool published | It is a result record: compared for folding as today, never a source of protocol claims |
+
+_Table 4.5. The extension table (OG-28). A reader folds on a line, resolves `from` through it, or rules it eligible for reuse only as the last column allows._
+
 ### 4.6 Resolution
 
 `_schema.id` and `_schema.version` are identifiers, not fetch instructions. A reader resolves the
@@ -803,6 +816,15 @@ The format keyword never replaces the other constraints of a field: a field that
 `conformance/formats/cases.jsonl` holds the normative examples, one string with its verdict per
 case under each name. These seven are the only formats this protocol's schemas use; a new format is
 a change to this table and to the conformance cases, and adds nothing implicit.
+
+### 4.8 Capabilities
+
+Output discovery (§4.2) is not capability discovery. The first release advertises no capability.
+Parsing a capability's members is not offering it. A component does not advertise a capability
+because it parses the fields. Capability discovery can be deferred while no capability is
+advertised. An unknown capability never implies support. Advertising stays voluntary; a component
+that emits a core field is bound by that field's semantics whether or not it advertises a
+capability.
 
 ---
 
