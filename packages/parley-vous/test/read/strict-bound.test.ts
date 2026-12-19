@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readReceiptFile } from "../../src/read/index.ts";
+import { readReceiptFile, validator, type Validator } from "../../src/read/index.ts";
 import { MAX_DEPTH, inspect } from "../../src/read/strict.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";
@@ -81,6 +81,53 @@ test("a repeated name nested past the limit is still quarantined", () => {
   const file = join(dir, "deep-repeat.jsonl");
   writeFileSync(file, text + "\n");
   const read = readReceiptFile(file);
+  const defects = [...read.quarantined, ...read.bundles.flatMap((bundle) => bundle.defects)];
+  expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
+  expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
+});
+
+test("a validate read does not hand every deep custom path to the callback", () => {
+  // Nested 2,000 levels, with a fraction at every level. The live callback is
+  // `integerPlaces`. Handing it every rebuilt deep path grows with the square of
+  // the depth. One call within the square of the reader limit cannot hold that
+  // list. The callback still has to see a path past the limit, or a custom
+  // integer fraction there cannot be named.
+  const levels = 2_000;
+  const stats = { calls: 0, maxCallSegs: 0, maxPath: 0 };
+  const base = validator();
+  const wrapped: Validator = {
+    has: (id, version) => base.has(id, version),
+    validate: (record) => base.validate(record),
+    integerPlaces(record, places) {
+      stats.calls += 1;
+      let segs = 0;
+      for (const place of places) {
+        segs += place.length;
+        if (place.length > stats.maxPath) stats.maxPath = place.length;
+      }
+      if (segs > stats.maxCallSegs) stats.maxCallSegs = segs;
+      return base.integerPlaces(record, places);
+    },
+  };
+  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${nestedFractions(levels)},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+  const file = join(dir, "validate-deep.jsonl");
+  writeFileSync(file, text + "\n");
+  readReceiptFile(file, { validate: wrapped });
+  expect(stats.calls).toBeGreaterThan(0);
+  expect(stats.maxCallSegs).toBeLessThanOrEqual(MAX_DEPTH * MAX_DEPTH);
+  expect(stats.maxPath).toBeGreaterThan(MAX_DEPTH);
+});
+
+test("a custom integer fraction nested past the reader limit is quarantined on a validate read", () => {
+  const deep: Validator = {
+    has: () => true,
+    validate: () => ({ state: "unvalidated", schema: null, why: "no_schema_ref" }),
+    integerPlaces: (_record, places) => places.filter((place) => place.length > MAX_DEPTH),
+  };
+  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${nestedFractions(MAX_DEPTH + 8)},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+  const file = join(dir, "validate-deep-integer.jsonl");
+  writeFileSync(file, text + "\n");
+  const read = readReceiptFile(file, { validate: deep });
   const defects = [...read.quarantined, ...read.bundles.flatMap((bundle) => bundle.defects)];
   expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
   expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);

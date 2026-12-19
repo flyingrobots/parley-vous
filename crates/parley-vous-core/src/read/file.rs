@@ -860,4 +860,91 @@ mod tests {
     fn a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back() {
         assert_eq!(custom_code(READER_DEPTH_LIMIT + 8), DefectCode::Quarantined);
     }
+
+    /// Records what one `integer_places` call was handed, and still names a deep path
+    /// so a custom integer fraction past the reader limit stays quarantined.
+    struct RecordingInteger {
+        calls: core::cell::RefCell<Vec<(usize, usize)>>,
+    }
+
+    impl ReadValidator for RecordingInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            let segments = paths.iter().map(|path| path.len()).sum();
+            let longest = paths.iter().map(|path| path.len()).max().unwrap_or(0);
+            self.calls.borrow_mut().push((segments, longest));
+            paths
+                .iter()
+                .filter(|path| path.len() > READER_DEPTH_LIMIT)
+                .map(|path| alloc::format!("deep:{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    /// An object nested `levels` deep, with a fractional number at every level.
+    fn nested_fractions(levels: usize) -> String {
+        let mut inner = String::from("0.5");
+        for _ in 0..levels {
+            inner = alloc::format!("{{\"a\":0.5,\"k\":{inner}}}");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{inner}}}"
+        )
+    }
+
+    #[test]
+    fn a_custom_read_does_not_hand_every_deep_path_to_integer_places() {
+        // Nested 2,000 levels, with a fraction at every level. Rebuilding every deep
+        // path and handing that list to the callback grows with the square of the
+        // depth. One call that stays within the square of the reader limit cannot
+        // hold that list. A deep path still has to reach the callback, or a custom
+        // integer fraction past the limit would be held back instead of quarantined.
+        let text = nested_fractions(2_000);
+        let validator = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &validator,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        let calls = validator.calls.borrow();
+        assert!(
+            !calls.is_empty(),
+            "the custom read never asked which places are integers"
+        );
+        let widest = calls.iter().map(|call| call.0).max().unwrap_or(0);
+        assert!(
+            widest <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "one integer_places call was handed {widest} path segments, more than the square of the reader limit"
+        );
+        let longest = calls.iter().map(|call| call.1).max().unwrap_or(0);
+        assert!(
+            longest > READER_DEPTH_LIMIT,
+            "the callback never saw a path past the reader limit"
+        );
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+            }
+            LineOutcome::Record(_) => {
+                panic!("a custom integer fraction past the reader limit was read as a record")
+            }
+        }
+    }
 }
