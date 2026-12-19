@@ -1,0 +1,6 @@
+=== real env ===
+NotEstablished(ConfigAbsent)
+established=false
+=== poisoned env ===
+NotEstablished(ConfigAbsent)
+established=false

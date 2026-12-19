@@ -1,0 +1,10 @@
+bun test v1.4.5 (826ef2a6f)
+
+scripts/og-51-host-context.test.ts:
+(pass) OG-51 host-context fixtures (#580, T8b1) > cases.json defines positive and negative host-context cases with valid config payloads [1.34ms]
+(pass) OG-51 host-context fixtures (#580, T8b1) > conformance runner reports zero index problems with OG-51 host-context files present [87.49ms]
+
+ 2 pass
+ 0 fail
+ 174 expect() calls
+Ran 2 tests across 1 file. [122.00ms]

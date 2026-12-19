@@ -1,0 +1,167 @@
+HEAD=e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+=== cargo fmt ===
+EXIT:0
+=== cargo test host_context integration ===
+   Compiling libc v0.2.191
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling typenum v1.20.1
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling getrandom v0.4.3
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling generic-array v0.14.7
+   Compiling equivalent v1.0.3
+   Compiling serde v1.0.229
+   Compiling rustix v1.1.6
+   Compiling cfg_aliases v0.2.2
+   Compiling bitflags v2.13.2
+   Compiling nix v0.31.4
+   Compiling indexmap v2.14.2
+   Compiling foldhash v0.2.0
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling once_cell v1.21.4
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling syn v3.0.10
+   Compiling cpufeatures v0.2.17
+   Compiling errno v0.3.15
+   Compiling digest v0.10.7
+   Compiling fastrand v2.5.0
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.229
+   Compiling tempfile v3.27.0
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+   Compiling parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.00s
+     Running tests/host_context.rs ($TMPDIR/…)
+
+running 4 tests
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ignored, run as an ephemeral OS user without host.json via scripts/check-host-context-production.sh
+test production_positive_establishes_local_user_context_without_supplied_path ... ignored, run as an ephemeral OS user with a real <pw_dir>/.config/parley-vous/host.json via scripts/check-host-context-production.sh
+test production_launch_only_without_host_config_is_not_established ... ok
+test production_hc04_caller_supplied_path_channels_never_establish_context ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+EXIT:0
+=== cargo test lib host_context ===
+   Compiling parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s
+     Running unittests src/lib.rs ($TMPDIR/…)
+
+running 4 tests
+test host_context::tests::gid_mismatch_and_invalid_home_directory_are_rejected ... ok
+test host_context::tests::oversized_config_is_rejected_before_parsing ... ok
+test host_context::tests::duplicate_keys_private_number_object_and_invalid_fields_are_rejected ... ok
+test host_context::tests::og51_host_context_evaluator_corpus_matches_every_hand_authored_case ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+EXIT:0
+=== cargo test parley-vous all ===
+   Compiling parley-vous v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.13s
+     Running unittests src/lib.rs ($TMPDIR/…)
+
+running 4 tests
+test host_context::tests::gid_mismatch_and_invalid_home_directory_are_rejected ... ok
+test host_context::tests::oversized_config_is_rejected_before_parsing ... ok
+test host_context::tests::duplicate_keys_private_number_object_and_invalid_fields_are_rejected ... ok
+test host_context::tests::og51_host_context_evaluator_corpus_matches_every_hand_authored_case ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/bin/parley-vous/main.rs ($TMPDIR/…)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs ($TMPDIR/…)
+
+running 17 tests
+test a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser ... ok
+test an_unknown_flag_is_the_cores_arguments_invalid_startup_failure ... ok
+test an_id_without_a_seq_is_refused_before_the_bootstrap_line ... ok
+test a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure ... ok
+test a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag ... ok
+test no_command_is_the_cores_unknown_command_startup_failure ... ok
+test open_with_no_ids_is_the_drill_downs_refusal ... ok
+test the_seed_child_writes_one_sample_run ... ok
+test a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it ... ok
+test a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status ... ok
+test open_opens_the_named_ids_through_the_drill_down ... ok
+test a_read_declined_on_its_budget_exits_with_the_reads_status ... ok
+test query_passes_the_window_budget_fold_note_and_task_to_the_read ... ok
+test query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_status ... ok
+test help_describes_each_command_through_the_cores_discovery ... ok
+test schema_declares_every_line_query_and_open_print ... ok
+test every_line_the_command_prints_validates_against_its_published_schema ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+
+     Running tests/cli_human.rs ($TMPDIR/…)
+
+running 11 tests
+test query_human_with_dry_run_refuses_in_prose_and_exits_3 ... ok
+test the_seed_child_writes_one_sample_run ... ok
+test query_human_startup_refusal_renders_prose_on_stderr_and_exits_3_or_4_on_broken_pipe ... ok
+test open_human_over_budget_renders_over_budget_outcome_in_prose ... ok
+test open_human_broken_stdout_pipe_exits_with_sink_failure_status_4 ... ok
+test query_human_declined_on_budget_renders_prose_error_and_exits_2 ... ok
+test query_human_broken_stdout_pipe_exits_with_sink_failure_status_4 ... ok
+test discovery_help_with_human_renders_prose_and_exits_0 ... ok
+test open_human_renders_opened_and_missing_records_as_prose_with_canonical_receipt ... ok
+test query_humanize_alias_renders_identical_prose_shape ... ok
+test query_human_renders_prose_and_keeps_canonical_json_receipt ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/filesystem.rs ($TMPDIR/…)
+
+running 8 tests
+test rejects_non_normalised_paths_before_accessing_the_filesystem ... ok
+test a_dangling_link_cannot_create_a_file_or_directory_at_its_target ... ok
+test a_directory_cannot_be_renamed_to_itself_or_beneath_itself ... ok
+test a_trailing_slash_on_a_link_cannot_remove_the_target_tree ... ok
+test rename_reports_a_missing_source_and_preserves_existing_non_directory_names ... ok
+test a_held_directory_survives_a_path_swap_and_never_follows_a_child_link ... ok
+test concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follows_only_existing_files ... ok
+test read_handles_never_write_and_retention_never_overwrites ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/host_context.rs ($TMPDIR/…)
+
+running 4 tests
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ignored, run as an ephemeral OS user without host.json via scripts/check-host-context-production.sh
+test production_positive_establishes_local_user_context_without_supplied_path ... ignored, run as an ephemeral OS user with a real <pw_dir>/.config/parley-vous/host.json via scripts/check-host-context-production.sh
+test production_launch_only_without_host_config_is_not_established ... ok
+test production_hc04_caller_supplied_path_channels_never_establish_context ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/native.rs ($TMPDIR/…)
+
+running 5 tests
+test native_ports_observe_the_process ... ok
+test reader_refusals_and_original_payload_bytes_reach_the_core ... ok
+test input_operation_reports_a_typed_core_outcome ... ok
+test typed_operations_return_core_refusals ... ok
+test native_home_is_absolute_or_absent ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests parley_vous
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT:0

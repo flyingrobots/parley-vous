@@ -1,0 +1,5 @@
+Public copies of Round 2 exhibits.
+Holmes docker inspect container HOME was rewritten to a placeholder.
+A bun-test fixture home string was rewritten to a placeholder.
+The GitHub API pull JSON was omitted because its URLs match the filer home-path scanner; pr-status.json, conclusions.txt, and pr-body-api.md remain.
+The local wasm-tools component binary was omitted as oversized; its SHA-256 is 27fc795692c89f693a1d3b8b149c999e7ae0c6a18d3c2e3e8226f47f8623c855.

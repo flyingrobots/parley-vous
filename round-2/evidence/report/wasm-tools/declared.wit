@@ -1,0 +1,197 @@
+interface types {
+  enum stream-name {
+    stdout,
+    stderr,
+  }
+  enum access {
+    default,
+    owner-only,
+  }
+  variant if-absent {
+    fail,
+    create(access),
+  }
+  enum entry-kind {
+    file,
+    directory,
+    other,
+  }
+  record file-metadata {
+    kind: entry-kind,
+    len: u64,
+    modified: s64,
+  }
+  variant entry-metadata {
+    entry(file-metadata),
+    link(s64),
+  }
+  type dir-handle = u32;
+  record byte-window {
+    offset: u64,
+    max-len: u32,
+  }
+  variant fs-error-kind {
+    not-found,
+    already-exists,
+    short-write(u64),
+    not-unicode,
+    invalid-path,
+    other,
+  }
+  record fs-error {
+    kind: fs-error-kind,
+    message: string,
+  }
+  enum env-error-kind {
+    not-unicode,
+    unavailable,
+  }
+  record env-error {
+    kind: env-error-kind,
+    message: string,
+  }
+  record stream-error {
+    %stream: stream-name,
+    message: string,
+  }
+  record placed {
+    path: string,
+    anchored: bool,
+  }
+}
+interface filesystem {
+  use types.{access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error};
+  read: func(path: string) -> result<list<u8>, fs-error>;
+  read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
+  metadata: func(path: string) -> result<file-metadata, fs-error>;
+  list-dir: func(path: string) -> result<list<string>, fs-error>;
+  canonicalize: func(path: string) -> result<string, fs-error>;
+  create-dir-all: func(path: string, access: access) -> result<_, fs-error>;
+  create-new: func(path: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  append: func(path: string, bytes: list<u8>, if-absent: if-absent) -> result<_, fs-error>;
+  hard-link: func(existing: string, new: string) -> result<_, fs-error>;
+  remove-file: func(path: string) -> result<_, fs-error>;
+  remove-dir-all: func(path: string) -> result<_, fs-error>;
+  creates-anchored: func() -> bool;
+  open-dir: func(path: string) -> result<dir-handle, fs-error>;
+  close-dir: func(dir: dir-handle);
+  create-new-in: func(dir: dir-handle, relative: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  remove-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  metadata-in: func(dir: dir-handle, relative: string) -> result<entry-metadata, fs-error>;
+  open-dir-to-read: func(path: string) -> result<dir-handle, fs-error>;
+  list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
+  read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
+  append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
+  read-at-in: func(dir: dir-handle, relative: string, window: byte-window) -> result<list<u8>, fs-error>;
+  rename-in: func(dir: dir-handle, %from: string, to: string) -> result<_, fs-error>;
+  remove-dir-all-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  supports-rename-in: func() -> bool;
+  supports-remove-dir-all-in: func() -> bool;
+}
+interface streams {
+  use types.{stream-name};
+  write: func(%stream: stream-name, bytes: list<u8>) -> result<_, string>;
+}
+interface clock {
+  wall: func() -> s64;
+  monotonic: func() -> u64;
+}
+interface environment {
+  use types.{env-error};
+  var: func(name: string) -> result<option<string>, env-error>;
+  current-dir: func() -> result<string, env-error>;
+  home-dir: func() -> result<option<string>, env-error>;
+}
+interface randomness {
+  fill: func(len: u32) -> list<u8>;
+}
+interface callbacks {
+  invoke: func(slot: u32, request: list<u8>) -> list<u8>;
+}
+interface probe {
+  use types.{stream-name, access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error, env-error, stream-error, placed};
+  read: func(path: string) -> result<list<u8>, fs-error>;
+  read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
+  metadata: func(path: string) -> result<file-metadata, fs-error>;
+  list-dir: func(path: string) -> result<list<string>, fs-error>;
+  canonicalize: func(path: string) -> result<string, fs-error>;
+  create-dir-all: func(path: string, access: access) -> result<_, fs-error>;
+  create-new: func(path: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  append: func(path: string, bytes: list<u8>, if-absent: if-absent) -> result<_, fs-error>;
+  hard-link: func(existing: string, new: string) -> result<_, fs-error>;
+  remove-file: func(path: string) -> result<_, fs-error>;
+  remove-dir-all: func(path: string) -> result<_, fs-error>;
+  write: func(%stream: stream-name, bytes: list<u8>) -> result<_, stream-error>;
+  wall: func() -> s64;
+  monotonic: func() -> u64;
+  var: func(name: string) -> result<option<string>, env-error>;
+  current-dir: func() -> result<string, env-error>;
+  home-dir: func() -> result<option<string>, env-error>;
+  fill: func(len: u32) -> list<u8>;
+  creates-anchored: func() -> bool;
+  open-dir: func(path: string) -> result<dir-handle, fs-error>;
+  close-dir: func(dir: dir-handle);
+  create-new-in: func(dir: dir-handle, relative: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  remove-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  metadata-in: func(dir: dir-handle, relative: string) -> result<entry-metadata, fs-error>;
+  open-dir-to-read: func(path: string) -> result<dir-handle, fs-error>;
+  list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
+  read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
+  append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
+  read-at-in: func(dir: dir-handle, relative: string, window: byte-window) -> result<list<u8>, fs-error>;
+  rename-in: func(dir: dir-handle, %from: string, to: string) -> result<_, fs-error>;
+  remove-dir-all-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  supports-rename-in: func() -> bool;
+  supports-remove-dir-all-in: func() -> bool;
+  digest-tree: func(root: string) -> result<string, fs-error>;
+  place-receipt: func(run: string) -> result<placed, string>;
+  retain: func(tool: string, keep: u64, dry-run: bool) -> result<string, string>;
+}
+interface conformance {
+  use types.{file-metadata, entry-metadata, fs-error, env-error, stream-error};
+  send-known: func();
+  expect-known: func() -> list<string>;
+  known-fs-error: func(kind: string) -> result<_, fs-error>;
+  known-metadata: func(kind: string) -> result<file-metadata, fs-error>;
+  known-entry-metadata: func(kind: string) -> result<entry-metadata, fs-error>;
+  known-var: func(name: string) -> result<option<string>, env-error>;
+  known-stream-error: func(%stream: string) -> result<_, stream-error>;
+}
+interface bridge {
+  type run-handle = u32;
+  direct-run: func(request: list<u8>) -> list<u8>;
+  writer-operation: func(run: run-handle, request: list<u8>) -> list<u8>;
+  rank-standalone: func(request: list<u8>) -> list<u8>;
+  digest-tree: func(request: list<u8>) -> list<u8>;
+  retain-history: func(request: list<u8>) -> list<u8>;
+  identity: func() -> list<u8>;
+  plan-invocation: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  identify-start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  reserve-start: func(run: u32) -> list<u8>;
+  complete-start: func(run: u32, resolution: list<u8>) -> list<u8>;
+  run-state: func(run: u32) -> list<u8>;
+  start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  capture: func(run: run-handle, request: list<u8>) -> list<u8>;
+  uncaught: func(run: run-handle, request: list<u8>) -> list<u8>;
+  input: func(run: run-handle, request: list<u8>) -> list<u8>;
+  end: func(run: run-handle, status: u8) -> list<u8>;
+  abort: func(run: run-handle) -> list<u8>;
+  close: func(run: run-handle) -> list<u8>;
+  read: func(request: list<u8>) -> list<u8>;
+  load-receipts: func(request: list<u8>) -> list<u8>;
+  plan-open: func(request: list<u8>) -> list<u8>;
+  plan-query: func(request: list<u8>) -> list<u8>;
+}
+world core {
+  import types;
+  import filesystem;
+  import streams;
+  import clock;
+  import environment;
+  import randomness;
+  import callbacks;
+  export probe;
+  export conformance;
+  export bridge;
+}

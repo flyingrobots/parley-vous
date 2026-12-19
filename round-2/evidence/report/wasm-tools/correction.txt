@@ -1,0 +1,3 @@
+note: the first local wasm-tools attempt generated WIT JSON successfully.
+A later retry of component new succeeded and wrote parley-vous.component.wasm.
+The earlier error 'expected a version header for a component' came from running component targets on the core module, not from a failed embedding check.

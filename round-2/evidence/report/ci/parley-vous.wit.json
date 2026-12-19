@@ -1,0 +1,2440 @@
+{
+  "worlds": [
+    {
+      "name": "core",
+      "imports": {
+        "interface-0": {
+          "interface": {
+            "id": 0
+          }
+        },
+        "interface-1": {
+          "interface": {
+            "id": 1
+          }
+        },
+        "interface-2": {
+          "interface": {
+            "id": 2
+          }
+        },
+        "interface-3": {
+          "interface": {
+            "id": 3
+          }
+        },
+        "interface-4": {
+          "interface": {
+            "id": 4
+          }
+        },
+        "interface-5": {
+          "interface": {
+            "id": 5
+          }
+        },
+        "interface-6": {
+          "interface": {
+            "id": 6
+          }
+        }
+      },
+      "exports": {
+        "interface-7": {
+          "interface": {
+            "id": 7
+          }
+        },
+        "interface-8": {
+          "interface": {
+            "id": 8
+          }
+        },
+        "interface-9": {
+          "interface": {
+            "id": 9
+          }
+        }
+      },
+      "package": 0,
+      "docs": {
+        "contents": "The five ports and the package callback dispatcher are imports; the core API is exported."
+      }
+    }
+  ],
+  "interfaces": [
+    {
+      "name": "types",
+      "types": {
+        "stream-name": 0,
+        "access": 1,
+        "if-absent": 2,
+        "entry-kind": 3,
+        "file-metadata": 4,
+        "entry-metadata": 5,
+        "dir-handle": 6,
+        "byte-window": 7,
+        "fs-error-kind": 8,
+        "fs-error": 9,
+        "env-error-kind": 10,
+        "env-error": 11,
+        "stream-error": 12,
+        "placed": 13
+      },
+      "functions": {},
+      "docs": {
+        "contents": "The values the ports exchange. A case's position is its integer code in the canonical ABI."
+      },
+      "package": 0
+    },
+    {
+      "name": "filesystem",
+      "types": {
+        "access": 14,
+        "if-absent": 15,
+        "file-metadata": 16,
+        "entry-metadata": 17,
+        "dir-handle": 18,
+        "byte-window": 19,
+        "fs-error": 20
+      },
+      "functions": {
+        "read": {
+          "name": "read",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 22
+        },
+        "read-at": {
+          "name": "read-at",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "window",
+              "type": 19
+            }
+          ],
+          "result": 22
+        },
+        "metadata": {
+          "name": "metadata",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 23
+        },
+        "list-dir": {
+          "name": "list-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 25
+        },
+        "canonicalize": {
+          "name": "canonicalize",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 26
+        },
+        "create-dir-all": {
+          "name": "create-dir-all",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "access",
+              "type": 14
+            }
+          ],
+          "result": 27
+        },
+        "create-new": {
+          "name": "create-new",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "access",
+              "type": 14
+            }
+          ],
+          "result": 27
+        },
+        "append": {
+          "name": "append",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "if-absent",
+              "type": 15
+            }
+          ],
+          "result": 27
+        },
+        "hard-link": {
+          "name": "hard-link",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "existing",
+              "type": "string"
+            },
+            {
+              "name": "new",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "remove-file": {
+          "name": "remove-file",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "remove-dir-all": {
+          "name": "remove-dir-all",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "creates-anchored": {
+          "name": "creates-anchored",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        },
+        "open-dir": {
+          "name": "open-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 28
+        },
+        "close-dir": {
+          "name": "close-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            }
+          ]
+        },
+        "create-new-in": {
+          "name": "create-new-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "access",
+              "type": 14
+            }
+          ],
+          "result": 27
+        },
+        "remove-in": {
+          "name": "remove-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "metadata-in": {
+          "name": "metadata-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 29
+        },
+        "open-dir-to-read": {
+          "name": "open-dir-to-read",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 28
+        },
+        "list-dir-in": {
+          "name": "list-dir-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 25
+        },
+        "read-in": {
+          "name": "read-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 22
+        },
+        "append-in": {
+          "name": "append-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            }
+          ],
+          "result": 27
+        },
+        "read-at-in": {
+          "name": "read-at-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "window",
+              "type": 19
+            }
+          ],
+          "result": 22
+        },
+        "rename-in": {
+          "name": "rename-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "from",
+              "type": "string"
+            },
+            {
+              "name": "to",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "remove-dir-all-in": {
+          "name": "remove-dir-all-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 18
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 27
+        },
+        "supports-rename-in": {
+          "name": "supports-rename-in",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        },
+        "supports-remove-dir-all-in": {
+          "name": "supports-remove-dir-all-in",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        }
+      },
+      "docs": {
+        "contents": "The filesystem port: `Filesystem`. Every path is a normalised absolute path as UTF-8, and every\n`relative` is one or more `/`-separated names beneath a held directory (`list-dir-in` also\ntakes the empty string, the held directory itself).\n\nThe functions from `creates-anchored` on are the directory-handle operations, and they carry\ntwo capabilities a host reports apart:\n\n- Writing beneath a held directory. `creates-anchored` says whether the host can: when true it\n  implements `open-dir`, `create-new-in`, `append-in`, `remove-in`, `metadata-in` and\n  `close-dir` under the trait's containment and secure-path obligations, and the core creates,\n  appends to and removes the receipt only through them. The core releases the directory with\n  `close-dir` once, when the run ends or is abandoned; the host keeps it open until then. When false the core never calls those for a receipt: it\n  creates and appends by path, which the host then guards with the secure-path rule, and keeps\n  large records inline.\n- Reading beneath a held directory. `open-dir-to-read`, `list-dir-in`, `metadata-in`, `read-in`\n  and `close-dir` serve a declared tree whatever `creates-anchored` says. The core releases the\n  handle with `close-dir` as soon as the tree is digested, whether or not that succeeded. A host that cannot hold a\n  directory open to read refuses `open-dir-to-read` with `other`, and the tree has no digest. A\n  handle `open-dir-to-read` issued refuses `create-new-in`, `append-in` and `remove-in`.\n\n- Retention beneath the receipt's held directory (spec §5.1). `read-at-in` reads a window of a\n  file beneath a handle, as `read-at` does, found as `read-in` finds it: no component, the file\n  included, followed if it is a link. `rename-in` gives the entry at `from` the name `to`, both\n  beneath the same handle and resolved with containment on every component and no link\n  followed, in one atomic step that never replaces anything at `to`: the entry itself moves, a\n  link included, never what it points to (`renameat2` with `RENAME_NOREPLACE` on Linux,\n  `renameatx_np` with `RENAME_EXCL` on macOS; never plain `renameat`, which replaces, and never\n  `link` then `unlink`). It answers `already-exists` when anything is at `to`, a dangling link\n  included, `not-found` when nothing is at `from`, `invalid-path` for a name that is not names,\n  and `other` when a component on the way is a link or `to` is at or beneath `from`; on any\n  error nothing moved. `remove-dir-all-in` removes the directory at `relative` and everything\n  under it, walking it through descriptors (`openat` with `O_NOFOLLOW | O_DIRECTORY` on each\n  subdirectory, `unlinkat` on each entry), so a link at `relative` or inside is removed and what\n  it points to is never touched; it answers `not-found` when nothing is there and `other` when\n  it is a file, a component on the way is a link, or an entry could not be removed (some may\n  already be gone: the removal is not atomic). `supports-rename-in` and\n  `supports-remove-dir-all-in` say whether the host keeps those two obligations. They are\n  capability queries, answered without touching the filesystem and never learned by trying an\n  operation and reading its error. A host that answers false to either has no retention, live\n  or dry. A handle `open-dir-to-read` issued refuses `rename-in` and `remove-dir-all-in`.\n\nA host that can do none of these answers false and refuses every operation here with `other`, as\nthe trait's defaults do. A handle the host did not issue, or has closed, is refused with `other`;\n`close-dir` ignores one."
+      },
+      "package": 0
+    },
+    {
+      "name": "streams",
+      "types": {
+        "stream-name": 30
+      },
+      "functions": {
+        "write": {
+          "name": "write",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "stream",
+              "type": 30
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            }
+          ],
+          "result": 31
+        }
+      },
+      "docs": {
+        "contents": "The streams port: `Streams`. The error is the host's description; the core knows which\nstream it wrote to."
+      },
+      "package": 0
+    },
+    {
+      "name": "clock",
+      "types": {},
+      "functions": {
+        "wall": {
+          "name": "wall",
+          "kind": "freestanding",
+          "params": [],
+          "result": "s64",
+          "docs": {
+            "contents": "Milliseconds since the Unix epoch."
+          }
+        },
+        "monotonic": {
+          "name": "monotonic",
+          "kind": "freestanding",
+          "params": [],
+          "result": "u64",
+          "docs": {
+            "contents": "Nanoseconds since the host's origin."
+          }
+        }
+      },
+      "docs": {
+        "contents": "The clock port: `Clock`. Neither reading fails; a host that cannot read its clock traps."
+      },
+      "package": 0
+    },
+    {
+      "name": "environment",
+      "types": {
+        "env-error": 32
+      },
+      "functions": {
+        "var": {
+          "name": "var",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "name",
+              "type": "string"
+            }
+          ],
+          "result": 34
+        },
+        "current-dir": {
+          "name": "current-dir",
+          "kind": "freestanding",
+          "params": [],
+          "result": 35
+        },
+        "home-dir": {
+          "name": "home-dir",
+          "kind": "freestanding",
+          "params": [],
+          "result": 34
+        }
+      },
+      "docs": {
+        "contents": "The environment port: `Environment`."
+      },
+      "package": 0
+    },
+    {
+      "name": "randomness",
+      "types": {},
+      "functions": {
+        "fill": {
+          "name": "fill",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "len",
+              "type": "u32"
+            }
+          ],
+          "result": 21
+        }
+      },
+      "docs": {
+        "contents": "The randomness port: `Randomness`. The host returns exactly `len` bytes from a\ncryptographically secure generator, or traps; the core traps on any other length."
+      },
+      "package": 0
+    },
+    {
+      "name": "callbacks",
+      "types": {},
+      "functions": {
+        "invoke": {
+          "name": "invoke",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "slot",
+              "type": "u32"
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "The versioned HookRequest and HookReply are exact UTF-8 bridge JSON."
+          }
+        }
+      },
+      "docs": {
+        "contents": "Synchronous dispatch to a slot that the package owns. The core calls this import only when\nstart selected that slot. Tool callback exceptions return a failed HookReply; a host trap\ninvalidates the instance. The callback must not re-enter this module."
+      },
+      "package": 0
+    },
+    {
+      "name": "probe",
+      "types": {
+        "stream-name": 36,
+        "access": 37,
+        "if-absent": 38,
+        "file-metadata": 39,
+        "entry-metadata": 40,
+        "dir-handle": 41,
+        "byte-window": 42,
+        "fs-error": 43,
+        "env-error": 44,
+        "stream-error": 45,
+        "placed": 46
+      },
+      "functions": {
+        "read": {
+          "name": "read",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 47
+        },
+        "read-at": {
+          "name": "read-at",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "window",
+              "type": 42
+            }
+          ],
+          "result": 47
+        },
+        "metadata": {
+          "name": "metadata",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 48
+        },
+        "list-dir": {
+          "name": "list-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 49
+        },
+        "canonicalize": {
+          "name": "canonicalize",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 50
+        },
+        "create-dir-all": {
+          "name": "create-dir-all",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "access",
+              "type": 37
+            }
+          ],
+          "result": 51
+        },
+        "create-new": {
+          "name": "create-new",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "access",
+              "type": 37
+            }
+          ],
+          "result": 51
+        },
+        "append": {
+          "name": "append",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "if-absent",
+              "type": 38
+            }
+          ],
+          "result": 51
+        },
+        "hard-link": {
+          "name": "hard-link",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "existing",
+              "type": "string"
+            },
+            {
+              "name": "new",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "remove-file": {
+          "name": "remove-file",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "remove-dir-all": {
+          "name": "remove-dir-all",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "write": {
+          "name": "write",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "stream",
+              "type": 36
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            }
+          ],
+          "result": 52
+        },
+        "wall": {
+          "name": "wall",
+          "kind": "freestanding",
+          "params": [],
+          "result": "s64"
+        },
+        "monotonic": {
+          "name": "monotonic",
+          "kind": "freestanding",
+          "params": [],
+          "result": "u64"
+        },
+        "var": {
+          "name": "var",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "name",
+              "type": "string"
+            }
+          ],
+          "result": 53
+        },
+        "current-dir": {
+          "name": "current-dir",
+          "kind": "freestanding",
+          "params": [],
+          "result": 54
+        },
+        "home-dir": {
+          "name": "home-dir",
+          "kind": "freestanding",
+          "params": [],
+          "result": 53
+        },
+        "fill": {
+          "name": "fill",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "len",
+              "type": "u32"
+            }
+          ],
+          "result": 21
+        },
+        "creates-anchored": {
+          "name": "creates-anchored",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        },
+        "open-dir": {
+          "name": "open-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 55
+        },
+        "close-dir": {
+          "name": "close-dir",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            }
+          ]
+        },
+        "create-new-in": {
+          "name": "create-new-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            },
+            {
+              "name": "access",
+              "type": 37
+            }
+          ],
+          "result": 51
+        },
+        "remove-in": {
+          "name": "remove-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "metadata-in": {
+          "name": "metadata-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 56
+        },
+        "open-dir-to-read": {
+          "name": "open-dir-to-read",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "path",
+              "type": "string"
+            }
+          ],
+          "result": 55
+        },
+        "list-dir-in": {
+          "name": "list-dir-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 49
+        },
+        "read-in": {
+          "name": "read-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 47
+        },
+        "append-in": {
+          "name": "append-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "bytes",
+              "type": 21
+            }
+          ],
+          "result": 51
+        },
+        "read-at-in": {
+          "name": "read-at-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            },
+            {
+              "name": "window",
+              "type": 42
+            }
+          ],
+          "result": 47
+        },
+        "rename-in": {
+          "name": "rename-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "from",
+              "type": "string"
+            },
+            {
+              "name": "to",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "remove-dir-all-in": {
+          "name": "remove-dir-all-in",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "dir",
+              "type": 41
+            },
+            {
+              "name": "relative",
+              "type": "string"
+            }
+          ],
+          "result": 51
+        },
+        "supports-rename-in": {
+          "name": "supports-rename-in",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        },
+        "supports-remove-dir-all-in": {
+          "name": "supports-remove-dir-all-in",
+          "kind": "freestanding",
+          "params": [],
+          "result": "bool"
+        },
+        "digest-tree": {
+          "name": "digest-tree",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "root",
+              "type": "string"
+            }
+          ],
+          "result": 50,
+          "docs": {
+            "contents": "The core's `write::digest_tree` of the directory at `root`, with nothing excluded and no\nsecret declared: the tree's digest, or the error that left it without one."
+          }
+        },
+        "place-receipt": {
+          "name": "place-receipt",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": "string"
+            }
+          ],
+          "result": 57,
+          "docs": {
+            "contents": "The core's `write::place_receipt` for the run `run`, with no secret declared: where the\nreceipt was created, empty, or the startup failure's problem. The directory it held open is\nlet go before this returns."
+          }
+        },
+        "retain": {
+          "name": "retain",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "tool",
+              "type": "string"
+            },
+            {
+              "name": "keep",
+              "type": "u64"
+            },
+            {
+              "name": "dry-run",
+              "type": "bool"
+            }
+          ],
+          "result": 58,
+          "docs": {
+            "contents": "The core's `Run::retain` (spec §5.1) for one run of the tool `tool` in the host's working\ndirectory, with no secret declared: the run is reserved and bootstrapped, writes a head that\ndeclares `create`, `append` and `delete` bookkeeping over its receipt directory (a dry run\nwhen `dry-run`), retains the `keep` newest of the tool's receipts, and ends with status 0.\nThe ok string is the retention outcome as the core's `Debug` prints it, for a test to read,\nnever a program; the error says which step failed. A `keep` of 0 is refused with no call to\nthe host."
+          }
+        }
+      },
+      "docs": {
+        "contents": "The boundary's own check, beside `conformance`; a package calls `bridge`. Each probe function\nup to `supports-remove-dir-all-in` calls the port operation of the same name through the core's\nport trait, over the imports, and returns what the trait returned. An echo proves transport and\nownership, not codes or field order: a host that lowers and lifts with the same wrong table gets\nits own value back. `conformance` checks those. The last three call a rule of the core over the\nports, so a host can see which of the core's paths its answers take."
+      },
+      "package": 0
+    },
+    {
+      "name": "conformance",
+      "types": {
+        "file-metadata": 59,
+        "entry-metadata": 60,
+        "fs-error": 61,
+        "env-error": 62,
+        "stream-error": 63
+      },
+      "functions": {
+        "send-known": {
+          "name": "send-known",
+          "kind": "freestanding",
+          "params": [],
+          "docs": {
+            "contents": "Calls imports with fixed arguments, each path naming the value it carries; ignores the\nresults. The host records what it received and compares it with the documented list."
+          }
+        },
+        "expect-known": {
+          "name": "expect-known",
+          "kind": "freestanding",
+          "params": [],
+          "result": 24,
+          "docs": {
+            "contents": "Calls imports whose answers the host gives from the documented fixture, and compares each\nanswer with the core's own value. Returns one line per mismatch; empty when all match."
+          }
+        },
+        "known-fs-error": {
+          "name": "known-fs-error",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "kind",
+              "type": "string"
+            }
+          ],
+          "result": 64,
+          "docs": {
+            "contents": "An error of the `fs-error-kind` case named `kind`, with the message `known <kind>`;\n`short-write`'s `written` is 0x1122334455667788."
+          }
+        },
+        "known-metadata": {
+          "name": "known-metadata",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "kind",
+              "type": "string"
+            }
+          ],
+          "result": 65,
+          "docs": {
+            "contents": "The metadata of the `entry-kind` named `kind`, with documented `len` and `modified`."
+          }
+        },
+        "known-entry-metadata": {
+          "name": "known-entry-metadata",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "kind",
+              "type": "string"
+            }
+          ],
+          "result": 66,
+          "docs": {
+            "contents": "`file` is an `entry` and `link` a `link`, with documented values."
+          }
+        },
+        "known-var": {
+          "name": "known-var",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "name",
+              "type": "string"
+            }
+          ],
+          "result": 67,
+          "docs": {
+            "contents": "`unset` is none, `set` is some, and `not-unicode` and `unavailable` are those errors."
+          }
+        },
+        "known-stream-error": {
+          "name": "known-stream-error",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "stream",
+              "type": "string"
+            }
+          ],
+          "result": 68,
+          "docs": {
+            "contents": "A write to the stream named `stream`, refused with the message `known <stream>`."
+          }
+        }
+      },
+      "docs": {
+        "contents": "Known answers, fixed in the core by Rust variant and field name rather than by code, so a host\nwhose codes or field order are wrong fails them even when it agrees with itself. Every adapter\nruns them through its own lifting and lowering, with a recording implementation of the ports\nin place of its real one. `docs/ARCHITECTURE.md` lists every call and every answer."
+      },
+      "package": 0
+    },
+    {
+      "name": "bridge",
+      "types": {
+        "run-handle": 69
+      },
+      "functions": {
+        "direct-run": {
+          "name": "direct-run",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Attach a writer to a receipt the caller has already opened."
+          }
+        },
+        "writer-operation": {
+          "name": "writer-operation",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Apply a writer operation to the open run and return its delivery status."
+          }
+        },
+        "rank-standalone": {
+          "name": "rank-standalone",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Rank or fold loaded records without opening a new read."
+          }
+        },
+        "digest-tree": {
+          "name": "digest-tree",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Digest the included tree entries relative to a held directory."
+          }
+        },
+        "retain-history": {
+          "name": "retain-history",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Apply the history retention policy to an explicit directory."
+          }
+        },
+        "identity": {
+          "name": "identity",
+          "kind": "freestanding",
+          "params": [],
+          "result": 21,
+          "docs": {
+            "contents": "Which core this is: an `Identity`, its package version and the `schemaSetDigest` and\n`bridgeSetDigest` it was built with. A package checks them, and the SHA-256 of the module's\nbytes it pins, before any other call, and touches no port to do it."
+          }
+        },
+        "plan-invocation": {
+          "name": "plan-invocation",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "declaration",
+              "type": 21
+            },
+            {
+              "name": "configuration",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Returns an InvocationPlan for the declaration and argv without touching ports or issuing a\nhandle. The host can resolve its callbacks before it calls start with the same arguments."
+          }
+        },
+        "identify-start": {
+          "name": "identify-start",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "declaration",
+              "type": 21
+            },
+            {
+              "name": "configuration",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Checks the run identity before host credential callbacks."
+          }
+        },
+        "reserve-start": {
+          "name": "reserve-start",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": "u32"
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Reserves the receipt before asynchronous argument and input callbacks."
+          }
+        },
+        "complete-start": {
+          "name": "complete-start",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": "u32"
+            },
+            {
+              "name": "resolution",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Uses the reservation and callback answers to bootstrap or abandon the run."
+          }
+        },
+        "run-state": {
+          "name": "run-state",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": "u32"
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Observes delivery and history projection without reading a port."
+          }
+        },
+        "start": {
+          "name": "start",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "declaration",
+              "type": 21
+            },
+            {
+              "name": "configuration",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its\n`argv` after the program's name, its session, resolved arguments and declared inputs): a\n`StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at\nsettlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds\nthe open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a\n`startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.\nAfter the receipt head, apply any declared retention.count and the active history stream’s\nretention before discovery or handler entry. The core enforces host capabilities and dry runs.\nOptional presentSources carries only the selected command’s resolved source names.\nBuffered captured output is written after the head and before retention or discovery."
+          }
+        },
+        "emit": {
+          "name": "emit",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair\nand no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`\nholds the line, its distinct `receiptCopy` when present, and the `sidecar` reference when\nstored beside the receipt. Both inputs are caller data subject to the run's redaction rules.\nA refusal is the writer's code, with the run as the writer leaves it."
+          }
+        },
+        "capture": {
+          "name": "capture",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Records captured output in the receipt alone. CaptureRequest selects a console method or\nPython stream and supplies its text. EmitOutcome carries the scrubbed receipt.step."
+          }
+        },
+        "uncaught": {
+          "name": "uncaught",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Reports a package diagnostic from UncaughtRequest, returning an EmitOutcome.\nThe versioned contract selects the writer's fixed handler, writer-failure or exit code.\nOptional JavaScript stack or Python traceback text is scrubbed and kept in the receipt.\nFailure to deliver a required diagnostic fixes exit status at four. unreported_v1 records\nthat loss without emitting a line; reporting_failure_v1 also writes the outer error."
+          }
+        },
+        "input": {
+          "name": "input",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry\nthe action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise."
+          }
+        },
+        "end": {
+          "name": "end",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            },
+            {
+              "name": "status",
+              "type": "u8"
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status\nthe process exits with and the `end` line; a reserved status the run has not earned is\n`write.reserved_status` and the run stays open. The handle stays open until `close`."
+          }
+        },
+        "abort": {
+          "name": "abort",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Gives the run `run` up without an `end` and closes its handle: an `AbortOutcome`, whose `left`\nnames every part of the run's bundle that remains or may remain. An ended run is only closed."
+          }
+        },
+        "close": {
+          "name": "close",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "run",
+              "type": 69
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Closes the handle of the ended run `run`: a `CloseOutcome`, `run.closed` once and\n`bridge.unknown_handle` after, which an adapter takes as success. A run that has not ended is\n`bridge.run_open` and stays open."
+          }
+        },
+        "read": {
+          "name": "read",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The\noptional `reader` names the package recording the read. Without it the core records the run\nunder its own name and version. A ranked read returns the emitted lens in `answer`. A\nquery with `records` returns one outcome per ID in `opened`, in order including duplicates.\nThe IDs supply the record bound. A refused question names its fields under `/query`."
+          }
+        },
+        "load-receipts": {
+          "name": "load-receipts",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Loads one named file or discovers and merges receipts, using only filesystem, environment\nand the optional validator. It starts no run and writes no receipt or stream."
+          }
+        },
+        "plan-open": {
+          "name": "plan-open",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Plans a drill-down without accessing a host port, starting a run or recording a read.\nAn OpenPlanRequest yields an OpenPlanOutcome with either its accepted query and ids\nor all the reader's refusals (field, problem, remedy and section) in their reporting order."
+          }
+        },
+        "plan-query": {
+          "name": "plan-query",
+          "kind": "freestanding",
+          "params": [
+            {
+              "name": "request",
+              "type": 21
+            }
+          ],
+          "result": 21,
+          "docs": {
+            "contents": "Plans a ranked query without host I/O. Accepts QueryPlanRequest and returns QueryPlanOutcome."
+          }
+        }
+      },
+      "docs": {
+        "contents": "The bridge (ADR 0001, flyingrobots/parley-vous#311): the core's writer and reader, called by a\nlanguage package. Each function takes its payloads and returns its result as the bytes of one\nUTF-8 JSON object, the bridge payloads generated from `spec/parley-vous-bridge.graphql`, whose\nschemas are `generated/bridge/<Type>.schema.json`; an embedded protocol message is carried as\nthe exact line the run wrote. `docs/ARCHITECTURE.md` (\"The bridge\") lists every outcome code.\n\nEvery answer the protocol defines is a value in the result, a refusal included: a payload the\ncore cannot read (`bridge.payload_unreadable`), one of the wrong shape\n(`bridge.payload_invalid`, naming JSON Pointers), a handle the bridge does not hold\n(`bridge.unknown_handle`), a record the writer refuses, a run that cannot start. No function\nreturns a WIT error, and none traps on what it is passed: a trap is a failure of the host or the\nruntime (an import that throws, a panic, memory exhausted), after which the adapter discards\nthe instance and every run it held. An adapter never parses a result with a JSON reader that\nrounds a number or merges a repeated name."
+      },
+      "package": 0
+    }
+  ],
+  "types": [
+    {
+      "name": "stream-name",
+      "kind": {
+        "enum": {
+          "cases": [
+            {
+              "name": "stdout"
+            },
+            {
+              "name": "stderr"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`StreamName`: stdout is 0, stderr is 1."
+      }
+    },
+    {
+      "name": "access",
+      "kind": {
+        "enum": {
+          "cases": [
+            {
+              "name": "default"
+            },
+            {
+              "name": "owner-only"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`Access`: the permissions a created file or directory gets."
+      }
+    },
+    {
+      "name": "if-absent",
+      "kind": {
+        "variant": {
+          "cases": [
+            {
+              "name": "fail",
+              "type": null
+            },
+            {
+              "name": "create",
+              "type": 1
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`IfAbsent`: what `append` does when the file does not exist."
+      }
+    },
+    {
+      "name": "entry-kind",
+      "kind": {
+        "enum": {
+          "cases": [
+            {
+              "name": "file"
+            },
+            {
+              "name": "directory"
+            },
+            {
+              "name": "other"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`EntryKind`: what a path names."
+      }
+    },
+    {
+      "name": "file-metadata",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "kind",
+              "type": 3
+            },
+            {
+              "name": "len",
+              "type": "u64"
+            },
+            {
+              "name": "modified",
+              "type": "s64"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`Metadata`: what `metadata` reports. `modified` is nanoseconds since the Unix epoch."
+      }
+    },
+    {
+      "name": "entry-metadata",
+      "kind": {
+        "variant": {
+          "cases": [
+            {
+              "name": "entry",
+              "type": 4
+            },
+            {
+              "name": "link",
+              "type": "s64"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`Metadata` as `metadata-in` reports it, which never follows a link: `link` is a symbolic\nlink itself (`Metadata::link`, kind `other`, `is_link` true), carrying when it was made in\nnanoseconds since the Unix epoch, and `entry` is anything else."
+      }
+    },
+    {
+      "name": "dir-handle",
+      "kind": {
+        "type": "u32"
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`DirHandle`: a directory the host holds open, numbered by the host. The host never issues 0\nand never issues a number twice in one instance, so a closed handle stays closed; the core\ntraps on 0. The handle is valid until `close-dir` or the run's end, whichever comes first."
+      }
+    },
+    {
+      "name": "byte-window",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "max-len",
+              "type": "u32"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`ByteWindow`: up to `max-len` bytes starting `offset` bytes into a file."
+      }
+    },
+    {
+      "name": "fs-error-kind",
+      "kind": {
+        "variant": {
+          "cases": [
+            {
+              "name": "not-found",
+              "type": null
+            },
+            {
+              "name": "already-exists",
+              "type": null
+            },
+            {
+              "name": "short-write",
+              "type": "u64"
+            },
+            {
+              "name": "not-unicode",
+              "type": null
+            },
+            {
+              "name": "invalid-path",
+              "type": null
+            },
+            {
+              "name": "other",
+              "type": null
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`FsErrorKind`. `short-write` carries how many bytes reached the file."
+      }
+    },
+    {
+      "name": "fs-error",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "kind",
+              "type": 8
+            },
+            {
+              "name": "message",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`FsError`: a kind and the host's description, which may name a path."
+      }
+    },
+    {
+      "name": "env-error-kind",
+      "kind": {
+        "enum": {
+          "cases": [
+            {
+              "name": "not-unicode"
+            },
+            {
+              "name": "unavailable"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`EnvErrorKind`."
+      }
+    },
+    {
+      "name": "env-error",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "kind",
+              "type": 10
+            },
+            {
+              "name": "message",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`EnvError`: a kind and the host's description."
+      }
+    },
+    {
+      "name": "stream-error",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "stream",
+              "type": 0
+            },
+            {
+              "name": "message",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "`StreamError`: the stream a write was for and the host's description."
+      }
+    },
+    {
+      "name": "placed",
+      "kind": {
+        "record": {
+          "fields": [
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "anchored",
+              "type": "bool"
+            }
+          ]
+        }
+      },
+      "owner": {
+        "interface": 0
+      },
+      "docs": {
+        "contents": "What the probe's `place-receipt` returns: where the core created the receipt, and whether it\nheld the receipt's directory open (`Place::handle`) rather than creating it by path."
+      }
+    },
+    {
+      "name": "access",
+      "kind": {
+        "type": 1
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "if-absent",
+      "kind": {
+        "type": 2
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "file-metadata",
+      "kind": {
+        "type": 4
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "entry-metadata",
+      "kind": {
+        "type": 5
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "dir-handle",
+      "kind": {
+        "type": 6
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "byte-window",
+      "kind": {
+        "type": 7
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": "fs-error",
+      "kind": {
+        "type": 9
+      },
+      "owner": {
+        "interface": 1
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "list": "u8"
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 21,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 16,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "list": "string"
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 24,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": "string",
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 18,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 17,
+          "err": 20
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "stream-name",
+      "kind": {
+        "type": 0
+      },
+      "owner": {
+        "interface": 2
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": "string"
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "env-error",
+      "kind": {
+        "type": 11
+      },
+      "owner": {
+        "interface": 4
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "option": "string"
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 33,
+          "err": 32
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": "string",
+          "err": 32
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "stream-name",
+      "kind": {
+        "type": 0
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "access",
+      "kind": {
+        "type": 1
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "if-absent",
+      "kind": {
+        "type": 2
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "file-metadata",
+      "kind": {
+        "type": 4
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "entry-metadata",
+      "kind": {
+        "type": 5
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "dir-handle",
+      "kind": {
+        "type": 6
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "byte-window",
+      "kind": {
+        "type": 7
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "fs-error",
+      "kind": {
+        "type": 9
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "env-error",
+      "kind": {
+        "type": 11
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "stream-error",
+      "kind": {
+        "type": 12
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": "placed",
+      "kind": {
+        "type": 13
+      },
+      "owner": {
+        "interface": 7
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 21,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 39,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 24,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": "string",
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": 45
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 33,
+          "err": 44
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": "string",
+          "err": 44
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 41,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 40,
+          "err": 43
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 46,
+          "err": "string"
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": "string",
+          "err": "string"
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "file-metadata",
+      "kind": {
+        "type": 4
+      },
+      "owner": {
+        "interface": 8
+      }
+    },
+    {
+      "name": "entry-metadata",
+      "kind": {
+        "type": 5
+      },
+      "owner": {
+        "interface": 8
+      }
+    },
+    {
+      "name": "fs-error",
+      "kind": {
+        "type": 9
+      },
+      "owner": {
+        "interface": 8
+      }
+    },
+    {
+      "name": "env-error",
+      "kind": {
+        "type": 11
+      },
+      "owner": {
+        "interface": 8
+      }
+    },
+    {
+      "name": "stream-error",
+      "kind": {
+        "type": 12
+      },
+      "owner": {
+        "interface": 8
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": 61
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 59,
+          "err": 61
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 60,
+          "err": 61
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": 33,
+          "err": 62
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "result": {
+          "ok": null,
+          "err": 63
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "run-handle",
+      "kind": {
+        "type": "u32"
+      },
+      "owner": {
+        "interface": 9
+      },
+      "docs": {
+        "contents": "A run the core holds, from `start` to `close` or `abort`. The core issues it, never 0 and\nnever twice in one instance, so a closed handle stays refused and a stale one cannot name a\nnewer run; at most 2^31-1 are issued, then `start` answers `bridge.handles_exhausted`."
+      }
+    }
+  ],
+  "packages": [
+    {
+      "name": "parley-vous:core",
+      "docs": {
+        "contents": "The boundary between the WebAssembly build of the Parley-vous core and its host\n(flyingrobots/parley-vous#249). Each port of `crates/parley-vous-core/src/port/` is an\nimported interface, one function per trait method; the trait method's documentation is the\noperation's contract, and this file fixes only how its values cross. The module that ships\nis the plain core module wit-bindgen builds from this world, not a component: an adapter\ninstantiates it with its runtime's core-module API and lifts and lowers the canonical ABI\nby hand. `docs/ARCHITECTURE.md` lists every import and export with its core signature.\n\nAn import never reports a failure the port's trait cannot express. A clock or randomness\nsource that fails, and any host fault, is a trap: the host throws out of the import, the\ncall into the core fails, and the adapter discards the instance."
+      },
+      "interfaces": {
+        "types": 0,
+        "filesystem": 1,
+        "streams": 2,
+        "clock": 3,
+        "environment": 4,
+        "randomness": 5,
+        "callbacks": 6,
+        "probe": 7,
+        "conformance": 8,
+        "bridge": 9
+      },
+      "worlds": {
+        "core": 0
+      }
+    }
+  ]
+}

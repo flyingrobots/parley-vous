@@ -1,0 +1,19 @@
+retrieved_at=2026-12-19T08:02:54Z
+head=e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+base=b750163d0d185560352795f8d2fdf2c2d7791e2d
+state=OPEN
+mergeable=MERGEABLE
+checks:
+- checks | directory-build (ubuntu-latest) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155699513091
+- checks | directory-build (macos-latest) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155699513177
+- checks | generate | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155699512925
+- checks | cargo | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155699513060
+- checks | directory-package | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304426
+- checks | checks | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304409
+- checks | packed-node-writer | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304442
+- checks | packed-node-writer (macOS) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304456
+- checks | oldest-bun | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304440
+- checks | oldest-bun (macOS) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702304463
+- checks | installed-directories (ubuntu-latest) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702383549
+- checks | installed-directories (macos-latest) | COMPLETED | SUCCESS | https://github.com/flyingrobots/parley-vous/actions/runs/50460744787/job/155702383543
+- - | CodeRabbit | COMPLETED | NEUTRAL | https://coderabbit.ai?utm_source=cr_app&utm_medium=github
