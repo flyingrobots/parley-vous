@@ -1,0 +1,4 @@
+CMD: bun test scripts/runner-schemas.test.ts
+CWD: $TMPDIR/…
+bun test v1.4.5 (826ef2a6f)
+EXIT:0

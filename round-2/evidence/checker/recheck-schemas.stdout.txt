@@ -1,0 +1,119 @@
+CMD: bun https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-658/round-2/evidence/checker/recheck-schemas.mjs
+CWD: $TMPDIR/…
+HEAD: b241259a2dcdb696a19b5408030efa4694fc69d8
+{
+  "results": [
+    {
+      "id": "sanitized-sum-omitted-zero",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "artifact-bytes-mismatch",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "gap-vs-counts-mismatch",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "rfc-20mib-wrong-ranges",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "unobserved-with-signals",
+      "valid": false,
+      "errors": [
+        {
+          "instancePath": "/interruption/signals_received",
+          "schemaPath": "#/properties/interruption/then/properties/signals_received/not",
+          "keyword": "not",
+          "params": {},
+          "message": "must NOT be valid"
+        },
+        {
+          "instancePath": "/interruption",
+          "schemaPath": "#/properties/interruption/if",
+          "keyword": "if",
+          "params": {
+            "failingKeyword": "then"
+          },
+          "message": "must match \"then\" schema"
+        }
+      ]
+    },
+    {
+      "id": "unobserved-drain-truncated",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "observed-false-forwarded-true",
+      "valid": false,
+      "errors": [
+        {
+          "instancePath": "/interruption/forwarded",
+          "schemaPath": "#/properties/interruption/then/properties/forwarded/const",
+          "keyword": "const",
+          "params": {
+            "allowedValue": false
+          },
+          "message": "must be equal to constant"
+        },
+        {
+          "instancePath": "/interruption",
+          "schemaPath": "#/properties/interruption/if",
+          "keyword": "if",
+          "params": {
+            "failingKeyword": "then"
+          },
+          "message": "must match \"then\" schema"
+        }
+      ]
+    },
+    {
+      "id": "exit-127-normal-shape",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "payload-base64-open",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "inverted-retained-range",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "inherit-mode-with-always-capture",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "non-hex-head-oid",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "id": "retained-artifact-under-inherit",
+      "valid": true,
+      "errors": []
+    }
+  ],
+  "claims": {
+    "signals_received_forbidden_when_unobserved": true,
+    "drain_truncated_constrained_when_unobserved": false,
+    "manifest_basename_check": true,
+    "uses_match_not_exec": true,
+    "skips_abridged_before_parse": true,
+    "illustrative_skips_schema": true,
+    "protocol_manifest_keys": 17,
+    "protocol_manifest_parley_runner": []
+  }
+}
+EXIT:0

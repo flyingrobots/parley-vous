@@ -1,0 +1,3 @@
+CMD: bun run typecheck
+CWD: $TMPDIR/…
+EXIT:0
