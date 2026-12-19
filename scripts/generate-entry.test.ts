@@ -166,7 +166,7 @@ describe("writeOutput", () => {
     const f = join(out, SCHEMAS, "parley-vous.error.schema.json");
     writeFileSync(f, readFileSync(f, "utf8") + "\n");
     const { schemas } = writeOutput(r, out);
-    expect(schemas).toBe(17);
+    expect(schemas).toBe(18);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.error.schema.json"), "utf8")).toBe(readFileSync(f, "utf8"));
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
@@ -971,7 +971,7 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     const r = stale();
     const p = proc(r, []);
     expect(p.status, p.stderr).toBe(0);
-    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 17 });
+    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 18 });
     expect(checkFresh(r)).toEqual([]);
   });
 });

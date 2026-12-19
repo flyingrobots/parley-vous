@@ -99,8 +99,8 @@ describe("parley-vous.receipt.outputs 1.0.0 draft (OG-47 / Table 5a, #570)", () 
 
     const props = schema.properties as Record<string, Record<string, unknown>>;
     expect(props.event?.const).toBe("receipt.outputs");
-    expect(props.complete?.type).toBe("string");
     expect(props.complete?.enum).toEqual(["claimed_complete", "known_partial", "unknown"]);
+    expect(props.complete?.enum).not.toContain(null);
 
     const itemSchema = (props.outputs as { items?: { properties?: Record<string, Record<string, unknown>> } }).items;
     expect(itemSchema?.properties?.op?.type).toBe("string");
@@ -115,8 +115,8 @@ describe("parley-vous.receipt.outputs 1.0.0 draft (OG-47 / Table 5a, #570)", () 
     const fixtures = loadFixtures();
 
     expect(fixtures.filter((f) => f.group === "golden").length).toBeGreaterThanOrEqual(7);
-    expect(fixtures.filter((f) => f.group === "schema_negative").length).toBeGreaterThanOrEqual(9);
-    expect(fixtures.filter((f) => f.group === "table5a_negative").length).toBeGreaterThanOrEqual(7);
+    expect(fixtures.filter((f) => f.group === "schema_negative").length).toBeGreaterThanOrEqual(8);
+    expect(fixtures.filter((f) => f.group === "table5a_negative").length).toBeGreaterThanOrEqual(8);
 
     for (const fx of fixtures) {
       const okAjv = Boolean(validate(fx.record));
