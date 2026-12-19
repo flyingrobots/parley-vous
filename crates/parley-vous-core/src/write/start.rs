@@ -717,6 +717,8 @@ impl Reserved {
             tool: String::from(config.tool),
             v: String::from(config.version),
             inv: config.inv.map(String::from),
+            inv_derivation: None,
+            triggered_by: None,
             run: String::new(),
             session: config.session.map(String::from),
             paths: ReceiptPaths {

@@ -302,6 +302,16 @@ scrub. The package
 [README](../../../packages/parley-vous/README.md#five-decisions-the-owner-may-overrule) states the
 five decisions behind the built-in that the owner can overrule.
 
+## Draft provenance and invocation members
+
+The draft schemas for `parley-vous.run.bootstrap`, `parley-vous.receipt.head` and `parley-vous.receipt.inputs` (`1.0.0`; RFC 0001 task T7a, `docs/rfc/0001-contracts.md` Table 5 and `InputDescriptor`) name optional provenance members: `OccurrenceRef` (`run`, `slot`, optional corroborating `seq`) on a descriptor's `from`; reserved-open `origin` (known `external`); `inv_derivation` beside `inv`; `triggered_by` on the bootstrap line and the head; `inputs_complete` on the head; and record-level `complete` on `receipt.inputs`. `from` and `origin` are mutually exclusive on one descriptor. The generated schema admits the pair, because wesley-parley-vous 0.1.0-alpha.3 cannot encode a second `@parley_vous_exclusive` beside `sha256` and `error`. The OG-01 and OG-02 contract-negative fixtures carry `contract_valid: false`, and `scripts/provenance-members.test.ts` evaluates that exclusivity. No writer emits these members yet, and no reader resolves or refuses them; the schema and the hand-written OG-01, OG-02 and OG-17 fixtures pin the vocabulary ahead of writer emission (T7b, T8d) and reader resolution (T12):
+
+```jsonl
+{"event":"run","t":1795390370290,"seq":0,"tool":"consume","v":"0.1.0","inv":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inv_derivation":"core/1","triggered_by":{"run":"01M82SNWFCYTA4NZ7K43TESPAT","seq":2},"run":"01M82SNWFCYTA4NZ7K43TESPAU","paths":{"receipt":"/work/.parley-vous/receipts/01M82SNWFCYTA4NZ7K43TESPAU.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"receipt.head","t":1795390370291,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAU","tool":"consume","v":"0.1.0","inv":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inv_derivation":"core/1","triggered_by":{"run":"01M82SNWFCYTA4NZ7K43TESPAT","seq":2},"argv":["consume"],"resolved":{},"inputs":[{"path":"build/tokens.json","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","from":{"run":"01M82SNWFCYTA4NZ7K43TESPAT","slot":"tokens","seq":4}},{"path":"/usr/share/dict/words","origin":"external"}],"inputs_complete":"claimed_complete","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.inputs","t":1795390370295,"seq":3,"run":"01M82SNWFCYTA4NZ7K43TESPAU","inputs":[{"path":"build/tokens.json","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","from":{"run":"01M82SNWFCYTA4NZ7K43TESPAT","slot":"tokens"}}],"inv":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inv_derivation":"core/1","complete":"known_partial","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
+```
+
 ## A record redaction made invalid
 
 Spec §5.3 forbids publishing a record that redaction made invalid under its declared schema
