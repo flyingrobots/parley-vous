@@ -119,8 +119,10 @@ describe("examples/hello/rust (#221)", () => {
       ],
       { cwd: consumer, env, timeout: 60_000 },
     );
-    runChecked("npm", ["run", "build"], { cwd: consumer, env, timeout: 60_000 });
-    const hello = runChecked("node", ["dist/index.js", "greet"], {
+    runChecked("bun", ["run", "build"], { cwd: consumer, env, timeout: 60_000 });
+    const builtEntry = join(consumer, "dist", "hello.js");
+    expect(existsSync(builtEntry), `expected ${builtEntry}`).toBe(true);
+    const hello = runChecked("bun", ["run", builtEntry, "greet"], {
       cwd: runDir,
       env,
       timeout: 60_000,
@@ -145,5 +147,5 @@ describe("examples/hello/rust (#221)", () => {
     // The reader saw the TypeScript tool's own result, not an empty stream.
     expect(hello.stdout).toContain("hello.greeting");
     expect(readFileSync(join(RUST, "src", "main.rs"), "utf8")).toContain("parley_vous");
-  });
+  }, 600_000);
 });
