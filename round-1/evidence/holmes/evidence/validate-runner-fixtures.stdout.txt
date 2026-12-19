@@ -1,0 +1,32 @@
+FILE golden.jsonl sha256=dcbaf0f6e543b6df581bd87e9c1c1854dc15344b5f0a17dbd7c179243d82c448 bytes=1716 endswith_newline=true
+  LINE 1 protocol_or_other id=parley-vous.receipt.head
+  LINE 2 VALID parley_runner.started
+  LINE 3 VALID parley_runner.artifact
+  LINE 4 VALID parley_runner.completed
+  LINE 5 protocol_or_other id=parley-vous.end
+FILE history.jsonl sha256=dcbaf0f6e543b6df581bd87e9c1c1854dc15344b5f0a17dbd7c179243d82c448 bytes=1716 endswith_newline=true
+  LINE 1 protocol_or_other id=parley-vous.receipt.head
+  LINE 2 VALID parley_runner.started
+  LINE 3 VALID parley_runner.artifact
+  LINE 4 VALID parley_runner.completed
+  LINE 5 protocol_or_other id=parley-vous.end
+FILE mixed.jsonl sha256=9753fe6565ee9c8c8f9aae1b37d2ad90fe0a095614be62d5ffbf2dad7f4011c6 bytes=2190 endswith_newline=true
+  LINE 1 protocol_or_other id=parley-vous.receipt.head
+  LINE 2 VALID parley_runner.started
+  LINE 3 protocol_or_other id=parley-vous.warning
+  LINE 4 VALID parley_runner.artifact
+  LINE 5 protocol_or_other id=parley-vous.error
+  LINE 6 VALID parley_runner.completed
+  LINE 7 protocol_or_other id=parley-vous.end
+FILE conflict.jsonl sha256=f2380ef209f523bccbe0457f534e0132a9d906af01ae2f7949a9367a9e58a72a bytes=1491 endswith_newline=true
+  LINE 1 protocol_or_other id=parley-vous.receipt.head
+  LINE 2 VALID parley_runner.started
+  LINE 3 VALID parley_runner.started
+  LINE 4 protocol_or_other id=parley-vous.end
+FILE truncated.jsonl sha256=af6f6f31123774ef00902d6b06fd1ed75f260fb00b47d94859045cf0ec114729 bytes=1328 endswith_newline=false
+  LINE 1 protocol_or_other id=parley-vous.receipt.head
+  LINE 2 VALID parley_runner.started
+  LINE 3 VALID parley_runner.completed
+  LINE 4 protocol_or_other id=parley-vous.end
+  LINE 5 UNTERMINATED_FRAGMENT bytes=87 parseable=false
+FAILURES 0

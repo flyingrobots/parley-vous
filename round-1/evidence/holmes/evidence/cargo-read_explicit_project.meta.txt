@@ -1,0 +1,6 @@
+COMMAND: cargo test -p parley-vous-core --test read_explicit_project --locked --offline
+CWD: $TMPDIR/…
+START: 2026-12-19T13:17:24Z
+ENV: CARGO_TERM_COLOR=never
+END: 2026-12-19T13:17:50Z
+EXIT: 0

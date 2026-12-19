@@ -1,0 +1,10 @@
+WASM_SHA256 308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9
+WASM_PATH $TMPDIR/…
+{"label":"golden-named-file","defects":[],"ids":["parley-vous.receipt.head","parley_runner.started","parley_runner.artifact","parley_runner.completed","parley-vous.end"],"validations":[{"state":"unvalidated","schema":{"id":"parley_runner.started","version":"1.0.0"},"why":"tool_owned"},{"state":"unvalidated","schema":{"id":"parley_runner.artifact","version":"1.0.0"},"why":"tool_owned"},{"state":"unvalidated","schema":{"id":"parley_runner.completed","version":"1.0.0"},"why":"tool_owned"}]}
+{"label":"mixed-named-file","defects":[],"ids":["parley-vous.receipt.head","parley_runner.started","parley-vous.warning","parley_runner.artifact","parley-vous.error","parley_runner.completed","parley-vous.end"]}
+{"label":"default-discovery","files":[],"runs":[],"containsProjectReceipt":false,"containsRun":false,"nativeParleyVousExists":false}
+{"label":"history-complete-named","bound":"none","excluded":0,"loadDefects":[],"quarantined":[],"bundleDefects":[],"warningCodes":[],"runs":["01MA6E00000000000000000001","01MA777EC6SWYRTB90D3D1SXGT"]}
+{"label":"history-missing-named","bound":"count-only","excluded":0,"loadDefects":["history.unreadable"],"quarantined":[],"bundleDefects":[],"warningCodes":[],"runs":["01MA777EC6SWYRTB90D3D1SXGT","01MA777EDDRT2DJ5KWB9HTH5B0"]}
+{"label":"history-truncated-named","bound":"none","excluded":0,"loadDefects":[],"quarantined":["line.unterminated"],"bundleDefects":["line.unterminated"],"warningCodes":[],"runs":["01MA6E00000000000000000001","01MA777EC6SWYRTB90D3D1SXGT","01MA777EDDRT2DJ5KWB9HTH5B0","01MA777EEFGT4AH4PQQ34GM9DT"]}
+{"label":"history-conflict-named","bound":"none","excluded":0,"loadDefects":[],"quarantined":[],"bundleDefects":["copies.disagree","copies.disagree"],"warningCodes":[],"runs":["01MA6E00000000000000000001","01MA777EC6SWYRTB90D3D1SXGT","01MA777EDDRT2DJ5KWB9HTH5B0","01MA777EEFGT4AH4PQQ34GM9DT","01MA777EF9T0B5VPMYNA2CJTDF"]}
+{"label":"cwd-at-project-dir","files":[],"runs":[],"containsProjectReceipt":false}
