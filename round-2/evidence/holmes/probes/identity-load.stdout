@@ -1,0 +1,71 @@
+{
+  "digest": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f",
+  "pin": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f",
+  "results": [
+    {
+      "name": "hash_matches_pin",
+      "outcome": "accepted",
+      "value": {
+        "digest": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f",
+        "pin": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f"
+      }
+    },
+    {
+      "name": "loadVerifiedCore_linux_artifact_with_committed_pin",
+      "outcome": "accepted",
+      "value": {
+        "identity": {
+          "core": "0.0.0",
+          "schemaSetDigest": "854d78a4b6f72d5d47ce39146dede3f431c5520c99cfae254d2c7aca72c5bd23",
+          "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+        }
+      }
+    },
+    {
+      "name": "loadVerifiedCore_one_byte_mutation",
+      "outcome": "refused",
+      "code": "bridge.core_digest_mismatch",
+      "name_of_error": "CoreIdentityError",
+      "message": "The bundled module differs from its package's SHA-256."
+    },
+    {
+      "name": "loadVerifiedCore_truncated_bytes",
+      "outcome": "refused",
+      "code": "bridge.core_digest_mismatch",
+      "name_of_error": "CoreIdentityError",
+      "message": "The bundled module differs from its package's SHA-256."
+    },
+    {
+      "name": "loadBundledCore_complete_scratch_copy",
+      "outcome": "accepted",
+      "value": {
+        "identity": {
+          "core": "0.0.0",
+          "schemaSetDigest": "854d78a4b6f72d5d47ce39146dede3f431c5520c99cfae254d2c7aca72c5bd23",
+          "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+        }
+      }
+    },
+    {
+      "name": "loadBundledCore_missing_wasm",
+      "outcome": "refused",
+      "code": "bridge.core_digest_mismatch",
+      "name_of_error": "CoreIdentityError",
+      "message": "The bundled module is missing or unreadable."
+    },
+    {
+      "name": "loadBundledCore_byte_mismatch",
+      "outcome": "refused",
+      "code": "bridge.core_digest_mismatch",
+      "name_of_error": "CoreIdentityError",
+      "message": "The bundled module differs from its package's SHA-256."
+    },
+    {
+      "name": "loadBundledCore_unreadable_identity",
+      "outcome": "refused",
+      "code": "bridge.core_digest_mismatch",
+      "name_of_error": "CoreIdentityError",
+      "message": "The package's core identity file is missing or unreadable."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+
+packages/parley-vous/test/read/depth.test.ts:
+(pass) this reader's limit is 127 levels, above the 64 every reader must read [0.03ms]
+(pass) a line at the limit is read, and one past it is held back as beyond the reader's limit, not invalid [133.75ms]
+(pass) objects count as arrays do, and no depth throws [307.98ms]
+(pass) a held-back line that names no run holds back every run of its file, a file named for a run included (#202) [81.42ms]
+(pass) a line past the limit that is invalid by its text is quarantined, not held back [114.43ms]
+
+ 5 pass
+ 0 fail
+ 18 expect() calls
+Ran 5 tests across 1 file. [765.00ms]

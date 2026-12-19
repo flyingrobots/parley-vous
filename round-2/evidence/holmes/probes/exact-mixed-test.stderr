@@ -1,0 +1,9 @@
+
+packages/parley-vous/test/read/exact.test.ts:
+(pass) RD-122 a number the reader cannot hold exactly is held back whole and said so > the number warning names only the runs whose lines hold such a number [188.79ms]
+
+ 1 pass
+ 108 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 1 test across 1 file. [315.00ms]
