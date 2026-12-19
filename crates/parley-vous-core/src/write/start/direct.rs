@@ -31,6 +31,8 @@ impl DirectBootstrap {
             tool: self.tool.clone(),
             v: self.version.clone(),
             inv: inv.map(String::from),
+            inv_derivation: None,
+            triggered_by: None,
             session: self.session.clone(),
             paths: ReceiptPaths {
                 receipt: place.path.clone(),

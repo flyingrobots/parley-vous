@@ -46,6 +46,10 @@ export interface InputDescriptor {
     sha256?: string;
     /** Why the input could not be read; no digest then. */
     error?: string;
+    /** The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin. */
+    from?: OccurrenceRef;
+    /** Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from. */
+    origin?: string;
 }
 export interface LensAsker {
     tool: string;
@@ -72,6 +76,13 @@ export interface LensQueryRef {
 export interface LensWindow {
     from: number;
     to: number;
+}
+export interface OccurrenceRef {
+    run: string;
+    /** The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production. */
+    slot: string;
+    /** The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid. */
+    seq?: number;
 }
 export interface OutputDescriptor {
     /** Names this occurrence. Unique within the run. */
@@ -433,6 +444,10 @@ export interface ReceiptHead {
     v: string;
     /** Content-addressed identity of the question (spec §2.2); never includes a declared secret. Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2). */
     inv?: string;
+    /** The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5). */
+    inv_derivation?: string;
+    /** The record of the explicit request that initiated this run (contracts Table 5, ruled A1). */
+    triggered_by?: RecordId;
     session?: string;
     /** As received, after §5.3 redaction: a declared secret appears as the literal [redacted]. */
     argv: string[];
@@ -441,6 +456,8 @@ export interface ReceiptHead {
     /** Every declared input as a descriptor: its path, its role when the tool distinguishes roles, and a content digest once read. A digest that arrives later is carried by receipt.inputs (spec §2.2). Credential files are never inputs (§2.2). */
     inputs: InputDescriptor[];
     effects?: HeadEffects;
+    /** The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown. */
+    inputs_complete?: FootprintComplete;
     _schema: {
         id: "parley-vous.receipt.head";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
@@ -468,6 +485,10 @@ export interface ReceiptInputs {
     inputs: InputDescriptor[];
     /** Present when the identity could be computed (spec §2.2). */
     inv?: string;
+    /** The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5). */
+    inv_derivation?: string;
+    /** The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim. */
+    complete?: FootprintComplete;
     _schema: {
         id: "parley-vous.receipt.inputs";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
@@ -557,6 +578,10 @@ export interface RunBootstrap {
     v: string;
     /** Content-addressed identity of the question: tool, version, normalised args, and the bytes of every declared input; never a declared secret (spec §2.2, §5.3). Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2). */
     inv?: string;
+    /** The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5). */
+    inv_derivation?: string;
+    /** The record of the explicit request that initiated this run (contracts Table 5, ruled A1). */
+    triggered_by?: RecordId;
     /** Unique, lexicographically sortable identity of this execution. */
     run: string;
     /** Working period spanning runs. Supplied by the caller or inherited. */
