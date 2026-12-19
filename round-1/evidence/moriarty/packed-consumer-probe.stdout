@@ -1,0 +1,68 @@
+{
+  "advertisedEqualsFile": false,
+  "cases": {
+    "default": {
+      "status": 0,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "doctorPassed": true,
+      "violations": 0
+    },
+    "named": {
+      "status": 0,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "doctorPassed": true,
+      "violations": 0
+    },
+    "empty": {
+      "status": 2,
+      "events": [
+        "run",
+        "end"
+      ],
+      "doctorPassed": true,
+      "violations": 0
+    },
+    "unknown": {
+      "status": 2,
+      "events": [
+        "run",
+        "end"
+      ],
+      "doctorPassed": true,
+      "violations": 0
+    },
+    "schema": {
+      "status": 0,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "doctorPassed": true,
+      "violations": 0
+    }
+  }
+}

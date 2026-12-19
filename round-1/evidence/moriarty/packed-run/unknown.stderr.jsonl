@@ -1,0 +1,1 @@
+{"event":"error","t":1797665111819,"seq":3,"run":"01MA6K1FR4NZW3CC4TME14C48V","code":"hello.arguments_invalid","problem":"unrecognised argument \"--nope\"","remedy":"pass --name <target> with a non-empty target, or omit it to greet world","_schema":{"id":"parley-vous.error","version":"1.0.0"}}

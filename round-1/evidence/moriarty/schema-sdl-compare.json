@@ -1,0 +1,121 @@
+{
+  "passed": true,
+  "failed": [],
+  "checks": [
+    {
+      "name": "sdl_id",
+      "ok": true,
+      "detail": "SDL declares hello.greeting@1.0.0"
+    },
+    {
+      "name": "sdl_open",
+      "ok": true,
+      "detail": "SDL marks the result open"
+    },
+    {
+      "name": "schema_open",
+      "ok": true,
+      "detail": "JSON Schema additionalProperties true"
+    },
+    {
+      "name": "schema_closed_ref",
+      "ok": true,
+      "detail": "JSON Schema _schema is closed"
+    },
+    {
+      "name": "required_event",
+      "ok": true,
+      "detail": "event required"
+    },
+    {
+      "name": "sdl_event",
+      "ok": true,
+      "detail": "event present in SDL"
+    },
+    {
+      "name": "required_t",
+      "ok": true,
+      "detail": "t required"
+    },
+    {
+      "name": "sdl_t",
+      "ok": true,
+      "detail": "t present in SDL"
+    },
+    {
+      "name": "required_seq",
+      "ok": true,
+      "detail": "seq required"
+    },
+    {
+      "name": "sdl_seq",
+      "ok": true,
+      "detail": "seq present in SDL"
+    },
+    {
+      "name": "required_run",
+      "ok": true,
+      "detail": "run required"
+    },
+    {
+      "name": "sdl_run",
+      "ok": true,
+      "detail": "run present in SDL"
+    },
+    {
+      "name": "required_greeting",
+      "ok": true,
+      "detail": "greeting required"
+    },
+    {
+      "name": "sdl_greeting",
+      "ok": true,
+      "detail": "greeting present in SDL"
+    },
+    {
+      "name": "required_target",
+      "ok": true,
+      "detail": "target required"
+    },
+    {
+      "name": "sdl_target",
+      "ok": true,
+      "detail": "target present in SDL"
+    },
+    {
+      "name": "required__schema",
+      "ok": true,
+      "detail": "_schema required"
+    },
+    {
+      "name": "sdl__schema",
+      "ok": true,
+      "detail": "_schema present in SDL"
+    },
+    {
+      "name": "event_const",
+      "ok": true,
+      "detail": "event const result"
+    },
+    {
+      "name": "greeting_min",
+      "ok": true,
+      "detail": "greeting minLength 1"
+    },
+    {
+      "name": "target_min",
+      "ok": true,
+      "detail": "target minLength 1"
+    },
+    {
+      "name": "schema_id_const",
+      "ok": true,
+      "detail": "schema id const"
+    },
+    {
+      "name": "schema_version_const",
+      "ok": true,
+      "detail": "schema version const"
+    }
+  ]
+}

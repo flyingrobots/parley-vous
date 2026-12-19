@@ -1,0 +1,296 @@
+{
+  "scratch": "$TMPDIR/…",
+  "parleyTarballSha256": "c74a1f92a3dd36d6f28abf269c407e3d35d6ee5a841f209751dbed8b9364ba6c",
+  "cases": {
+    "default": {
+      "status": 0,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "result": {
+        "event": "result",
+        "t": 1797665111366,
+        "seq": 3,
+        "run": "01MA6K1F9W2XD0ZFQDERVPJ3DQ",
+        "greeting": "hello, world",
+        "target": "world",
+        "_schema": {
+          "id": "hello.greeting",
+          "version": "1.0.0"
+        }
+      },
+      "error": null,
+      "schemaGreeting": null,
+      "doctor": {
+        "event": "doctor.summary",
+        "passed": true,
+        "violations": 0,
+        "lines": {
+          "stdout": 3,
+          "stderr": 0,
+          "receipt": 4
+        },
+        "run": "01MA6K1F9W2XD0ZFQDERVPJ3DQ",
+        "status": 0,
+        "partial": 2
+      },
+      "stderrEmpty": true
+    },
+    "named": {
+      "status": 0,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "result": {
+        "event": "result",
+        "t": 1797665111540,
+        "seq": 3,
+        "run": "01MA6K1FFBC3GRNE86C4VRGRY6",
+        "greeting": "hello, world",
+        "target": "world",
+        "_schema": {
+          "id": "hello.greeting",
+          "version": "1.0.0"
+        }
+      },
+      "error": null,
+      "schemaGreeting": null,
+      "doctor": {
+        "event": "doctor.summary",
+        "passed": true,
+        "violations": 0,
+        "lines": {
+          "stdout": 3,
+          "stderr": 0,
+          "receipt": 4
+        },
+        "run": "01MA6K1FFBC3GRNE86C4VRGRY6",
+        "status": 0,
+        "partial": 2
+      },
+      "stderrEmpty": true
+    },
+    "empty": {
+      "status": 2,
+      "events": [
+        "run",
+        "end"
+      ],
+      "result": null,
+      "error": null,
+      "schemaGreeting": null,
+      "doctor": {
+        "event": "doctor.summary",
+        "passed": true,
+        "violations": 0,
+        "lines": {
+          "stdout": 2,
+          "stderr": 1,
+          "receipt": 4
+        },
+        "run": "01MA6K1FKX20R7A780YYC7FE6Q",
+        "status": 2,
+        "partial": 0
+      },
+      "stderrEmpty": false
+    },
+    "unknown": {
+      "status": 2,
+      "events": [
+        "run",
+        "end"
+      ],
+      "result": null,
+      "error": null,
+      "schemaGreeting": null,
+      "doctor": {
+        "event": "doctor.summary",
+        "passed": true,
+        "violations": 0,
+        "lines": {
+          "stdout": 2,
+          "stderr": 1,
+          "receipt": 4
+        },
+        "run": "01MA6K1FR4NZW3CC4TME14C48V",
+        "status": 2,
+        "partial": 0
+      },
+      "stderrEmpty": false
+    },
+    "schema": {
+      "status": 0,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "result": null,
+      "error": null,
+      "schemaGreeting": {
+        "event": "schema",
+        "t": 1797665111954,
+        "seq": 4,
+        "run": "01MA6K1FW341BMX6YX36RDHBAE",
+        "id": "hello.greeting",
+        "version": "1.0.0",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": true,
+          "description": "A single greeting result emitted by the hello-typescript example tool.",
+          "properties": {
+            "_schema": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "const": "hello.greeting"
+                },
+                "version": {
+                  "const": "1.0.0"
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "type": "object"
+            },
+            "event": {
+              "const": "result"
+            },
+            "greeting": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "run": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "seq": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "t": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "target": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "t",
+            "seq",
+            "run",
+            "greeting",
+            "target",
+            "_schema"
+          ],
+          "title": "Greeting result emitted by hello-typescript",
+          "type": "object"
+        },
+        "_schema": {
+          "id": "parley-vous.schema",
+          "version": "1.0.0"
+        }
+      },
+      "doctor": {
+        "event": "doctor.summary",
+        "passed": true,
+        "violations": 0,
+        "lines": {
+          "stdout": 18,
+          "stderr": 0,
+          "receipt": 19
+        },
+        "run": "01MA6K1FW341BMX6YX36RDHBAE",
+        "status": 0,
+        "partial": 0
+      },
+      "stderrEmpty": true
+    }
+  },
+  "advertisedEqualsFile": false,
+  "fileSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Greeting result emitted by hello-typescript",
+    "description": "A single greeting result emitted by the hello-typescript example tool.",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "event",
+      "t",
+      "seq",
+      "run",
+      "greeting",
+      "target",
+      "_schema"
+    ],
+    "properties": {
+      "event": {
+        "const": "result"
+      },
+      "t": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "run": {
+        "type": "string",
+        "minLength": 1
+      },
+      "greeting": {
+        "type": "string",
+        "minLength": 1
+      },
+      "target": {
+        "type": "string",
+        "minLength": 1
+      },
+      "_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "const": "hello.greeting"
+          },
+          "version": {
+            "const": "1.0.0"
+          }
+        }
+      }
+    }
+  }
+}

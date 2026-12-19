@@ -1,0 +1,26 @@
+
+scripts/hello-typescript.test.ts:
+(pass) examples/hello/typescript (#217) > example directory declares its SDL result message, schema, generated-types source and non-workspace manifest [0.29ms]
+179 |       // Run the built tool against a clean working directory and capture stdout, stderr, and receipt.
+180 |       const greetRun = runChecked("bun", ["run", builtEntry, "greet", "--name", "world"], {
+181 |         cwd: runDir,
+182 |         env,
+183 |       });
+184 |       expect(greetRun.stderr).toBe("");
+                                    ^
+error: expect(received).toBe(expected)
+
+- ""
++ "{"event":"warning","t":1797665128377,"seq":4,"run":"01MA6K1ZXGFZ3T98C3T8D1K2GC","code":"output.record_invalid","problem":"a record written as hello.greeting@1.0.0 does not validate against the schema document this run holds for it, at: /greeting","remedy":"make the program's record match the schema it declares, or correct the schema; the record was written as it was, and this warning does not change the exit status","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}
++ "
+
+- Expected  - 1
++ Received  + 2
+
+      at <anonymous> ($TMPDIR/…)
+(fail) examples/hello/typescript (#217) > builds and runs from the packed parley-vous artifact outside the workspace and passes the doctor [1908.68ms]
+
+ 1 pass
+ 1 fail
+ 29 expect() calls
+Ran 2 tests across 1 file. [2.01s]
