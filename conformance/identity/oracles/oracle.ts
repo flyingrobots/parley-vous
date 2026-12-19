@@ -13,7 +13,8 @@ type StructuralValidity = "valid" | "invalid" | "partial" | "undecided";
 type CatalogName = "default" | "with-9.9.9";
 
 interface OracleOptions {
-  mode: "receipts" | "manifests" | "all";
+  mode: "receipts" | "manifests" | "all" | "assess-file";
+  targetFile: string | null;
   corpusDir: string;
   catalog: CatalogName;
   maxDepth: number | null;
@@ -643,9 +644,11 @@ function parseExactInteger(val: ParsedValue | undefined, min: number, max: numbe
   return parsed;
 }
 
+// spec §4.7 parley-vous-relative-path: non-empty, no leading '/', no control chars
+// (U+0000..U+001F), no empty/'.'/'..' segments; '\' and non-ASCII are allowed.
 function isValidRelativeSidecarPath(pathStr: string): boolean {
   if (pathStr.length === 0) return false;
-  if (pathStr.startsWith("/") || pathStr.startsWith("\\")) return false;
+  if (pathStr.startsWith("/")) return false;
   for (let i = 0; i < pathStr.length; i++) {
     if (pathStr.charCodeAt(i) < 0x20) return false;
   }
@@ -773,7 +776,7 @@ function assessReceiptFile(
   const receipt_bytes_1 = domainHashHex("receipt-bytes/1", bytes);
 
   // Structural validity & reuse eligibility (separate from framing; depends on reader limits and schema catalog).
-  let hasDepthExceedingReaderLimit = false;
+  let hasUndecided = false;
   let hasInvalid = false;
   let hasUnknownSchema = false;
   let endStatus: number | null = null;
@@ -797,11 +800,13 @@ function assessReceiptFile(
   for (let i = 0; i < scanned.length; i++) {
     const cur = scanned[i];
     if (!cur) continue;
-    if (cur.maxDepth > 127) {
-      hasDepthExceedingReaderLimit = true;
+    // Spec §1.5: reader limits (depth > 127, unpaired surrogate) report undecided, never invalid.
+    // Free-value numbers such as 1e400 are excluded from §1.5 rule 1 and valid under exact-number readers.
+    if (cur.maxDepth > 127 || cur.hasLoneSurrogate) {
+      hasUndecided = true;
       continue;
     }
-    if (cur.anyRepeatedKey || cur.hasUnrepresentableNumber || cur.hasLoneSurrogate) {
+    if (cur.anyRepeatedKey || cur.runCodePoints === null || cur.runCodePoints.length === 0) {
       hasInvalid = true;
       continue;
     }
@@ -901,10 +906,10 @@ function assessReceiptFile(
   }
 
   let structural_validity: StructuralValidity;
-  if (hasDepthExceedingReaderLimit) {
-    structural_validity = "undecided";
-  } else if (hasInvalid) {
+  if (hasInvalid) {
     structural_validity = "invalid";
+  } else if (hasUndecided) {
+    structural_validity = "undecided";
   } else if (hasUnknownSchema) {
     structural_validity = "partial";
   } else {
@@ -1044,12 +1049,24 @@ function evaluateManifestVector(
     expectedInventoryPairs.add(`${item.source}\0${unitStr}`);
   }
 
+  // Validate top-level enums and non-empty unique sources (Table 2.3 / Table 8).
+  if (sourcesRaw.length === 0) return fail("empty_sources", referencedReceiptBytes1);
+  if (inventory !== "established" && inventory !== "unknown") {
+    return fail("invalid_inventory", referencedReceiptBytes1);
+  }
+  if (stable !== "stable" && stable !== "unstable" && stable !== "unknown") {
+    return fail("invalid_stable", referencedReceiptBytes1);
+  }
+
   // Validate and encode sources (Table 8).
+  const seenSourceKeys = new Set<string>();
   const encodedSources: { text: string; bytes: Uint8Array }[] = [];
   for (const src of sourcesRaw) {
     if (!isRecord(src) || typeof src.key !== "string" || typeof src.kind !== "string" || typeof src.location !== "string") {
       return fail("invalid_source", referencedReceiptBytes1);
     }
+    if (seenSourceKeys.has(src.key)) return fail("duplicate_source_key", referencedReceiptBytes1);
+    seenSourceKeys.add(src.key);
     const ek = encodeCanonicalString(src.key);
     const ekind = encodeCanonicalString(src.kind);
     const eloc = encodeCanonicalString(src.location);
@@ -1106,7 +1123,14 @@ function evaluateManifestVector(
         const text = `{"kind":"receipt","source":${eSource},"unit":${eUnit},"id":{"over":${eOver},"alg":${eAlg},"hex":${eHex}}}`;
         encodedEntries.push({ text, bytes: Buffer.from(text, "utf8") });
       } else if (kind === "artifact") {
-        if (typeof entry.copy !== "string" || !isRecord(entry.id) || typeof entry.id.over !== "string" || typeof entry.id.alg !== "string" || typeof entry.id.hex !== "string") {
+        if (
+          typeof entry.copy !== "string" ||
+          (entry.copy !== "incomplete" && entry.copy !== "segment" && entry.copy !== "projected") ||
+          !isRecord(entry.id) ||
+          typeof entry.id.over !== "string" ||
+          typeof entry.id.alg !== "string" ||
+          typeof entry.id.hex !== "string"
+        ) {
           return fail("invalid_artifact", referencedReceiptBytes1);
         }
         const eCopy = encodeCanonicalString(entry.copy);
@@ -1117,7 +1141,9 @@ function evaluateManifestVector(
         const text = `{"kind":"artifact","source":${eSource},"unit":${eUnit},"copy":${eCopy},"id":{"over":${eOver},"alg":${eAlg},"hex":${eHex}}}`;
         encodedEntries.push({ text, bytes: Buffer.from(text, "utf8") });
       } else if (kind === "defect") {
-        if (typeof entry.code !== "string") return fail("invalid_defect", referencedReceiptBytes1);
+        if (entry.code !== "unavailable" && entry.code !== "invalid") {
+          return fail("invalid_defect", referencedReceiptBytes1);
+        }
         const eCode = encodeCanonicalString(entry.code);
         if (eCode === null) return fail("unpaired_surrogate", referencedReceiptBytes1);
         const text = `{"kind":"defect","source":${eSource},"unit":${eUnit},"code":${eCode}}`;
@@ -1126,7 +1152,11 @@ function evaluateManifestVector(
         return fail("invalid_kind", referencedReceiptBytes1);
       }
     } else if (origin === "sidecar") {
-      if (kind !== "defect" || typeof entry.receipt_unit !== "string" || typeof entry.code !== "string") {
+      if (
+        kind !== "defect" ||
+        typeof entry.receipt_unit !== "string" ||
+        (entry.code !== "unavailable" && entry.code !== "invalid")
+      ) {
         return fail("invalid_sidecar_defect", referencedReceiptBytes1);
       }
       if (entry.unit_state === "missing" || (entry.unit === undefined && entry.unit_state !== "not_string")) {
@@ -1202,6 +1232,7 @@ function evaluateManifestVector(
 function parseArgs(argv: string[]): OracleOptions {
   const defaultCorpus = resolve(dirname(import.meta.path), "..");
   let mode: OracleOptions["mode"] = "all";
+  let targetFile: string | null = null;
   let corpusDir = defaultCorpus;
   let catalog: CatalogName = "default";
   let maxDepth: number | null = null;
@@ -1212,6 +1243,12 @@ function parseArgs(argv: string[]): OracleOptions {
   if (argv[0] === "receipts" || argv[0] === "manifests" || argv[0] === "all") {
     mode = argv[0];
     i = 1;
+  } else if (argv[0] === "assess-file") {
+    const fileArg = argv[1];
+    if (!fileArg) throw new Error("assess-file requires a file path");
+    mode = "assess-file";
+    targetFile = resolve(fileArg);
+    i = 2;
   }
   while (i < argv.length) {
     const arg = argv[i];
@@ -1240,11 +1277,17 @@ function parseArgs(argv: string[]): OracleOptions {
       throw new Error(`unknown argument: ${arg ?? ""}`);
     }
   }
-  return { mode, corpusDir, catalog, maxDepth, allowUnboundedNumbers, allowLoneSurrogates };
+  return { mode, targetFile, corpusDir, catalog, maxDepth, allowUnboundedNumbers, allowLoneSurrogates };
 }
 
 function main(): void {
   const opts = parseArgs(process.argv.slice(2));
+
+  if (opts.mode === "assess-file" && opts.targetFile !== null) {
+    const result = assessReceiptFile(opts.targetFile, opts, null);
+    process.stdout.write(`${JSON.stringify({ oracle: "typescript", name: "file", ...result })}\n`);
+    return;
+  }
 
   if (opts.mode === "receipts" || opts.mode === "all") {
     const lines = readFileSync(join(opts.corpusDir, "receipt-vectors.jsonl"), "utf8").trim().split("\n");

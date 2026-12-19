@@ -47,6 +47,7 @@
     {
       "name": "og14-sidecar-required-tampered-receipt",
       "file": "conformance/identity/files/sidecar-required-tampered.jsonl",
+      "sidecar_file": "conformance/identity/files/01M81NYC9E28S33150VJB8ZP7E/2.json",
       "expected": {
         "framing": {
           "equals": "framed",

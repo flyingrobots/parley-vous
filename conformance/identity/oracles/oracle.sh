@@ -8,7 +8,7 @@
 #   Stays permanently in the corpus as the hand-built oracle (ADR 0010, ruling A5).
 #
 # Required external tools: shasum, cat (plus Bash builtins including printf).
-# Arguments: [receipts|manifests|all] [--corpus DIR] [--catalog default|with-9.9.9]
+# Arguments: [receipts|manifests|all|assess-file FILE] [--corpus DIR] [--catalog default|with-9.9.9]
 # Outputs:   JSON Lines on stdout (one object per vector in corpus order).
 # Exit codes: 0 on success, 2 on usage error, 1 on runtime error.
 
@@ -20,10 +20,10 @@ SCAN_STATUS=""
 SCAN_REPEATED_GRAMMAR=0
 SCAN_ANY_REPEATED=0
 SCAN_MAX_DEPTH=0
-SCAN_HAS_UNREP_NUM=0
 SCAN_HAS_LONE_SURR=0
 SCAN_RUN_IS_STR=0
 SCAN_RUN_CPS=""
+SCAN_RUN_CP_COUNT=0
 SCAN_SCHEMA_IS_OBJ=0
 SCAN_SCHEMA_ID_IS_STR=0
 SCAN_SCHEMA_ID_CPS=""
@@ -46,6 +46,8 @@ SCAN_RECEIPT_OK=0
 SCAN_REDACTED_VAL=""
 SCAN_SC_PATH=""
 SCAN_SC_PATH_IS_STR=0
+SCAN_SC_PATH_HAS_CTRL=0
+SCAN_SC_PATH_CP_COUNT=0
 SCAN_SC_BYTES_RAW=""
 SCAN_SC_SHA=""
 SCAN_SC_SHA_IS_STR=0
@@ -156,6 +158,37 @@ STR_NEXT=0
 STR_CPS=""
 STR_PLAIN=""
 STR_LONE=0
+STR_HAS_CTRL=0
+STR_CP_COUNT=0
+
+# Append one Unicode scalar value (cp >= 0x20, not surrogate) as UTF-8 bytes to STR_PLAIN.
+append_utf8_plain() {
+  local cp=$1
+  local h0 h1 h2 h3 ch_u
+  if ((cp <= 127)); then
+    printf -v h0 '%02x' "$cp"
+    printf -v ch_u '%b' "\\x${h0}"
+    STR_PLAIN="${STR_PLAIN}${ch_u}"
+  elif ((cp <= 2047)); then
+    printf -v h0 '%02x' "$((192 | (cp >> 6)))"
+    printf -v h1 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}"
+    STR_PLAIN="${STR_PLAIN}${ch_u}"
+  elif ((cp <= 65535)); then
+    printf -v h0 '%02x' "$((224 | (cp >> 12)))"
+    printf -v h1 '%02x' "$((128 | ((cp >> 6) & 63)))"
+    printf -v h2 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}\\x${h2}"
+    STR_PLAIN="${STR_PLAIN}${ch_u}"
+  else
+    printf -v h0 '%02x' "$((240 | (cp >> 18)))"
+    printf -v h1 '%02x' "$((128 | ((cp >> 12) & 63)))"
+    printf -v h2 '%02x' "$((128 | ((cp >> 6) & 63)))"
+    printf -v h3 '%02x' "$((128 | (cp & 63)))"
+    printf -v ch_u '%b' "\\x${h0}\\x${h1}\\x${h2}\\x${h3}"
+    STR_PLAIN="${STR_PLAIN}${ch_u}"
+  fi
+}
 
 HEX_VAL=0
 hex4_to_int() {
@@ -212,6 +245,8 @@ scan_string_at() {
   STR_CPS=""
   STR_PLAIN=""
   STR_LONE=0
+  STR_HAS_CTRL=0
+  STR_CP_COUNT=0
 
   local rest chunk ch b0 b1 b2 b3 esc u1 u2 cp k
   while ((i < len)); do
@@ -224,6 +259,7 @@ scan_string_at() {
           # Fall through to byte-by-byte below for control or multibyte UTF-8.
           ;;
         *)
+          STR_CP_COUNT=$((STR_CP_COUNT + ${#chunk}))
           if ((decode_cps == 1)); then
             STR_PLAIN="${STR_PLAIN}${chunk}"
             k=0
@@ -252,6 +288,7 @@ scan_string_at() {
       case $esc in
         '"' | "$bs" | '/')
           byte_ord "$esc"; cp=$ORD
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             STR_PLAIN="${STR_PLAIN}${esc}"
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
@@ -259,30 +296,40 @@ scan_string_at() {
           i=$((i + 1))
           ;;
         b)
+          STR_HAS_CTRL=1
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},8"; else STR_CPS="8"; fi
           fi
           i=$((i + 1))
           ;;
         f)
+          STR_HAS_CTRL=1
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},12"; else STR_CPS="12"; fi
           fi
           i=$((i + 1))
           ;;
         n)
+          STR_HAS_CTRL=1
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},10"; else STR_CPS="10"; fi
           fi
           i=$((i + 1))
           ;;
         r)
+          STR_HAS_CTRL=1
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},13"; else STR_CPS="13"; fi
           fi
           i=$((i + 1))
           ;;
         t)
+          STR_HAS_CTRL=1
+          STR_CP_COUNT=$((STR_CP_COUNT + 1))
           if ((decode_cps == 1)); then
             if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},9"; else STR_CPS="9"; fi
           fi
@@ -298,7 +345,9 @@ scan_string_at() {
               if hex4_to_int "${line:i+2:4}" && ((HEX_VAL >= 56320 && HEX_VAL <= 57343)); then
                 u2=$HEX_VAL
                 cp=$((65536 + ((u1 - 55296) << 10) + (u2 - 56320)))
+                STR_CP_COUNT=$((STR_CP_COUNT + 1))
                 if ((decode_cps == 1)); then
+                  append_utf8_plain "$cp"
                   if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
                 fi
                 i=$((i + 6))
@@ -306,22 +355,24 @@ scan_string_at() {
               fi
             fi
             STR_LONE=1
+            STR_CP_COUNT=$((STR_CP_COUNT + 1))
             if ((decode_cps == 1)); then
               if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${u1}"; else STR_CPS="${u1}"; fi
             fi
           elif ((u1 >= 56320 && u1 <= 57343)); then
             STR_LONE=1
+            STR_CP_COUNT=$((STR_CP_COUNT + 1))
             if ((decode_cps == 1)); then
               if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${u1}"; else STR_CPS="${u1}"; fi
             fi
           else
+            STR_CP_COUNT=$((STR_CP_COUNT + 1))
+            if ((u1 < 32)); then
+              STR_HAS_CTRL=1
+            elif ((decode_cps == 1)); then
+              append_utf8_plain "$u1"
+            fi
             if ((decode_cps == 1)); then
-              if ((u1 >= 32 && u1 <= 126)); then
-                local hex_b ch_b
-                printf -v hex_b '%02x' "$u1"
-                printf -v ch_b '%b' "\\x${hex_b}"
-                STR_PLAIN="${STR_PLAIN}${ch_b}"
-              fi
               if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${u1}"; else STR_CPS="${u1}"; fi
             fi
           fi
@@ -335,6 +386,7 @@ scan_string_at() {
     if ((b0 < 32)); then
       return 1
     elif ((b0 <= 127)); then
+      STR_CP_COUNT=$((STR_CP_COUNT + 1))
       if ((decode_cps == 1)); then
         STR_PLAIN="${STR_PLAIN}${ch}"
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${b0}"; else STR_CPS="${b0}"; fi
@@ -343,6 +395,7 @@ scan_string_at() {
     elif ((b0 <= 223)); then
       byte_ord "${line:i+1:1}"; b1=$ORD
       cp=$((((b0 & 31) << 6) | (b1 & 63)))
+      STR_CP_COUNT=$((STR_CP_COUNT + 1))
       if ((decode_cps == 1)); then
         STR_PLAIN="${STR_PLAIN}${line:i:2}"
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
@@ -352,6 +405,7 @@ scan_string_at() {
       byte_ord "${line:i+1:1}"; b1=$ORD
       byte_ord "${line:i+2:1}"; b2=$ORD
       cp=$((((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)))
+      STR_CP_COUNT=$((STR_CP_COUNT + 1))
       if ((decode_cps == 1)); then
         STR_PLAIN="${STR_PLAIN}${line:i:3}"
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
@@ -362,6 +416,7 @@ scan_string_at() {
       byte_ord "${line:i+2:1}"; b2=$ORD
       byte_ord "${line:i+3:1}"; b3=$ORD
       cp=$((((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)))
+      STR_CP_COUNT=$((STR_CP_COUNT + 1))
       if ((decode_cps == 1)); then
         STR_PLAIN="${STR_PLAIN}${line:i:4}"
         if [[ -n $STR_CPS ]]; then STR_CPS="${STR_CPS},${cp}"; else STR_CPS="${cp}"; fi
@@ -374,15 +429,13 @@ scan_string_at() {
 
 NUM_NEXT=0
 NUM_RAW=""
-NUM_UNREP=0
 
 scan_number_at() {
   local line=$1
   local start=$2
   local len=${#line}
   local i=$start
-  local ch frac_start exp_start exp_part exp_digits
-  NUM_UNREP=0
+  local ch frac_start exp_start
   if ((i < len)) && [[ ${line:i:1} == '-' ]]; then i=$((i + 1)); fi
   ((i < len)) || return 1
   ch=${line:i:1}
@@ -406,16 +459,6 @@ scan_number_at() {
     exp_start=$i
     while ((i < len)) && [[ ${line:i:1} == [0-9] ]]; do i=$((i + 1)); done
     ((i > exp_start)) || return 1
-    exp_part=${line:exp_start:i-exp_start}
-    # Strip leading zeros before checking IEEE-754 double exponent overflow (> 308).
-    exp_digits=${exp_part#"${exp_part%%[!0]*}"}
-    if ((${#exp_digits} > 3)) || ((${#exp_digits} == 3 && 10#$exp_digits > 308)); then
-      # Only non-zero mantissa overflows; check if mantissa has a non-zero digit.
-      local mantissa=${line:start:exp_start-start}
-      if [[ $mantissa == *[1-9]* ]]; then
-        NUM_UNREP=1
-      fi
-    fi
   fi
   NUM_NEXT=$i
   NUM_RAW=${line:start:i-start}
@@ -428,10 +471,10 @@ scan_json_line() {
   SCAN_REPEATED_GRAMMAR=0
   SCAN_ANY_REPEATED=0
   SCAN_MAX_DEPTH=0
-  SCAN_HAS_UNREP_NUM=0
   SCAN_HAS_LONE_SURR=0
   SCAN_RUN_IS_STR=0
   SCAN_RUN_CPS=""
+  SCAN_RUN_CP_COUNT=0
   SCAN_SCHEMA_IS_OBJ=0
   SCAN_SCHEMA_ID_IS_STR=0
   SCAN_SCHEMA_ID_CPS=""
@@ -452,6 +495,8 @@ scan_json_line() {
   SCAN_REDACTED_VAL=""
   SCAN_SC_PATH=""
   SCAN_SC_PATH_IS_STR=0
+  SCAN_SC_PATH_HAS_CTRL=0
+  SCAN_SC_PATH_CP_COUNT=0
   SCAN_SC_BYTES_RAW=""
   SCAN_SC_SHA=""
   SCAN_SC_SHA_IS_STR=0
@@ -647,14 +692,15 @@ scan_json_line() {
               if ((run_cnt == 1)); then
                 SCAN_RUN_IS_STR=1
                 SCAN_RUN_CPS=$STR_CPS
+                SCAN_RUN_CP_COUNT=$STR_CP_COUNT
               fi
               ;;
             "$CP_SIG_EVENT") SCAN_EVENT=$STR_PLAIN ;;
             "$CP_SIG_TOOL")
-              if [[ -n $STR_PLAIN ]]; then SCAN_TOOL_OK=1; fi
+              if ((STR_CP_COUNT > 0)); then SCAN_TOOL_OK=1; fi
               ;;
             "$CP_SIG_V")
-              if [[ -n $STR_PLAIN ]]; then SCAN_V_OK=1; fi
+              if ((STR_CP_COUNT > 0)); then SCAN_V_OK=1; fi
               ;;
             "$CP_SIG_DECISION") SCAN_DECISION_OK=1 ;;
             "$CP_SIG_BECAUSE") SCAN_BECAUSE_OK=1 ;;
@@ -662,6 +708,8 @@ scan_json_line() {
             "$CP_SIG_PATH")
               SCAN_SC_PATH=$STR_PLAIN
               SCAN_SC_PATH_IS_STR=1
+              SCAN_SC_PATH_HAS_CTRL=$STR_HAS_CTRL
+              SCAN_SC_PATH_CP_COUNT=$STR_CP_COUNT
               ;;
             "$CP_SIG_SHA256")
               SCAN_SC_SHA=$STR_PLAIN
@@ -704,7 +752,6 @@ scan_json_line() {
       '-' | [0-9])
         scan_number_at "$line" "$pos" || return 0
         pos=$NUM_NEXT
-        if ((NUM_UNREP == 1)); then SCAN_HAS_UNREP_NUM=1; fi
         if [[ $kind == "O" && $is_top -eq 1 ]]; then
           case $curkey in
             "$CP_SIG_T") SCAN_T_RAW=$NUM_RAW ;;
@@ -743,10 +790,15 @@ is_exact_nonneg_int() {
   return 0
 }
 
+# spec §4.7 parley-vous-relative-path: non-empty, no leading '/', no control chars
+# (U+0000..U+001F), no empty/'/'-trailing/'.'/'..' segments; '\' is allowed.
 is_valid_relative_sidecar_path() {
   local p=$1
+  local has_ctrl=${2:-0}
+  local cp_count=${3:-${#p}}
+  ((has_ctrl == 0 && cp_count > 0)) || return 1
   [[ -n $p ]] || return 1
-  [[ $p != /* && $p != \\* ]] || return 1
+  [[ $p != /* ]] || return 1
   case $p in
     *[$'\x01'-$'\x1f']*) return 1 ;;
     *) : ;;
@@ -767,6 +819,35 @@ is_valid_relative_sidecar_path() {
     fi
   done
   return 0
+}
+
+# Exact NUL-safe file byte counter using pure Bash read -d ''.
+FILE_LEN=0
+FILE_HAS_NUL=0
+FILE_LAST_BYTE=""
+FILE_LF_COUNT=0
+inspect_file_raw() {
+  local file_path=$1
+  local seg="" no_lf="" seg_len=0
+  FILE_LEN=0
+  FILE_HAS_NUL=0
+  FILE_LAST_BYTE=""
+  FILE_LF_COUNT=0
+  while IFS= read -r -d '' seg; do
+    seg_len=${#seg}
+    FILE_LEN=$((FILE_LEN + seg_len + 1))
+    FILE_HAS_NUL=1
+    FILE_LAST_BYTE="NUL"
+    no_lf=${seg//$'\n'/}
+    FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+  done < "$file_path"
+  seg_len=${#seg}
+  FILE_LEN=$((FILE_LEN + seg_len))
+  if ((seg_len > 0)); then
+    FILE_LAST_BYTE=${seg:seg_len-1:1}
+    no_lf=${seg//$'\n'/}
+    FILE_LF_COUNT=$((FILE_LF_COUNT + seg_len - ${#no_lf}))
+  fi
 }
 
 is_hex64_lower() {
@@ -798,15 +879,25 @@ assess_receipt_vector() {
   local catalog=$3
   local expected_commitment=$4
 
-  local raw_with_sentinel byte_len raw_sha artifact_sha
-  raw_with_sentinel=$(command cat -- "$file_path"; printf 'X')
-  byte_len=$((${#raw_with_sentinel} - 1))
+  local byte_len has_nul last_byte lf_count raw_sha artifact_sha
+  inspect_file_raw "$file_path"
+  byte_len=$FILE_LEN
+  has_nul=$FILE_HAS_NUL
+  last_byte=$FILE_LAST_BYTE
+  lf_count=$FILE_LF_COUNT
   raw_sha=$(sha256_file "$file_path") || return 1
   artifact_sha=$(domain_hash_file "artifact-bytes/1" "$file_path") || return 1
 
   # Step 1: non-empty, final byte LF, at least 2 lines.
-  if ((byte_len == 0)) || [[ ${raw_with_sentinel:byte_len-1:1} != $'\n' ]]; then
+  if ((byte_len == 0 || lf_count < 2)) || [[ $last_byte != $'\n' ]]; then
     printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":1,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
+      "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    return 0
+  fi
+
+  # Raw NUL (0x00) is forbidden anywhere in RFC 8259 JSON (fails step 2).
+  if ((has_nul == 1)); then
+    printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":2,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
       "$name" "$byte_len" "$raw_sha" "$artifact_sha"
     return 0
   fi
@@ -827,7 +918,7 @@ assess_receipt_vector() {
   # Step 2 + capture per-line framing & validation summaries.
   local expected_run=""
   local -a l_sc_obj=() l_sc_id_str=() l_sc_id_cps=() l_sc_ver_str=()
-  local has_depth_exceeded=0 has_invalid=0 has_unknown_schema=0
+  local has_undecided=0 has_invalid=0 has_unknown_schema=0
   local end_status="" end_redacted="" sidecar_ok=1
   local idx=0 id_ascii ver_ascii pair_key
 
@@ -852,9 +943,10 @@ assess_receipt_vector() {
     l_sc_ver_str[idx]=$SCAN_SCHEMA_VER_IS_STR
 
     # Structural assessment (evaluated only if file passes framing).
-    if ((SCAN_MAX_DEPTH > 127)); then
-      has_depth_exceeded=1
-    elif ((SCAN_ANY_REPEATED == 1 || SCAN_HAS_UNREP_NUM == 1 || SCAN_HAS_LONE_SURR == 1)); then
+    # Spec §1.5: reader limits (depth > 127, unpaired surrogate) report undecided, never invalid.
+    if ((SCAN_MAX_DEPTH > 127 || SCAN_HAS_LONE_SURR == 1)); then
+      has_undecided=1
+    elif ((SCAN_ANY_REPEATED == 1 || SCAN_RUN_CP_COUNT == 0)); then
       has_invalid=1
     elif ! is_exact_nonneg_int "$SCAN_T_RAW" || ! is_exact_nonneg_int "$SCAN_SEQ_RAW" || [[ $SCAN_SEQ_RAW != "$((idx + 1))" ]]; then
       has_invalid=1
@@ -896,7 +988,7 @@ assess_receipt_vector() {
           fi
           ;;
         parley-vous.sidecar@1.0.0)
-          if [[ $SCAN_EVENT != "sidecar" ]] || ((SCAN_SC_PATH_IS_STR == 0)) || ! is_valid_relative_sidecar_path "$SCAN_SC_PATH" || ! is_exact_nonneg_int "$SCAN_SC_BYTES_RAW" || ((SCAN_SC_SHA_IS_STR == 0)) || ! is_hex64_lower "$SCAN_SC_SHA"; then
+          if [[ $SCAN_EVENT != "sidecar" ]] || ((SCAN_SC_PATH_IS_STR == 0)) || ! is_valid_relative_sidecar_path "$SCAN_SC_PATH" "$SCAN_SC_PATH_HAS_CTRL" "$SCAN_SC_PATH_CP_COUNT" || ! is_exact_nonneg_int "$SCAN_SC_BYTES_RAW" || ((SCAN_SC_SHA_IS_STR == 0)) || ! is_hex64_lower "$SCAN_SC_SHA"; then
             has_invalid=1
           else
             local sc_dir=${file_path%/*}
@@ -904,9 +996,9 @@ assess_receipt_vector() {
             if [[ ! -f $sc_full ]]; then
               sidecar_ok=0
             else
-              local sc_raw sc_len sc_actual_sha
-              sc_raw=$(command cat -- "$sc_full"; printf 'X')
-              sc_len=$((${#sc_raw} - 1))
+              local sc_len sc_actual_sha
+              inspect_file_raw "$sc_full"
+              sc_len=$FILE_LEN
               sc_actual_sha=$(sha256_file "$sc_full") || return 1
               if [[ $sc_len != "$SCAN_SC_BYTES_RAW" || $sc_actual_sha != "$SCAN_SC_SHA" ]]; then
                 sidecar_ok=0
@@ -953,10 +1045,10 @@ assess_receipt_vector() {
   receipt_sha=$(domain_hash_file "receipt-bytes/1" "$file_path") || return 1
 
   local validity="valid"
-  if ((has_depth_exceeded == 1)); then
-    validity="undecided"
-  elif ((has_invalid == 1)); then
+  if ((has_invalid == 1)); then
     validity="invalid"
+  elif ((has_undecided == 1)); then
+    validity="undecided"
   elif ((has_unknown_schema == 1)); then
     validity="partial"
   fi
@@ -970,6 +1062,19 @@ assess_receipt_vector() {
 
   printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"framed","failed_step":null,"receipt_bytes_1":"%s","structural_validity":"%s","reuse_eligible":%s}\n' \
     "$name" "$byte_len" "$raw_sha" "$artifact_sha" "$receipt_sha" "$validity" "$reuse"
+}
+
+# Verify framing before computing receipt-bytes/1 (used by run_manifests).
+verified_receipt_id() {
+  local file_path=$1
+  local line
+  line=$(assess_receipt_vector "verify" "$file_path" "default" "") || return 1
+  if [[ $line != *'"framing":"framed"'* ]]; then
+    printf 'oracle.sh: file is not framed: %s\n' "$file_path" >&2 || :
+    return 1
+  fi
+  local rest=${line#*'"receipt_bytes_1":"'}
+  printf '%s' "${rest%%\"*}"
 }
 
 run_receipts() {
@@ -1011,6 +1116,7 @@ run_receipts() {
   assess_receipt_vector "bytes-1e400" "${corpus_dir}/files/bytes-1e400.jsonl" "$catalog" ""
   assess_receipt_vector "bytes-unpaired-surrogate-run" "${corpus_dir}/files/bytes-unpaired-surrogate-run.jsonl" "$catalog" ""
   assess_receipt_vector "bytes-raw-0xff" "${corpus_dir}/files/bytes-raw-0xff.jsonl" "$catalog" ""
+  assess_receipt_vector "bytes-raw-nul" "${corpus_dir}/files/bytes-raw-nul.jsonl" "$catalog" ""
   assess_receipt_vector "bytes-escaped-run" "${corpus_dir}/files/bytes-escaped-run.jsonl" "$catalog" ""
   assess_receipt_vector "sidecar-path-missing-receipt" "${corpus_dir}/files/sidecar-path-missing.jsonl" "$catalog" ""
   assess_receipt_vector "sidecar-path-empty-receipt" "${corpus_dir}/files/sidecar-path-empty.jsonl" "$catalog" ""
@@ -1177,17 +1283,17 @@ mk_sidecar_defect_entry() {
 run_manifests() {
   local corpus_dir=$1
 
-  # Derive every file commitment directly from the raw files via printf + cat + shasum.
+  # Derive every file commitment directly from the raw files after verifying framing.
   local r1_id r1cut_art r2_id r1proj_art sc_esc_id sc_miss_id sc_empty_id sc_notstr_id sc_tamp_id
-  r1_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/r1.jsonl") || return 1
+  r1_id=$(verified_receipt_id "${corpus_dir}/files/r1.jsonl") || return 1
   r1cut_art=$(domain_hash_file "artifact-bytes/1" "${corpus_dir}/files/r1-cut.jsonl") || return 1
-  r2_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/r2.jsonl") || return 1
+  r2_id=$(verified_receipt_id "${corpus_dir}/files/r2.jsonl") || return 1
   r1proj_art=$(domain_hash_file "artifact-bytes/1" "${corpus_dir}/files/r1-projected.jsonl") || return 1
-  sc_esc_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/sidecar-path-escapes.jsonl") || return 1
-  sc_miss_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/sidecar-path-missing.jsonl") || return 1
-  sc_empty_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/sidecar-path-empty.jsonl") || return 1
-  sc_notstr_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/sidecar-path-not-string.jsonl") || return 1
-  sc_tamp_id=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/sidecar-required-tampered.jsonl") || return 1
+  sc_esc_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-escapes.jsonl") || return 1
+  sc_miss_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-missing.jsonl") || return 1
+  sc_empty_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-empty.jsonl") || return 1
+  sc_notstr_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-path-not-string.jsonl") || return 1
+  sc_tamp_id=$(verified_receipt_id "${corpus_dir}/files/sidecar-required-tampered.jsonl") || return 1
 
   local src_repo src_state src_cfg1
   src_repo=$(mk_src "repository" "receipts" "repository")
@@ -1369,12 +1475,19 @@ main() {
   local corpus_dir=${script_dir%/*}
   local mode="all"
   local catalog="default"
+  local target_file=""
 
   if (($# > 0)); then
     case $1 in
       receipts | manifests | all)
         mode=$1
         shift
+        ;;
+      assess-file)
+        (($# >= 2)) || { printf 'oracle.sh: assess-file requires a file path\n' >&2 || :; return 2; }
+        mode="assess-file"
+        target_file=$2
+        shift 2
         ;;
       *) : ;;
     esac
@@ -1402,6 +1515,10 @@ main() {
     esac
   done
 
+  if [[ $mode == "assess-file" ]]; then
+    assess_receipt_vector "file" "$target_file" "$catalog" ""
+    return 0
+  fi
   if [[ $mode == "receipts" || $mode == "all" ]]; then
     run_receipts "$corpus_dir" "$catalog"
   fi

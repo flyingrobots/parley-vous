@@ -416,7 +416,7 @@ hex = lowercase_hex( SHA-256( ASCII("parley-vous:" + over) || 0x00 || bytes ) )
 | `artifact-bytes/1` | The file, every byte | Always: an incomplete receipt, a history segment as acquired, a projected copy, or any other file |
 | `evidence-set/1` | The canonical manifest of §2.5 | The reader built one |
 
-_Table 2.1. The three identity domains (contracts Table 7). The same file has distinct digests under raw SHA-256, `receipt-bytes/1`, and `artifact-bytes/1`._
+_Table 2.1. The three identity domains ([contracts Table 7](../docs/rfc/0001-contracts.md#receipt-artifact-and-evidence-set)). The same file has distinct digests under raw SHA-256, `receipt-bytes/1`, and `artifact-bytes/1`._
 
 **The framing grammar of `receipt-bytes/1`.** The framing test reads the file's bytes and nothing else: no schema, no schema catalog, and no configuration of the reader enters it, so two readers that hold different schemas **MUST** agree on framing eligibility and on the `receipt-bytes/1` digest for any file. The test reads every line of the file. A file passes when all five conditions hold:
 
@@ -449,7 +449,7 @@ _Table 2.1. The three identity domains (contracts Table 7). The same file has di
 | A line that repeats `run` or `_schema` in its own object, or `id` or `version` in its `_schema` object | No (step 2) | Yes |
 | A tool's own record named `end` as the last line | No (step 4) | Yes |
 
-_Table 2.2. Framing eligibility by file (contracts Table 7a). A file that fails any step has no `receipt-bytes/1` identity and keeps its `artifact-bytes/1` identity._
+_Table 2.2. Framing eligibility by file ([contracts Table 7a](../docs/rfc/0001-contracts.md#receipt-artifact-and-evidence-set)). A file that fails any step has no `receipt-bytes/1` identity and keeps its `artifact-bytes/1` identity._
 
 **Framing, validation, and reuse eligibility are separate.** Identity eligibility and the `receipt-bytes/1` digest are pure functions of the file's bytes. Structural validity and reuse eligibility (§2.3) are a reader's assessments. For a file that passes all five steps, a gap or repeat in `seq`, a record that fails its own schema (including an `end` whose `status` fails its schema), a line breaking a §1.5 rule outside the four grammar-read members, and a head or `end` at a version the reader holds no schema for are validation findings: the file keeps its `receipt-bytes/1` identity, is ineligible wherever full validation is required, and two readers with different schema catalogs **MAY** assess its validity and reuse eligibility differently while agreeing on framing and digest. Retention's bounded tail check (§5.1) decides whether a receipt may be deleted and is distinct from this framing grammar, which has no line-length limit.
 
@@ -474,7 +474,7 @@ An `evidence-set/1` identity hashes the canonical UTF-8 bytes of an evidence man
 - **The inventory** is every unit that listing the authorized sources showed, fixed by that listing before any window or filter is applied and before anything is loaded.
 - **The entries** are the acquisition evidence for that inventory, and nothing else. Each unit of the inventory has the entry of Table 2.4 for what acquiring it found.
 - **Failed sidecars.** A sidecar named by a loaded receipt that failed to resolve adds one `defect` entry; it is evidence found while loading and does not join the inventory. Its `source` is the receipt's `source`, its `receipt_unit` is that receipt's own `unit` within that source, its `unit` is the `path` stated by the `sidecar` record (relative to the receipt's directory, §5), and its `code` is `"unavailable"` or `"invalid"`. `receipt_unit` is **REQUIRED** on a sidecar's defect entry and **MUST NOT** appear on any other entry (an inventory defect, a `receipt` entry, or an `artifact` entry); its presence distinguishes a failed sidecar from an unacquired inventory unit. Two receipts of one source naming the same missing sidecar path produce two entries differing in `receipt_unit`. One receipt naming one missing sidecar path more than once with the same `code` produces one entry per distinct `(source, receipt_unit, unit, code)`. Sidecar failure and receipt identity are separate: the receipt keeps its own `receipt` entry and `receipt-bytes/1` identity.
-- **Unusable sidecar paths.** Where a `sidecar` record states a `path` that is absolute or leaves the receipt's directory (`sidecar.escapes_bundle`), or states no `path`, an empty `path`, or a `path` that is not a string, there is no safe relative unit coordinate and a reader **MUST NOT** fabricate one: no manifest is built. In each such case the defect keeps its `loss.by` entry under contracts Table 3 (except where the sidecar belongs to a withheld run, which has no loss entry of its own under contracts Table 3d, row 3), the lens reports `identity: unidentified` under a policy that discloses identity (or `withheld` under one that withholds it), and the receipt itself keeps its `receipt-bytes/1` identity.
+- **Unusable sidecar paths.** Where a `sidecar` record states a `path` that is absolute or leaves the receipt's directory (`sidecar.escapes_bundle`), or states no `path`, an empty `path`, or a `path` that is not a string, there is no safe relative unit coordinate and a reader **MUST NOT** fabricate one: no manifest is built. In each such case the defect keeps its `loss.by` entry under [contracts Table 3](../docs/rfc/0001-contracts.md#parley-vouslens) (except where the sidecar belongs to a withheld run, which has no loss entry of its own under [contracts Table 3d, row 3](../docs/rfc/0001-contracts.md#parley-vouslens)), the lens reports `identity: unidentified` under a policy that discloses identity (or `withheld` under one that withholds it), and the receipt itself keeps its `receipt-bytes/1` identity.
 - **Complete inventory required.** A manifest **MUST NOT** be built over part of its inventory. If any unit of the inventory was never attempted (such as on a drill-down that opens only named receipts or a read halted by budget), no manifest is built, and the lens reports `unidentified` (`withheld` under a withholding policy).
 - **Relative coordinates only; valid UTF-8 required.** Each entry names its logical `source` key and relative `unit` name; an absolute path, host name, or other locator **MUST NOT** enter the manifest. A unit name whose bytes are not valid UTF-8 cannot be encoded: no manifest is built, and the lens reports `unidentified` (`withheld` under a withholding policy).
 
@@ -499,7 +499,7 @@ An `evidence-set/1` identity hashes the canonical UTF-8 bytes of an evidence man
 | `stable` | `"stable"`, `"unstable"`, or `"unknown"`, matching `evidence.stable` |
 | `entries` | Array of entries given by the membership rules and rule 6, each in a form of Table 2.4, sorted as rule 5 |
 
-_Table 2.3. Top-level members of the canonical manifest, in order (contracts Table 8)._
+_Table 2.3. Top-level members of the canonical manifest, in order ([contracts Table 8](../docs/rfc/0001-contracts.md#the-canonical-manifest))._
 
 | Entry kind | Members, in order |
 | --- | --- |
@@ -508,7 +508,7 @@ _Table 2.3. Top-level members of the canonical manifest, in order (contracts Tab
 | An inventory unit that could not be acquired | `{"kind":"defect","source":…,"unit":…,"code":…}`, with `code` `"unavailable"` or `"invalid"` and no `receipt_unit` |
 | A sidecar that failed to resolve | `{"kind":"defect","source":…,"receipt_unit":…,"unit":…,"code":…}`, with `receipt_unit` the naming receipt's `unit` and `code` `"unavailable"` or `"invalid"` |
 
-_Table 2.4. Legal manifest entry forms and exact member order (contracts Table 9). A `receipt` or `artifact` entry never carries `receipt_unit`._
+_Table 2.4. Legal manifest entry forms and exact member order ([contracts Table 9](../docs/rfc/0001-contracts.md#the-canonical-manifest)). A `receipt` or `artifact` entry never carries `receipt_unit`._
 
 **Exclusions and scope.** A resolved sidecar (already committed by its receipt's `sidecar` record), a schema document, any absolute path or locator, and the read's own receipt **MUST NOT** enter the manifest. The manifest binds what evidence was held, not the query, policy, reader version, budget, or fold. A basic reader need not build a manifest and then writes `unidentified` (or `withheld` under a withholding policy).
 

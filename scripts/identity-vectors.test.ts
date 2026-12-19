@@ -3,7 +3,9 @@
 // Oracles: docs/rfc/0001-contracts.md Identity contracts (Tables 7, 7a, 8, 9, 10),
 // hand-written vectors under conformance/identity/, and spec/parley-vous-v0.3.md.
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -366,7 +368,7 @@ test("raw vector files preserve exact byte invariants on disk without pre-decodi
     expect(existsSync(fullPath)).toBe(true);
     expect(readFileSync(fullPath).length).toBe(vec.bytes);
   }
-  expect(RECEIPT_VECTORS.length).toBe(39);
+  expect(RECEIPT_VECTORS.length).toBe(40);
   for (let row = 1; row <= 11; row++) {
     expect([row, coveredTable7aRows.has(row)]).toEqual([row, true]);
   }
@@ -391,6 +393,18 @@ test("raw vector files preserve exact byte invariants on disk without pre-decodi
   // Raw byte 0xFF present verbatim in bytes-raw-0xff.jsonl.
   const rawFf = readFileSync(join(IDENTITY_DIR, "files", "bytes-raw-0xff.jsonl"));
   expect(rawFf.includes(0xff)).toBe(true);
+
+  // Raw byte 0x00 (NUL) present verbatim in bytes-raw-nul.jsonl.
+  const rawNul = readFileSync(join(IDENTITY_DIR, "files", "bytes-raw-nul.jsonl"));
+  expect(rawNul.includes(0x00)).toBe(true);
+
+  // OG-14 tampered required sidecar exists on disk with matching byte count (16) and mismatching SHA-256.
+  const tamperedSidecarPath = join(IDENTITY_DIR, "files", "01M81NYC9E28S33150VJB8ZP7E", "2.json");
+  expect(existsSync(tamperedSidecarPath)).toBe(true);
+  const tamperedSidecarBytes = readFileSync(tamperedSidecarPath);
+  expect(tamperedSidecarBytes.length).toBe(16);
+  const tamperedSidecarSha = createHash("sha256").update(tamperedSidecarBytes).digest("hex");
+  expect(tamperedSidecarSha).not.toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 
   // UTF-8 BOM EF BB BF present verbatim at start of og45-bom.jsonl.
   const bom = readFileSync(join(IDENTITY_DIR, "files", "og45-bom.jsonl"));
@@ -769,8 +783,138 @@ test("limit-bound implementations report undecided rather than not_framed on byt
         "undecided",
       ]);
       expect(row?.framing).not.toBe("not_framed");
+      expect(row?.structural_validity).toBe("undecided");
+      expect(row?.structural_validity).not.toBe("invalid");
       expect(row?.receipt_bytes_1).toBeNull();
     }
+  }
+});
+
+test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest pass/fail, backslash path, empty run, escaped strings)", () => {
+  // Oracle: spec/parley-vous-v0.3.md §1.5, §2.1, §2.4, §4.7, §5.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-identity-edges-"));
+  try {
+    const assessAllThree = (filePath: string): Record<string, OracleReceiptResult> => {
+      const results: Record<string, OracleReceiptResult> = {};
+      for (const [label, cmd] of [
+        ["bash", [BASH_ORACLE, "assess-file", filePath]],
+        ["typescript", ["bun", "run", TS_ORACLE, "assess-file", filePath]],
+        ["python", ["python3", PY_ORACLE, "assess-file", filePath]],
+      ] as const) {
+        const res = runCommand([...cmd]);
+        if (res.exitCode !== 0) {
+          throw new Error(`${label} assess-file failed (${res.exitCode}): ${res.stderr}`);
+        }
+        const rows = parseOracleReceipts(res.stdout, `${label}:assess-file`);
+        expect(rows.length).toBe(1);
+        const first = rows[0];
+        if (!first) throw new Error(`${label}: missing result`);
+        results[label] = first;
+      }
+      const strip = (r: OracleReceiptResult | undefined): Omit<OracleReceiptResult, "oracle"> | undefined => {
+        if (!r) return undefined;
+        const { oracle: _ignored, ...rest } = r;
+        return rest;
+      };
+      expect(strip(results.typescript)).toEqual(strip(results.bash));
+      expect(strip(results.python)).toEqual(strip(results.bash));
+      return results;
+    };
+
+    // 1. Raw NUL inserted immediately before R1's first LF: exact byte count 683, failed_step 2.
+    const r1Bytes = readFileSync(join(IDENTITY_DIR, "files", "r1.jsonl"));
+    const firstLf = r1Bytes.indexOf(0x0a);
+    const r1WithNul = Buffer.concat([r1Bytes.subarray(0, firstLf), Buffer.from([0x00]), r1Bytes.subarray(firstLf)]);
+    const nulPath = join(tmpDir, "r1-nul-before-lf.jsonl");
+    writeFileSync(nulPath, r1WithNul);
+    const nulRes = assessAllThree(nulPath);
+    expect(nulRes.bash?.bytes).toBe(683);
+    expect(nulRes.bash?.framing).toBe("not_framed");
+    expect(nulRes.bash?.failed_step).toBe(2);
+
+    // 2. Sidecar integrity calibration: matching sidecar flips reuse_eligible to true.
+    const scDir = join(tmpDir, "01M81NYC9E28S33150VJB8ZP7E");
+    mkdirSync(scDir, { recursive: true });
+    const scPayload = Buffer.from('{"verified":123}', "utf8");
+    expect(scPayload.length).toBe(16);
+    const scSha = createHash("sha256").update(scPayload).digest("hex");
+    writeFileSync(join(scDir, "2.json"), scPayload);
+    const scOkPath = join(tmpDir, "sidecar-verified.jsonl");
+    writeFileSync(
+      scOkPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const scOkRes = assessAllThree(scOkPath);
+    expect(scOkRes.bash?.framing).toBe("framed");
+    expect(scOkRes.bash?.structural_validity).toBe("valid");
+    expect(scOkRes.bash?.reuse_eligible).toBe(true);
+
+    // 3. Empty run ("") passes framing step 2, fails §2.1 structural validation.
+    const emptyRunPath = join(tmpDir, "empty-run.jsonl");
+    writeFileSync(
+      emptyRunPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":2,"run":"","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const emptyRunRes = assessAllThree(emptyRunPath);
+    expect(emptyRunRes.bash?.framing).toBe("framed");
+    expect(emptyRunRes.bash?.structural_validity).toBe("invalid");
+    expect(emptyRunRes.bash?.reuse_eligible).toBe(false);
+
+    // 4. Leading backslash in parley-vous-relative-path is allowed per §4.7.
+    const bsDir = join(tmpDir, "\\bs");
+    mkdirSync(bsDir, { recursive: true });
+    writeFileSync(join(bsDir, "ok.json"), scPayload);
+    const bsPath = join(tmpDir, "sidecar-backslash.jsonl");
+    writeFileSync(
+      bsPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"\\\\bs/ok.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const bsRes = assessAllThree(bsPath);
+    expect(bsRes.bash?.framing).toBe("framed");
+    expect(bsRes.bash?.structural_validity).toBe("valid");
+    expect(bsRes.bash?.reuse_eligible).toBe(true);
+
+    // 5. Escaped control character (\n) in sidecar.path is rejected per §4.7.
+    const ctrlPath = join(tmpDir, "sidecar-ctrl-path.jsonl");
+    writeFileSync(
+      ctrlPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"a\\nb.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const ctrlRes = assessAllThree(ctrlPath);
+    expect(ctrlRes.bash?.framing).toBe("framed");
+    expect(ctrlRes.bash?.structural_validity).toBe("invalid");
+    expect(ctrlRes.bash?.reuse_eligible).toBe(false);
+
+    // 6. Escaped non-ASCII tool name ("\u00e9") is non-empty and valid.
+    const unicodeToolPath = join(tmpDir, "unicode-tool.jsonl");
+    writeFileSync(
+      unicodeToolPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"\\u00e9","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const unicodeToolRes = assessAllThree(unicodeToolPath);
+    expect(unicodeToolRes.bash?.framing).toBe("framed");
+    expect(unicodeToolRes.bash?.structural_validity).toBe("valid");
+    expect(unicodeToolRes.bash?.reuse_eligible).toBe(true);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
