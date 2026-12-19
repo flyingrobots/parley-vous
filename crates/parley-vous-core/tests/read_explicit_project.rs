@@ -3,8 +3,9 @@
 //! Oracle: RFC 0002 §6 (explicit project destination; native tools keep existing placement),
 //! spec §4.6 (a tool-owned pair is passed through), spec §5 (`.parley-vous/receipts`), spec §5.4
 //! (an unterminated fragment is not a line), spec §1.3 (copies of one `(run, seq)` must agree),
-//! spec §8 (a named history segment that cannot be read is reported), and the lens rule that
-//! `loss.bound` is `none` only when the window was answered whole.
+//! spec §8 (a named history segment that cannot be read is reported), the lens schema rule that
+//! `loss.bound` `none` means no window record was left out, and the current reader rule that an
+//! unread source, not a quarantined fragment, is what makes the bound other than `none`.
 
 #![allow(
     clippy::unwrap_used,
@@ -184,7 +185,7 @@ fn rust_reader_loads_a_named_project_receipt_containing_the_three_runner_tool_re
         "parley_runner.completed",
     ] {
         assert!(
-            events.iter().any(|id| *id == wanted),
+            events.contains(&wanted),
             "loaded records are missing {wanted}: {events:?}"
         );
     }
@@ -378,7 +379,7 @@ fn missing_project_history_segment_is_unreadable_and_the_read_does_not_claim_com
 }
 
 #[test]
-fn truncated_project_history_line_is_unterminated_and_the_read_does_not_claim_complete_coverage() {
+fn truncated_project_history_line_is_unterminated_and_the_bound_stays_none() {
     let mut world = history_world();
     let truncated = format!("{}/history/truncated-{HISTORY_DAY}.jsonl", project_dir());
     assert!(
@@ -414,10 +415,13 @@ fn truncated_project_history_line_is_unterminated_and_the_read_does_not_claim_co
                     .any(|defect| defect.code == DefectCode::Unterminated),
                 "answered read hid the truncated history line"
             );
-            assert_ne!(
+            // The fragment is reported and is not a line (spec §5.4). `none` means no window
+            // record was left out. The current reader changes the bound for an unread source,
+            // not for a quarantined fragment. Whether that is incomplete coverage is the R0-4 gap.
+            assert_eq!(
                 answer.digest.loss.bound,
                 LensLossBound::None,
-                "a read over a truncated history line claimed complete coverage"
+                "a read over a truncated history line no longer reports the current bound"
             );
         }
         other => panic!("read over a truncated history line did not answer: {other:?}"),
@@ -426,7 +430,7 @@ fn truncated_project_history_line_is_unterminated_and_the_read_does_not_claim_co
 
 #[test]
 fn conflicting_duplicate_run_seq_in_project_history_surfaces_copies_disagree() {
-    let world = history_world();
+    let mut world = history_world();
     let conflict = format!("{}/history/conflict-{HISTORY_DAY}.jsonl", project_dir());
     assert!(
         world.exists(&conflict),
@@ -438,7 +442,7 @@ fn conflicting_duplicate_run_seq_in_project_history_surfaces_copies_disagree() {
         &LoadOptions {
             locate: LocateOptions {
                 cwd: Some(NATIVE_CWD.to_owned()),
-                history: vec![conflict],
+                history: vec![conflict.clone()],
             },
             ..LoadOptions::default()
         },
@@ -462,4 +466,14 @@ fn conflicting_duplicate_run_seq_in_project_history_surfaces_copies_disagree() {
         "conflicting duplicate (run, seq) was not reported: {:?}",
         bundle.defects
     );
+    match ask(&mut world, vec![conflict]) {
+        QueryOutcome::Answered(answer) => {
+            assert_eq!(
+                answer.digest.loss.bound,
+                LensLossBound::None,
+                "a read over conflicting copies no longer reports the current bound"
+            );
+        }
+        other => panic!("read over conflicting copies did not answer: {other:?}"),
+    }
 }

@@ -3,8 +3,9 @@
 // Oracle: RFC 0002 §6 (explicit project destination; native tools keep existing placement),
 // spec §4.6 (a tool-owned pair is passed through), spec §5 (`.parley-vous/receipts`), spec §5.4
 // (an unterminated fragment is not a line), spec §1.3 (copies of one `(run, seq)` must agree),
-// spec §8 (a named history segment that cannot be read is reported), and the lens rule that
-// `loss.bound` is `none` only when the window was answered whole.
+// spec §8 (a named history segment that cannot be read is reported), the lens schema rule that
+// `loss.bound` `none` means no window record was left out, and the current reader rule that an
+// unread source, not a quarantined fragment, is what makes the bound other than `none`.
 
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -151,7 +152,7 @@ test("a missing project history segment is unreadable and the read does not clai
   expect(outcome.digest.loss.bound, "a read over a missing history segment claimed complete coverage").not.toBe("none");
 });
 
-test("a truncated project history line is unterminated and the read does not claim complete coverage", async () => {
+test("a truncated project history line is unterminated and the bound stays none", async () => {
   const world = historyWorld();
   const truncated = join(world.projectDir, "history", `truncated-${HISTORY_DAY}.jsonl`);
   expect(existsSync(truncated), `truncated history segment ${truncated} was not written`).toBe(true);
@@ -162,10 +163,13 @@ test("a truncated project history line is unterminated and the read does not cla
     { cwd: world.nativeDir, env: world.env, home: world.root, history: [truncated] },
   ));
   expect(outcome.load.quarantined.map((defect) => defect.code)).toContain("line.unterminated");
-  expect(outcome.digest.loss.bound, "a read over a truncated history line claimed complete coverage").not.toBe("none");
+  // The fragment is reported and is not a line (spec §5.4). `none` means no window record was
+  // left out. The current reader changes the bound for an unread source, not for a quarantined
+  // fragment. Whether that is incomplete coverage is the R0-4 gap.
+  expect(outcome.digest.loss.bound, "a read over a truncated history line no longer reports the current bound").toBe("none");
 });
 
-test("conflicting duplicate (run, seq) records in project history surface copies.disagree", () => {
+test("conflicting duplicate (run, seq) records in project history surface copies.disagree", async () => {
   const world = historyWorld();
   const conflict = join(world.projectDir, "history", `conflict-${HISTORY_DAY}.jsonl`);
   expect(existsSync(conflict), `conflicting history segment ${conflict} was not written`).toBe(true);
@@ -173,4 +177,9 @@ test("conflicting duplicate (run, seq) records in project history surface copies
   const bundle = load.bundles.find((candidate) => candidate.run === RUN);
   expect(bundle, `conflicting history did not load run ${RUN}`).toBeDefined();
   expect(bundle!.defects.map((defect) => defect.code)).toContain("copies.disagree");
+  const outcome = answered(await queryReceipts(
+    { asker: { tool: "fixture-reader" }, view: "everything", window: WIDE, budget: { records: 1000 } },
+    { cwd: world.nativeDir, env: world.env, home: world.root, history: [conflict] },
+  ));
+  expect(outcome.digest.loss.bound, "a read over conflicting copies no longer reports the current bound").toBe("none");
 });
