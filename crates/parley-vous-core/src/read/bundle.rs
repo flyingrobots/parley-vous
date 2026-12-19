@@ -404,10 +404,12 @@ fn fold(
             }
             Some(have) if values_equal(have, value) => {}
             Some(have) => {
-                let (stood_file, stood_line) = seen.field_at.get(key).map_or(
-                    (seen.file.as_str(), seen.line),
-                    |(file, line)| (file.as_str(), *line),
-                );
+                let (stood_file, stood_line) = seen
+                    .field_at
+                    .get(key)
+                    .map_or((seen.file.as_str(), seen.line), |(file, line)| {
+                        (file.as_str(), *line)
+                    });
                 let mut d = defect(
                     DefectCode::CopiesDisagree,
                     "§1.3",
