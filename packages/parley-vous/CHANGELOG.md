@@ -12,6 +12,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
+- Reader tests load runner receipts placed in an explicit project directory, including `parley_runner.*` records, and report missing history, truncated history lines and conflicting `(run, seq)` copies without changing native `.parley-vous/` placement. A truncated line and conflicting copies still leave `loss.bound` at `none` when the budget cuts nothing; that coverage claim is recorded for the Phase 0 ruling (flyingrobots/parley-vous#630).
+
 - Added a Node-API binding for the Rust adapter’s held-directory filesystem operations (`darwin-arm64` and `linux-x64` prebuilt binaries) and installation checks for Node and Bun (flyingrobots/parley-vous#619). On other platforms, or when the binary is absent or fails its pinned SHA-256 check, the host falls back to path-based trust checks (`createsAnchored: false`).
 
 - The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node and Bun hosts use the native directory binding for all held-directory operations (receipt placement, retention, and shared history) when available (flyingrobots/parley-vous#243).

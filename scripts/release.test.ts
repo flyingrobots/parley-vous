@@ -1,6 +1,7 @@
 // REL-2 to REL-4 (flyingrobots/parley#85): what a release of this repository needs to hold on every
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -340,6 +341,40 @@ describe("REL-8 the release workflows", () => {
     }
     // checks.yml's generate job, and in each release workflow the gate's job and the dry run.
     expect(seen).toBe(1 + 2 * RELEASES.length);
+  });
+
+  // flyingrobots/parley-vous#470: the TypeScript sanity job runs `bun test`, and RLC-18b asks
+  // whether each package pin is an ancestor of HEAD. A depth-1 clone does not contain the parent
+  // commit, so that question cannot be answered there. The sanity checkout has to fetch the history.
+  test("the TypeScript release sanity job checks out the history the pin ancestry check needs", () => {
+    const w = workflow("release-parley-vous.yml");
+    const sanity = w.jobs.sanity;
+    expect(sanity, "release-parley-vous.yml: no sanity job").toBeDefined();
+    expect(runs(sanity!).some((r) => r.trim() === "bun test"), "sanity does not run bun test").toBe(true);
+    const checkout = sanity!.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(checkout?.with?.["fetch-depth"], "sanity checks out a clone with no pin history").toBe(0);
+
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-ancestry-"));
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8" });
+    try {
+      const full = join(root, "full");
+      mkdirSync(full);
+      expect(git(full, "init", "-q").status).toBe(0);
+      writeFileSync(join(full, "f"), "one\n");
+      expect(git(full, "add", "f").status).toBe(0);
+      expect(git(full, "commit", "-qm", "one").status).toBe(0);
+      const parent = git(full, "rev-parse", "HEAD").stdout.trim();
+      writeFileSync(join(full, "f"), "two\n");
+      expect(git(full, "commit", "-qam", "two").status).toBe(0);
+      const shallow = join(root, "shallow");
+      const deep = join(root, "deep");
+      expect(git(root, "clone", "-q", "--depth", "1", `file://${full}`, shallow).status).toBe(0);
+      expect(git(root, "clone", "-q", `file://${full}`, deep).status).toBe(0);
+      expect(git(shallow, "merge-base", "--is-ancestor", parent, "HEAD").status, "a depth-1 clone answered the ancestry check").not.toBe(0);
+      expect(git(deep, "merge-base", "--is-ancestor", parent, "HEAD").status, "a full clone did not see the parent as an ancestor").toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
   test("the checks workflow's generate job runs the version cases after generate:check, on every pull request", () => {
     const w = workflow("checks.yml");
