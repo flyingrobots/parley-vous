@@ -137,6 +137,8 @@ pub(super) fn refusal(refusal: &Refusal, at: &str) -> Outcome {
         ),
         Refusal::TooDeep => ("write.too_deep", Vec::new()),
         Refusal::Unreadable(_) => (PAYLOAD_UNREADABLE, Vec::new()),
+        Refusal::SlotBound => ("write.slot_bound", Vec::new()),
+        Refusal::EmptyOutputField => ("write.empty_output_field", Vec::new()),
     };
     pointing(name, pointers)
 }

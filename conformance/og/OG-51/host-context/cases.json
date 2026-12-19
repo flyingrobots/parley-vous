@@ -1,0 +1,351 @@
+{
+  "case": "OG-51",
+  "portion": "host-context fixtures",
+  "task": "T8b1",
+  "issue": "flyingrobots/parley-vous#580",
+  "source": "docs/rfc/0001-contracts.md (parley-vous.query, rulings U2, V1, W1) and docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md (C4)",
+  "author": "hand-authored from RFC 0001 C4, contracts U2/V1/W1, and issue #580 acceptance criteria",
+  "config_format": "parley-vous.host-config/1",
+  "config_relative_path": ".config/parley-vous/host.json",
+  "cases": [
+    {
+      "id": "HC01",
+      "name": "positive-valid-host-config",
+      "polarity": "positive",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/valid-minimal.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "established",
+        "sources": [],
+        "allow_env_vars": [],
+        "allow_builtin_discovery": false
+      },
+      "because": "RFC 0001 C4 & contracts V1/W1: kernel credentials match (uid==euid, gid==egid), OS passwd home is walked root-to-leaf without untrusted ancestors, .config/parley-vous is 0700, host.json is a regular 0600 single-link file owned by euid with format parley-vous.host-config/1 and local_user.enabled=true; defaults keep sources empty, env vars empty, and built-in discovery disabled."
+    },
+    {
+      "id": "HC02",
+      "name": "positive-valid-host-config-with-explicit-bindings",
+      "polarity": "positive",
+      "setup": {
+        "kind": "trusted_layout_with_matching_identity_claims",
+        "config_file": "configs/valid-full.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0700",
+        "parley_dir_mode": "0700",
+        "file_mode": "0400"
+      },
+      "expected": {
+        "status": "established",
+        "sources": [
+          "/var/log/parley-vous/receipts"
+        ],
+        "allow_env_vars": [
+          "PARLEY_VOUS_RECEIPTS"
+        ],
+        "allow_builtin_discovery": true
+      },
+      "because": "RFC 0001 C4 & contracts V1/W1: trusted 0400 host config with matching uid and user claims establishes context and exposes explicitly opted-in sources, env vars, and built-in discovery."
+    },
+    {
+      "id": "HC03",
+      "name": "negative-launch-only-no-config",
+      "polarity": "negative",
+      "setup": {
+        "kind": "launch_only_no_config"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "config_absent"
+      },
+      "because": "Contracts U2 & #580 Acceptance: launching the command satisfies nothing but having been launched; with no host-trusted configuration at <pw_dir>/.config/parley-vous/host.json, the local-user context is not established."
+    },
+    {
+      "id": "HC04",
+      "name": "negative-untrusted-caller-supplied-path",
+      "polarity": "negative",
+      "setup": {
+        "kind": "caller_supplied_decoy_path",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "config_absent"
+      },
+      "because": "Contracts V1 & #580 Acceptance: a caller the host does not trust supplying a path (via request argument, cwd, $HOME, or $XDG_CONFIG_HOME) pointing at a valid 0600 config file does not establish the authority context; the host reads only from its OS passwd home."
+    },
+    {
+      "id": "HC05",
+      "name": "negative-config-world-readable",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/valid-minimal.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0644"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "untrusted_file_permissions"
+      },
+      "because": "Contracts V1 & #580 Known failure modes: OS readability is not host trust; host.json with group/other bits set (0644) fails the owner-only permission check (mode & 0o077 == 0)."
+    },
+    {
+      "id": "HC06",
+      "name": "negative-config-group-writable",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/valid-minimal.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0620"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "untrusted_file_permissions"
+      },
+      "because": "Contracts V1: a group-writable host.json (0620) fails the owner-only file trust check."
+    },
+    {
+      "id": "HC07",
+      "name": "negative-config-dir-not-private",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/valid-minimal.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0755",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "untrusted_directory_permissions"
+      },
+      "because": "Contracts V1: .config/parley-vous must be owner-only (mode & 0o077 == 0); 0755 fails the directory trust check even when host.json is 0600."
+    },
+    {
+      "id": "HC08",
+      "name": "negative-ancestor-dir-group-writable",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/valid-minimal.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0775",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "untrusted_ancestor"
+      },
+      "because": "Contracts V1: a group-writable ancestor (.config mode 0775) allows another principal to replace parley-vous and fails the root-to-leaf ancestor walk."
+    },
+    {
+      "id": "HC09",
+      "name": "negative-config-file-symlink",
+      "polarity": "negative",
+      "setup": {
+        "kind": "config_file_symlink",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "symlink_not_allowed"
+      },
+      "because": "Contracts V1: host.json is opened with O_NOFOLLOW; a symbolic link to a valid config file is refused."
+    },
+    {
+      "id": "HC10",
+      "name": "negative-config-dir-symlink",
+      "polarity": "negative",
+      "setup": {
+        "kind": "config_dir_symlink",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "symlink_not_allowed"
+      },
+      "because": "Contracts V1: .config/parley-vous is opened with O_DIRECTORY | O_NOFOLLOW; a symbolic link directory is refused."
+    },
+    {
+      "id": "HC11",
+      "name": "negative-config-hard-linked",
+      "polarity": "negative",
+      "setup": {
+        "kind": "config_file_hard_link",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "hard_link_not_allowed"
+      },
+      "because": "Contracts V1: host.json with link count > 1 (hard-linked to another path) is refused."
+    },
+    {
+      "id": "HC12",
+      "name": "negative-config-is-directory",
+      "polarity": "negative",
+      "setup": {
+        "kind": "config_is_directory"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "not_regular_file"
+      },
+      "because": "Contracts V1: host.json must be a regular file (S_IFREG); a directory at host.json is refused."
+    },
+    {
+      "id": "HC13",
+      "name": "negative-local-user-disabled",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/disabled.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "local_user_disabled"
+      },
+      "because": "Contracts V1: a trusted host configuration with local_user.enabled=false explicitly withholds the local-user authority context."
+    },
+    {
+      "id": "HC14",
+      "name": "negative-claimed-uid-mismatch",
+      "polarity": "negative",
+      "setup": {
+        "kind": "claimed_uid_mismatch",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "claimed_identity_mismatch"
+      },
+      "because": "Contracts V1 & #580 Test Plan: a configuration claiming a uid that disagrees with the kernel effective uid fails trust verification."
+    },
+    {
+      "id": "HC15",
+      "name": "negative-claimed-user-mismatch",
+      "polarity": "negative",
+      "setup": {
+        "kind": "claimed_user_mismatch",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "claimed_identity_mismatch"
+      },
+      "because": "Contracts V1 & #580 Test Plan: a configuration claiming a user name that disagrees with the OS passwd user name fails trust verification."
+    },
+    {
+      "id": "HC16",
+      "name": "negative-unknown-field-rejected",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/unknown-field.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "config_malformed"
+      },
+      "because": "Strict host configuration format: unknown fields (such as typoed allow_env) are rejected rather than silently ignored."
+    },
+    {
+      "id": "HC17",
+      "name": "negative-unsupported-format",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/unsupported-format.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "unsupported_format"
+      },
+      "because": "Strict host configuration format: only format parley-vous.host-config/1 is recognized; any other version fails closed."
+    },
+    {
+      "id": "HC18",
+      "name": "negative-privilege-escalated-euid",
+      "polarity": "negative",
+      "setup": {
+        "kind": "privilege_escalated",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "privilege_escalated"
+      },
+      "because": "Process credential integrity: when kernel uid!=euid or gid!=egid (setuid/setgid), the process is not running solely in the local user's context."
+    },
+    {
+      "id": "HC19",
+      "name": "negative-passwd-unavailable",
+      "polarity": "negative",
+      "setup": {
+        "kind": "passwd_unavailable"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "passwd_unavailable"
+      },
+      "because": "Contracts V1: when the OS passwd database provides no authoritative home directory for euid, the host does not fall back to $HOME and reports context not established."
+    },
+    {
+      "id": "HC20",
+      "name": "negative-relative-source-rejected",
+      "polarity": "negative",
+      "setup": {
+        "kind": "trusted_layout",
+        "config_file": "configs/relative-source.json",
+        "home_mode": "0700",
+        "dot_config_mode": "0755",
+        "parley_dir_mode": "0700",
+        "file_mode": "0600"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "config_malformed"
+      },
+      "because": "Contracts W1: configured sources must be absolute normalized paths; a relative source path would depend on inherited cwd and is rejected."
+    },
+    {
+      "id": "HC21",
+      "name": "negative-owner-mismatch",
+      "polarity": "negative",
+      "setup": {
+        "kind": "owner_mismatch",
+        "config_file": "configs/valid-minimal.json"
+      },
+      "expected": {
+        "status": "not_established",
+        "reason": "untrusted_ancestor"
+      },
+      "because": "Contracts V1: a home/config tree owned by a UID different from kernel euid fails the ownership check even when all file modes are 0700/0600."
+    }
+  ]
+}
