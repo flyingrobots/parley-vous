@@ -1,0 +1,9 @@
+retrieval_utc=2026-12-19T08:12:27Z
+worktree=$TMPDIR/…
+HEAD=4fd72e9b83c6aa71165293650f31c25a1d1483a9
+branch=feat/585-spec-extension-table
+parent=c2ec3647c1a013cfda556767cc97c7886c1860cb
+dirty=0
+python=Python 3.9.6
+bun=1.4.5
+gh=gh version 2.106.0 (2026-11-25)

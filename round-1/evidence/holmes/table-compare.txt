@@ -1,0 +1,39 @@
+contracts_rows 7
+spec_rows 7
+intro_contracts How a reader treats a line it cannot fully read. Validation status is spec §4.5's; the last column is what RFC 0001's C10 adds:
+intro_spec How a reader treats a line it cannot fully read. The validation status is this section's. The last
+row 0 equal=False
+  C ['The line', 'Validation status (§4.5)', 'May the reader fold on it, resolve `from` through it, or rule it eligible for reuse?']
+  S ['The line', 'Validation status', 'May the reader fold on it, resolve `from` through it, or rule it eligible for reuse?']
+row 1 equal=True
+  C ['---', '---', '---']
+  S ['---', '---', '---']
+row 2 equal=False
+  C ['A known `(id, version)` with a member the schema does not define', 'Validated', 'Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn (Codex 16)']
+  S ['A known `(id, version)` with a member the schema does not define', 'Validated', 'Yes, for any conclusion that does not depend on the unknown member, which is not interpreted. A conclusion that would depend on it is not drawn']
+  last_equal_without_citation True
+  status_equal True line_equal True
+row 3 equal=True
+  C ['A known pair with an unknown value in a reserved-open member', 'Validated', 'Only as far as that member\'s stated fallback allows. Where the fallback is "unknown", every conclusion that depends on the member is not drawn']
+  S ['A known pair with an unknown value in a reserved-open member', 'Validated', 'Only as far as that member\'s stated fallback allows. Where the fallback is "unknown", every conclusion that depends on the member is not drawn']
+  last_equal_without_citation True
+  status_equal True line_equal True
+row 4 equal=True
+  C ['A known pair with a value outside a closed set', 'Invalid', 'No']
+  S ['A known pair with a value outside a closed set', 'Invalid', 'No']
+  last_equal_without_citation True
+  status_equal True line_equal True
+row 5 equal=True
+  C ['A protocol id at a version the reader has no schema for', 'Partial, reported as partial', 'No']
+  S ['A protocol id at a version the reader has no schema for', 'Partial, reported as partial', 'No']
+  last_equal_without_citation True
+  status_equal True line_equal True
+row 6 equal=True
+  C ['A tool-owned id', 'Tool-owned; validated only against a schema the tool published', 'It is a result record: compared for folding as today, never a source of protocol claims']
+  S ['A tool-owned id', 'Tool-owned; validated only against a schema the tool published', 'It is a result record: compared for folding as today, never a source of protocol claims']
+  last_equal_without_citation True
+  status_equal True line_equal True
+contains The first release advertises no capability. 1
+contains Parsing a capability's members is not offering it. 1
+contains reserved-open 1
+changed files from saved diff:
