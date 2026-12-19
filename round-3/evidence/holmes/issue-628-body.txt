@@ -1,0 +1,62 @@
+```yaml
+.dag: issue-dag/2
+.id: flyingrobots/parley-vous#628
+.kind: task
+.type: task
+.blocked_by: []
+.size_hours: 3
+rfc: RFC-0002
+adr: ADR-0012
+phase: phase-0
+plan_key: R0-1
+```
+
+## Outcome
+Versioned draft JSON Schemas with positive and negative validation fixtures exist for `parley_runner.started`, `parley_runner.artifact`, and `parley_runner.completed`.
+
+## Scope
+- Draft JSON Schema documents for `parley_runner.started`, `parley_runner.artifact`, and `parley_runner.completed` under runner-owned schema paths (never under protocol `schemas/`).
+- Exact field contracts from RFC 0002 §5 and §7: safely represented request, observed resolution, cwd, project/worktree, Git probes, capture policy, sourced links (`triggered_by`, `inherited_env_ancestor`, `correlated_with`), four independent byte counters (`observed_bytes`, `sanitized_bytes`, `retained_bytes`, `omitted_bytes`), retained ranges, gap metadata, loss reasons, relative artifact reference with SHA-256 digest only when retained, monotonic duration, tagged exit code or signal, and interruption observations.
+- Positive and negative fixture instances validating every required constraint, including rejecting raw bytes in protocol sidecars and rejecting fictional child exits on launch failure.
+
+## Out of scope
+- Changing any of the 17 draft `parley-vous.*` protocol schemas (forbidden by ADR 0012; any future promotion awaits Phase 4 review).
+- Implementing the Rust runner crate or CLI commands (Phase 1).
+
+## Prerequisites
+none
+
+## Safe intermediate state
+Draft runner tool schemas and fixtures sit isolated from the 17 protocol schemas and `generated/manifest.json`; all existing repository checks remain green and Milestone `flyingrobots/parley-vous#603` is unaffected.
+
+## Acceptance
+- Every schema compiles under strict JSON Schema 2020-12 validation in tests and pins `_schema.id` and `_schema.version`.
+- Positive fixtures validate for `parley_runner.started`, `parley_runner.artifact` (retained, truncated-with-gap, discarded, disabled, unavailable), and `parley_runner.completed` (exit 0, exit 3, fatal signal, handled interrupt).
+- Negative fixtures fail validation when a launch failure claims a child exit code, when `retained_bytes` + `omitted_bytes` omits required loss reasons, or when a retained artifact omits its SHA-256 digest.
+- `git diff schemas/ spec/parley-vous.graphql generated/` is empty and `bun test && bun run check && bun run typecheck` pass.
+
+## Background
+First task of Phase 0 under [ADR 0012](https://github.com/flyingrobots/parley-vous/blob/main/docs/adr/0012-instrumented-command-runner.md) and [RFC 0002](https://github.com/flyingrobots/parley-vous/blob/main/docs/rfc/0002-instrumented-command-runner.md) ([flyingrobots/parley-vous#627](https://github.com/flyingrobots/parley-vous/pull/627)). Establishes concrete tool-owned record contracts before compatibility fixtures exercise the writer and readers.
+
+## Approach
+Author standalone runner-owned JSON Schemas following Parley-vous envelope rules while keeping the runner namespace completely outside `parley-vous.*` and the release-eligibility protocol catalog.
+
+## Test plan
+Golden: Valid instances for started, retained/truncated/discarded/disabled artifact, and code/signal completion records pass strict schema validation.
+Edges: Exact 16 MiB capture with zero gap, 16 MiB + 1 byte capture with 1-byte gap, non-UTF-8 redacted argument representation, and omitted Git probes outside a repository.
+Known failure modes: Missing digest on retained artifact, absolute or `..` artifact path, child exit code on launch failure, and unknown link relation fail validation.
+Fuzz and stress: Not applicable, because deterministic positive and negative fixture tables cover the closed field constraints.
+
+## Contracts touched
+Adds draft tool-owned schemas `parley_runner.started`, `parley_runner.artifact`, and `parley_runner.completed` (non-breaking; no protocol schema changes).
+
+## Docs and changelog
+Documents the runner tool-record schema locations in a concise runner reference note; no protocol changelog entry.
+
+## Risks
+Schema shapes may need minor refinement if Phase 0 compatibility fixtures expose a writer or reader constraint; keeping them draft tool-owned schemas makes adjustment cheap.
+
+## Definition of Done
+Schema files and fixture test output are committed and green in CI; any discovered gap in protocol envelopes is logged for the Phase 0 decision task rather than patched in place.
+
+

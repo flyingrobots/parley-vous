@@ -1,0 +1,23 @@
+{
+  "head_oid_40_nonhex": {
+    "length": 40,
+    "ajv": true,
+    "errors": null,
+    "checkRecord": {
+      "ok": true
+    }
+  },
+  "unobserved_drain_truncated": {
+    "ajv": true,
+    "errors": null,
+    "checkRecord": {
+      "ok": true
+    }
+  },
+  "complete_sanitized_mismatch_on_full_fixture": {
+    "ajv": true,
+    "checkRecord": {
+      "ok": true
+    }
+  }
+}

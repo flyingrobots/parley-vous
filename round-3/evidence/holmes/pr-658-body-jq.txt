@@ -1,0 +1,30 @@
+Closes flyingrobots/parley-vous#628
+
+## Change kind
+
+New feature (Phase 0 / `R0-1` under [ADR 0012](docs/adr/0012-instrumented-command-runner.md) and [RFC 0002](docs/rfc/0002-instrumented-command-runner.md)).
+
+## Summary
+
+Define versioned draft JSON Schemas (2020-12) and positive/negative validation fixtures for the three runner tool-owned records:
+
+- `parley_runner.started` (`1.0.0` draft)
+- `parley_runner.artifact` (`1.0.0` draft)
+- `parley_runner.completed` (`1.0.0` draft)
+
+All three schemas live under runner-owned paths (`runner/schemas/`), completely isolated from the 17 protocol schemas under `schemas/`, `spec/parley-vous.graphql`, and `generated/manifest.json`.
+
+## Scope and exclusions
+
+- **In scope:** runner-owned draft JSON Schemas, positive and negative fixture tables under `runner/fixtures/`, strict JSON Schema 2020-12 + core writer-subset validation suite (`scripts/runner-schemas.test.ts`), and concise reference documentation (`docs/topics/runner-schemas/README.md`).
+- **Out of scope:** modifying any of the 17 `parley-vous.*` protocol schemas, SDL, generated artifacts, or implementing the Phase 1 Rust runner crate/CLI.
+
+## Delivery checklist
+
+- [x] Draft pull request opened before implementation
+- [ ] RED commit: positive and negative fixtures + validation tests observed failing
+- [ ] GREEN commit: three draft JSON Schemas + reference note passing all tests and repo gates
+- [ ] Calibration and 10x flake check recorded
+- [ ] Footprint comment posted and current
+- [ ] Fresh-context Baker Street review verdict `READY`
+

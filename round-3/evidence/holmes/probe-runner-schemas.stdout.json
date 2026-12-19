@@ -1,0 +1,295 @@
+{
+  "subset": {
+    "started": null,
+    "artifact": null,
+    "completed": null
+  },
+  "fixtureCounts": {
+    "started_positive": 4,
+    "started_negative": 9,
+    "artifact_positive": 8,
+    "artifact_negative": 16,
+    "completed_positive": 5,
+    "completed_negative": 12
+  },
+  "integersMissingMaximum": {
+    "started": [],
+    "artifact": [
+      {
+        "path": "/allOf/1/if/properties/counts/properties/omitted_bytes",
+        "hasMaximum": false,
+        "maximum": null
+      }
+    ],
+    "completed": []
+  },
+  "integerCounts": {
+    "started": 12,
+    "artifact": 14,
+    "completed": 8
+  },
+  "formatResults": [
+    {
+      "name": "started-relative-cwd",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "name": "started-bad-project-key-sha256",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "name": "artifact-retained-invalid-sha256",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "name": "artifact-absolute-path",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "name": "artifact-parent-traversal-path",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "name": "artifact-nested-dotdot-path",
+      "ajv_valid": false,
+      "checkRecord": {
+        "ok": true
+      }
+    }
+  ],
+  "probes": [
+    {
+      "id": "artifact-complete-sanitized-mismatch",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "RFC 0002 §5: complete stream sanitized = retained + omitted",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-retained-bytes-ne-artifact-bytes",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "digest/bytes describe retained sanitized bytes",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-gap-omitted-ne-counts-omitted",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "gap omitted_bytes vs counts.omitted_bytes",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-range-start-after-end",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "range start/end ordering",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-overlapping-ranges",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "head/tail ranges",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-exact-16mib-with-gap-present",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "exact 16 MiB capture with zero gap",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-discarded-wrong-loss-reason",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "policy discard recorded separately",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-open-field-raw-payload",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "raw bytes out of protocol sidecars / open schema",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "started-head-oid-non-hex-40",
+      "schema": "started",
+      "expect_invalid_by_contract": "Git object id spelling",
+      "ajv_valid": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/git/head_oid",
+          "schemaPath": "#/properties/git/properties/head_oid/minLength",
+          "keyword": "minLength",
+          "params": {
+            "limit": 40
+          },
+          "message": "must NOT have fewer than 40 characters"
+        }
+      ],
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/git/head_oid is shorter than 40"
+        ],
+        "pointers": [
+          "/git/head_oid"
+        ]
+      }
+    },
+    {
+      "id": "started-relative-cwd",
+      "schema": "started",
+      "expect_invalid_by_contract": "cwd absolute path format",
+      "ajv_valid": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/cwd",
+          "schemaPath": "#/properties/cwd/format",
+          "keyword": "format",
+          "params": {
+            "format": "parley-vous-absolute-path"
+          },
+          "message": "must match format \"parley-vous-absolute-path\""
+        }
+      ],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "started-path-lookup-without-path",
+      "schema": "started",
+      "expect_invalid_by_contract": "observed resolution",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "completed-unobserved-drain-truncated",
+      "schema": "completed",
+      "expect_invalid_by_contract": "unobserved interruption vs drain_truncated",
+      "ajv_valid": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/interruption/child_handled",
+          "schemaPath": "#/properties/interruption/then/properties/child_handled/const",
+          "keyword": "const",
+          "params": {
+            "allowedValue": false
+          },
+          "message": "must be equal to constant"
+        },
+        {
+          "instancePath": "/interruption",
+          "schemaPath": "#/properties/interruption/if",
+          "keyword": "if",
+          "params": {
+            "failingKeyword": "then"
+          },
+          "message": "must match \"then\" schema"
+        }
+      ],
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/interruption/child_handled must be false"
+        ],
+        "pointers": [
+          "/interruption/child_handled"
+        ]
+      }
+    },
+    {
+      "id": "completed-exit-127-without-launch-markers",
+      "schema": "completed",
+      "expect_invalid_by_contract": "launch failure vs child 127; schema cannot see stage",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "completed-observed-interrupt-without-signals",
+      "schema": "completed",
+      "expect_invalid_by_contract": "interruption observations",
+      "ajv_valid": true,
+      "ajv_errors": [],
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "artifact-omitted-bytes-above-2pow53-1",
+      "schema": "artifact",
+      "expect_invalid_by_contract": "spec §1.5 integer bound",
+      "ajv_valid": false,
+      "ajv_errors": [
+        {
+          "instancePath": "/counts/omitted_bytes",
+          "schemaPath": "#/properties/counts/properties/omitted_bytes/maximum",
+          "keyword": "maximum",
+          "params": {
+            "comparison": "<=",
+            "limit": 9007199254740991
+          },
+          "message": "must be <= 9007199254740991"
+        }
+      ],
+      "checkRecord": {
+        "ok": false,
+        "errors": [
+          "/counts/omitted_bytes is above 9007199254740991"
+        ],
+        "pointers": [
+          "/counts/omitted_bytes"
+        ]
+      }
+    }
+  ]
+}
