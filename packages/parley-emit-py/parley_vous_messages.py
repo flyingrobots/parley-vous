@@ -34,10 +34,13 @@ class HeadRedacted(_HeadRedactedOptional):
     sources: Logical names of declared credential sources that were present (spec §5.3).
     """
 _InputDescriptorRequired = TypedDict('_InputDescriptorRequired', {'path': str})
-_InputDescriptorOptional = TypedDict('_InputDescriptorOptional', {'role': str, 'sha256': str, 'error': str}, total=False)
+_InputDescriptorOptional = TypedDict('_InputDescriptorOptional', {'role': str, 'sha256': str, 'error': str, 'from': 'OccurrenceRef', 'origin': str}, total=False)
 
 class InputDescriptor(_InputDescriptorRequired, _InputDescriptorOptional):
-    """error: Why the input could not be read; no digest then."""
+    """error: Why the input could not be read; no digest then.
+    from: The output occurrence this input derives from (RFC 0001 C1). Mutually exclusive with origin.
+    origin: Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from.
+    """
 _LensAskerRequired = TypedDict('_LensAskerRequired', {'tool': str})
 _LensAskerOptional = TypedDict('_LensAskerOptional', {'cwd': str, 'task': str}, total=False)
 
@@ -64,6 +67,13 @@ _LensWindowRequired = TypedDict('_LensWindowRequired', {'from': int, 'to': int})
 
 class LensWindow(_LensWindowRequired):
     pass
+_OccurrenceRefRequired = TypedDict('_OccurrenceRefRequired', {'run': str, 'slot': str})
+_OccurrenceRefOptional = TypedDict('_OccurrenceRefOptional', {'seq': int}, total=False)
+
+class OccurrenceRef(_OccurrenceRefRequired, _OccurrenceRefOptional):
+    """slot: The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production.
+    seq: The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid.
+    """
 _OutputDescriptorRequired = TypedDict('_OutputDescriptorRequired', {'slot': str, 'path': str, 'op': str})
 _OutputDescriptorOptional = TypedDict('_OutputDescriptorOptional', {'sha256': str, 'bytes': int, 'state': OutputState}, total=False)
 
@@ -320,7 +330,7 @@ _ReceiptHeadSchemaRefRequired = TypedDict('_ReceiptHeadSchemaRefRequired', {'id'
 class ReceiptHeadSchemaRef(_ReceiptHeadSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
 _ReceiptHeadRequired = TypedDict('_ReceiptHeadRequired', {'event': Literal['receipt.head'], 't': int, 'seq': int, 'run': str, 'tool': str, 'v': str, 'argv': List[str], 'resolved': Dict[str, Any], 'inputs': List[InputDescriptor], '_schema': ReceiptHeadSchemaRef})
-_ReceiptHeadOptional = TypedDict('_ReceiptHeadOptional', {'inv': str, 'session': str, 'effects': HeadEffects, 'redacted': HeadRedacted, 'dry_run': bool}, total=False)
+_ReceiptHeadOptional = TypedDict('_ReceiptHeadOptional', {'inv': str, 'inv_derivation': str, 'triggered_by': RecordId, 'session': str, 'effects': HeadEffects, 'inputs_complete': FootprintComplete, 'redacted': HeadRedacted, 'dry_run': bool}, total=False)
 
 class ReceiptHead(_ReceiptHeadRequired, _ReceiptHeadOptional):
     """First line of a receipt file. Carries what the bootstrap line deliberately omitted, so stdout stays small while the record stays complete.
@@ -333,9 +343,12 @@ class ReceiptHead(_ReceiptHeadRequired, _ReceiptHeadOptional):
     tool: The program that wrote this receipt, so a receipt read alone says what produced it (spec §5).
     v: That program's own version; with tool, a component of the inv preimage (spec §2.2) that a receipt read alone must carry.
     inv: Content-addressed identity of the question (spec §2.2); never includes a declared secret. Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2).
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    triggered_by: The record of the explicit request that initiated this run (contracts Table 5, ruled A1).
     argv: As received, after §5.3 redaction: a declared secret appears as the literal [redacted].
     resolved: After defaults, environment and path resolution. The gap between this and argv is where bugs live.
     inputs: Every declared input as a descriptor: its path, its role when the tool distinguishes roles, and a content digest once read. A digest that arrives later is carried by receipt.inputs (spec §2.2). Credential files are never inputs (§2.2).
+    inputs_complete: The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown.
     redacted: Present and non-empty whenever a declared secret was supplied to the run; absent otherwise (spec §5.3). Lists where the head carries a replaced value, and which credential sources were present.
     dry_run: True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false.
     """
@@ -344,7 +357,7 @@ _ReceiptInputsSchemaRefRequired = TypedDict('_ReceiptInputsSchemaRefRequired', {
 class ReceiptInputsSchemaRef(_ReceiptInputsSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
 _ReceiptInputsRequired = TypedDict('_ReceiptInputsRequired', {'event': Literal['receipt.inputs'], 't': int, 'seq': int, 'run': str, 'inputs': List[InputDescriptor], '_schema': ReceiptInputsSchemaRef})
-_ReceiptInputsOptional = TypedDict('_ReceiptInputsOptional', {'inv': str}, total=False)
+_ReceiptInputsOptional = TypedDict('_ReceiptInputsOptional', {'inv': str, 'inv_derivation': str, 'complete': FootprintComplete}, total=False)
 
 class ReceiptInputs(_ReceiptInputsRequired, _ReceiptInputsOptional):
     """The metadata-finalisation record: late input digests and, when known, inv; emitted once inputs are settled and before end (spec §2.2).
@@ -356,6 +369,8 @@ class ReceiptInputs(_ReceiptInputsRequired, _ReceiptInputsOptional):
     run: The execution this line belongs to (spec §2.1).
     inputs: Every declared input as a descriptor: its path, its role when the tool distinguishes roles, and a content digest once read. A digest that arrives later is carried by receipt.inputs (spec §2.2). Credential files are never inputs (§2.2).
     inv: Present when the identity could be computed (spec §2.2).
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    complete: The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim.
     """
 _ReceiptOutputsSchemaRefRequired = TypedDict('_ReceiptOutputsSchemaRefRequired', {'id': Literal['parley-vous.receipt.outputs'], 'version': Literal['1.0.0']})
 
@@ -412,7 +427,7 @@ _RunBootstrapSchemaRefRequired = TypedDict('_RunBootstrapSchemaRefRequired', {'i
 class RunBootstrapSchemaRef(_RunBootstrapSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
 _RunBootstrapRequired = TypedDict('_RunBootstrapRequired', {'event': Literal['run'], 't': int, 'seq': Literal[0], 'tool': str, 'v': str, 'run': str, 'paths': ReceiptPaths, '_schema': RunBootstrapSchemaRef})
-_RunBootstrapOptional = TypedDict('_RunBootstrapOptional', {'inv': str, 'session': str, 'dry_run': bool}, total=False)
+_RunBootstrapOptional = TypedDict('_RunBootstrapOptional', {'inv': str, 'inv_derivation': str, 'triggered_by': RecordId, 'session': str, 'dry_run': bool}, total=False)
 
 class RunBootstrap(_RunBootstrapRequired, _RunBootstrapOptional):
     """First line of stdout, emitted before work begins so a crashed run still names its receipt.
@@ -423,6 +438,8 @@ class RunBootstrap(_RunBootstrapRequired, _RunBootstrapOptional):
     seq: The bootstrap line is always the first line the run emits, so it is the only line with a pinned seq.
     v: The program's own version, distinct from _schema.version on the same line (spec §3).
     inv: Content-addressed identity of the question: tool, version, normalised args, and the bytes of every declared input; never a declared secret (spec §2.2, §5.3). Optional in v0.2: supplied when the tool documents its derivation and the identity is known at this point; never a placeholder (spec §2.2).
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    triggered_by: The record of the explicit request that initiated this run (contracts Table 5, ruled A1).
     run: Unique, lexicographically sortable identity of this execution.
     session: Working period spanning runs. Supplied by the caller or inherited.
     paths: Files this run writes.
