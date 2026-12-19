@@ -1,0 +1,30 @@
+
+scripts/identity-vectors.test.ts:
+(pass) raw vector files preserve exact byte invariants on disk without pre-decoding or normalisation [3.35ms]
+(pass) manifest vectors cover every required acceptance edge and unusable sidecar path rule [0.09ms]
+(pass) OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-check cleanly [1.11ms]
+(pass) spec/parley-vous-v0.3.md states the three domains, framing grammar with Table 7a, and canonical manifest encoding [0.33ms]
+(pass) the bash oracle is executable and uses only printf, shasum, and bash builtins [2.27ms]
+(pass) all three independent oracles agree on every receipt vector (default catalog) [1909.61ms]
+(pass) M2 schema-catalog independence: different schema catalogs agree on framing and digest while diverging on validity and reuse [3927.93ms]
+(pass) limit-bound implementations report undecided rather than not_framed on byte-level stress inputs [214.53ms]
+(pass) all three oracles agree on targeted edge cases (raw NUL, sidecar digest, backslash path, schema & manifest checks) [6728.73ms]
+(pass) all three independent oracles agree on every manifest vector [799.24ms]
+(pass) the bash oracle command guard rejects an external command outside the blacklist [1.86ms]
+(pass) the bash oracle runs receipts and manifests under Bash 3.2 [2234.18ms]
+(pass) OG fixtures refuse a missing expectation and compare nested outcomes [0.47ms]
+(pass) OG-14 manifest defect follows the sidecar assessment, including a matching-sidecar control [1861.24ms]
+(pass) an undecided interior line is reported undecided even when a later framing step fails [144.75ms]
+(pass) a line that omits event is invalid even when its schema pair is unknown [124.08ms]
+(pass) an unknown sidecar version stays partial when its source was not validated [122.39ms]
+(pass) the TypeScript oracle rejects malformed unit hex and code units [41.22ms]
+(pass) the bash oracle reads receipt cases from the selected corpus [74.79ms]
+(pass) a missing sidecar is unavailable and a file that does not frame is not given the stored commitment [1542.02ms]
+(pass) each file-backed receipt entry keeps the digest of the file it names [214.00ms]
+(pass) an intact sidecar stays out of the manifest when reuse is refused, and a missing path refuses the manifest [1589.87ms]
+(pass) the identity README states restored-record checks for reuse [0.09ms]
+
+ 23 pass
+ 0 fail
+ 3136 expect() calls
+Ran 23 tests across 1 file. [21.57s]
