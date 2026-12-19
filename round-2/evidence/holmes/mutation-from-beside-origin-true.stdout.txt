@@ -1,0 +1,3 @@
+cwd=$TMPDIR/… mutation=flip neg-contract-from-beside-origin contract_valid false->true
+bun test v1.4.5 (826ef2a6f)
+MUT_A_EXIT=1

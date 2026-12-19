@@ -1,0 +1,3 @@
+cwd=$TMPDIR/… mutation=flip neg-contract-inv-derivation-without-inv contract_valid false->true
+bun test v1.4.5 (826ef2a6f)
+MUT_B_EXIT=1

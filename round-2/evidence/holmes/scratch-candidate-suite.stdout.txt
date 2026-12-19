@@ -1,0 +1,3 @@
+cwd=$TMPDIR/… restored fixtures
+bun test v1.4.5 (826ef2a6f)
+RESTORED_EXIT=0

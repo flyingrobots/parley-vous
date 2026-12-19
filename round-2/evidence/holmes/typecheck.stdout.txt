@@ -1,0 +1,2 @@
+=== typecheck ===
+TYPECHECK_EXIT=0

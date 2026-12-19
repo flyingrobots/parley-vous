@@ -1,0 +1,3 @@
+=== generate:check --offline ===
+{"event":"generate.result","mode":"check","docker":false,"ok":true,"problems":[],"_schema":{"id":"parley-vous.tooling.generate","version":"1.0.0"}}
+GENERATE_OFFLINE_EXIT=0

@@ -1,0 +1,3 @@
+cwd=$TMPDIR/… original prior fixtures
+bun test v1.4.5 (826ef2a6f)
+PRIOR_ORIG_EXIT=0

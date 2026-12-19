@@ -1,0 +1,83 @@
+=== schema-reader probe ===
+{
+  "origin_const": null,
+  "origin_enum": null,
+  "origin_type": "string",
+  "origin_minLength": 1,
+  "descriptor_complete_property": null,
+  "descriptor_not": {
+    "type": "object",
+    "required": [
+      "sha256",
+      "error"
+    ],
+    "properties": {
+      "sha256": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
+    }
+  },
+  "descriptor_additionalProperties": "absent",
+  "results": [
+    {
+      "name": "from-beside-origin-head",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "from-beside-origin-inputs",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "origin-vendor-mirror",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "complete-on-descriptor",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "inv-derivation-without-inv",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "inv-without-inv-derivation",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "golden-from-only",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    },
+    {
+      "name": "bootstrap-inv-derivation-without-inv",
+      "ajv": true,
+      "ajv_errors": [],
+      "checkRecord_ok": true,
+      "reader_state": "validated"
+    }
+  ]
+}
+PROBE_EXIT=0

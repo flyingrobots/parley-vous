@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+suite=7f3c054 provenance-members.test.ts
+fixtures=copied then overwritten with candidate records
+bun test v1.4.5 (826ef2a6f)
+PRIOR_SUITE_ON_CANDIDATE_FIXTURES_EXIT=0
