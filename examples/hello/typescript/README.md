@@ -59,6 +59,8 @@ _Listing 3. Run `greet` and read the receipt path from the bootstrap line._
 
 A successful `greet --name world` writes three stdout lines and an empty stderr: a `run` bootstrap, one `hello.greeting` result whose `greeting` is `hello, world` and whose `target` is `world`, and an `end` with status `0`. The receipt path is an absolute path under the run's receipt directory.
 
+The tool checks `greet` arguments before the bootstrap line. An unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
+
 ## Check the captured run
 
 Listing 4 runs the repository doctor from the checkout root. The last line is the summary. A conforming run prints `"passed":true`, `"violations":0`, and `"status":0`. The `run` value changes on every execution.

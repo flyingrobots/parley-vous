@@ -65,33 +65,29 @@ export const tool = defineTool({
   },
 });
 
+// Checked before the bootstrap line, so a usage error is a startup failure: exit 3,
+// one startup.failed line, and no receipt (spec §3.2). The resolved target is the
+// interpretation after the default is applied, and it enters inv (spec §2.2, §5).
+export function interpretGreet(args: readonly string[], command: string): { command: string; target: string } {
+  const parsed = parseTarget(args);
+  if (!parsed.ok) throw new Error(parsed.problem);
+  return { command, target: parsed.target };
+}
+
 if (import.meta.main) {
   const status = await main(
     tool,
     [tool.name, ...process.argv.slice(2)],
     (run, args) => {
-      const parsed = parseTarget(args);
-      if (!parsed.ok) {
-        run.error({
-          code: "hello.arguments_invalid",
-          problem: parsed.problem,
-          remedy: "pass --name <target> with a non-empty target, or omit it to greet world",
-        });
-        return;
-      }
+      const { target } = interpretGreet(args, "greet");
       const payload: GreetingPayload = {
         event: "result",
-        greeting: `hello, ${parsed.target}`,
-        target: parsed.target,
+        greeting: `hello, ${target}`,
+        target,
       };
       run.result(payload as unknown as Record<string, unknown>, GREETING_SCHEMA);
     },
-    {
-      resolved: (args, command) => {
-        const parsed = parseTarget(args);
-        return { command, target: parsed.ok ? parsed.target : DEFAULT_TARGET };
-      },
-    },
+    { resolved: interpretGreet },
   );
   process.exitCode = status;
 }

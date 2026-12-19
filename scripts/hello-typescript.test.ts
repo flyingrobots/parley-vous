@@ -259,7 +259,7 @@ describe("examples/hello/typescript (#217)", () => {
       expect(okHead.inv).toBe((stdoutLines[0] as { inv?: string }).inv);
       const readme = readFileSync(join(consumer, "README.md"), "utf8");
       expect(readme).toContain("before the bootstrap line");
-      expect(readme).toContain("exit 3");
+      expect(readme).toContain("exits 3");
 
       // Verify discovery (`--schema`) advertises the tool's SDL-declared result message and passes the doctor.
       const schemaRun = runChecked("bun", ["run", builtEntry, "--schema"], { cwd: runDir, env });

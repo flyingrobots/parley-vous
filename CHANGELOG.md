@@ -9,7 +9,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to examples
 
-- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`.
+- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3.
 
 ### Added to the Rust adapter
 
