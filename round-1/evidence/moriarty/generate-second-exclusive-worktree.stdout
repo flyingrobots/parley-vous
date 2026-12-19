@@ -1,0 +1,1 @@
+{"event":"error","code":"generate.docker_failed","problem":"docker build failed (exit 1); its log is above","_schema":{"id":"parley-vous.tooling.generate","version":"1.0.0"}}

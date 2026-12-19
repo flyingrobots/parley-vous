@@ -1,0 +1,26 @@
+{
+  "fromOrigin": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "invNoInv": {
+    "state": "validated",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "shaError": {
+    "state": "invalid",
+    "schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    },
+    "errors": [
+      "/inputs/0 must NOT be valid"
+    ]
+  }
+}

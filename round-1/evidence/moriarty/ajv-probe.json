@@ -1,0 +1,67 @@
+{
+  "item_not": {
+    "type": "object",
+    "required": [
+      "sha256",
+      "error"
+    ],
+    "properties": {
+      "sha256": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "head.from-beside-origin",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "inputs.from-beside-origin",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "head.sha256-beside-error-control",
+      "ok": false,
+      "errors": [
+        {
+          "instancePath": "/inputs/0",
+          "schemaPath": "#/properties/inputs/items/not",
+          "keyword": "not",
+          "params": {},
+          "message": "must NOT be valid"
+        }
+      ]
+    },
+    {
+      "name": "head.inv_derivation-without-inv",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "bootstrap.inv_derivation-without-inv",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "head.unknown-origin",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "head.complete-on-descriptor-open",
+      "ok": true,
+      "errors": null
+    },
+    {
+      "name": "head.golden",
+      "ok": true,
+      "errors": null
+    }
+  ]
+}
