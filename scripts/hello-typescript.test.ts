@@ -98,6 +98,14 @@ describe("examples/hello/typescript (#217)", () => {
     expect(typeof dep).toBe("string");
     expect(dep).not.toMatch(/^(workspace:|file:|link:|\.\.?\/)/);
     expect(typeof manifest.scripts?.build).toBe("string");
+
+    // Spec §2.2: a program that supplies inv documents its derivation and its scope.
+    // The copied example carries only this page, not the package README.
+    const readme = readFileSync(readmePath, "utf8");
+    expect(readme).toContain("SHA-256");
+    expect(readme).toContain("{ tool, v, command, resolved, inputs: [{ path, role?, sha256 }] }");
+    expect(readme).toContain("no declared inputs");
+    expect(readme).toContain("hello-typescript");
   });
 
   test(
