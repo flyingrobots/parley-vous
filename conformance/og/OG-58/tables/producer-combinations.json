@@ -1,0 +1,336 @@
+{
+  "case": "OG-58",
+  "section": "producer-combinations",
+  "source": "docs/rfc/0001-contracts.md, Tables 3a-i, 3a-ii, 3a-iii and 'Fixtures (round 3, R1)'",
+  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
+  "excluded_nonexistent_combinations": [
+    {
+      "inventory": "established",
+      "has_not_examined": false,
+      "has_not_classified": false,
+      "has_examined_coarser": false,
+      "has_inexact_quantity": true,
+      "because": "Contracts 'Fixtures (round 3, R1)': the combinations with no entry and an inexact quantity do not exist."
+    },
+    {
+      "inventory": "unknown",
+      "has_not_examined": false,
+      "has_not_classified": false,
+      "has_examined_coarser": false,
+      "has_inexact_quantity": true,
+      "because": "Contracts 'Fixtures (round 3, R1)': the combinations with no entry and an inexact quantity do not exist."
+    }
+  ],
+  "cases": [
+    {
+      "id": "P01",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "established", "loss_by": [] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "none_in_scope" },
+      "because": "Table 3a-ii row 4 (established inventory, no entries -> whole); Table 3a-iii row 4 (established inventory, empty by -> none_in_scope)."
+    },
+    {
+      "id": "P02",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
+      "because": "Table 3a-i places budget in examined, answer coarser; Table 3a-ii row 4 -> whole; Table 3a-iii row 3 (non-empty by, all exact -> count_only)."
+    },
+    {
+      "id": "P03",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "redacted", "unit": "record", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown" },
+      "because": "Table 3a-i places redacted in examined, answer coarser -> Table 3a-ii row 4 gives whole; Table 3a-iii row 2 (quantity not exact) gives unknown."
+    },
+    {
+      "id": "P04",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only" },
+      "because": "Table 3a-i places unknown in not classified -> Table 3a-ii row 3 gives unknown; Table 3a-iii row 3 (non-empty by, exact count) gives count_only."
+    },
+    {
+      "id": "P05",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 3 (not classified) -> unknown; Table 3a-iii row 2 (quantity not exact) -> unknown."
+    },
+    {
+      "id": "P06",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only" },
+      "because": "Table 3a-ii row 3 (not classified beats examined, answer coarser) -> unknown; Table 3a-iii row 3 (all exact, non-empty) -> count_only."
+    },
+    {
+      "id": "P07",
+      "dimensions": { "inventory": "established", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "unknown", "unit": "record", "quantity": "unknown" },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 3 (not classified) -> unknown; Table 3a-iii row 2 (an entry with quantity not exact) -> unknown."
+    },
+    {
+      "id": "P08",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
+      "because": "Table 3a-i places unavailable in not examined -> Table 3a-ii row 2 gives partial; Table 3a-iii row 3 (exact, non-empty) gives count_only."
+    },
+    {
+      "id": "P09",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "established", "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
+      "because": "Table 3a-i places not_permitted in not examined -> Table 3a-ii row 2 gives partial; Table 3a-iii row 2 (quantity not exact) gives unknown."
+    },
+    {
+      "id": "P10",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
+      "because": "Table 3a-ii row 2 (not examined precedes examined, answer coarser) -> partial; Table 3a-iii row 3 (all exact, non-empty) -> count_only."
+    },
+    {
+      "id": "P11",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" },
+          { "kind": "folded", "unit": "record", "quantity": "exact", "count": 3 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 2 (not examined) -> partial; Table 3a-iii row 2 (one entry has quantity not exact) -> unknown."
+    },
+    {
+      "id": "P12",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "invalid", "unit": "line", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
+      "because": "Table 3a-ii row 2 and caption: a known gap (not examined) is stated as partial even when another entry is unclassified; Table 3a-iii row 3 -> count_only."
+    },
+    {
+      "id": "P13",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "conflicting", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "run", "quantity": "unknown" }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 2 (not examined beats not classified) -> partial; Table 3a-iii row 2 (quantity not exact) -> unknown."
+    },
+    {
+      "id": "P14",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "not_retained", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "filtered", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "count_only" },
+      "because": "Table 3a-ii row 2 (not examined beats not classified and examined, answer coarser) -> partial; Table 3a-iii row 3 (all exact) -> count_only."
+    },
+    {
+      "id": "P15",
+      "dimensions": { "inventory": "established", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "established",
+        "loss_by": [
+          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "run", "quantity": "unknown" },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "established", "coverage_examined": "partial", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 2 (not examined) -> partial; Table 3a-iii row 2 (inexact entry present) -> unknown."
+    },
+    {
+      "id": "P16",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "unknown", "loss_by": [] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 (inventory is unknown -> unknown); Table 3a-iii row 1 (inventory is unknown -> unknown)."
+    },
+    {
+      "id": "P17",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown dominates every entry group and exact count."
+    },
+    {
+      "id": "P18",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "redacted", "unit": "record", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P19",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P20",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unknown", "unit": "record", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P21",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P22",
+      "dimensions": { "inventory": "unknown", "has_not_examined": false, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "unknown", "unit": "record", "quantity": "unknown" },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P23",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 (inventory unknown precedes row 2 not examined) -> unknown; Table 3a-iii row 1 -> unknown."
+    },
+    {
+      "id": "P24",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": { "coverage_inventory": "unknown", "loss_by": [{ "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" }] },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P25",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P26",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": false, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "not_permitted", "unit": "sidecar", "quantity": "unknown" },
+          { "kind": "folded", "unit": "record", "quantity": "exact", "count": 3 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P27",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "invalid", "unit": "line", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P28",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": false, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "conflicting", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "run", "quantity": "unknown" }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P29",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": false },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "not_retained", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "record", "quantity": "exact", "count": 1 },
+          { "kind": "filtered", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    },
+    {
+      "id": "P30",
+      "dimensions": { "inventory": "unknown", "has_not_examined": true, "has_not_classified": true, "has_examined_coarser": true, "has_inexact_quantity": true },
+      "input": {
+        "coverage_inventory": "unknown",
+        "loss_by": [
+          { "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 },
+          { "kind": "unknown", "unit": "run", "quantity": "unknown" },
+          { "kind": "budget", "unit": "record", "quantity": "exact", "count": 2 }
+        ]
+      },
+      "expected": { "coverage_inventory": "unknown", "coverage_examined": "unknown", "loss_bound": "unknown" },
+      "because": "Table 3a-ii row 1 and Table 3a-iii row 1: inventory unknown gives examined unknown and loss.bound unknown."
+    }
+  ]
+}

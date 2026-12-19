@@ -1,0 +1,52 @@
+{
+  "case": "OG-58",
+  "name": "producer-established-clean",
+  "kind": "read.lens",
+  "artifacts": ["ts-reader", "rust-reader"],
+  "about": "OG-58 producer combination P01 (Tables 3a-i to 3a-iii): established inventory, no not-examined entry, no not-classified entry, no examined-coarser entry, no inexact quantity. One clean readable receipt fits within the record budget.",
+  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 100 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "Contracts Table 2: the read asks for a writer_t window."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Contracts Table 2: sources are enumerated once at acquisition."
+      },
+      {
+        "member": "coverage.inventory",
+        "equals": "established",
+        "because": "Contracts Table 2 and Table 3a-ii: the receipt directory was enumerated without an enumeration error."
+      },
+      {
+        "member": "loss.by",
+        "equals": [],
+        "because": "P01: no defect and no budget or fold cut occurred in scope, so loss.by is empty."
+      },
+      {
+        "member": "coverage.examined",
+        "equals": "whole",
+        "because": "Table 3a-ii row 4: inventory is established and no entry is present."
+      },
+      {
+        "member": "loss.bound",
+        "equals": "none_in_scope",
+        "because": "Table 3a-iii row 4: inventory is established and loss.by is empty."
+      }
+    ]
+  }
+}
