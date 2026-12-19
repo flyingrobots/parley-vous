@@ -20,8 +20,8 @@ pub(crate) const COMMANDS: [&str; 2] = ["query", "open"];
 /// Every message is the repository's own at 1.0.0; the core supplies each document.
 const MESSAGE_VERSION: &str = "1.0.0";
 
-const QUERY_INTENT: &str = "Answer a question of the working directory's receipts with a digest: query --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--records N] [--bytes N] [--ms N] [--fold BOOL] [--note TEXT]; VIEW is everything, what-ran, what-failed, how-it-decided or what-changed; the window defaults to the whole history and the budget to the core's 20 records";
-const OPEN_INTENT: &str = "Open records in full by the ids a digest names: open RUN:SEQ... --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--bytes N] [--ms N] [--note TEXT]; each id's outcome is recorded in the drill-down's receipt";
+const QUERY_INTENT: &str = "Answer a question of the working directory's receipts with a digest: query [--human|--humanize] --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--records N] [--bytes N] [--ms N] [--fold BOOL] [--note TEXT]; VIEW is everything, what-ran, what-failed, how-it-decided or what-changed; the window defaults to the whole history and the budget to the core's 20 records";
+const OPEN_INTENT: &str = "Open records in full by the ids a digest names: open [--human|--humanize] RUN:SEQ... --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--bytes N] [--ms N] [--note TEXT]; each id's outcome is recorded in the drill-down's receipt";
 
 fn message(name: &str) -> DeclaredType {
     DeclaredType {

@@ -303,7 +303,7 @@ fn query_human_broken_stdout_pipe_exits_with_sink_failure_status_4() {
     scene.seed();
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let status = scene
+    let output = scene
         .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
         .args([
             "query",
@@ -314,7 +314,88 @@ fn query_human_broken_stdout_pipe_exits_with_sink_failure_status_4() {
             "everything",
         ])
         .stdout(writer)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(4));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.trim_start().starts_with('{'), "{stderr}");
+    assert!(stderr.contains("sink.stdout_failed"), "{stderr}");
+}
+
+#[test]
+fn open_human_broken_stdout_pipe_exits_with_sink_failure_status_4() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let existing = format!("{sample}:1");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = scene
+        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+        .args([
+            "open",
+            "--human",
+            &existing,
+            "--asker",
+            "cli-test",
+            "--view",
+            "everything",
+        ])
+        .stdout(writer)
+        .stderr(std::process::Stdio::null())
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(4));
+}
+
+#[test]
+fn query_human_with_dry_run_refuses_in_prose_and_exits_3() {
+    let scene = Scene::new();
+    let out = scene.cli_raw(&[
+        "query",
+        "--human",
+        "--dry-run",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_eq!(out.status, Some(3), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(!out.stderr.trim_start().starts_with('{'), "{}", out.stderr);
+    assert!(out.stderr.contains("--dry-run"), "{}", out.stderr);
+    assert!(scene.receipts().is_empty(), "refusal must leave no receipt");
+}
+
+#[test]
+fn open_human_over_budget_renders_over_budget_outcome_in_prose() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let existing = format!("{sample}:1");
+    let out = scene.cli_raw(&[
+        "open",
+        "--human",
+        &existing,
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--bytes",
+        "1",
+    ]);
+    assert_eq!(out.status, Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    assert!(!out.stdout.trim_start().starts_with('{'), "{}", out.stdout);
+    assert!(out.stdout.contains(&existing), "{}", out.stdout);
+    assert!(out.stdout.contains("over_budget"), "{}", out.stdout);
+}
+
+#[test]
+fn discovery_help_with_human_renders_prose_and_exits_0() {
+    let scene = Scene::new();
+    let out = scene.cli_raw(&["query", "--help", "--human"]);
+    assert_eq!(out.status, Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    assert!(!out.stdout.trim_start().starts_with('{'), "{}", out.stdout);
+    assert!(out.stdout.contains("query"), "{}", out.stdout);
 }
