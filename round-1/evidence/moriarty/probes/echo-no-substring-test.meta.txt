@@ -1,0 +1,5 @@
+command: bun test scripts/hello-rust.test.ts  # echo mutant without parley_vous substring
+cwd: $TMPDIR/…
+start: 2026-12-19T10:03:26Z
+exit: 0
+end: 2026-12-19T10:03:46Z

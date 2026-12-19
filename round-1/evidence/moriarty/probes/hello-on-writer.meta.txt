@@ -1,0 +1,3 @@
+command: hello-rust < writer-probe.stdout.jsonl
+cwd: $TMPDIR/…
+exit: 0

@@ -1,0 +1,5 @@
+command: $TMPDIR/… < hello.stdout.jsonl
+cwd: $TMPDIR/…
+start: 2026-12-19T10:00:54Z
+exit: 0
+end: 2026-12-19T10:00:54Z

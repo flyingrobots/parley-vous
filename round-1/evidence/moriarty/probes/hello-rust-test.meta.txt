@@ -1,0 +1,6 @@
+command: bun test scripts/hello-rust.test.ts
+cwd: $TMPDIR/…
+start: 2026-12-19T09:59:21Z
+wasm_sha256=f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758
+exit: 0
+end: 2026-12-19T10:00:12Z

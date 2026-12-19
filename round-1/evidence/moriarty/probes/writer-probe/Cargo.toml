@@ -1,0 +1,9 @@
+[package]
+name = "writer-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+parley-vous = { path = "../../scratch/crates/parley-vous" }
+serde_json = "1"

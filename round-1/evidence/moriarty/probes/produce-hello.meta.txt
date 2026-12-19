@@ -1,0 +1,5 @@
+command: SCRATCH=... OUT=... sh produce-hello.sh
+cwd: $TMPDIR/…
+start: 2026-12-19T10:00:38Z
+exit: 0
+end: 2026-12-19T10:00:42Z

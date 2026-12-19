@@ -1,0 +1,14 @@
+cwd_setup=$TMPDIR/…
+date=2026-12-19T09:58:49Z
+HEAD_subject=5d6690cdd9a60472e585dbebf1e6c64917ffbc91
+{"free_bytes": 25385132032}
+bun=1.4.5
+cargo=cargo 1.100.1 (3acc79c0c 2026-11-05) (Homebrew)
+rustc=rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)
+python=Python 3.9.6
+npm=11.20.0
+node=v26.13.1
+PATH=~/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/opt/homebrew/bin:~/.local/bin:/opt/homebrew/sbin:~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:~/Library/Application Support/com.superlogical.rex/RexServer/Versions/2429/Rex Server.app/Contents/MacOS:~/.orbstack/bin:~/.lmstudio/bin:~/.orbstack/bin:~/.lmstudio/bin:~/.grok/runtime/1d9e2df1a9cf089de65271a37490f3b366c8301cbe8dfc2b712a9f52380aa908/host-dist/bin:~/.lmstudio/bin
+HOME=~
+CARGO_HOME=
+TMPDIR=$TMPDIR/…

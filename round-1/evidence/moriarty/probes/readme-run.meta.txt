@@ -1,0 +1,3 @@
+command: examples/hello/rust/target/debug/hello-rust < hello.jsonl
+cwd: $TMPDIR/…
+exit: 127

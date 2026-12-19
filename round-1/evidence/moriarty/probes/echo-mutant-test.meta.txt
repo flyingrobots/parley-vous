@@ -1,0 +1,6 @@
+command: bun test scripts/hello-rust.test.ts  # scratch main.rs replaced by echo-without-reader
+cwd: $TMPDIR/…
+start: 2026-12-19T10:01:59Z
+mutant_sha256=2dbf60697c357305b3337d9af79d33823a8f985a68a5d5cafc275eb1394d5391
+exit: 0
+end: 2026-12-19T10:02:27Z

@@ -1,0 +1,1353 @@
+unsafe precondition(s) violated: invalid value for `char`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+encode_utf8: need 
+ bytes to encode U+
+ but buffer has just 
+unsafe precondition(s) violated: Vec::set_len requires that new_len <= capacity()
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts_mut requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.stdin
+coderunsloss
+there is no such thing as a release loadthere is no such thing as an acquire-release load
+NotFound
+0123456789abcdefargv
+redactedresolved
+excludedalsekind
+from
+internal error: entered unreachable code
+unsafe precondition(s) violated: NonNull::new_unchecked requires that the pointer is non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+unsafe precondition(s) violated: isize::unchecked_neg cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.NulError
+NoneSome00.
+unsafe precondition(s) violated: Vec::from_parts_in requires that length <= capacity
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Vec::set_len requires that new_len <= capacity()
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Alignment::new_unchecked requires a power of two
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: str::get_unchecked requires that the range is within the string slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked_mut requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked requires that the range is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked_mut requires that the range is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy requires that both pointer arguments are aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.enum
+is_nonoverlapping: `size_of::<T>() * count` overflows a usizeattempt to join into collection with len > usize::MAX
+parley-vous.page
+.\u$serde_json::private::Number$serde_json::private::RawValuefalse
+"_schemaidversionrun
+truenull
+unsafe precondition(s) violated: slice::from_raw_parts requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts_mut requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+parley-vous.lensunsafe precondition(s) violated: ptr::offset_from_unsigned requires `self >= origin`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.capacity overflowunsafe precondition(s) violated: invalid value for `char`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.runseqthe line holds a surrogate escape with no partner, which this reader cannot hold in a string; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a recordtmid > lenmid > lenunsafe precondition(s) violated: slice::split_at_unchecked requires the index to be within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::as_chunks_unchecked requires `N != 0` and the slice to split exactly into `N`-element chunks
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::split_at_mut_unchecked requires the index to be within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Layout::from_size_align_unchecked requires that align is a power of 2 and the rounded-up allocation size does not exceed isize::MAX
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Layout::from_size_alignment_unchecked requires that the rounded-up allocation size does not exceed isize::MAX
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+encode_utf8: need 
+ bytes to encode U+
+ but buffer has just 
+$serde_json::private::Number$serde_json::private::RawValue
+unsafe precondition(s) violated: isize::unchecked_neg cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+unsafe precondition(s) violated: usize::unchecked_add cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_mul cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.chunk size must be non-zeromid > lenparley-vous.cache.hit1.0.0tseqparley-vous.commandparley-vous.endstatusparley-vous.errorparley-vous.history.transformquerybudgetrecordsbytesmswindowtofoldedothersparley-vous.queryparley-vous.receipt.headinputsparley-vous.receipt.inputsparley-vous.receipt.outputsoutputsparley-vous.receipt.stepparley-vous.redactioninparley-vous.run.bootstrapparley-vous.schemaparley-vous.sidecarsourceparley-vous.startup.failedparley-vous.warning0assertion failed: edge.height == self.node.height - 1assertion failed: src.len() == dst.len()assertion failed: idx < CAPACITYassertion failed: edge.height == self.height - 1unsafe precondition(s) violated: NonZero::new_unchecked requires the argument to be non-zero
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: NonNull::new_unchecked requires that the pointer is non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: `ascii::Char::from_u8_unchecked` input cannot exceed 127.
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::assert_unchecked must never be called when the condition is false
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.char len should be less than 255
+tseqis an integer field not written as an integeris not written as an integer/seq must be >= 0, or the line cannot be placed in its runmust be an integer, not null
+1.4JSON, but not an object; quarantined, never a recordnot JSON; quarantined and kept, and evidence of nothing but the fact that something wrote itrunnot valid UTF-8; quarantined and kept as written, never decoded with a replacement charactera blank line is not a JSON object; quarantined, never a recordan object in the line has a key serde_json reserves: its number key, which can make this reader's build read the object as a number, or its raw-value key, which can make a build with serde_json's raw_value feature enabled read it as the JSON its string holds (serde_json checks only an object's first member name, so whether it does depends on where the key stands); the core holds back both, wherever they stand, so that every build answers alike. The line is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record, 
+the line's seq is 
+, beyond the largest seq this reader places (9007199254740991), so the line cannot be placed without changing it; kept verbatim, never a record at another seq
+1.3parley-vous.~0~1; 
+1.5no usable run and seq, so the line cannot be placed in a run or deduplicated; quarantined
+unsafe precondition(s) violated: Vec::set_len requires that new_len <= capacity()
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::assert_unchecked must never be called when the condition is false
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.is_nonoverlapping: `size_of::<T>() * count` overflows a usize
+assertion failed: self.items <= capacityassertion failed: buckets.is_power_of_two()assertion failed: x >= bucketsassertion failed: oversized_layout.size() <= block.len()assertion failed: oversized_ctrl_offset >= ctrl_offsetassertion failed: index < self.num_buckets()ullrue
+Went past end of probe sequencenumber-0this function can only be called on non-empty tables
+assertion failed: self.bucket_mask < Group::WIDTHassertion failed: index < self.num_ctrl_bytes()
+assertion failed: bucket_mask != usize::MAXassertion failed: prod >= table_layout.ctrl_alignassertion failed: nxt.is_some()$serde_json::private::Numberto_digit: invalid radix -- radix must be in the range 2 to 36 inclusiveis_nonoverlapping: `size_of::<T>() * count` overflows a usize
+encode_utf8: need 
+ bytes to encode U+
+ but buffer has just 
+unsafe precondition(s) violated: slice::get_unchecked requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.Error()assertion failed: step != 0unsafe precondition(s) violated: NonZero::new_unchecked requires the argument to be non-zero
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.TryFromSliceErrorfailed to write whole buffer
+chunk size must be non-zeroalign_offset: align is not a power-of-twoassertion failed: self.is_special()# at line unsafe precondition(s) violated: slice::swap_unchecked requires that the indices are within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::split_at_mut_unchecked requires the index to be within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::write_bytes requires that the destination pointer is aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::swap_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy requires that both pointer arguments are aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::replace requires that the pointer argument is aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::assert_unchecked must never be called when the condition is false
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.EOF while parsing a listEOF while parsing an objectEOF while parsing a stringEOF while parsing a valueexpected `:`expected `,` or `]`expected `,` or `}`expected identexpected valueexpected `"`invalid escapeinvalid numbernumber out of rangeinvalid unicode code pointcontrol character (\u0000-\u001F) found while parsing a stringkey must be a stringinvalid value: expected key to be a number in quotesfloat key must be finite (got NaN or +/-inf)lone leading surrogate in hex escapetrailing commatrailing charactersunexpected end of hex escaperecursion limit exceeded
+a Display implementation returned an error unexpectedly
+ column capacity overflowa formatting trait implementation returned an error when the underlying stream did not$serde_json::private::Number
+Tried to shrink to a larger capacity
+unsafe precondition(s) violated: Vec::set_len requires that new_len <= capacity()
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts_mut requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+string containing a number
+internal error: entered unreachable code
+mid > len
+unsafe precondition(s) violated: Alignment::new_unchecked requires a power of two
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: isize::unchecked_neg cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_add cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_mul cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_sub cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: invalid value for `char`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: str::get_unchecked requires that the range is within the string slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.assertion failed: indices.capacity() - indices.len() >= entries.len()internal error: entered unreachable codeassertion failed: self.is_char_boundary(new_len)called `Result::unwrap()` on an `Err` valueunsafe precondition(s) violated: ptr::offset_from_unsigned requires `self >= origin`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::offset requires the address calculation to not overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: NonNull::new_unchecked requires that the pointer is non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.fatal runtime error: unreachable, aborting
+assertion failed: start <= endcalled `Result::unwrap()` on an `Err` valueassertion failed: cur > start && end.sub(V::BYTES) >= startassertion failed: end.distance(cur) >= V::BYTESassertion failed: end.distance(cur) < V::BYTESassertion failed: mask.has_non_zero()internal error: entered unreachable code
+assertion failed: Two::is_available()assertion failed: One::is_available()unsafe precondition(s) violated: Layout::from_size_align_unchecked requires that align is a power of 2 and the rounded-up allocation size does not exceed isize::MAX
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Layout::from_size_alignment_unchecked requires that the rounded-up allocation size does not exceed isize::MAX
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+assertion failed: start <= endmid > lenis_aligned_to: align is not a power-of-twoassertion failed: mask.has_non_zero()assertion failed: start <= cur && cur <= endassertion failed: cur.distance(start) < V::BYTESassertion failed: cur.distance(start) >= V::BYTESassertion failed: One::is_available()unsafe precondition(s) violated: slice::split_at_unchecked requires the index to be within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::offset requires the address calculation to not overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899assertion failed: value < 10_000unsafe precondition(s) violated: slice::get_unchecked requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked_mut requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked requires that the range is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.TryFromIntErrorEmptyInvalidDigitPosOverflowNegOverflowNotAPowerOfTwobranch is not hit for types that cannot fit 999 (u8)branch is not hit for types that cannot fit 1E4 (u8)Zerothere is no such thing as a release loadthere is no such thing as an acquire-release loadthere is no such thing as an acquire storethere is no such thing as an acquire-release store
+e-324
+e-323
+e-322
+e-321
+e-320
+e-319
+e-318
+e-317
+e-316
+e-315
+e-314
+e-313
+e-312
+e-311
+e-310
+e-309
+e-308
+e-307
+e-306
+e-305
+e-304
+e-303
+e-302
+e-301
+e-300
+e-299
+e-298
+e-297
+e-296
+e-295
+e-294
+e-293
+e-292
+e-291
+e-290
+e-289
+e-288
+e-287
+e-286
+e-285
+e-284
+e-283
+e-282
+e-281
+e-280
+e-279
+e-278
+e-277
+e-276
+e-275
+e-274
+e-273
+e-272
+e-271
+e-270
+e-269
+e-268
+e-267
+e-266
+e-265
+e-264
+e-263
+e-262
+e-261
+e-260
+e-259
+e-258
+e-257
+e-256
+e-255
+e-254
+e-253
+e-252
+e-251
+e-250
+e-249
+e-248
+e-247
+e-246
+e-245
+e-244
+e-243
+e-242
+e-241
+e-240
+e-239
+e-238
+e-237
+e-236
+e-235
+e-234
+e-233
+e-232
+e-231
+e-230
+e-229
+e-228
+e-227
+e-226
+e-225
+e-224
+e-223
+e-222
+e-221
+e-220
+e-219
+e-218
+e-217
+e-216
+e-215
+e-214
+e-213
+e-212
+e-211
+e-210
+e-209
+e-208
+e-207
+e-206
+e-205
+e-204
+e-203
+e-202
+e-201
+e-200
+e-199
+e-198
+e-197
+e-196
+e-195
+e-194
+e-193
+e-192
+e-191
+e-190
+e-189
+e-188
+e-187
+e-186
+e-185
+e-184
+e-183
+e-182
+e-181
+e-180
+e-179
+e-178
+e-177
+e-176
+e-175
+e-174
+e-173
+e-172
+e-171
+e-170
+e-169
+e-168
+e-167
+e-166
+e-165
+e-164
+e-163
+e-162
+e-161
+e-160
+e-159
+e-158
+e-157
+e-156
+e-155
+e-154
+e-153
+e-152
+e-151
+e-150
+e-149
+e-148
+e-147
+e-146
+e-145
+e-144
+e-143
+e-142
+e-141
+e-140
+e-139
+e-138
+e-137
+e-136
+e-135
+e-134
+e-133
+e-132
+e-131
+e-130
+e-129
+e-128
+e-127
+e-126
+e-125
+e-124
+e-123
+e-122
+e-121
+e-120
+e-119
+e-118
+e-117
+e-116
+e-115
+e-114
+e-113
+e-112
+e-111
+e-110
+e-109
+e-108
+e-107
+e-106
+e-105
+e-104
+e-103
+e-102
+e-101
+e-100
+e-99
+e-98
+e-97
+e-96
+e-95
+e-94
+e-93
+e-92
+e-91
+e-90
+e-89
+e-88
+e-87
+e-86
+e-85
+e-84
+e-83
+e-82
+e-81
+e-80
+e-79
+e-78
+e-77
+e-76
+e-75
+e-74
+e-73
+e-72
+e-71
+e-70
+e-69
+e-68
+e-67
+e-66
+e-65
+e-64
+e-63
+e-62
+e-61
+e-60
+e-59
+e-58
+e-57
+e-56
+e-55
+e-54
+e-53
+e-52
+e-51
+e-50
+e-49
+e-48
+e-47
+e-46
+e-45
+e-44
+e-43
+e-42
+e-41
+e-40
+e-39
+e-38
+e-37
+e-36
+e-35
+e-34
+e-33
+e-32
+e-31
+e-30
+e-29
+e-28
+e-27
+e-26
+e-25
+e-24
+e-23
+e-22
+e-21
+e-20
+e-19
+e-18
+e-17
+e-16
+e-15
+e-14
+e-13
+e-12
+e-11
+e-10
+e+10
+e+11
+e+12
+e+13
+e+14
+e+15
+e+16
+e+17
+e+18
+e+19
+e+20
+e+21
+e+22
+e+23
+e+24
+e+25
+e+26
+e+27
+e+28
+e+29
+e+30
+e+31
+e+32
+e+33
+e+34
+e+35
+e+36
+e+37
+e+38
+e+39
+e+40
+e+41
+e+42
+e+43
+e+44
+e+45
+e+46
+e+47
+e+48
+e+49
+e+50
+e+51
+e+52
+e+53
+e+54
+e+55
+e+56
+e+57
+e+58
+e+59
+e+60
+e+61
+e+62
+e+63
+e+64
+e+65
+e+66
+e+67
+e+68
+e+69
+e+70
+e+71
+e+72
+e+73
+e+74
+e+75
+e+76
+e+77
+e+78
+e+79
+e+80
+e+81
+e+82
+e+83
+e+84
+e+85
+e+86
+e+87
+e+88
+e+89
+e+90
+e+91
+e+92
+e+93
+e+94
+e+95
+e+96
+e+97
+e+98
+e+99
+e+100
+e+101
+e+102
+e+103
+e+104
+e+105
+e+106
+e+107
+e+108
+e+109
+e+110
+e+111
+e+112
+e+113
+e+114
+e+115
+e+116
+e+117
+e+118
+e+119
+e+120
+e+121
+e+122
+e+123
+e+124
+e+125
+e+126
+e+127
+e+128
+e+129
+e+130
+e+131
+e+132
+e+133
+e+134
+e+135
+e+136
+e+137
+e+138
+e+139
+e+140
+e+141
+e+142
+e+143
+e+144
+e+145
+e+146
+e+147
+e+148
+e+149
+e+150
+e+151
+e+152
+e+153
+e+154
+e+155
+e+156
+e+157
+e+158
+e+159
+e+160
+e+161
+e+162
+e+163
+e+164
+e+165
+e+166
+e+167
+e+168
+e+169
+e+170
+e+171
+e+172
+e+173
+e+174
+e+175
+e+176
+e+177
+e+178
+e+179
+e+180
+e+181
+e+182
+e+183
+e+184
+e+185
+e+186
+e+187
+e+188
+e+189
+e+190
+e+191
+e+192
+e+193
+e+194
+e+195
+e+196
+e+197
+e+198
+e+199
+e+200
+e+201
+e+202
+e+203
+e+204
+e+205
+e+206
+e+207
+e+208
+e+209
+e+210
+e+211
+e+212
+e+213
+e+214
+e+215
+e+216
+e+217
+e+218
+e+219
+e+220
+e+221
+e+222
+e+223
+e+224
+e+225
+e+226
+e+227
+e+228
+e+229
+e+230
+e+231
+e+232
+e+233
+e+234
+e+235
+e+236
+e+237
+e+238
+e+239
+e+240
+e+241
+e+242
+e+243
+e+244
+e+245
+e+246
+e+247
+e+248
+e+249
+e+250
+e+251
+e+252
+e+253
+e+254
+e+255
+e+256
+e+257
+e+258
+e+259
+e+260
+e+261
+e+262
+e+263
+e+264
+e+265
+e+266
+e+267
+e+268
+e+269
+e+270
+e+271
+e+272
+e+273
+e+274
+e+275
+e+276
+e+277
+e+278
+e+279
+e+280
+e+281
+e+282
+e+283
+e+284
+e+285
+e+286
+e+287
+e+288
+e+289
+e+290
+e+291
+e+292
+e+293
+e+294
+e+295
+e+296
+e+297
+e+298
+e+299
+e+300
+e+301
+e+302
+e+303
+e+304
+e+305
+e+306
+e+307
+e+308
+z^KD
+~cU4
+E}aj
+wqBv/?
+75.
+Vtube
+TfAX
+jU'9
+.$*(
+(+EW
+=9tau
+k"!"
+FiYW
+JIxX
+$_E^
+3;L
+E@|o
+@aQY
+@v:k
+6A_p
+R;uD
+uu\T
+b!q&
+11eU%
+8>G#g$
+~)p$w
+A8?,
+Dw`z
+v:k\
+->!Q
+b}$l
+NdP#
+^p8G
+wsj=
+,)Ud
+VfQp
+mSx@
+5u|&
+zc%C1
+U1(\Q
+ZI`@f
+4k"h
+MPu8
+Li *
+h\]H
+#d{H
+<g9;c
+iu+-7
+"t*U
+T%k$
+`Bk|+
+\L.Y
+OtJp
+z3zr
+6E='W
+BSJt
+`M1k
+Cupv
+^fX_
+A]DG
+6l3o
+xu3&B
+g)/W
+$GGd
+_p&&<Y
+I7Cxl2i5n
+K)C_
+E9NF
+2==|
+Cb.2
+uB5yr
+P~!J
+wjP|
+uRDZZ
+[?/"=~Fr
+8Z~H
+Ho^+
+-V@
+po_I
++~xY
+j:LZN
+'sv]
+_R?Z}5
+)b"=s(
+9QX*r
+labM
+jt#X
+uZF)
+OInHN
+H,6__
+de2?/
+ih0V
+ieg!
+@OQ]=4
+d4[I
+<6Rj
+|jPZ
+0U@H
+uD-H
+Skuz
+(d$5V
+{[o>
+L|]C5;
+$m\,
+.Hj`F
+r%kf
+CV@@
+lQ?2
+xuRCk?
+Dk(s
+assertion failed: bin_exp >= -1334 && bin_exp <= 2620assertion failed: dec_exp >= -350 && dec_exp <= 350assertion failed: x < (1 << 62)
+is_aligned_to: align is not a power-of-twounsafe precondition(s) violated: ptr::offset requires the address calculation to not overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::write_bytes requires that the destination pointer is aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy_nonoverlapping requires that both pointer arguments are aligned and non-null and the specified memory ranges do not overlap
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::copy requires that both pointer arguments are aligned and non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.is_nonoverlapping: `size_of::<T>() * count` overflows a usizeunsafe precondition(s) violated: slice::get_unchecked requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.infNaN
+-infHash table capacity overflowalign_offset: align is not a power-of-twois_aligned_to: align is not a power-of-twoassertion failed: self.is_special()unsafe precondition(s) violated: NonNull::new_unchecked requires that the pointer is non-null
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts_mut requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.DELETEDEMPTY
+full
+is_aligned_to: align is not a power-of-two
+window size must be non-zero
+unsafe precondition(s) violated: Alignment::new_unchecked requires a power of two
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: ptr::offset_from_unsigned requires `self >= origin`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: Layout::from_size_alignment_unchecked requires that the rounded-up allocation size does not exceed isize::MAX
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_add cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: usize::unchecked_sub cannot overflow
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: cannot transmute_copy if Dst is larger than Src
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::assert_unchecked must never be called when the condition is false
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: invalid value for `char`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::from_raw_parts_mut requires the pointer to be aligned and non-null, and the total size of the slice not to exceed `isize::MAX`
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.
+encode_utf8: need 
+ bytes to encode U+
+ but buffer has just 
+unsafe precondition(s) violated: slice::get_unchecked requires that the index is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: slice::get_unchecked requires that the range is within the slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.unsafe precondition(s) violated: str::get_unchecked requires that the range is within the string slice
+This indicates a bug in the program. This Undefined Behavior check is optional, and cannot be relied on for safety.byte arrayunit valueOption valuenewtype structmapunit variantnewtype varianttuple variantstruct variant
+sequencei128u128
+.debug_macro.dwo.debug_types.dwo\
+6             at 
+pKj3
+reentrant initInvalid archive member sizeInvalid archive extended name offset
+Archive member size is too largeInvalid archive extended name lengthInvalid archive terminatorInvalid archive member header
+fatal runtime error: initialization or cleanup bug, aborting
+stream did not contain valid UTF-8
+a formatting trait implementation returned an error when the underlying stream did notfile name contained an unexpected NUL byteassertion failed: src.len() == dst.len()internal error: entered unreachable codedeadlock in SIGSEGV handlerfatal runtime error: a thread received SIGSEGV while modifying its stack overflow information, aborting
+fatal runtime error: drop of the panic payload panicked, aborting
+<unnamed>__rust_end_short_backtrace__rust_begin_short_backtraces
+.debug_abbrev.dwo.debug_cu_index.debug_info.dwo.debug_line.dwo.debug_loc.dwo.debug_loclists.dwo.debug_macinfo.dwo.debug_rnglists.dwo.debug_str.dwo.debug_str_offsets.dwo.debug_tu_index
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+fatal runtime error: Failed to grow TLS destructor list, aborting
+<unknown>fatal runtime error: stack overflow, aborting
+fatal runtime error: Rust panics must be rethrown, aborting
+fatal runtime error: Rust cannot catch foreign exceptions, aborting
+called `Result::unwrap()` on an `Err` value
+Contents/Resources/DWARF
+Once instance has previously been poisonedinternal error: entered unreachable code: invalid Once state
+failed to create dispatch semaphore for thread synchronization
+RUST_BACKTRACE.debug_abbrev.debug_addr.debug_aranges.debug_info.debug_line.debug_line_str.debug_loc.debug_loclists.debug_macinfo.debug_macro.debug_names.debug_ranges.debug_rnglists.debug_str.debug_str_offsets.debug_types
+lock count overflow in reentrant mutexadvancing IoSlice beyond its lengthadvancing io slices beyond their length
+      
+fatal runtime error: thread OS id already set, aborting
+failed to write the buffered datamust specify at least one of read, write, or append accesscreating or truncating a file requires write or append accessappend and truncate cannot both be enabledassertion failed: edge.height == self.height - 1Box<dyn Any>thread caused non-unwinding panic. aborting.
+stack backtrace:
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+use of std::thread::current() is not possible after the thread's local data has been destroyedfatal runtime error: init_current() was re-entrant, which indicates a bug in the Rust threading implementation, aborting
+failed to write whole buffer
+failed to generate random data
+fatal runtime error: the System allocator may not use TLS with destructors, aborting
+strerror_r failure
+internal error: entered unreachable code: the thread info setup logic isn't recursivefailed to generate unique thread ID: bitspace exhaustedfatal runtime error: assertion failed: signal(libc::SIGPIPE, handler) != libc::SIG_ERR, aborting
+thread name may not contain interior null bytes
+fatal runtime error: tried to drop node in intrusive list., aborting
+cannot panic during the backtrace function
+AccessError
+description() is deprecated; use Display
++#)+"+++
+'++++++++$++
++++++++$+++++++++++++++++++++++$
+main/
+mid > lento_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+assertion failed: edge.height == self.node.height - 1assertion failed: src.len() == dst.len()
+assertion failed: idx < CAPACITYassertion failed: edge.height == self.height - 1
+{recursion limit reached}?`fmt::Error`s should be impossible without a `fmt::Formatter`> , internal error: entered unreachable codeCunsafe " -fn() + : punycode{}.llvm.called `Result::unwrap()` on an `Err` value0[]::::{closure:#<>#[splat] & *const ; (,_false{ {  } = 0x'..= | !nullstr()i8i16i32i64isizeu8u16u32u64usizef32f64!...@.
+{size limit reached}`fmt::Error` from `SizeLimitedFmtAdapter` was discardedSizeLimitExhaustedErrorParseIntErrorEmptyInvalidDigitPosOverflowNegOverflowNotAPowerOfTwo
+{invalid syntax}for< -> shim as mut dyn  is boolchar
+extern "capacity overflowa formatting trait implementation returned an error when the underlying stream did notError
+entity not foundconnection resethost unreachableno storage spaceinvalid filename0123456789ABCDEFPermissionDeniedAddrNotAvailableTooManyOpenFilesInputOutputError
+PI73
+<dS
+$"_s
+assertion failed: parts.len() >= 4assertion failed: buf.len() >= MAX_SIG_DIGITS-+NaNinf00.assertion failed: parts.len() >= 60e00E0e0E0assertion failed: buf.len() >= sig_digitsassertion failed: buf.len() >= maxlen
+!$'+.158;} { , :  {
+assertion failed: other > 0assertion failed: noborrow
+ }assertion failed: digits < 200000000000000000000000000000000000000000000000000000000000000000permission deniedconnection refusednetwork unreachableconnection abortednot connectedaddress in useaddress not availablenetwork downbroken pipeentity already existsoperation would blocknot a directoryis a directorydirectory not emptyread-only filesystem or storage mediumfilesystem loop or indirection limit (e.g. symlink loop)stale network file handleinvalid input parameterinvalid datatimed outwrite zeroseek on unseekable filequota exceededfile too largeresource busyexecutable file busycross-device link or renametoo many linksargument list too longoperation interruptedunsupportedunexpected end of fileout of memoryin progresstoo many open filesinput/output errorother erroruncategorized error
+called `Option::unwrap()` on a `None` valuepanic in a destructor during cleanup==!=matchespanic in a function that cannot unwindnull pointer dereference occurred
+null reference produced>misaligned pointer dereference: address must be a multiple of 
+ but is 
+00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899.
+attempt to divide by zero
+attempt to calculate the remainder with a divisor of zeroattempt to add with overflow
+attempt to multiply with overflowattempt to negate with overflowattempt to shift left with overflowattempt to shift right with overflowattempt to subtract with overflow
+assertion failed: !buf.is_empty()assertion failed: buf[0] > b'0'eEe-E-
+argument of integer logarithm must be positivex
+`-*$ 7t+`<
+#a[D%!
+, +*0
+!K@4
+UOo!V
+$ + 3 < F(P([(g0s0
+I)I>QSQiQ
+b4jPjmj
+{+{M{p
+y]So
+Q^3-
+3o=q
+-^85
+5U]_n
+-;eU
+n6%!
+v,n%
+(W^j
+8#Xl
+Dk(s
+xuRCk
+lQ?2
+CV@@R
+r%kf
+5(Hf;
+U1(\Q
+?wo"|
+Hj`F
+zc%C1
+5u|&
+$m\,
+mSx@
+L|]C5;
+{[o>Z[
+(d$5V
+Skuz
+RVfQp
+"al]
+,)Ud
+wsj=
+^p8G
+^+ep
+Gv;?
+0U@H
+|jPZ
+<6Rj
+d4[I
+@OQ]=
+ieg!
+ih0sUr
+NdP#
+b}$l
+de2?/
+=->!Q
+OInH&
+v:k\
+uZF)
+labM
+Dw`z
+9QX*r
+)b"=s
+_R?Z}5
+A8?,
+'sv]U&
+~)p$w
++~xY6
+-V@
+ ~/xs
+8>G#g$
+Ho^+
+8Z~H
+?/"=~Fr
+11eU%
+uRDZZ
+MFUL
+b!q&
+uu\T
+:R;uD
+C5yr
+Cb.2
+6A_p
+@v:k
+@aQY
+E@|o
+GQlN
+3;L
+E9NF
+$_E^
+K)C_
+7Cxl2i5n
+g&yR?V
+aciL
+JIxX
+_p&&<Y.
+g)/l
+FiYW
+xu37
+6l3o
+A]DG
+fX_
+^]dB
+Cupv
+k"!"
+=9tau
+`M1k
+(+EW
+E='W
+DmeC
+.$*(
+7jU'9
+TfAX
+z8ji
+Vtube
+g~A> 
+75.
+z3zr
+\L.Y
+D.$~s
+G<x\
+`Bk|+
+T%k$
+"t*U
+iu+-
+wqBv/?
+<g9;c
+E}aj
+~cU4
+#d{H
+EcT3
+z^KD
+Wuser-provided comparison function does not correctly implement a total order
+U1(\Q
+mSx@
+b}$l
+~)p$w
+11eU%
+z^KD
+assertion failed: d.mant > 0assertion failed: d.mant < (1 << 61)
+;assertion failed: d.minus > 0assertion failed: d.plus > 0assertion failed: d.mant + d.plus < (1 << 61)assertion failed: d.mant.checked_sub(d.minus).is_some()assertion failed: d.mant.checked_add(d.plus).is_some()
+[Am-
+kpnJ
+vH7B
+W4vC
+OsmessageError0x
+Customerror
+false
+ConnectionRefusedConnectionResetHostUnreachableNetworkUnreachableConnectionAbortedNotConnectedAddrInUseNetworkDownBrokenPipeAlreadyExistsWouldBlockNotADirectoryIsADirectoryDirectoryNotEmptyReadOnlyFilesystemFilesystemLoopStaleNetworkFileHandleInvalidInputInvalidDataWriteZeroStorageFullNotSeekableQuotaExceededFileTooLargeResourceBusyExecutableFileBusyCrossesDevicesTooManyLinksInvalidFilenameArgumentListTooLongInterruptedUnsupportedUnexpectedEofOutOfMemoryInProgressOtherUncategorizedRefCell already borrowed
+    KinddeadlockTimedOutDeadlock
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/char/methods.rs
+examples/hello/rust/src/main.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/adapters/enumerate.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/shared/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/stable/drift.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/iter.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/raw_vec/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/string.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ptr/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/io/error/repr_bitpacked.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/shared/smallsort.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/range.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/collections/btree/map/entry.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/option.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/array/iter/iter_inner.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ops/index_range.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/collections/btree/node.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/index.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/boxed.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/slice.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/cmp.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/sync/atomic.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/stable/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/shared/pivot.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/fmt/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/collections/btree/navigate.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/vec/in_place_collect.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/traits/exact_size.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/traits/accum.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ptr/unique.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/mem/alignment.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/io/write.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/vec/in_place_drop.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/stable/quicksort.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/unstable/quicksort.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/num/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/alloc/layout.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/stable/merge.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/alloc.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/vec/spec_from_iter_nested.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/traits/iterator.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/de.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/unstable/heapsort.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/sort/unstable/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/str/mod.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/str/validations.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/slice/memchr.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/str/pattern.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/str/traits.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ptr/const_ptr.rs
+crates/parley-vous-core/src/number.rs
+ characters)
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2/src/raw.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ascii/ascii_char.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/alloc/src/str.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/str/iter.rs
+crates/parley-vous-core/src/read/scan.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2/src/control/group/neon.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/number.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/indexmap-2.14.2/src/inner.rs
+crates/parley-vous-core/src/messages/line.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/read.rs
+5an object in the line has a key serde_json reserves (
+ or 
+): the first can make the object read as a number, and the second, in a build with serde_json's raw_value feature enabled, as the JSON its string holds (serde_json checks only an object's first member name); the core refuses both, wherever they stand, so every build answers alike
+'an object in the line names the member 
+ twice
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/error.rs
+crates/parley-vous-core/src/read/bounds.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ptr/mut_ptr.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2/src/control/bitmask.rs
+  (a fraction, an exponent or -0)
+/seq must be <= 
+), or the line cannot be placed in its run
+must be >= 
+must be <= 
+crates/parley-vous-core/src/read/file.rs
+the line nests 
+ levels, deeper than the 
+x this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record
+, and 
+ more
+>the line holds a number this reader cannot represent exactly (
+R): a non-integral decimal a double does not give back, or an integer of more than 
+Z digits; the line is kept verbatim and is not returned as a record with the number rounded
+it repeats a member name (
+), so it states no single value
+? is an integer field written with a fraction, an exponent or -0
+invalid line: 
+B; quarantined and kept, never a record and never read as one value
+)invalid line: it repeats the member name 
+D, so it states no single value; quarantined and kept, never a record
+!this reader's parser refused it: 
+f; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2/src/control/tag.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/value/de.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/std/src/thread/local.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/iter/adapters/step_by.rs
+ at line 
+ column 
+invalid type: 
+, expected 
+floating point `
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/hash/sip.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2/src/alloc.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/itoa-1.0.19/src/lib.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23/src/lib.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/generic/memchr.rs
+haystack has length 
+, but must be at least 
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/aarch64/memchr.rs
+/opt/homebrew/Cellar/rust/1.100.1/lib/rustlib/src/rust/library/core/src/ops/function.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/ext.rs
+~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/vector.rs
+boolean `
+integer `
+character `
+string 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/cell/once.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sync/once.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/collections/btree/node.rs
+/cargo/deps/gimli-0.34.0/src/read/line.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/wrapping.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/collections/btree/navigate.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/pattern.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/io/stdio.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/io/write.rs
+thread '
+) panicked at 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/panicking.rs
+      [... omitted 
+ frame
+ ...]
+/cargo/deps/addr2line-0.27.1/src/unit.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sync/once_lock.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/collections/btree/map/entry.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/fs/unix.rs
+thread '
+) has overflowed its stack
+/dev/null
+5fatal runtime error: failed to initiate panic, error 
+, aborting
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/id.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/sync/once/queue.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/pal/unix/sync/mutex.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/../../backtrace/src/symbolize/gimli.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/sync/thread_parking/darwin.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/path.rs
+/cargo/deps/addr2line-0.27.1/src/function.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sync/reentrant_lock.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/io/io_slice.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/io/io_slice/repr_iovec.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/../../backtrace/src/symbolize/gimli/lru.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/sync/rwlock/queue.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/rt.rs
+memory allocation of 
+ bytes failed
+memory allocation of 
+G bytes failed
+skipping backtrace printing to avoid potential recursion
+aborting due to panic at 
+panicked at 
+thread panicked while processing panic. aborting.
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/../../backtrace/src/symbolize/mod.rs
+Hcannot access a Thread Local Storage value during or after destruction: 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/current.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/random/apple.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/../../backtrace/src/symbolize/gimli/libs_macos.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/thread_local/destructors/list.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/io/error/unix.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/pal/unix/stack_overflow/thread_info.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/pal/unix/stack_overflow.rs
+"failed to protect the guard page: 
+!failed to allocate a guard page: 
+/failed to set up alternative stack guard page: 
+)failed to allocate an alternative stack: 
+failed to lock mutex: 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/pal/unix/mod.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/thread.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/../../backtrace/src/backtrace/libunwind.rs
+"unexpected error during closedir: 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/sort/stable/quicksort.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/char/methods.rs
+/cargo/deps/addr2line-0.27.1/src/line.rs
+/cargo/deps/gimli-0.34.0/src/read/abbrev.rs
+/cargo/deps/rustc-demangle-0.1.28/src/v0.rs
+9internal error: entered unreachable code: str::from_utf8(
+) = 
+" was expected to have 1 char, but 
+ chars were found
+/cargo/deps/rustc-demangle-0.1.28/src/lib.rs
+/cargo/deps/rustc-demangle-0.1.28/src/legacy.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ops/function.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/io/buffered/bufwriter.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/raw_vec/mod.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/sync.rs
+insertion index (is 
+) should be <= len (is 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/fmt.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/mod.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/dec2flt/parse.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/dec2flt/decimal_seq.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/mod.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/diy_float.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/bignum.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/fmt/num.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/fmt/mod.rs
+Ffrom_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 
+start byte index 
+& is not a char boundary; it is inside 
+ (bytes 
+ of string)
+end byte index 
+& is not a char boundary; it is inside 
+ (bytes 
+ of string)
+end byte index 
+' is out of bounds for string of length 
+byte range starts at 
+ but ends at 
+start byte index 
+' is out of bounds for string of length 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/panicking.rs
+ index out of bounds: the len is 
+ but the index is 
+assertion `left 
+ right` failed
+  left: 
+ right: 
+assertion `left 
+ right` failed: 
+  left: 
+ right: 
+range end index 
+" out of range for slice of length 
+slice index starts at 
+ but ends at 
+range start index 
+" out of range for slice of length 
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/memchr.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/sort/shared/smallsort.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/grisu.rs
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/dragon.rs
+&copy_from_slice: source slice length (
++) does not match destination slice length (
+/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/bstr/mod.rs
+ (os error 
+.4P
+3`Dx
+3`Dx

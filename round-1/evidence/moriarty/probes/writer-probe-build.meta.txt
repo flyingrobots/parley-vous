@@ -1,0 +1,5 @@
+command: cargo build --manifest-path writer-probe/Cargo.toml
+cwd: $TMPDIR/…
+start: 2026-12-19T10:01:27Z
+exit: 0
+end: 2026-12-19T10:01:50Z

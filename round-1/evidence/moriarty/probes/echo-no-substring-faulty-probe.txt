@@ -1,0 +1,9 @@
+Faulty control, retained.
+
+The first file named echo-without-substring.rs still contained the substring parley_vous in a doc comment: "The acceptance test only requires the source to contain the substring parley_vous."
+
+The replacement only removed the line "// parley_vous". The control therefore still satisfied the test's source check.
+
+The bun test run recorded in echo-no-substring-test.* used that faulty file and exited 0. That result does not show the test ignoring the substring check.
+
+A corrected mutant is written over echo-without-substring.rs after this note, with no occurrence of parley_vous, and is rerun separately.

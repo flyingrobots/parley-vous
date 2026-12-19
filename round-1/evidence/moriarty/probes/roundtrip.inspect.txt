@@ -1,0 +1,14 @@
+input_bytes 910
+output_bytes 910
+bytes_equal True
+input_has_cr False
+output_has_cr False
+json_equal True
+input_line_count 3
+output_line_count 3
+input_first_event run
+input_first_run 01MA6VY852108XXB3Y0WW5WEQW
+input_first_seq 0
+output_first_event run
+output_first_run 01MA6VY852108XXB3Y0WW5WEQW
+output_first_seq 0

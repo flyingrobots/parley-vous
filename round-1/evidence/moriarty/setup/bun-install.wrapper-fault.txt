@@ -1,0 +1,12 @@
+wrapper_fault: zsh read-only variable status; bun install itself printed success
+observed_stdout_tail:
++ ajv-formats@3.0.1
++ bun-types@1.4.5
++ typescript@7.0.2
+
+11 packages installed [77.00ms]
+node_modules_exists=yes
+ajv
+ajv-formats
+bun-types
+typescript

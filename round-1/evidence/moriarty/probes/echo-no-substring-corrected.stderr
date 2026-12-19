@@ -1,0 +1,21 @@
+
+scripts/hello-rust.test.ts:
+144 |       timeout: 60_000,
+145 |     });
+146 |     expect(jsonLines(echoed.stdout)).toEqual(jsonLines(hello.stdout));
+147 |     // The reader saw the TypeScript tool's own result, not an empty stream.
+148 |     expect(hello.stdout).toContain("hello.greeting");
+149 |     expect(readFileSync(join(RUST, "src", "main.rs"), "utf8")).toContain("parley_vous");
+                                                                     ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "parley_vous"
+Received: "//! Echo stdin JSON lines without calling the crate reader or writer.\n\nuse std::io::{self, BufRead, Write};\nuse std::process::ExitCode;\n\nfn main() -> ExitCode {\n    let stdin = io::stdin();\n    let mut stdout = io::stdout();\n    for line in stdin.lock().lines() {\n        let Ok(line) = line else {\n            return ExitCode::from(1);\n        };\n        if line.is_empty() {\n            continue;\n        }\n        if writeln!(stdout, \"{line}\").is_err() {\n            return ExitCode::from(1);\n        }\n    }\n    ExitCode::SUCCESS\n}\n"
+
+      at <anonymous> ($TMPDIR/…)
+(fail) examples/hello/rust (#221) > builds, reads the TypeScript hello output, and writes the same JSON back [22638.46ms]
+
+ 0 pass
+ 1 fail
+ 10 expect() calls
+Ran 1 test across 1 file. [23.13s]

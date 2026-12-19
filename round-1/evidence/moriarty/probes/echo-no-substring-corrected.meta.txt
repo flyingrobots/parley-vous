@@ -1,0 +1,6 @@
+command: bun test scripts/hello-rust.test.ts  # corrected echo mutant with no parley_vous substring
+cwd: $TMPDIR/…
+start: 2026-12-19T10:03:57Z
+mutant_sha256=3c4f1f7f53f9b2ab1c3264199a92c9a215839d4eca26d2a5743d6c4c03281c2b
+exit: 1
+end: 2026-12-19T10:04:20Z
