@@ -1,0 +1,12 @@
+
+scripts/hello-typescript.test.ts:
+(pass) examples/hello/typescript (#217) > example directory declares its SDL result message, schema, generated-types source and non-workspace manifest [0.77ms]
+(pass) examples/hello/typescript (#217) > builds and runs from the packed parley-vous artifact outside the workspace and passes the doctor [2137.16ms]
+
+ 2 pass
+ 0 fail
+ 62 expect() calls
+Ran 2 tests across 1 file. [2.24s]
+real 2.24
+user 1.89
+sys 0.64

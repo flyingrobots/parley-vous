@@ -1,0 +1,12 @@
+{
+  "name": "build",
+  "cmd": [
+    "bun",
+    "run",
+    "build"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "Bundled 2 modules in 6ms\n\n  hello.js  2.97 KB  (entry point)\n\n",
+  "stderr": "$ bun build ./src/index.ts --target=bun --packages=external --outfile=dist/hello.js\n"
+}

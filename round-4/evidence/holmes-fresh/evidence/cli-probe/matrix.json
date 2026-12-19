@@ -1,0 +1,633 @@
+{
+  "install": {
+    "is_symlink": false,
+    "realpath": "$TMPDIR/…",
+    "within_repo": false,
+    "wasm_sha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+    "identity": {
+      "core": "0.0.0",
+      "coreSha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+      "schemaSetDigest": "13dd699dc4290e0f691884f2b1ea4fbeff6017b8364ce68a0b727a3568ab3e3e",
+      "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+    }
+  },
+  "cases": [
+    {
+      "name": "greet-name-world",
+      "argv": [
+        "greet",
+        "--name",
+        "world"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-default",
+      "argv": [
+        "greet"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-name-eq-world",
+      "argv": [
+        "greet",
+        "--name=world"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-name-alice",
+      "argv": [
+        "greet",
+        "--name",
+        "alice"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "command": "greet",
+        "target": "alice"
+      },
+      "inv": "d64cc2934ec4bc96f7f57a552f2aba393bba0c804b1d0c417f17bf362ee6a73e",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-help",
+      "argv": [
+        "greet",
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-h",
+      "argv": [
+        "greet",
+        "-h"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "help-bare",
+      "argv": [
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "h-bare",
+      "argv": [
+        "-h"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "schema-bare",
+      "argv": [
+        "--schema"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-schema",
+      "argv": [
+        "greet",
+        "--schema"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-nope",
+      "argv": [
+        "greet",
+        "--nope"
+      ],
+      "exit": 3,
+      "stdout_empty": true,
+      "events": [],
+      "stderr_event": "startup.failed",
+      "stderr_code": "startup.arguments_invalid",
+      "startup_inv": "ABSENT",
+      "receipt_exists": false,
+      "resolved": null,
+      "inv": null,
+      "inv_matches_recompute": null,
+      "doctor_passed": null
+    },
+    {
+      "name": "greet-name-missing",
+      "argv": [
+        "greet",
+        "--name"
+      ],
+      "exit": 3,
+      "stdout_empty": true,
+      "events": [],
+      "stderr_event": "startup.failed",
+      "stderr_code": "startup.arguments_invalid",
+      "startup_inv": "ABSENT",
+      "receipt_exists": false,
+      "resolved": null,
+      "inv": null,
+      "inv_matches_recompute": null,
+      "doctor_passed": null
+    },
+    {
+      "name": "greet-name-empty",
+      "argv": [
+        "greet",
+        "--name="
+      ],
+      "exit": 3,
+      "stdout_empty": true,
+      "events": [],
+      "stderr_event": "startup.failed",
+      "stderr_code": "startup.arguments_invalid",
+      "startup_inv": "ABSENT",
+      "receipt_exists": false,
+      "resolved": null,
+      "inv": null,
+      "inv_matches_recompute": null,
+      "doctor_passed": null
+    },
+    {
+      "name": "greet-nope-help",
+      "argv": [
+        "greet",
+        "--nope",
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-nope-schema",
+      "argv": [
+        "greet",
+        "--nope",
+        "--schema"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-nope-h",
+      "argv": [
+        "greet",
+        "--nope",
+        "-h"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-name-help",
+      "argv": [
+        "greet",
+        "--name",
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-dashdash-help",
+      "argv": [
+        "greet",
+        "--",
+        "--help"
+      ],
+      "exit": 3,
+      "stdout_empty": true,
+      "events": [],
+      "stderr_event": "startup.failed",
+      "stderr_code": "startup.arguments_invalid",
+      "startup_inv": "ABSENT",
+      "receipt_exists": false,
+      "resolved": null,
+      "inv": null,
+      "inv_matches_recompute": null,
+      "doctor_passed": null
+    },
+    {
+      "name": "greet-help-schema",
+      "argv": [
+        "greet",
+        "--help",
+        "--schema"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "greet-schema-help",
+      "argv": [
+        "greet",
+        "--schema",
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    },
+    {
+      "name": "no-args",
+      "argv": [],
+      "exit": 0,
+      "stdout_empty": false,
+      "events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_event": null,
+      "stderr_code": null,
+      "startup_inv": "ABSENT",
+      "receipt_exists": true,
+      "resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "inv_matches_recompute": true,
+      "doctor_passed": true
+    }
+  ],
+  "setup": [
+    {
+      "name": "pack-core",
+      "exit": 0
+    },
+    {
+      "name": "pack-parley",
+      "exit": 0
+    },
+    {
+      "name": "pack-shapes",
+      "exit": 0
+    },
+    {
+      "name": "npm-install",
+      "exit": 0
+    },
+    {
+      "name": "build",
+      "exit": 0
+    }
+  ]
+}

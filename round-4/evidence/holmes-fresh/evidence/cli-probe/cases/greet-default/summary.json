@@ -1,0 +1,87 @@
+{
+  "name": "greet-default",
+  "argv": [
+    "greet"
+  ],
+  "exit": 0,
+  "stdout_empty": false,
+  "stderr_empty": true,
+  "stdout_lines": [
+    {
+      "event": "run",
+      "t": 1797670369007,
+      "seq": 0,
+      "run": "01MA6R1XQCS72AXZMG0A1BVA01",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "paths": {
+        "receipt": "$TMPDIR/…"
+      },
+      "_schema": {
+        "id": "parley-vous.run.bootstrap",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "event": "result",
+      "t": 1797670369011,
+      "seq": 3,
+      "run": "01MA6R1XQCS72AXZMG0A1BVA01",
+      "greeting": "hello, world",
+      "target": "world",
+      "_schema": {
+        "id": "hello.greeting",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "event": "end",
+      "t": 1797670369011,
+      "seq": 4,
+      "run": "01MA6R1XQCS72AXZMG0A1BVA01",
+      "receipt": "$TMPDIR/…",
+      "redacted": false,
+      "status": 0,
+      "_schema": {
+        "id": "parley-vous.end",
+        "version": "1.0.0"
+      }
+    }
+  ],
+  "stderr_lines": [],
+  "bootstrap_event": "run",
+  "bootstrap_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "receipt": "$TMPDIR/…",
+  "receipt_exists": true,
+  "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "head_resolved": {
+    "command": "greet",
+    "target": "world"
+  },
+  "head_inputs": [],
+  "head_tool": "hello-typescript",
+  "head_v": "0.1.0",
+  "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "inv_matches_recompute": true,
+  "doctor_exit": 0,
+  "doctor_stdout": "{\"event\":\"doctor.summary\",\"passed\":true,\"violations\":0,\"lines\":{\"stdout\":3,\"stderr\":0,\"receipt\":4},\"run\":\"01MA6R1XQCS72AXZMG0A1BVA01\",\"status\":0,\"partial\":2,\"_schema\":{\"id\":\"parley-vous.tooling.doctor\",\"version\":\"1.1.0\"}}\n",
+  "doctor_stderr": "",
+  "doctor_summary": {
+    "event": "doctor.summary",
+    "passed": true,
+    "violations": 0,
+    "lines": {
+      "stdout": 3,
+      "stderr": 0,
+      "receipt": 4
+    },
+    "run": "01MA6R1XQCS72AXZMG0A1BVA01",
+    "status": 0,
+    "partial": 2,
+    "_schema": {
+      "id": "parley-vous.tooling.doctor",
+      "version": "1.1.0"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "cwd-a": {
+    "exit": 0,
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "cwd_in_resolved": false
+  },
+  "cwd-b": {
+    "exit": 0,
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "cwd_in_resolved": false
+  }
+}

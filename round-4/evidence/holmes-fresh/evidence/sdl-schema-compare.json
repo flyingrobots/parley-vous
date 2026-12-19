@@ -1,0 +1,78 @@
+{
+  "sdl_id": "hello.greeting",
+  "sdl_version": "1.0.0",
+  "sdl_title": "Greeting result emitted by hello-typescript",
+  "sdl_open": "@parley_vous_open",
+  "sdl_fields": [
+    {
+      "name": "event",
+      "type": "String",
+      "required": true,
+      "directives": "@parley_vous_const(string: \"result\")"
+    },
+    {
+      "name": "t",
+      "type": "Int64",
+      "required": true,
+      "directives": "@parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)"
+    },
+    {
+      "name": "seq",
+      "type": "Int64",
+      "required": true,
+      "directives": "@parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)"
+    },
+    {
+      "name": "run",
+      "type": "String",
+      "required": true,
+      "directives": "@parley_vous_minLength(value: 1)"
+    },
+    {
+      "name": "greeting",
+      "type": "String",
+      "required": true,
+      "directives": "@parley_vous_minLength(value: 1)"
+    },
+    {
+      "name": "target",
+      "type": "String",
+      "required": true,
+      "directives": "@parley_vous_minLength(value: 1)"
+    },
+    {
+      "name": "_schema",
+      "type": "SchemaRef",
+      "required": true,
+      "directives": "@parley_vous_message_ref"
+    }
+  ],
+  "schema_title": "Greeting result emitted by hello-typescript",
+  "schema_required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "greeting",
+    "target",
+    "_schema"
+  ],
+  "schema_properties": [
+    "_schema",
+    "event",
+    "greeting",
+    "run",
+    "seq",
+    "t",
+    "target"
+  ],
+  "schema_additionalProperties": true,
+  "required_equal": true,
+  "property_names_equal": true,
+  "open_matches_additionalProperties": true,
+  "schema_id_const": "hello.greeting",
+  "schema_version_const": "1.0.0",
+  "greeting_minLength": 1,
+  "target_minLength": 1,
+  "event_const": "result"
+}

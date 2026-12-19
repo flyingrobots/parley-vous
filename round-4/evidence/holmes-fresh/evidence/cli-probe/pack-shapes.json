@@ -1,0 +1,16 @@
+{
+  "name": "pack-shapes",
+  "cmd": [
+    "npm",
+    "pack",
+    "--ignore-scripts",
+    "--workspace",
+    "@flyingrobots/secret-shapes",
+    "--pack-destination",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "flyingrobots-secret-shapes-0.1.0.tgz\n",
+  "stderr": "npm notice\nnpm notice \ud83d\udce6  @flyingrobots/secret-shapes@0.1.0\nnpm notice Tarball Contents\nnpm notice 11.3kB LICENSE\nnpm notice 150B NOTICE\nnpm notice 1.2kB README.md\nnpm notice 741B package.json\nnpm notice 610B src/index.ts\nnpm notice 941B src/matcher.ts\nnpm notice 2.4kB src/patterns.json\nnpm notice Tarball Details\nnpm notice name: @flyingrobots/secret-shapes\nnpm notice version: 0.1.0\nnpm notice filename: flyingrobots-secret-shapes-0.1.0.tgz\nnpm notice package size: 6.5 kB\nnpm notice unpacked size: 17.4 kB\nnpm notice shasum: c48a8aa8ad91419b515c4d77a62f33f98802769e\nnpm notice integrity: sha512-/FhOFkSZj+J/V[...]ntuPmE1+gNApA==\nnpm notice total files: 7\nnpm notice\n"
+}

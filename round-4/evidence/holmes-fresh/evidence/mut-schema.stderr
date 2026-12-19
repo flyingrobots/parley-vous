@@ -1,0 +1,23 @@
+
+scripts/hello-typescript.test.ts:
+80 | 
+81 |     const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as {
+82 |       properties?: Record<string, unknown>;
+83 |       required?: string[];
+84 |     };
+85 |     expect(schema.properties).toHaveProperty("greeting");
+                                   ^
+error: expect(received).toHaveProperty(path)
+
+Expected path: "greeting"
+
+Unable to find property
+
+      at <anonymous> ($TMPDIR/…)
+(fail) examples/hello/typescript (#217) > example directory declares its SDL result message, schema, generated-types source and non-workspace manifest [0.40ms]
+
+ 0 pass
+ 1 filtered out
+ 1 fail
+ 9 expect() calls
+Ran 1 test across 1 file. [53.00ms]

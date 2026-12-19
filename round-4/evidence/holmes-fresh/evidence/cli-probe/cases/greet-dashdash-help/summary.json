@@ -1,0 +1,46 @@
+{
+  "name": "greet-dashdash-help",
+  "argv": [
+    "greet",
+    "--",
+    "--help"
+  ],
+  "exit": 3,
+  "stdout_empty": true,
+  "stderr_empty": false,
+  "stdout_lines": [],
+  "stderr_lines": [
+    {
+      "event": "startup.failed",
+      "t": 1797670371909,
+      "seq": 0,
+      "run": "01MA6R20J2QFN88XKZ7CKX49SR",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"--help\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    }
+  ],
+  "receipt": null,
+  "receipt_exists": false,
+  "startup": {
+    "event": "startup.failed",
+    "t": 1797670371909,
+    "seq": 0,
+    "run": "01MA6R20J2QFN88XKZ7CKX49SR",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "code": "startup.arguments_invalid",
+    "problem": "the arguments could not be interpreted: unrecognised argument \"--help\"",
+    "remedy": "fix the arguments; see the command's --help",
+    "_schema": {
+      "id": "parley-vous.startup.failed",
+      "version": "1.0.0"
+    }
+  }
+}

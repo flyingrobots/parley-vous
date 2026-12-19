@@ -1,0 +1,12 @@
+{
+  "name": "pack-core",
+  "cmd": [
+    "bun",
+    "scripts/pack-core.ts",
+    "--npm"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": ""
+}

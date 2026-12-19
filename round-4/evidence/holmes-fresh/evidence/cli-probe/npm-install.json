@@ -1,0 +1,17 @@
+{
+  "name": "npm-install",
+  "cmd": [
+    "npm",
+    "install",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--prefer-offline",
+    "$TMPDIR/…",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "\nadded 8 packages in 936ms\n",
+  "stderr": ""
+}
