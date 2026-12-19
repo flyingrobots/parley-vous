@@ -1,6 +1,6 @@
 # Message SDL
 
-Parley-vous's 17 message shapes are stated in Wesley SDL, in
+Parley-vous's 19 message shapes are stated in Wesley SDL, in
 [`spec/parley-vous.graphql`](../../../spec/parley-vous.graphql). This page is the reference for that
 file: what it is today, how it is organised, the interim directives it uses and the Wesley issue
 that retires each one, and what the test that holds it to the schemas does and does not
@@ -51,7 +51,7 @@ lowers it on its own and renders it as the protocol SDL is rendered (flyingrobot
 | --- | --- |
 | The payloads | `ToolDeclaration`, `StartConfiguration`, `StartOutcome`, `EmitRequest`, `EmitOutcome`, `EndOutcome`, `AbortOutcome`, `CloseOutcome`, `ReadRequest`, `ReadAnswer` and `Identity`, each `@parley_vous_payload` and closed. A payload has no `event`, no `_schema`, no id and no version: the operation that takes or returns it identifies it (ADR 0001, Table 7) |
 | An embedded protocol message | A field typed `ProtocolMessage`, `@parley_vous_scalar(json: "object")`, as the owner decided on 2026-12-04 (flyingrobots/parley-vous#330): the first line a start wrote, the record to emit, the line written, the sidecar line, the `end` line, the query record and the reader's answer. Its schema is `type: object` and nothing more, so a payload that is valid against its schema says nothing about the message in it; the core's schema lookup, validation, warning and redaction decide that, and the bridge adds no refusal ADR 0002 did not accept. The payload carries the message as it is, under ADR 0001's transport rules: its fields, its exact values, `null` apart from absence, and its `_schema` pair. Rust holds it as `serde_json::Map` with `arbitrary_precision` and reads it with `messages::from_line`; TypeScript as `Record<string, unknown>`; Python as `Dict[str, Any]`. Neither of the last two parses anything: they are types only |
-| The payload schemas | `generated/bridge/<Type>.schema.json`, one per payload, from `wesley-parley-vous json-schema` with no `--bundle`: no `$id`, and not in the bundle, which stays the 17 messages' |
+| The payload schemas | `generated/bridge/<Type>.schema.json`, one per payload, from `wesley-parley-vous json-schema` with no `--bundle`: no `$id`, and not in the bundle, which stays the 19 messages' |
 | The payload types | Rust: `crates/parley-vous-core/src/bridge/generated.rs`, which the core includes as `bridge`. TypeScript: `packages/parley-vous/src/bridge.generated.ts`. Python: `packages/parley-emit-py/parley_vous_bridge.py`. The core's bridge (`Bridge`, the module's `bridge` export, flyingrobots/parley-vous#311) reads and writes the Rust types, holding a payload to its schema; no package uses them yet (the packages' migrations) |
 | What records the generation | `generated/manifest.json` `bridge`: the bridge SDL's digest, each payload schema's, each module's, and `bridgeSetDigest`, the digest of the set of payload schemas, built as `schemaSetDigest` is. It is the bridge's own digest, which the core's `identity` export reports (ADR 0001, Decision 3) |
 | What `bun test` checks | `bridge.sdl.stale`, `bridge.schema.stale`, `.missing`, `.unrecorded` and `.id` (a payload schema with an `$id`), `bridge.set_digest`, and `bridge.rust`, `bridge.typescript` and `bridge.python` `.stale` and `.missing` (`scripts/generate.test.ts`); and what the files must say (`scripts/bridge-sdl.test.ts`) |
@@ -126,7 +126,7 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | `@parley_vous_when(path, equals, guarded, require, forbidOtherwise, set)` | object | `if` the field at `path` is `const` `equals`, `then` the named sibling fields are required with their shape, or hold the `set` values; `else: {not: then}` with `forbidOtherwise`; `guarded` lists the path's fields as required in `if` | flyingrobots/wesley#857 |
 
 The three cross-field rules are named rules, never raw JSON Schema fragments, as
-flyingrobots/wesley#857 proposes. They cover every cross-field construct the 17 schemas use:
+flyingrobots/wesley#857 proposes. They cover every cross-field construct the 19 schemas use:
 
 - `@parley_vous_exclusive`: `parley-vous.receipt.head` and `parley-vous.receipt.inputs` `inputs[]` carry
   `sha256` or `error`, never both.

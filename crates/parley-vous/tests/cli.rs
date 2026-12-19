@@ -309,7 +309,7 @@ fn schema_declares_every_line_query_and_open_print() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["query", "open"]);
+    assert_eq!(names, ["query", "open", "doctor"]);
     let described: BTreeSet<(String, String)> = schema
         .stdout
         .iter()
@@ -360,7 +360,7 @@ fn help_describes_each_command_through_the_cores_discovery() {
         .filter(|line| line["event"] == "command")
         .map(|line| line["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["query", "open"]);
+    assert_eq!(names, ["query", "open", "doctor"]);
     let one = scene.cli(&["open", "--help"]);
     assert_eq!(one.status, Some(0), "{one:?}");
     let names: Vec<&str> = one
@@ -644,7 +644,7 @@ fn printed_verdict(printed: &Printed) -> Value {
             "passed": summary["passed"],
             "violations": summary["violations"],
             "lines": summary["lines"],
-            "run": summary["run"],
+            "run": summary.get("capture").cloned().unwrap_or(Value::Null),
             "status": summary["status"],
             "partial": summary["partial"],
         },
@@ -684,7 +684,7 @@ fn doctor_on_a_capture_with_several_violations_prints_each_and_a_matching_summar
     assert_eq!(verdict, oracle, "{printed:?}");
     assert_eq!(
         verdict["findings"].as_array().unwrap().len(),
-        verdict["summary"]["violations"].as_u64().unwrap() as usize
+        usize::try_from(verdict["summary"]["violations"].as_u64().unwrap()).unwrap()
     );
     assert_every_line_validates(printed.all());
 }
@@ -756,11 +756,7 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         } else {
             oracle
         };
-        let want_status = if expected["summary"]["passed"] == true {
-            0
-        } else {
-            1
-        };
+        let want_status = i32::from(expected["summary"]["passed"] != true);
         if printed.status != Some(want_status) {
             wrong.push(format!(
                 "{name}: status {:?}, want {want_status}: {printed:?}",

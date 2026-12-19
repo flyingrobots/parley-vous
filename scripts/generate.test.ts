@@ -476,7 +476,7 @@ describe("the bundle is packaging, not a schema identity", () => {
   });
   test("no check counts it as a message schema: it is not among the schema files", () => {
     expect(schemaFiles("schemas").some((p) => p.includes("bundle") || p === BUNDLE)).toBe(false);
-    expect(schemaFiles("schemas")).toHaveLength(17);
+    expect(schemaFiles("schemas")).toHaveLength(19);
   });
   test("it embeds each message schema, unchanged, under its id", () => {
     const files = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
@@ -558,7 +558,7 @@ describe("the script's own output", () => {
     for (const line of [
       stamp({ event: "generate.result", mode: "check", docker: false, ok: true, problems: [] }),
       stamp({ event: "generate.result", mode: "check", docker: true, ok: false, problems: [{ code: "sdl.stale", path: "spec/parley-vous.graphql", problem: "x" }] }),
-      stamp({ event: "generate.result", mode: "generate", docker: true, ok: true, problems: [], schemas: 17 }),
+      stamp({ event: "generate.result", mode: "generate", docker: true, ok: true, problems: [], schemas: 19 }),
       stamp({ event: "error", code: "generate.docker_failed", problem: "x" }),
     ]) expect(validate(line), JSON.stringify(validate.errors)).toBe(true);
     expect(OUTPUT_SCHEMA.id).toBe("parley-vous.tooling.generate");

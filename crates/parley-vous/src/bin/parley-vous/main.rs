@@ -9,6 +9,7 @@
 
 mod arguments;
 mod declaration;
+mod doctor;
 mod refusal;
 
 use arguments::{Read, query_record};
@@ -46,18 +47,19 @@ fn status() -> u8 {
             human,
             dry_run,
             rest,
-        }) => command(&mut adapter, &name, &rest, (human, dry_run)),
+        }) => command(&mut adapter, &name, &rest, (human, dry_run), argv),
         // Discovery, or no command named: the core starts the run and writes what it says.
         _ => discover(&mut adapter, argv),
     }
 }
 
-/// `query` or `open`: the bridge's read, under this program's name.
+/// `query`, `open` or `doctor`. `rest` is the command's own arguments; `process_argv` is the whole invocation, which the doctor's own run records.
 fn command(
     adapter: &mut Adapter,
     name: &str,
-    args: &[String],
+    rest: &[String],
     (human, dry_run): (bool, bool),
+    process_argv: Vec<String>,
 ) -> u8 {
     let unsupported = if human {
         Some("--human is not available: this command prints JSON Lines only")
@@ -69,10 +71,13 @@ fn command(
     if let Some(message) = unsupported {
         return refuse(adapter, StartupFailure::arguments_invalid(message));
     }
+    if name == "doctor" {
+        return doctor::run(adapter, rest, process_argv);
+    }
     let Some(read) = Read::named(name) else {
         return refuse(adapter, StartupFailure::unknown_command(&COMMANDS));
     };
-    let query = match query_record(read, name, args) {
+    let query = match query_record(read, name, rest) {
         Ok(query) => query,
         Err(message) => return refuse(adapter, StartupFailure::arguments_invalid(&message)),
     };

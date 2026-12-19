@@ -17,7 +17,7 @@ it. This page is the reference for what the package does on `main`; the package
 | `Run` | `result`, `page`, `step`, `warning`, `error`, `readInput`, `input`, `inputUnreadable`, `finaliseInputs`, `end`; `receiptPath`, `cwd`, `dryRun`, `ended`, `status`, `sinkFailed`, `redactionRefused` |
 | `ParleyRedactionConflict`, `REDACTION_CONFLICT_CODE` | The error an emission throws when redaction made its record invalid under its declared schema, and the code of the `error` line the writer emits for it |
 | `ParleyRedactionUnchecked`, `REDACTION_UNCHECKED_CODE` | The error an emission throws when redaction changed its record and the writer holds a schema document for the pair that it cannot evaluate, and the code of that `error` line. It is a `ParleyRedactionConflict` |
-| `SCHEMAS`, `SCHEMA_SOURCE` | The seventeen schemas the package ships, each at its current released version (the root `CHANGELOG.md`'s release headings), with the commit and digest of each |
+| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas the package ships, each at its current released version (the root `CHANGELOG.md`'s release headings), with the commit and digest of each |
 | `computeInv`, `canonical`, `digestTree`, `sha256` | The documented `inv` derivation and its parts |
 | `chooseLocation`, `repoRoot`, `stateBase`, `bookkeepingFor` | Receipt placement and the bookkeeping a run declares |
 | `resolveHistory`, `openHistory`, `isHistoryFailure`, `writeWholeLine`, `retainHistory`, `historyBookkeeping`, `segmentName`, `historyDays` | The shared history stream of spec §8: where it is, opening a segment, the whole-line append, segment retention, and the bookkeeping a run with a stream declares |
