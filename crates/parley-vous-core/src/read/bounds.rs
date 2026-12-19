@@ -137,6 +137,11 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ],
     },
     Shipped {
+        id: "parley-vous.receipt.outputs",
+        version: V1,
+        places: &[T, SEQ, place!(0, M; "outputs", *, "bytes")],
+    },
+    Shipped {
         id: "parley-vous.receipt.step",
         version: V1,
         places: &[T, SEQ],
