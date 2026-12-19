@@ -1,0 +1,10 @@
+bun test v1.4.5 (826ef2a6f)
+{"event":"run","t":1797669868481,"seq":0,"run":"01MA6QJMXX6ENDG145MEH7JAXP","tool":"tool","v":"0.0.0","paths":{"receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797669868486,"seq":4,"run":"01MA6QJMXX6ENDG145MEH7JAXP","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"run","t":1797669868487,"seq":0,"run":"01MA6QJMY6TKCGY4YKWQAX1873","tool":"tool","v":"0.0.0","paths":{"receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797669868489,"seq":4,"run":"01MA6QJMY6TKCGY4YKWQAX1873","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"run","t":1797669868498,"seq":0,"run":"01MA6QJMYCV333GC2840B23V91","tool":"tool","v":"0.0.0","paths":{"receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797669868500,"seq":4,"run":"01MA6QJMYCV333GC2840B23V91","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"run","t":1797669868501,"seq":0,"run":"01MA6QJMYMZH6HBA4HZZNG8TW0","tool":"tool","v":"0.0.0","paths":{"receipt":"$TMPDIR/…"},"dry_run":true,"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797669868503,"seq":4,"run":"01MA6QJMYMZH6HBA4HZZNG8TW0","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+skip: docs tables against the WIT needs PARLEY_VOUS_WIT_JSON

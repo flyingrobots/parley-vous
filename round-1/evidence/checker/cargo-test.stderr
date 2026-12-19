@@ -1,0 +1,127 @@
+   Compiling memchr v2.8.3
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling fastrand v2.5.0
+   Compiling once_cell v1.21.4
+   Compiling futures-sink v0.3.34
+   Compiling futures-core v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-io v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling pin-project-lite v0.2.19
+   Compiling libloading v0.9.1
+   Compiling ctor v1.0.15
+   Compiling rustc-hash v2.1.5
+   Compiling nohash-hasher v0.2.0
+   Compiling parley-vous-wasm v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous-wasm)
+   Compiling napi-sys v3.4.1
+   Compiling futures-util v0.3.34
+   Compiling cpufeatures v0.2.17
+   Compiling errno v0.3.15
+   Compiling getrandom v0.4.3
+   Compiling nix v0.31.4
+   Compiling sha2 v0.10.9
+   Compiling rustix v1.1.6
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling tempfile v3.27.0
+   Compiling parley-vous-core v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous-core)
+   Compiling futures-executor v0.3.34
+   Compiling futures v0.3.34
+   Compiling napi v3.17.0
+   Compiling parley-vous v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous)
+   Compiling parley-vous-node v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous-node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 42.09s
+     Running unittests src/lib.rs (target/debug/build/parley-vous/4f8d927617abcf4d/out/parley_vous-4f8d927617abcf4d)
+     Running unittests src/bin/parley-vous/main.rs (target/debug/build/parley-vous/2cf73465ab2bf388/out/parley_vous-2cf73465ab2bf388)
+     Running tests/cli.rs (target/debug/build/parley-vous/73ccffe6a4cbefce/out/cli-73ccffe6a4cbefce)
+     Running tests/cli_human.rs (target/debug/build/parley-vous/805825f39d03cc16/out/cli_human-805825f39d03cc16)
+     Running tests/filesystem.rs (target/debug/build/parley-vous/5e90b083f68632f5/out/filesystem-5e90b083f68632f5)
+     Running tests/native.rs (target/debug/build/parley-vous/b2e3f32774ecaef7/out/native-b2e3f32774ecaef7)
+     Running unittests src/lib.rs (target/debug/build/parley-vous-core/9f5bcdf3eda435c3/out/parley_vous_core-9f5bcdf3eda435c3)
+     Running tests/bridge.rs (target/debug/build/parley-vous-core/5686f4ed86cf1aca/out/bridge-5686f4ed86cf1aca)
+     Running tests/bridge_api.rs (target/debug/build/parley-vous-core/de6ecbf48c9a83e8/out/bridge_api-de6ecbf48c9a83e8)
+     Running tests/bridge_numbers.rs (target/debug/build/parley-vous-core/370d7cb83c028aac/out/bridge_numbers-370d7cb83c028aac)
+     Running tests/bridge_review.rs (target/debug/build/parley-vous-core/afc8fa6f97ec84b5/out/bridge_review-afc8fa6f97ec84b5)
+     Running tests/bridge_review_three.rs (target/debug/build/parley-vous-core/807a24d8eb11c517/out/bridge_review_three-807a24d8eb11c517)
+     Running tests/bridge_run_id_reservation.rs (target/debug/build/parley-vous-core/79704a0f40ebe3ec/out/bridge_run_id_reservation-79704a0f40ebe3ec)
+     Running tests/digest.rs (target/debug/build/parley-vous-core/dc07f1daf5725b83/out/digest-dc07f1daf5725b83)
+     Running tests/doctor_oracle.rs (target/debug/build/parley-vous-core/f9bc560c4779de23/out/doctor_oracle-f9bc560c4779de23)
+     Running tests/format_vectors.rs (target/debug/build/parley-vous-core/e43178744460f4a7/out/format_vectors-e43178744460f4a7)
+     Running tests/from_line.rs (target/debug/build/parley-vous-core/6e340dc923db50c0/out/from_line-6e340dc923db50c0)
+     Running tests/line_vectors.rs (target/debug/build/parley-vous-core/30086d97fa320dba/out/line_vectors-30086d97fa320dba)
+     Running tests/location_vectors.rs (target/debug/build/parley-vous-core/98eda91f2935cabf/out/location_vectors-98eda91f2935cabf)
+     Running tests/memory_clock.rs (target/debug/build/parley-vous-core/0f0ce66afd7e6c7b/out/memory_clock-0f0ce66afd7e6c7b)
+     Running tests/memory_environment.rs (target/debug/build/parley-vous-core/ebf402c432bf8489/out/memory_environment-ebf402c432bf8489)
+     Running tests/memory_faults.rs (target/debug/build/parley-vous-core/15efd79b9ea3f399/out/memory_faults-15efd79b9ea3f399)
+     Running tests/memory_filesystem.rs (target/debug/build/parley-vous-core/589e8b028b245cff/out/memory_filesystem-589e8b028b245cff)
+     Running tests/memory_paths.rs (target/debug/build/parley-vous-core/6a59ad81c4d529c6/out/memory_paths-6a59ad81c4d529c6)
+     Running tests/memory_randomness.rs (target/debug/build/parley-vous-core/23a909b875d38d40/out/memory_randomness-23a909b875d38d40)
+     Running tests/memory_streams.rs (target/debug/build/parley-vous-core/e8720f5e5633f812/out/memory_streams-e8720f5e5633f812)
+     Running tests/messages.rs (target/debug/build/parley-vous-core/5886bf4132ed378f/out/messages-5886bf4132ed378f)
+     Running tests/messages_limits.rs (target/debug/build/parley-vous-core/63de930214641c74/out/messages_limits-63de930214641c74)
+     Running tests/number_key.rs (target/debug/build/parley-vous-core/56717b2c163387d3/out/number_key-56717b2c163387d3)
+     Running tests/read_bounds.rs (target/debug/build/parley-vous-core/c422c4959312a5cd/out/read_bounds-c422c4959312a5cd)
+     Running tests/read_budget.rs (target/debug/build/parley-vous-core/572d20f1e33b9cce/out/read_budget-572d20f1e33b9cce)
+     Running tests/read_bundles.rs (target/debug/build/parley-vous-core/18d35387a2739874/out/read_bundles-18d35387a2739874)
+     Running tests/read_digest.rs (target/debug/build/parley-vous-core/0b93a860bd618f06/out/read_digest-0b93a860bd618f06)
+     Running tests/read_digest_fold.rs (target/debug/build/parley-vous-core/7ff59952633d002a/out/read_digest_fold-7ff59952633d002a)
+     Running tests/read_fold.rs (target/debug/build/parley-vous-core/9701bfa69e6d949c/out/read_fold-9701bfa69e6d949c)
+     Running tests/read_lines.rs (target/debug/build/parley-vous-core/83bdf25fd51fdfda/out/read_lines-83bdf25fd51fdfda)
+     Running tests/read_locate.rs (target/debug/build/parley-vous-core/29b5de8dd0ca76d2/out/read_locate-29b5de8dd0ca76d2)
+     Running tests/read_numbers.rs (target/debug/build/parley-vous-core/6294d592ab7c900a/out/read_numbers-6294d592ab7c900a)
+     Running tests/read_open.rs (target/debug/build/parley-vous-core/1f916968afdc822c/out/read_open-1f916968afdc822c)
+     Running tests/read_open_digest.rs (target/debug/build/parley-vous-core/8c3f367a4b551297/out/read_open_digest-8c3f367a4b551297)
+     Running tests/read_open_direct.rs (target/debug/build/parley-vous-core/3df522ff22c5feee/out/read_open_direct-3df522ff22c5feee)
+     Running tests/read_open_memory.rs (target/debug/build/parley-vous-core/bf3da24425725175/out/read_open_memory-bf3da24425725175)
+     Running tests/read_paths.rs (target/debug/build/parley-vous-core/77be39191135fe91/out/read_paths-77be39191135fe91)
+     Running tests/read_quarantine.rs (target/debug/build/parley-vous-core/9c909567eaaba08b/out/read_quarantine-9c909567eaaba08b)
+     Running tests/read_query.rs (target/debug/build/parley-vous-core/9bc98ffb585c638b/out/read_query-9bc98ffb585c638b)
+     Running tests/read_query_record.rs (target/debug/build/parley-vous-core/90b3779f5265cfb3/out/read_query_record-90b3779f5265cfb3)
+     Running tests/read_query_run.rs (target/debug/build/parley-vous-core/5b71a3a672bf04b2/out/read_query_run-5b71a3a672bf04b2)
+     Running tests/read_rank.rs (target/debug/build/parley-vous-core/ac16d29f3cd84d07/out/read_rank-ac16d29f3cd84d07)
+     Running tests/read_reuse.rs (target/debug/build/parley-vous-core/e59de7fa07ac3170/out/read_reuse-e59de7fa07ac3170)
+     Running tests/read_scale.rs (target/debug/build/parley-vous-core/00460211221f585b/out/read_scale-00460211221f585b)
+     Running tests/read_sections.rs (target/debug/build/parley-vous-core/40aed675f2d132ec/out/read_sections-40aed675f2d132ec)
+     Running tests/read_unreadable_loss.rs (target/debug/build/parley-vous-core/7dcae1b8ef6e7f5a/out/read_unreadable_loss-7dcae1b8ef6e7f5a)
+     Running tests/read_validate.rs (target/debug/build/parley-vous-core/e4fe6061b8cb0c81/out/read_validate-e4fe6061b8cb0c81)
+     Running tests/reuse_names.rs (target/debug/build/parley-vous-core/b62300b591c856dd/out/reuse_names-b62300b591c856dd)
+     Running tests/run_is_send_sync.rs (target/debug/build/parley-vous-core/c0380e5fb83856ee/out/run_is_send_sync-c0380e5fb83856ee)
+     Running tests/schema_declared.rs (target/debug/build/parley-vous-core/9754e066b4502763/out/schema_declared-9754e066b4502763)
+     Running tests/write_abort.rs (target/debug/build/parley-vous-core/30a203dcfbb4b7d0/out/write_abort-30a203dcfbb4b7d0)
+     Running tests/write_depth.rs (target/debug/build/parley-vous-core/13779f52a24edc8a/out/write_depth-13779f52a24edc8a)
+     Running tests/write_discovery.rs (target/debug/build/parley-vous-core/f7af2f6aea2aac62/out/write_discovery-f7af2f6aea2aac62)
+     Running tests/write_head.rs (target/debug/build/parley-vous-core/319e4f55e788d5ec/out/write_head-319e4f55e788d5ec)
+     Running tests/write_history.rs (target/debug/build/parley-vous-core/28e86046643011c8/out/write_history-28e86046643011c8)
+     Running tests/write_history_builtins.rs (target/debug/build/parley-vous-core/44a891f2f209882b/out/write_history_builtins-44a891f2f209882b)
+     Running tests/write_history_limits.rs (target/debug/build/parley-vous-core/1ea35d33de229e42/out/write_history_limits-1ea35d33de229e42)
+     Running tests/write_history_retention.rs (target/debug/build/parley-vous-core/650c159d3b3504d6/out/write_history_retention-650c159d3b3504d6)
+     Running tests/write_history_transform.rs (target/debug/build/parley-vous-core/053252e5a774e4e6/out/write_history_transform-053252e5a774e4e6)
+     Running tests/write_history_transform_memory.rs (target/debug/build/parley-vous-core/715850924b73e9aa/out/write_history_transform_memory-715850924b73e9aa)
+     Running tests/write_ignore.rs (target/debug/build/parley-vous-core/628726f68f542edc/out/write_ignore-628726f68f542edc)
+     Running tests/write_inputs.rs (target/debug/build/parley-vous-core/e470675069dbadf4/out/write_inputs-e470675069dbadf4)
+     Running tests/write_inv_order.rs (target/debug/build/parley-vous-core/62b2465d8a53aeb6/out/write_inv_order-62b2465d8a53aeb6)
+     Running tests/write_line.rs (target/debug/build/parley-vous-core/38dc617ac464fccd/out/write_line-38dc617ac464fccd)
+     Running tests/write_lines.rs (target/debug/build/parley-vous-core/9d7c74ea125ffd63/out/write_lines-9d7c74ea125ffd63)
+     Running tests/write_numbers.rs (target/debug/build/parley-vous-core/e0e43c3c7fa517b3/out/write_numbers-e0e43c3c7fa517b3)
+     Running tests/write_outputs.rs (target/debug/build/parley-vous-core/0590ff288a5a681d/out/write_outputs-0590ff288a5a681d)
+     Running tests/write_place.rs (target/debug/build/parley-vous-core/86bf6d2a223ad031/out/write_place-86bf6d2a223ad031)
+     Running tests/write_place_vectors.rs (target/debug/build/parley-vous-core/5ddf4996ae34a08b/out/write_place_vectors-5ddf4996ae34a08b)
+     Running tests/write_privacy.rs (target/debug/build/parley-vous-core/e32561662853d14c/out/write_privacy-e32561662853d14c)
+     Running tests/write_protocol_booleans.rs (target/debug/build/parley-vous-core/e66af82de29d12d3/out/write_protocol_booleans-e66af82de29d12d3)
+     Running tests/write_receipt_extra.rs (target/debug/build/parley-vous-core/ead47e57937fc404/out/write_receipt_extra-ead47e57937fc404)
+     Running tests/write_relocation.rs (target/debug/build/parley-vous-core/d3925d08913fc4c3/out/write_relocation-d3925d08913fc4c3)
+     Running tests/write_retention.rs (target/debug/build/parley-vous-core/4b6f0e7a20e0262f/out/write_retention-4b6f0e7a20e0262f)
+     Running tests/write_run.rs (target/debug/build/parley-vous-core/9fbfb91d4c330e31/out/write_run-9fbfb91d4c330e31)
+     Running tests/write_run_id_reservation.rs (target/debug/build/parley-vous-core/49dafbe4ab198f16/out/write_run_id_reservation-49dafbe4ab198f16)
+     Running tests/write_secrets.rs (target/debug/build/parley-vous-core/d85f098d85104077/out/write_secrets-d85f098d85104077)
+     Running tests/write_shape.rs (target/debug/build/parley-vous-core/22f1d7461c987a7e/out/write_shape-22f1d7461c987a7e)
+     Running tests/write_start.rs (target/debug/build/parley-vous-core/288672dce2ecae60/out/write_start-288672dce2ecae60)
+     Running tests/write_warning.rs (target/debug/build/parley-vous-core/22508016125e7530/out/write_warning-22508016125e7530)
+     Running tests/write_withhold.rs (target/debug/build/parley-vous-core/8274f15943a9274a/out/write_withhold-8274f15943a9274a)
+     Running unittests src/lib.rs (target/debug/build/parley-vous-node/4ed7486c26a4f9b4/out/parley_vous_node-4ed7486c26a4f9b4)
+     Running unittests src/lib.rs (target/debug/build/parley-vous-wasm/0232124e1031f611/out/parley_vous_wasm-0232124e1031f611)
+   Doc-tests parley_vous
+   Doc-tests parley_vous_core

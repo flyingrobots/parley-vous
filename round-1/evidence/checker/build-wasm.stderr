@@ -1,0 +1,19 @@
+   Compiling typenum v1.20.1
+   Compiling hashbrown v0.17.2
+   Compiling equivalent v1.0.3
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling foldhash v0.2.0
+   Compiling indexmap v2.14.2
+   Compiling generic-array v0.14.7
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling parley-vous-core v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.33s

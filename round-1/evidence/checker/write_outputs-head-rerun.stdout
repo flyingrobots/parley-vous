@@ -1,0 +1,13 @@
+
+running 8 tests
+test complete_unknown_is_the_callers_statement ... ok
+test og18_writer_fixtures ... ok
+test complete_is_omitted_when_the_caller_makes_no_claim ... ok
+test complete_known_partial_is_the_callers_statement ... ok
+test complete_claimed_complete_is_the_callers_statement ... ok
+test og05_writer_fixtures ... ok
+test og50_writer_half_fixtures ... ok
+test og33_writer_portion_fixtures ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

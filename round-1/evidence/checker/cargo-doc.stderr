@@ -1,0 +1,10 @@
+    Checking serde_core v1.0.229
+    Checking libc v0.2.191
+    Checking memchr v2.8.3
+    Checking cpufeatures v0.2.17
+    Checking sha2 v0.10.9
+    Checking serde_json v1.0.154
+    Checking serde v1.0.229
+ Documenting parley-vous-core v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/crates/parley-vous-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.64s
+   Generated ~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/subject/target/doc/parley_vous_core/index.html
