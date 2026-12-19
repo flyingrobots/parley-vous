@@ -160,45 +160,39 @@ fn member(records: &[&Value], path: &str) -> Value {
                 "complete_present" => json!(record.get("complete").is_some()),
                 "complete_is_null" => json!(record.get("complete").is_some_and(Value::is_null)),
                 "verified_present" => json!(record.get("verified").is_some()),
-                "outputs" => record["outputs"].clone(),
-                "slots" => json!(
-                    record["outputs"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|e| e["slot"].as_str().unwrap())
-                        .collect::<Vec<_>>()
-                ),
-                "paths" => json!(
-                    record["outputs"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|e| e["path"].as_str().unwrap())
-                        .collect::<Vec<_>>()
-                ),
-                "ops" => json!(
-                    record["outputs"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|e| e["op"].as_str().unwrap())
-                        .collect::<Vec<_>>()
-                ),
-                "sha256s" => json!(
-                    record["outputs"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|e| e["sha256"].as_str().unwrap())
-                        .collect::<Vec<_>>()
-                ),
-                "outputs.0.slot" => record["outputs"][0]["slot"].clone(),
-                "outputs.0.path" => record["outputs"][0]["path"].clone(),
+                "outputs" => record.get("outputs").cloned().unwrap_or(Value::Null),
+                "slots" => json!(output_fields(record, "slot")),
+                "paths" => json!(output_fields(record, "path")),
+                "ops" => json!(output_fields(record, "op")),
+                "sha256s" => json!(output_fields(record, "sha256")),
+                "outputs.0.slot" => output_at(record, 0, "slot"),
+                "outputs.0.path" => output_at(record, 0, "path"),
                 other => panic!("unknown member {other}"),
             }
         }
     }
+}
+
+fn output_list(record: &Value) -> &[Value] {
+    record
+        .get("outputs")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+fn output_fields(record: &Value, field: &str) -> Vec<String> {
+    output_list(record)
+        .iter()
+        .map(|entry| entry.get(field).and_then(Value::as_str).unwrap().to_owned())
+        .collect()
+}
+
+fn output_at(record: &Value, index: usize, field: &str) -> Value {
+    output_list(record)
+        .get(index)
+        .and_then(|entry| entry.get(field))
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 fn run_scenario(scenario: &Value) {

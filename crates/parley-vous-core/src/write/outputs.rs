@@ -4,14 +4,27 @@
 //! refused. Producing the same bytes or the same path again allocates a new slot. `complete` is
 //! the caller's statement only: `claimed_complete`, `known_partial`, `unknown`, or omitted when
 //! the caller makes no claim. The writer never defaults it and never writes `null`.
+//!
+//! A record's `complete`, where present, speaks for every output stated in that record and the
+//! ones before it, and for none stated after. A later record without `complete` neither withdraws
+//! nor extends an earlier claim. `claimed_complete` is testimony, not a verification and not a
+//! footprint authority: this module never checks a claim against the files on disk.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::messages::FootprintComplete;
+use serde_json::Map;
+
+use crate::digest::sha256_hex;
+use crate::messages::{
+    FootprintComplete, OutputDescriptor, OutputState, ReceiptOutputs, SchemaRef,
+};
 use crate::port::{Clock, Filesystem, Streams};
+use crate::write::record::Record;
 use crate::write::refusal::Refusal;
-use crate::write::run::{Emitted, Run};
+use crate::write::run::{Emitted, Route, Run};
+use crate::write::scrub::Scrub;
 
 /// The caller's statement of write-footprint completeness so far.
 ///
@@ -79,7 +92,7 @@ pub enum OutputEffect {
 #[derive(Debug, Default)]
 pub(crate) struct OutputLog {
     /// Slots already bound in this run.
-    pub bound: Vec<String>,
+    pub bound: BTreeSet<String>,
     /// Occurrences bound and not yet emitted.
     pub pending: Vec<(String, ObservedOutput)>,
     /// Next writer-allocated slot number, starting at 1.
@@ -92,40 +105,41 @@ impl Run {
     ///
     /// # Errors
     ///
-    /// [`Refusal::OutOfOrder`] before the head, [`Refusal::AfterEnd`] after `end`, and a refusal
-    /// of an empty path.
+    /// [`Refusal::OutOfOrder`] before the head, [`Refusal::AfterEnd`] after `end`, and
+    /// [`Refusal::EmptyOutputField`] for an empty path.
     pub fn record_output(&mut self, output: ObservedOutput) -> Result<String, Refusal> {
-        let _ = (
-            output,
-            self.outputs.bound.len(),
-            self.outputs.pending.len(),
-            self.outputs.next_slot,
-        );
-        Ok(String::new())
+        self.require_lines()?;
+        check_output(&output)?;
+        let slot = self.allocate_slot();
+        self.bind_allocated(slot.clone(), output)?;
+        Ok(slot)
     }
 
     /// Binds `slot` to `output`. A second binding of the same slot is refused.
     ///
     /// # Errors
     ///
-    /// [`Refusal::OutOfOrder`] before the head, [`Refusal::AfterEnd`] after `end`, an empty slot
-    /// or path, and a slot already bound in this run.
+    /// [`Refusal::OutOfOrder`] before the head, [`Refusal::AfterEnd`] after `end`,
+    /// [`Refusal::EmptyOutputField`] for an empty slot or path, and [`Refusal::SlotBound`] when
+    /// the slot is already bound in this run.
     pub fn bind_slot(&mut self, slot: &str, output: ObservedOutput) -> Result<(), Refusal> {
-        let _ = (
-            slot,
-            output,
-            self.outputs.bound.len(),
-            self.outputs.pending.len(),
-            self.outputs.next_slot,
-        );
-        Ok(())
+        self.require_lines()?;
+        if slot.is_empty() {
+            return Err(Refusal::EmptyOutputField);
+        }
+        check_output(&output)?;
+        if self.outputs.bound.contains(slot) {
+            return Err(Refusal::SlotBound);
+        }
+        self.bind_allocated(String::from(slot), output)
     }
 
     /// Writes one `parley-vous.receipt.outputs` record for the occurrences bound and not yet
     /// emitted. `complete` is the caller's statement: `Some` writes that claim, `None` leaves the
     /// member out. The writer supplies no default and never writes `null`.
     ///
-    /// Returns `Ok(None)` when there is nothing left to record.
+    /// Returns `Ok(None)` when there is nothing left to record. An empty record is never written:
+    /// a run that emits none has stated nothing about its outputs.
     ///
     /// # Errors
     ///
@@ -137,15 +151,148 @@ impl Run {
         streams: &mut S,
         complete: Option<CompletenessClaim>,
     ) -> Result<Option<Emitted>, Refusal> {
-        let _ = (
+        self.require_lines()?;
+        if self.outputs.pending.is_empty() {
+            return Ok(None);
+        }
+        let record = self.outputs_record(complete)?;
+        let emitted = self.emit(
             fs,
             clock,
             streams,
-            complete,
-            self.outputs.bound.len(),
-            self.outputs.pending.len(),
-            self.outputs.next_slot,
-        );
-        Ok(None)
+            Route::Receipt,
+            &record,
+            &Scrub::Writer { verbatim: &[] },
+        )?;
+        self.outputs.pending.clear();
+        Ok(Some(emitted))
     }
+
+    /// Records pending outputs with no completeness claim. Used on success and on handled failure.
+    pub(crate) fn flush_outputs<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+    ) -> Result<(), Refusal> {
+        if self.outputs.pending.is_empty() {
+            return Ok(());
+        }
+        self.emit_outputs(fs, clock, streams, None).map(|_| ())
+    }
+
+    fn allocate_slot(&mut self) -> String {
+        loop {
+            let slot = alloc::format!("out-{}", self.outputs.next_slot);
+            self.outputs.next_slot = self.outputs.next_slot.saturating_add(1);
+            if !self.outputs.bound.contains(&slot) {
+                return slot;
+            }
+        }
+    }
+
+    fn bind_allocated(&mut self, slot: String, output: ObservedOutput) -> Result<(), Refusal> {
+        if !self.outputs.bound.insert(slot.clone()) {
+            return Err(Refusal::SlotBound);
+        }
+        self.outputs.pending.push((slot, output));
+        Ok(())
+    }
+
+    fn outputs_record(&self, complete: Option<CompletenessClaim>) -> Result<Record, Refusal> {
+        let mut outputs = Vec::new();
+        for (slot, output) in &self.outputs.pending {
+            outputs.push(descriptor(slot, output)?);
+        }
+        let message = ReceiptOutputs {
+            event: String::from("receipt.outputs"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            outputs,
+            complete: complete.map(CompletenessClaim::as_footprint),
+            schema: SchemaRef {
+                id: String::from(ReceiptOutputs::SCHEMA_ID),
+                version: String::from(ReceiptOutputs::SCHEMA_VERSION),
+            },
+            extra: Map::new(),
+        };
+        Record::from_message(&message)
+    }
+}
+
+fn check_output(output: &ObservedOutput) -> Result<(), Refusal> {
+    if output.path.is_empty() {
+        Err(Refusal::EmptyOutputField)
+    } else {
+        Ok(())
+    }
+}
+
+fn descriptor(slot: &str, output: &ObservedOutput) -> Result<OutputDescriptor, Refusal> {
+    let observed = match &output.effect {
+        OutputEffect::Produce { bytes } => digested("produce", bytes)?,
+        OutputEffect::Modify { bytes } => digested("modify", bytes)?,
+        OutputEffect::Delete => ObservedFields::bare("delete"),
+        OutputEffect::ProduceUnknown => ObservedFields::unknown("produce"),
+        OutputEffect::ModifyUnknown => ObservedFields::unknown("modify"),
+        OutputEffect::DeleteUnknown => ObservedFields::unknown("delete"),
+        OutputEffect::ProduceWithheld => ObservedFields::withheld("produce"),
+        OutputEffect::ModifyWithheld => ObservedFields::withheld("modify"),
+    };
+    Ok(OutputDescriptor {
+        slot: String::from(slot),
+        path: output.path.clone(),
+        op: String::from(observed.op),
+        sha256: observed.sha256,
+        bytes: observed.bytes,
+        state: observed.state,
+        extra: Map::new(),
+    })
+}
+
+struct ObservedFields {
+    op: &'static str,
+    sha256: Option<String>,
+    bytes: Option<i64>,
+    state: Option<OutputState>,
+}
+
+impl ObservedFields {
+    fn bare(op: &'static str) -> Self {
+        Self {
+            op,
+            sha256: None,
+            bytes: None,
+            state: None,
+        }
+    }
+
+    fn unknown(op: &'static str) -> Self {
+        Self {
+            state: Some(OutputState::Unknown),
+            ..Self::bare(op)
+        }
+    }
+
+    fn withheld(op: &'static str) -> Self {
+        Self {
+            state: Some(OutputState::Withheld),
+            ..Self::bare(op)
+        }
+    }
+}
+
+fn digested(op: &'static str, bytes: &[u8]) -> Result<ObservedFields, Refusal> {
+    let len = i64::try_from(bytes.len()).map_err(|_| {
+        Refusal::Unreadable(String::from(
+            "an output's byte length is outside the schema's range",
+        ))
+    })?;
+    Ok(ObservedFields {
+        op,
+        sha256: Some(sha256_hex(bytes)),
+        bytes: Some(len),
+        state: None,
+    })
 }

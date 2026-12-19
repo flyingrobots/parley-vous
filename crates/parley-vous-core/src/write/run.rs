@@ -419,7 +419,7 @@ impl Run {
             redacted: false,
             declared: Declared::default(),
             outputs: crate::write::outputs::OutputLog {
-                bound: Vec::new(),
+                bound: BTreeSet::new(),
                 pending: Vec::new(),
                 next_slot: 1,
             },
@@ -1247,6 +1247,7 @@ impl Run {
         streams: &mut S,
         problem: &str,
     ) -> Result<Emitted, Refusal> {
+        self.flush_outputs(fs, clock, streams)?;
         self.uncaught_with_context(fs, clock, streams, problem, None, None)
     }
 
@@ -1296,6 +1297,7 @@ impl Run {
         failure: CapturedFailure<'_>,
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
+        self.flush_outputs(fs, clock, streams)?;
         let CapturedFailure {
             code,
             problem,
@@ -1373,6 +1375,9 @@ impl Run {
         status: u8,
     ) -> Result<Ended, Refusal> {
         self.check_end_status(status)?;
+        // Known outputs are recorded before `end`, including when the caller made no completeness
+        // claim: a missing claim never stops the writer recording an output it knows of.
+        self.flush_outputs(fs, clock, streams)?;
         // A diagnostic a sink can still take is written before `end`, which fixes the run's
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
         self.drain(fs, clock, streams)
@@ -1560,7 +1565,7 @@ impl Run {
     }
 
     /// Lines and `end` need the head before them and nothing after `end`.
-    fn require_lines(&self) -> Result<(), Refusal> {
+    pub(crate) fn require_lines(&self) -> Result<(), Refusal> {
         match self.phase {
             Phase::HeadWritten => Ok(()),
             Phase::Started if self.direct.is_some() => Ok(()),
