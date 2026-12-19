@@ -1,0 +1,7 @@
+cwd: $TMPDIR/…
+CARGO_TARGET_DIR=$TMPDIR/…
+PATH starts with rustup 1.100.1
+cargo fmt --all --check
+exit 0
+cargo clippy -p parley-vous-core --all-targets --all-features --locked -- -D warnings
+exit 0
