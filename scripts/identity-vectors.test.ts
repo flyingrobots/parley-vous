@@ -43,15 +43,15 @@ interface ReceiptVector {
   differs_from?: string[];
   m2_catalogs?: {
     catalog_with_9_9_9: {
-      framing: "framed";
+      framing: "framed" | "not_framed" | "undecided";
       receipt_bytes_1: string;
-      structural_validity: "valid";
+      structural_validity: "valid" | "invalid" | "partial" | "undecided";
       reuse_eligible: boolean;
     };
     catalog_without_9_9_9: {
-      framing: "framed";
+      framing: "framed" | "not_framed" | "undecided";
       receipt_bytes_1: string;
-      structural_validity: "partial";
+      structural_validity: "valid" | "invalid" | "partial" | "undecided";
       reuse_eligible: boolean;
     };
   };
@@ -206,11 +206,17 @@ function loadReceiptVectors(): ReceiptVector[] {
       const withValidity = expectString(with999, "structural_validity", `${ctx}.with_9_9_9`);
       const withoutFraming = expectString(without999, "framing", `${ctx}.without_9_9_9`);
       const withoutValidity = expectString(without999, "structural_validity", `${ctx}.without_9_9_9`);
-      if (withFraming !== "framed" || withoutFraming !== "framed") {
-        throw new Error(`${ctx}: expected m2_catalogs framing to be framed`);
+      if (
+        (withFraming !== "framed" && withFraming !== "not_framed" && withFraming !== "undecided") ||
+        (withoutFraming !== "framed" && withoutFraming !== "not_framed" && withoutFraming !== "undecided")
+      ) {
+        throw new Error(`${ctx}: invalid m2_catalogs framing`);
       }
-      if (withValidity !== "valid" || withoutValidity !== "partial") {
-        throw new Error(`${ctx}: unexpected m2_catalogs structural_validity`);
+      if (
+        (withValidity !== "valid" && withValidity !== "invalid" && withValidity !== "partial" && withValidity !== "undecided") ||
+        (withoutValidity !== "valid" && withoutValidity !== "invalid" && withoutValidity !== "partial" && withoutValidity !== "undecided")
+      ) {
+        throw new Error(`${ctx}: invalid m2_catalogs structural_validity`);
       }
       vector.m2_catalogs = {
         catalog_with_9_9_9: {
@@ -533,26 +539,49 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
         const corpus = receiptByName.get(name);
         expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
         if (corpus && isRecord(entry.expected)) {
+          const receiptFields = new Set([
+            "framing",
+            "receipt_bytes_1",
+            "artifact_bytes_1",
+            "raw_sha256",
+            "structural_validity",
+            "reuse_eligible",
+          ]);
+          for (const key of Object.keys(entry.expected)) {
+            expect([caseId, name, key, receiptFields.has(key)]).toEqual([caseId, name, key, true]);
+          }
           if (isRecord(entry.expected.framing)) {
             expect(entry.expected.framing.equals).toBe(corpus.framing);
             if (entry.expected.framing.failed_step !== undefined) {
               expect(entry.expected.framing.failed_step).toBe(corpus.failed_step ?? null);
             }
+          } else if (entry.expected.framing !== undefined) {
+            throw new Error(`${caseId} ${name}: framing expectation is not an object`);
           }
           if (isRecord(entry.expected.receipt_bytes_1)) {
             expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
+          } else if (entry.expected.receipt_bytes_1 !== undefined) {
+            throw new Error(`${caseId} ${name}: receipt_bytes_1 expectation is not an object`);
           }
           if (isRecord(entry.expected.artifact_bytes_1)) {
             expect(entry.expected.artifact_bytes_1.equals).toBe(corpus.artifact_bytes_1);
+          } else if (entry.expected.artifact_bytes_1 !== undefined) {
+            throw new Error(`${caseId} ${name}: artifact_bytes_1 expectation is not an object`);
           }
           if (isRecord(entry.expected.raw_sha256)) {
             expect(entry.expected.raw_sha256.equals).toBe(corpus.raw_sha256);
+          } else if (entry.expected.raw_sha256 !== undefined) {
+            throw new Error(`${caseId} ${name}: raw_sha256 expectation is not an object`);
           }
           if (isRecord(entry.expected.structural_validity)) {
             expect(entry.expected.structural_validity.equals).toBe(corpus.structural_validity);
+          } else if (entry.expected.structural_validity !== undefined) {
+            throw new Error(`${caseId} ${name}: structural_validity expectation is not an object`);
           }
           if (isRecord(entry.expected.reuse_eligible)) {
             expect(entry.expected.reuse_eligible.equals).toBe(corpus.reuse_eligible);
+          } else if (entry.expected.reuse_eligible !== undefined) {
+            throw new Error(`${caseId} ${name}: reuse_eligible expectation is not an object`);
           }
         }
       }
@@ -565,17 +594,27 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
         const corpus = manifestByName.get(name);
         expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
         if (corpus && isRecord(entry.expected)) {
+          const manifestFields = new Set(["built", "evidence_set_1_hex", "receipt_bytes_1"]);
+          for (const key of Object.keys(entry.expected)) {
+            expect([caseId, name, key, manifestFields.has(key)]).toEqual([caseId, name, key, true]);
+          }
           if (isRecord(entry.expected.built)) {
             expect(entry.expected.built.equals).toBe(corpus.expected.built);
             if (entry.expected.built.reason !== undefined) {
               expect(entry.expected.built.reason).toBe(corpus.expected.reason ?? null);
             }
+          } else if (entry.expected.built !== undefined) {
+            throw new Error(`${caseId} ${name}: built expectation is not an object`);
           }
           if (isRecord(entry.expected.evidence_set_1_hex)) {
             expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
+          } else if (entry.expected.evidence_set_1_hex !== undefined) {
+            throw new Error(`${caseId} ${name}: evidence_set_1_hex expectation is not an object`);
           }
           if (isRecord(entry.expected.receipt_bytes_1)) {
             expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.expected.receipt_identity?.hex ?? null);
+          } else if (entry.expected.receipt_bytes_1 !== undefined) {
+            throw new Error(`${caseId} ${name}: receipt_bytes_1 expectation is not an object`);
           }
         }
       }
@@ -763,25 +802,65 @@ test("M2 schema-catalog independence: different schema catalogs agree on framing
   const m2Vector = RECEIPT_VECTORS.find((v) => v.name === "og45-unknown-version-m2");
   expect(m2Vector?.m2_catalogs).toBeDefined();
 
-  const invocations: [string, string[]][] = [
-    ["bash", [BASH_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
-    ["typescript", ["bun", "run", TS_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
-    ["python", ["python3", PY_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
+  const catalogs: {
+    flag: "with-9.9.9" | "default";
+    expected: NonNullable<ReceiptVector["m2_catalogs"]>["catalog_with_9_9_9"];
+  }[] = [
+    { flag: "with-9.9.9", expected: m2Vector!.m2_catalogs!.catalog_with_9_9_9 },
+    { flag: "default", expected: m2Vector!.m2_catalogs!.catalog_without_9_9_9 },
   ];
 
-  for (const [label, cmd] of invocations) {
-    const res = runCommand(cmd);
-    if (res.exitCode !== 0) {
-      throw new Error(`${label} oracle (--catalog with-9.9.9) exited ${res.exitCode}: ${res.stderr}`);
+  const seen = new Map<string, { framing: string; receipt_bytes_1: string | null }>();
+  for (const catalog of catalogs) {
+    const invocations: [string, string[]][] = [
+      ["bash", [BASH_ORACLE, "receipts", "--catalog", catalog.flag]],
+      ["typescript", ["bun", "run", TS_ORACLE, "receipts", "--catalog", catalog.flag]],
+      ["python", ["python3", PY_ORACLE, "receipts", "--catalog", catalog.flag]],
+    ];
+    for (const [label, cmd] of invocations) {
+      const res = runCommand(cmd);
+      if (res.exitCode !== 0) {
+        throw new Error(`${label} oracle (--catalog ${catalog.flag}) exited ${res.exitCode}: ${res.stderr}`);
+      }
+      const rows = parseOracleReceipts(res.stdout, `${label}:${catalog.flag}`);
+      const actual = rows.find((r) => r.name === "og45-unknown-version-m2");
+      expect(actual).toBeDefined();
+      expect([label, catalog.flag, "framing", actual?.framing]).toEqual([
+        label,
+        catalog.flag,
+        "framing",
+        catalog.expected.framing,
+      ]);
+      expect([label, catalog.flag, "receipt_bytes_1", actual?.receipt_bytes_1]).toEqual([
+        label,
+        catalog.flag,
+        "receipt_bytes_1",
+        catalog.expected.receipt_bytes_1,
+      ]);
+      expect([label, catalog.flag, "structural_validity", actual?.structural_validity]).toEqual([
+        label,
+        catalog.flag,
+        "structural_validity",
+        catalog.expected.structural_validity,
+      ]);
+      expect([label, catalog.flag, "reuse_eligible", actual?.reuse_eligible]).toEqual([
+        label,
+        catalog.flag,
+        "reuse_eligible",
+        catalog.expected.reuse_eligible,
+      ]);
+      const prior = seen.get(label);
+      if (prior) {
+        expect([label, "framing-agrees", actual?.framing]).toEqual([label, "framing-agrees", prior.framing]);
+        expect([label, "digest-agrees", actual?.receipt_bytes_1]).toEqual([
+          label,
+          "digest-agrees",
+          prior.receipt_bytes_1,
+        ]);
+      } else if (actual) {
+        seen.set(label, { framing: actual.framing, receipt_bytes_1: actual.receipt_bytes_1 });
+      }
     }
-    const rows = parseOracleReceipts(res.stdout, `${label}:with-9.9.9`);
-    const actual = rows.find((r) => r.name === "og45-unknown-version-m2");
-    expect(actual).toBeDefined();
-    expect(actual?.framing).toBe("framed");
-    expect(actual?.receipt_bytes_1).toBe(m2Vector?.m2_catalogs?.catalog_with_9_9_9.receipt_bytes_1 ?? "");
-    expect(actual?.receipt_bytes_1).toBe(m2Vector?.m2_catalogs?.catalog_without_9_9_9.receipt_bytes_1 ?? "");
-    expect(actual?.structural_validity).toBe("valid");
-    expect(actual?.reuse_eligible).toBe(true);
   }
 }, 30_000);
 
