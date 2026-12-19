@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./conformance.ts";
 
@@ -20,8 +20,42 @@ function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, "utf8")) as T;
 }
 
+/**
+ * Independent decision-table oracle for contracts Tables 3a-i, 3a-ii and 3a-iii.
+ */
+function oracleProducerPosture(
+  inventory: "established" | "unknown",
+  lossBy: LossEntry[],
+): {
+  coverage_inventory: "established" | "unknown";
+  coverage_examined: "whole" | "partial" | "unknown";
+  loss_bound: "none_in_scope" | "count_only" | "unknown";
+} {
+  if (inventory === "unknown") {
+    return { coverage_inventory: "unknown", coverage_examined: "unknown", loss_bound: "unknown" };
+  }
+  const hasNotExamined = lossBy.some((e) => NOT_EXAMINED_KINDS.has(e.kind));
+  const hasNotClassified = lossBy.some(
+    (e) => !NOT_EXAMINED_KINDS.has(e.kind) && !EXAMINED_COARSER_KINDS.has(e.kind),
+  );
+  const coverage_examined: "whole" | "partial" | "unknown" = hasNotExamined
+    ? "partial"
+    : hasNotClassified
+      ? "unknown"
+      : "whole";
+
+  const hasInexact = lossBy.some((e) => e.quantity !== "exact");
+  const loss_bound: "none_in_scope" | "count_only" | "unknown" = hasInexact
+    ? "unknown"
+    : lossBy.length > 0
+      ? "count_only"
+      : "none_in_scope";
+
+  return { coverage_inventory: "established", coverage_examined, loss_bound };
+}
+
 describe("OG-58 hand-written decision-table corpus (#565)", () => {
-  test("producer-combinations covers all 30 valid tuples and excludes the 2 impossible tuples", () => {
+  test("producer-combinations covers all 30 valid tuples and matches Tables 3a-i to 3a-iii oracle", () => {
     interface ProducerCase {
       id: string;
       dimensions: {
@@ -108,7 +142,8 @@ describe("OG-58 hand-written decision-table corpus (#565)", () => {
         }
       }
 
-      expect(c.expected.coverage_inventory).toBe(d.inventory);
+      // Every tuple's expected posture must match Tables 3a-i, 3a-ii and 3a-iii.
+      expect(c.expected).toEqual(oracleProducerPosture(c.input.coverage_inventory, c.input.loss_by));
     }
 
     // Verify full 32 - 2 = 30 coverage.
@@ -127,14 +162,28 @@ describe("OG-58 hand-written decision-table corpus (#565)", () => {
     }
   });
 
-  test("policy-table-3a-iv covers all 6 rows including row-4 noninterference pair", () => {
+  test("policy-table-3a-iv covers all 6 rows including concrete two-store POL04 noninterference pair", () => {
+    interface ExpectedLens {
+      coverage: { scope: string; basis: string; inventory: string; examined: string };
+      window: { axis: string; from: number; to: number };
+      loss: { bound: string; by: LossEntry[] };
+    }
+    interface NoninterferenceStore {
+      description: string;
+      store_path: string;
+      receipt_files: string[];
+      affected_unit_present: boolean;
+      expected_lens: ExpectedLens;
+    }
     interface PolicyCase {
       id: string;
       table_row: number;
       situation: string;
       noninterference_pair?: {
-        store_with_affected_unit: { affected_unit_present: boolean };
-        store_without_affected_unit: { affected_unit_present: boolean };
+        query: { window: { axis: string; from: number; to: number } };
+        policy: { forbids_class: { unit: string; predicate: string }; disclose_whether_affected: boolean };
+        store_with_affected_unit: NoninterferenceStore;
+        store_without_affected_unit: NoninterferenceStore;
         must_produce_identical_ledger_and_posture: boolean;
       };
       expected: {
@@ -157,12 +206,39 @@ describe("OG-58 hand-written decision-table corpus (#565)", () => {
     expect(row3.expected.loss_bound).toBe("unknown");
 
     const row4 = doc.cases[3]!;
-    expect(row4.noninterference_pair?.store_with_affected_unit.affected_unit_present).toBe(true);
-    expect(row4.noninterference_pair?.store_without_affected_unit.affected_unit_present).toBe(false);
-    expect(row4.noninterference_pair?.must_produce_identical_ledger_and_posture).toBe(true);
+    const pair = row4.noninterference_pair!;
+    expect(pair).toBeDefined();
+    expect(pair.policy.disclose_whether_affected).toBe(false);
+    expect(pair.store_with_affected_unit.affected_unit_present).toBe(true);
+    expect(pair.store_without_affected_unit.affected_unit_present).toBe(false);
+    expect(pair.must_produce_identical_ledger_and_posture).toBe(true);
     expect(row4.expected.loss_by).toEqual([{ kind: "unknown", unit: "run", quantity: "unknown" }]);
     expect(row4.expected.coverage_examined).toBe("unknown");
     expect(row4.expected.loss_bound).toBe("unknown");
+
+    // Both POL04 stores must exist on disk, share identical permitted receipts, differ only by the forbidden run,
+    // and declare deeply identical expected lenses matching POL04.expected.
+    const withDir = join(OG58, pair.store_with_affected_unit.store_path, "receipts");
+    const withoutDir = join(OG58, pair.store_without_affected_unit.store_path, "receipts");
+    const withFiles = readdirSync(withDir).sort();
+    const withoutFiles = readdirSync(withoutDir).sort();
+    expect(withFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl", "01M81NYC9E28S33150VJB58002.jsonl"]);
+    expect(withoutFiles).toEqual(["01M81NYC9E28S33150VJB58001.jsonl"]);
+
+    const permittedWith = readFileSync(join(withDir, "01M81NYC9E28S33150VJB58001.jsonl"), "utf8");
+    const permittedWithout = readFileSync(join(withoutDir, "01M81NYC9E28S33150VJB58001.jsonl"), "utf8");
+    expect(permittedWith).toBe(permittedWithout);
+
+    const forbiddenHead = JSON.parse(
+      readFileSync(join(withDir, "01M81NYC9E28S33150VJB58002.jsonl"), "utf8").split("\n")[0]!,
+    ) as { tool: string };
+    expect(forbiddenHead.tool).toBe("secret-audit");
+
+    expect(pair.store_with_affected_unit.expected_lens).toEqual(pair.store_without_affected_unit.expected_lens);
+    expect(pair.store_with_affected_unit.expected_lens.coverage.inventory).toBe(row4.expected.coverage_inventory);
+    expect(pair.store_with_affected_unit.expected_lens.coverage.examined).toBe(row4.expected.coverage_examined);
+    expect(pair.store_with_affected_unit.expected_lens.loss.bound).toBe(row4.expected.loss_bound);
+    expect(pair.store_with_affected_unit.expected_lens.loss.by).toEqual(row4.expected.loss_by);
   });
 
   test("drilldown-records covers all 5 drill-down outcomes under scope records", () => {
@@ -206,16 +282,24 @@ describe("OG-58 hand-written decision-table corpus (#565)", () => {
     expect(sidecarUnavail.expected.loss_by[0]?.unit).toBe("sidecar");
   });
 
-  test("consumer-table-3a-v covers all 6 consumer fallback rows with producer/consumer split", () => {
+  test("consumer-table-3a-v covers all 6 consumer fallback rows with verified producer/consumer postures", () => {
     interface ConsumerCase {
       id: string;
       table_row: number;
       unknown_member: string;
+      lens_input: {
+        coverage: { scope: string; basis: string; inventory: string; examined: string };
+        window: { axis: string; from?: number; to?: number };
+        loss: { bound: string; by: LossEntry[] };
+      };
       expected_producer: { coverage_inventory: string; coverage_examined: string; loss_bound: string };
       expected_consumer: {
         coverage_inventory: string;
         coverage_examined: string;
         loss_bound: string;
+        ignores_count?: boolean;
+        count_exact_and_incomparable?: boolean;
+        interprets_other_window_members?: boolean;
         line_invalid: boolean;
         rewrite_line: boolean;
       };
@@ -236,24 +320,90 @@ describe("OG-58 hand-written decision-table corpus (#565)", () => {
     for (const c of doc.cases) {
       expect(c.expected_consumer.line_invalid).toBe(false);
       expect(c.expected_consumer.rewrite_line).toBe(false);
+      expect(c.lens_input.coverage.inventory).toBe(c.expected_producer.coverage_inventory);
+      expect(c.lens_input.coverage.examined).toBe(c.expected_producer.coverage_examined);
+      expect(c.lens_input.loss.bound).toBe(c.expected_producer.loss_bound);
     }
-    // Row 1: producer whole -> consumer unknown, loss.bound stays count_only.
-    expect(doc.cases[0]!.expected_producer.coverage_examined).toBe("whole");
-    expect(doc.cases[0]!.expected_consumer.coverage_examined).toBe("unknown");
-    expect(doc.cases[0]!.expected_consumer.loss_bound).toBe("count_only");
-    // Row 3: unknown unit changes nothing.
-    expect(doc.cases[2]!.expected_consumer.coverage_examined).toBe("whole");
-    expect(doc.cases[2]!.expected_consumer.loss_bound).toBe("count_only");
+
+    // CON01 (row 1): unknown entry kind -> consumer examined unknown, loss.bound stays count_only.
+    expect(doc.cases[0]!.expected_producer).toEqual({
+      coverage_inventory: "established",
+      coverage_examined: "whole",
+      loss_bound: "count_only",
+    });
+    expect(doc.cases[0]!.expected_consumer).toMatchObject({
+      coverage_inventory: "established",
+      coverage_examined: "unknown",
+      loss_bound: "count_only",
+    });
+
+    // CON02 (row 2): non-exact quantity ('at_least') -> Table 3a-iii row 2 gives producer loss.bound unknown;
+    // Table 3a-v row 2 gives consumer loss.bound unknown and ignores_count=true, while examined stays whole.
+    expect(doc.cases[1]!.lens_input.loss.bound).toBe("unknown");
+    expect(doc.cases[1]!.expected_producer).toEqual({
+      coverage_inventory: "established",
+      coverage_examined: "whole",
+      loss_bound: "unknown",
+    });
+    expect(doc.cases[1]!.expected_consumer).toMatchObject({
+      coverage_inventory: "established",
+      coverage_examined: "whole",
+      loss_bound: "unknown",
+      ignores_count: true,
+    });
+
+    // CON03 (row 3): unknown unit changes neither examined nor loss.bound.
+    expect(doc.cases[2]!.expected_producer).toEqual({
+      coverage_inventory: "established",
+      coverage_examined: "whole",
+      loss_bound: "count_only",
+    });
+    expect(doc.cases[2]!.expected_consumer).toMatchObject({
+      coverage_inventory: "established",
+      coverage_examined: "whole",
+      loss_bound: "count_only",
+      count_exact_and_incomparable: true,
+    });
+
+    // CON04 (row 4): unknown coverage.scope -> inventory, examined, loss.bound all unknown.
+    expect(doc.cases[3]!.expected_consumer).toMatchObject({
+      coverage_inventory: "unknown",
+      coverage_examined: "unknown",
+      loss_bound: "unknown",
+    });
+
+    // CON05 (row 5): unknown coverage.basis -> inventory, examined, loss.bound all unknown.
+    expect(doc.cases[4]!.expected_consumer).toMatchObject({
+      coverage_inventory: "unknown",
+      coverage_examined: "unknown",
+      loss_bound: "unknown",
+    });
+
+    // CON06 (row 6): unknown window.axis -> inventory stays established; examined and loss.bound unknown.
+    expect(doc.cases[5]!.expected_consumer).toMatchObject({
+      coverage_inventory: "established",
+      coverage_examined: "unknown",
+      loss_bound: "unknown",
+      interprets_other_window_members: false,
+    });
   });
 
-  test("edges explicitly records count=0 as invalid", () => {
-    const doc = readJson<{ cases: Array<{ id: string; entry: LossEntry; expected: { valid_entry: boolean; minimum_count: number } }> }>(
-      join(TABLES, "edges.json"),
-    );
-    expect(doc.cases).toHaveLength(1);
+  test("edges explicitly records count=0 and counted not_permitted as invalid", () => {
+    const doc = readJson<{
+      cases: Array<{
+        id: string;
+        entry: LossEntry;
+        expected: { valid_entry: boolean; minimum_count?: number; forbidden_member?: string };
+      }>;
+    }>(join(TABLES, "edges.json"));
+    expect(doc.cases.map((c) => c.id)).toEqual(["EDGE01", "EDGE02"]);
     expect(doc.cases[0]!.entry.count).toBe(0);
     expect(doc.cases[0]!.expected.valid_entry).toBe(false);
     expect(doc.cases[0]!.expected.minimum_count).toBe(1);
+    expect(doc.cases[1]!.entry.kind).toBe("not_permitted");
+    expect(doc.cases[1]!.entry.count).toBe(1);
+    expect(doc.cases[1]!.expected.valid_entry).toBe(false);
+    expect(doc.cases[1]!.expected.forbidden_member).toBe("count");
   });
 
   test("conformance runner discovers all 4 runnable OG-58 fixtures with zero index problems", async () => {

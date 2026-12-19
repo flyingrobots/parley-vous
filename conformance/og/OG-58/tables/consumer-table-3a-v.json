@@ -15,7 +15,7 @@
       },
       "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
       "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "unknown", "loss_bound": "count_only", "line_invalid": false, "rewrite_line": false },
-      "because": "Table 3a-v row 1 and caption: the consumer reads an unknown entry kind as not classified (Table 3a-i), yielding coverage.examined unknown (Table 3a-ii row 3) while keeping loss.bound count_only because quantity is exact; Table 1d forbids calling the line invalid or rewriting it."
+      "because": "Table 3a-v row 1 and caption: a future producer that knows 'sampled' in the 'examined, answer coarser' group writes coverage.examined whole and loss.bound count_only (Tables 3a-ii row 4, 3a-iii row 3); a consumer that does not know 'sampled' reads it as not classified (Table 3a-i), yielding coverage.examined unknown (Table 3a-ii row 3) while keeping loss.bound count_only because quantity is exact; Table 1d forbids calling the line invalid or rewriting it."
     },
     {
       "id": "CON02",
@@ -24,11 +24,11 @@
       "lens_input": {
         "coverage": { "scope": "window", "basis": "listing", "inventory": "established", "examined": "whole" },
         "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
-        "loss": { "bound": "count_only", "by": [{ "kind": "budget", "unit": "record", "quantity": "at_least", "count": 5 }] }
+        "loss": { "bound": "unknown", "by": [{ "kind": "budget", "unit": "record", "quantity": "at_least", "count": 5 }] }
       },
-      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "count_only" },
+      "expected_producer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown" },
       "expected_consumer": { "coverage_inventory": "established", "coverage_examined": "whole", "loss_bound": "unknown", "ignores_count": true, "line_invalid": false, "rewrite_line": false },
-      "because": "Table 3a-v row 2: an unknown entry quantity makes the consumer read loss.bound as unknown and ignore count, while coverage.examined stays whole because budget is known."
+      "because": "Table 3a-iii row 2 (producer) and Table 3a-v row 2 (consumer): any entry whose quantity is not exact yields loss.bound unknown for the producer; a consumer that does not know quantity 'at_least' also reads loss.bound as unknown and ignores count, while coverage.examined stays whole because budget is known and Table 1d forbids calling the line invalid or rewriting it."
     },
     {
       "id": "CON03",

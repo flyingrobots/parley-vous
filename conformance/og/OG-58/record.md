@@ -4,7 +4,7 @@ The hand-written OG-58 decision-table corpus (`tables/*.json` and the four runna
 
 ## The run
 
-- **Reader code:** `origin/main` at `5fb06102` (the branch of `flyingrobots/parley-vous#565` touches no file under `packages/` or `crates/`).
+- **Reader code:** `origin/main` at `5fb06102` (the branch of `flyingrobots/parley-vous#565` touches no file under `packages/` or `crates/`). Running the conformance runner at the fixture commit (`26c1442e` and subsequent corpus updates) with the same pinned Wasm module and `origin/main` CLI reproduces all 48 committed member verdicts identically.
 - **Command:** `PARLEY_VOUS_CLI=<built origin/main parley-vous> bun run conformance` (with `packages/parley-vous/core/parley-vous.wasm` at `origin/main`'s pinned SHA-256 `80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4`).
 - **TypeScript reader:** `queryReceipts` in `packages/parley-vous/src/read/index.ts`, in process.
 - **Rust reader:** `parley-vous query` built from `crates/parley-vous`.
