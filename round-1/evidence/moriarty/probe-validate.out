@@ -1,0 +1,390 @@
+CMD: bun evidence probe-validate.ts
+CWD: $TMPDIR/…
+{
+  "schema_id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.receipt.outputs/1.0.0",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "outputs",
+    "_schema"
+  ],
+  "complete_required": false,
+  "op_enum": null,
+  "exclusive_keywords_present": true,
+  "fixture_count": 23,
+  "mismatches": [],
+  "table5a_negatives_reader_validated": [
+    {
+      "name": "neg-table5a-sha256-beside-state",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-digest",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-state-withheld",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-produce-withheld-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-modify-unknown-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-produce-neither-digest-nor-state",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-duplicate-slot-in-record",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    }
+  ],
+  "rows": [
+    {
+      "name": "og47-produce-digested-with-bytes",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-modify-digested-without-bytes",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-produce-withheld-and-unknown-distinct",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-delete-observed-absent",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-delete-attempted-unknown",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-unknown-op-validates-as-reserved-open",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "og47-open-world-extra-fields",
+      "group": "golden",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": true,
+      "table5a": true,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-sha256-beside-state",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-complete-null",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-complete-unknown-enum",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-state-unknown-enum",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-invalid-sha256",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-negative-bytes",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-empty-slot",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-empty-op",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-schema-extra-schema-property",
+      "group": "schema_negative",
+      "expected_schema": false,
+      "ajv": false,
+      "ts_reader": "invalid",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-digest",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-delete-with-state-withheld",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-produce-withheld-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-modify-unknown-with-bytes",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-produce-neither-digest-nor-state",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    },
+    {
+      "name": "neg-table5a-duplicate-slot-in-record",
+      "group": "table5a_negative",
+      "expected_schema": true,
+      "ajv": true,
+      "ts_reader": "validated",
+      "expected_table5a": false,
+      "table5a": false,
+      "schema_match": true,
+      "table_match": true
+    }
+  ],
+  "extras": [
+    {
+      "name": "probe-unknown-op-sha256-and-state",
+      "ajv": true,
+      "ts_reader": "validated",
+      "table5a": false
+    },
+    {
+      "name": "probe-produce-bytes-without-sha256",
+      "ajv": true,
+      "ts_reader": "validated",
+      "table5a": false
+    },
+    {
+      "name": "probe-complete-absent-valid",
+      "ajv": true,
+      "ts_reader": "validated",
+      "table5a": true
+    },
+    {
+      "name": "probe-empty-outputs",
+      "ajv": true,
+      "ts_reader": "validated",
+      "table5a": true
+    }
+  ]
+}
+EXIT:0

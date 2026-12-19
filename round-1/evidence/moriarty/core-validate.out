@@ -1,0 +1,9 @@
+CMD: cargo run --offline
+CWD: $TMPDIR/…
+   Compiling core-validate-probe v0.0.0 ($TMPDIR/…)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running `target/debug/core-validate-probe`
+illegal_sha256_and_state validated
+legal_withheld validated
+complete_null invalid:["/complete must be equal to one of the allowed values"]
+EXIT:0
