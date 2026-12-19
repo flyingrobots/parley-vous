@@ -1,0 +1,5 @@
+19734a5c2d722cf866c3e7bf06696e1b6c55359c 2a21fec44b3b978dcaaa17fe8574d4824b2805bb James Ross james@flyingrobots.dev 2026-12-18T22:39:43-08:00 chore(parley-vous): pin Linux CI Wasm core SHA-256 and update generate-entry count
+2a21fec44b3b978dcaaa17fe8574d4824b2805bb 83dd6931ec980e295221e7a9dbbb89fb708fa0bf James Ross james@flyingrobots.dev 2026-12-18T22:25:31-08:00 chore(packages): sync 18 schemas after adding parley-vous.receipt.outputs
+83dd6931ec980e295221e7a9dbbb89fb708fa0bf 6e433683658737e004de3be24d72b2a48b9c3006 James Ross james@flyingrobots.dev 2026-12-18T22:25:20-08:00 feat(spec): add parley-vous.receipt.outputs 1.0.0 draft schema and bindings
+6e433683658737e004de3be24d72b2a48b9c3006 776acf1fd91dfed3d9ada20d7e479882ab350078 James Ross james@flyingrobots.dev 2026-12-18T22:16:44-08:00 test(og-47): add RED Table 5a fixtures and validation suite for #570
+776acf1fd91dfed3d9ada20d7e479882ab350078 5fb0610292e3b1df5b6cf64ea7dcb258432e4891 James Ross james@flyingrobots.dev 2026-12-18T22:15:01-08:00 chore(schemas): open draft PR for parley-vous.receipt.outputs (#570)

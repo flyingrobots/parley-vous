@@ -1,0 +1,1 @@
+Observed: no .bakerstreetrc at $TMPDIR/… or ~/git/parley-vous. prepare_header applied ordinary defaults plus explicit --plain --tier standard.
