@@ -172,7 +172,7 @@ describe("provenance and invocation members (#572 / T7a)", () => {
     expect(schemaSubsetGap(bootstrap)).toBeNull();
   });
 
-  test("OG-01, OG-02 and OG-17 fixtures match schema validation", () => {
+  test("OG-01, OG-02 and OG-17 fixtures match schema and contract validation", () => {
     const schemas = new Map<string, Record<string, unknown>>();
     const validators = new Map<string, ReturnType<Ajv2020["compile"]>>();
     const ajv = makeStrictAjv();
