@@ -1,0 +1,6 @@
+=== bash ===
+{"oracle":"bash","name":"file","bytes":670,"raw_sha256":"53281299d5c7005cef2b6ee08260d30a8a6e2178b8fff2b868ad8617a209b554","artifact_bytes_1":"a22370916fee39a81809c09dc3f2cc744c324a3c2bfdb1ee48ef731386781f05","framing":"framed","failed_step":null,"receipt_bytes_1":"ebb56d79b9c1c86dcedd59950c645cb9d739f21bd4befc4c8faa71b6993e816e","structural_validity":"invalid","reuse_eligible":false}
+=== ts ===
+{"oracle":"typescript","name":"file","bytes":670,"raw_sha256":"53281299d5c7005cef2b6ee08260d30a8a6e2178b8fff2b868ad8617a209b554","artifact_bytes_1":"a22370916fee39a81809c09dc3f2cc744c324a3c2bfdb1ee48ef731386781f05","framing":"framed","failed_step":null,"receipt_bytes_1":"ebb56d79b9c1c86dcedd59950c645cb9d739f21bd4befc4c8faa71b6993e816e","structural_validity":"invalid","reuse_eligible":false}
+=== py ===
+{"oracle":"python","name":"file","bytes":670,"raw_sha256":"53281299d5c7005cef2b6ee08260d30a8a6e2178b8fff2b868ad8617a209b554","artifact_bytes_1":"a22370916fee39a81809c09dc3f2cc744c324a3c2bfdb1ee48ef731386781f05","framing":"framed","failed_step":null,"receipt_bytes_1":"ebb56d79b9c1c86dcedd59950c645cb9d739f21bd4befc4c8faa71b6993e816e","structural_validity":"invalid","reuse_eligible":false}

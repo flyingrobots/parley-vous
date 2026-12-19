@@ -1,0 +1,125 @@
+{
+  "bash": {
+    "exit": 0,
+    "rows": [
+      {
+        "name": "control-two-file-one-missing",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": true,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"missing.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"missing.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-defect-beside-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": true,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"r1.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-missing-path-beside-resolved",
+        "built": false,
+        "reason": "sidecar_path_missing",
+        "has_r1_defect": false,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": null
+      },
+      {
+        "name": "control-unobserved-defect-no-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": true,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"r1.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}}]}"
+      }
+    ]
+  },
+  "typescript": {
+    "exit": 0,
+    "rows": [
+      {
+        "name": "control-two-file-one-missing",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": true,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"missing.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"missing.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-defect-beside-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-missing-path-beside-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "control-unobserved-defect-no-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": true,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"r1.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}}]}"
+      }
+    ]
+  },
+  "python": {
+    "exit": 0,
+    "rows": [
+      {
+        "name": "control-two-file-one-missing",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": true,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"missing.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"missing.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-defect-beside-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": false,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"resolved.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"172847ffd7bb3a56689e5d8b5f9806c8abf9ab4edd143fe61a91c41a4ccf7c1b\"}}]}"
+      },
+      {
+        "name": "attack-unobserved-missing-path-beside-resolved",
+        "built": false,
+        "reason": "sidecar_path_missing",
+        "has_r1_defect": false,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": null
+      },
+      {
+        "name": "control-unobserved-defect-no-resolved",
+        "built": true,
+        "reason": null,
+        "has_r1_defect": true,
+        "has_missing_defect": false,
+        "has_resolved_defect": false,
+        "manifest_bytes": "{\"manifest\":\"evidence-set/1\",\"sources\":[{\"key\":\"repository\",\"kind\":\"receipts\",\"location\":\"repository\"}],\"inventory\":\"established\",\"stable\":\"unknown\",\"entries\":[{\"kind\":\"defect\",\"source\":\"repository\",\"receipt_unit\":\"r1.jsonl\",\"unit\":\"01M81NYC9E28S33150VJB8ZP7E/2.json\",\"code\":\"unavailable\"},{\"kind\":\"receipt\",\"source\":\"repository\",\"unit\":\"r1.jsonl\",\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb\"}}]}"
+      }
+    ]
+  }
+}
