@@ -1,0 +1,325 @@
+[
+  {
+    "name": "greet-name",
+    "argv": [
+      "greet",
+      "--name",
+      "world"
+    ],
+    "exit": 0,
+    "stdout_bytes": 1002,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671140516,\"seq\":0,\"run\":\"01MA6RSF51VHV2SVNC123Y8CF1\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--name",
+      "world"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    }
+  },
+  {
+    "name": "greet-default",
+    "argv": [
+      "greet"
+    ],
+    "exit": 0,
+    "stdout_bytes": 1008,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671140647,\"seq\":0,\"run\":\"01MA6RSF901KM374GKJPVQJA5E\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    }
+  },
+  {
+    "name": "greet-nope",
+    "argv": [
+      "greet",
+      "--nope"
+    ],
+    "exit": 3,
+    "stdout_bytes": 0,
+    "stderr_bytes": 365,
+    "stdout_first": null,
+    "stderr_first": "{\"event\":\"startup.failed\",\"t\":1797671140784,\"seq\":0,\"run\":\"01MA6RSFD9X1Y0ZT97BB0TZGBF\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"code\":\"startup.arguments_invalid\",\"problem\":\"the arguments could not be interpreted: unrecognised argument \\\"--nope\\\"\",\"remedy\":\"fix the arguments; see the command's --help\",\"_schema\":{\"id\":\"parley-vous.startup.failed\",\"version\":\"1.0.0\"}}",
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--nope"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": false,
+    "receipt_path": null,
+    "inv": null,
+    "resolved": null,
+    "startup": {
+      "event": "startup.failed",
+      "t": 1797671140784,
+      "seq": 0,
+      "run": "01MA6RSFD9X1Y0ZT97BB0TZGBF",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"--nope\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    }
+  },
+  {
+    "name": "greet-h",
+    "argv": [
+      "greet",
+      "-h"
+    ],
+    "exit": 0,
+    "stdout_bytes": 6678,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671140910,\"seq\":0,\"run\":\"01MA6RSFH607R8SWV1KFM7MYNH\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "-h"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "greet-nope-h",
+    "argv": [
+      "greet",
+      "--nope",
+      "-h"
+    ],
+    "exit": 0,
+    "stdout_bytes": 6708,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141041,\"seq\":0,\"run\":\"01MA6RSFN9QXS7999VDSJ2WXEN\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--nope",
+      "-h"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "greet-nope-help",
+    "argv": [
+      "greet",
+      "--nope",
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_bytes": 6726,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141169,\"seq\":0,\"run\":\"01MA6RSFS9VYF55VZWWJ5VJ94X\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--nope",
+      "--help"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "greet-nope-schema",
+    "argv": [
+      "greet",
+      "--nope",
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_bytes": 32216,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141302,\"seq\":0,\"run\":\"01MA6RSFXCGEW6PBV308X16BQ6\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--nope",
+      "--schema"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "resolved": {
+      "discovery": "schema",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "greet-dashdash-help",
+    "argv": [
+      "greet",
+      "--",
+      "--help"
+    ],
+    "exit": 3,
+    "stdout_bytes": 0,
+    "stderr_bytes": 365,
+    "stdout_first": null,
+    "stderr_first": "{\"event\":\"startup.failed\",\"t\":1797671141428,\"seq\":0,\"run\":\"01MA6RSG1FA7NRA5K87W011F05\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"code\":\"startup.arguments_invalid\",\"problem\":\"the arguments could not be interpreted: unrecognised argument \\\"--help\\\"\",\"remedy\":\"fix the arguments; see the command's --help\",\"_schema\":{\"id\":\"parley-vous.startup.failed\",\"version\":\"1.0.0\"}}",
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "greet",
+      "--",
+      "--help"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": false,
+    "receipt_path": null,
+    "inv": null,
+    "resolved": null,
+    "startup": {
+      "event": "startup.failed",
+      "t": 1797671141428,
+      "seq": 0,
+      "run": "01MA6RSG1FA7NRA5K87W011F05",
+      "tool": "hello-typescript",
+      "v": "0.1.0",
+      "code": "startup.arguments_invalid",
+      "problem": "the arguments could not be interpreted: unrecognised argument \"--help\"",
+      "remedy": "fix the arguments; see the command's --help",
+      "_schema": {
+        "id": "parley-vous.startup.failed",
+        "version": "1.0.0"
+      }
+    }
+  },
+  {
+    "name": "schema-only",
+    "argv": [
+      "--schema"
+    ],
+    "exit": 0,
+    "stdout_bytes": 32180,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141548,\"seq\":0,\"run\":\"01MA6RSG52S8XWGPWYWJ4N0J8T\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "--schema"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "resolved": {
+      "discovery": "schema",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "help-only",
+    "argv": [
+      "--help"
+    ],
+    "exit": 0,
+    "stdout_bytes": 6690,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141683,\"seq\":0,\"run\":\"01MA6RSG9A3Y78P16WQXSBXWKD\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "--help"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    }
+  },
+  {
+    "name": "h-only",
+    "argv": [
+      "-h"
+    ],
+    "exit": 0,
+    "stdout_bytes": 6672,
+    "stderr_bytes": 0,
+    "stdout_first": "{\"event\":\"run\",\"t\":1797671141803,\"seq\":0,\"run\":\"01MA6RSGD3K64F6QW853XB0KDR\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+    "stderr_first": null,
+    "command": [
+      "bun",
+      "run",
+      "$TMPDIR/…",
+      "-h"
+    ],
+    "cwd": "$TMPDIR/…",
+    "receipt_exists": true,
+    "receipt_path": "$TMPDIR/…",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    }
+  }
+]

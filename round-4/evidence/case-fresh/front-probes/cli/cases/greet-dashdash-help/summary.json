@@ -1,0 +1,41 @@
+{
+  "name": "greet-dashdash-help",
+  "argv": [
+    "greet",
+    "--",
+    "--help"
+  ],
+  "exit": 3,
+  "stdout_bytes": 0,
+  "stderr_bytes": 365,
+  "stdout_first": null,
+  "stderr_first": "{\"event\":\"startup.failed\",\"t\":1797671141428,\"seq\":0,\"run\":\"01MA6RSG1FA7NRA5K87W011F05\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"code\":\"startup.arguments_invalid\",\"problem\":\"the arguments could not be interpreted: unrecognised argument \\\"--help\\\"\",\"remedy\":\"fix the arguments; see the command's --help\",\"_schema\":{\"id\":\"parley-vous.startup.failed\",\"version\":\"1.0.0\"}}",
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--",
+    "--help"
+  ],
+  "cwd": "$TMPDIR/…",
+  "receipt_exists": false,
+  "receipt_path": null,
+  "inv": null,
+  "resolved": null,
+  "startup": {
+    "event": "startup.failed",
+    "t": 1797671141428,
+    "seq": 0,
+    "run": "01MA6RSG1FA7NRA5K87W011F05",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "code": "startup.arguments_invalid",
+    "problem": "the arguments could not be interpreted: unrecognised argument \"--help\"",
+    "remedy": "fix the arguments; see the command's --help",
+    "_schema": {
+      "id": "parley-vous.startup.failed",
+      "version": "1.0.0"
+    }
+  }
+}

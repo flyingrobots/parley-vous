@@ -1,0 +1,29 @@
+{
+  "name": "greet-name",
+  "argv": [
+    "greet",
+    "--name",
+    "world"
+  ],
+  "exit": 0,
+  "stdout_bytes": 1002,
+  "stderr_bytes": 0,
+  "stdout_first": "{\"event\":\"run\",\"t\":1797671140516,\"seq\":0,\"run\":\"01MA6RSF51VHV2SVNC123Y8CF1\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}",
+  "stderr_first": null,
+  "command": [
+    "bun",
+    "run",
+    "$TMPDIR/…",
+    "greet",
+    "--name",
+    "world"
+  ],
+  "cwd": "$TMPDIR/…",
+  "receipt_exists": true,
+  "receipt_path": "$TMPDIR/…",
+  "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "resolved": {
+    "command": "greet",
+    "target": "world"
+  }
+}

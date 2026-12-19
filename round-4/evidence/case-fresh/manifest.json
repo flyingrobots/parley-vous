@@ -1,0 +1,13 @@
+{
+  "current": "2761979d3fa7fbb41d277f9688f3be9a16f1794fa1845df59e36e8ab08e3b6c9",
+  "files": {
+    "CASE_FILE.md": "cb7a296cd8498dc97c667a9ea7df9d1288d840a4d8cfd9570d6bdc8f9a4438e6",
+    "ERRATA.md": "eb94279fbc4d4957b532b3ae04effa1b839237430cd7dfd5f7b18efa80b625f7",
+    "FINDINGS_PROVISIONAL.md": "12eb26df5ed1d7a567e2b3c72133db5183b699edce4b57e8ae1bfcc4effe1727"
+  },
+  "versions": [
+    "a8ce802ff0ffb63fd906089d5038a229b78ee0be8ae998f749e7073f5e8788ba",
+    "598cd2ae5b6ce7f1819f619de93a56d5649c42ff19310f60d8f078275d14adfd",
+    "2761979d3fa7fbb41d277f9688f3be9a16f1794fa1845df59e36e8ab08e3b6c9"
+  ]
+}

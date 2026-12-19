@@ -1,0 +1,3 @@
+greet b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b {"command":"greet","inputs":[],"resolved":{"command":"greet","target":"world"},"tool":"hello-typescript","v":"0.1.0"}
+help a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca {"command":"greet","inputs":[],"resolved":{"command":"greet","discovery":"help"},"tool":"hello-typescript","v":"0.1.0"}
+schema 3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354 {"command":"greet","inputs":[],"resolved":{"command":"greet","discovery":"schema"},"tool":"hello-typescript","v":"0.1.0"}
