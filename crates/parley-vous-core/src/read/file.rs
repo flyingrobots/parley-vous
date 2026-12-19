@@ -541,6 +541,12 @@ fn custom_integer_places(
         if !batch.is_empty() && batch_segs.saturating_add(path.len()) > budget {
             let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
             keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
+            // A later batch is still asked while the callback must see a deep path.
+            // Once the validator has failed, preparing those batches cannot change
+            // the read: `read_file_for` returns the stored failure after this line.
+            if validator.failed() {
+                return selected;
+            }
             batch.clear();
             batch_segs = 0;
         }
@@ -1181,3 +1187,4 @@ mod tests {
         );
     }
 }
+
