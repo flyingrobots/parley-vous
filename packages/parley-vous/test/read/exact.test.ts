@@ -622,6 +622,34 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
     }
   });
 
+  test("the number warning names only the runs whose lines hold such a number", async () => {
+    const { dir, receipts, env } = scratch();
+    const numberRun = runId(1);
+    const depthRun = runId(2);
+    receipt(receipts, 1, "0.1000000000000000055");
+    const depthPath = join(receipts, `${depthRun}.jsonl`);
+    const deep = "[".repeat(127) + "]".repeat(127);
+    writeLines(receipts, depthRun, [
+      headLine(depthRun, T0 - 8 * DAY),
+      `{"event":"result","t":${T0 - 8 * DAY + 2},"seq":2,"run":"${depthRun}","value":${deep},"_schema":{"id":"t.count","version":"1.0.0"}}`,
+      endLine(depthRun, T0 - 8 * DAY + 3, depthPath),
+    ]);
+    const answer = answered(await queryReceipts(
+      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 1000 } },
+      { cwd: dir, env },
+    ));
+    expect(answer.status).toBe(0);
+    const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === answer.run)!;
+    const warnings = own.records.filter((rec) => rec.event === "warning");
+    const numberWarning = warnings.find((rec) => rec.record.code === "read.number_unrepresentable");
+    expect(numberWarning, JSON.stringify(warnings.map((rec) => rec.record))).toBeDefined();
+    expect(numberWarning!.record.detail).toMatchObject({ lines: 1, runs: [numberRun], runs_total: 1 });
+    expect(numberWarning!.record.detail).not.toMatchObject({ runs: expect.arrayContaining([depthRun]) });
+    const depthWarning = warnings.find((rec) => rec.record.code === "read.beyond_reader_limit");
+    expect(depthWarning, JSON.stringify(warnings.map((rec) => rec.record))).toBeDefined();
+    expect(depthWarning!.record.detail).toMatchObject({ runs: [depthRun] });
+  });
+
   test("a read over receipts that hold no such number warns of nothing and counts none", async () => {
     const r = await ask("1", "9007199254740993");
     expect(r.answer.counts.unrepresentable).toBe(0);
