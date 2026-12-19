@@ -1,0 +1,137 @@
+{
+  "schema_has_not": false,
+  "schema_has_exclusive": false,
+  "rows": [
+    {
+      "name": "legal-produce-digest",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a row 1"
+    },
+    {
+      "name": "legal-withheld",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a row 2"
+    },
+    {
+      "name": "legal-unknown",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a row 3"
+    },
+    {
+      "name": "legal-delete",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a row 4"
+    },
+    {
+      "name": "complete-null",
+      "schema_valid": false,
+      "expected_schema": false,
+      "match": true,
+      "errors": [
+        {
+          "instancePath": "/complete",
+          "schemaPath": "#/properties/complete/enum",
+          "keyword": "enum",
+          "params": {
+            "allowedValues": [
+              "claimed_complete",
+              "known_partial",
+              "unknown"
+            ]
+          },
+          "message": "must be equal to one of the allowed values"
+        }
+      ],
+      "note": "complete never null"
+    },
+    {
+      "name": "complete-absent",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "complete optional"
+    },
+    {
+      "name": "sha256-beside-state",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a exclusive; schema expected to admit if generator cannot state it"
+    },
+    {
+      "name": "delete-with-digest",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "Table 5a delete excludes sha256; schema may admit"
+    },
+    {
+      "name": "duplicate-slot",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "slot uniqueness is not a schema keyword"
+    },
+    {
+      "name": "empty-path",
+      "schema_valid": false,
+      "expected_schema": false,
+      "match": true,
+      "errors": [
+        {
+          "instancePath": "/outputs/0/path",
+          "schemaPath": "#/properties/outputs/items/properties/path/minLength",
+          "keyword": "minLength",
+          "params": {
+            "limit": 1
+          },
+          "message": "must NOT have fewer than 1 characters"
+        }
+      ],
+      "note": "path minLength 1"
+    },
+    {
+      "name": "bytes-over-max",
+      "schema_valid": false,
+      "expected_schema": false,
+      "match": true,
+      "errors": [
+        {
+          "instancePath": "/outputs/0/bytes",
+          "schemaPath": "#/properties/outputs/items/properties/bytes/maximum",
+          "keyword": "maximum",
+          "params": {
+            "comparison": "<=",
+            "limit": 9007199254740991
+          },
+          "message": "must be <= 9007199254740991"
+        }
+      ],
+      "note": "bytes maximum 9007199254740991"
+    },
+    {
+      "name": "op-closed-would-reject-chmod",
+      "schema_valid": true,
+      "expected_schema": true,
+      "match": true,
+      "errors": null,
+      "note": "op reserved-open"
+    }
+  ]
+}

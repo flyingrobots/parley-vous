@@ -1,0 +1,5 @@
+legal {"ok":true}
+sha_and_state {"ok":true}
+delete_digest {"ok":true}
+dup_slot {"ok":true}
+withheld_bytes {"ok":true}
