@@ -1,0 +1,4 @@
+aarch64-apple-darwin
+wasm32-unknown-unknown
+wasm32v1-none
+x86_64-pc-windows-msvc

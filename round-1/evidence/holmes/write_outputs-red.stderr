@@ -1,0 +1,62 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling equivalent v1.0.3
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.2
+   Compiling generic-array v0.14.7
+   Compiling foldhash v0.2.0
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.10
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling cpufeatures v0.2.17
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.229
+   Compiling parley-vous-core v0.0.0 (~/.grok/agent-host/projects/Users-james-git-parley-vous/cases/2026-12-19-pr-667/red/crates/parley-vous-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.18s
+     Running tests/write_outputs.rs (target/debug/build/parley-vous-core/368f88362c4edd1e/out/write_outputs-368f88362c4edd1e)
+
+thread 'complete_unknown_is_the_callers_statement' (36770957) panicked at crates/parley-vous-core/tests/write_outputs.rs:400:10:
+unknown is written when the caller states uncertainty
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'og18_writer_fixtures' (36770959) panicked at crates/parley-vous-core/tests/write_outputs.rs:263:9:
+assertion `left == right` failed: "two-outputs-two-slots": receipt.outputs.count ("The caller emitted one receipt.outputs record covering both occurrences.")
+  left: Number(0)
+ right: Number(1)
+
+thread 'complete_is_omitted_when_the_caller_makes_no_claim' (36770955) panicked at crates/parley-vous-core/tests/write_outputs.rs:421:10:
+a missing claim still records the output
+
+thread 'og33_writer_portion_fixtures' (36770960) panicked at crates/parley-vous-core/tests/write_outputs.rs:263:9:
+assertion `left == right` failed: "caller-claims-complete": receipt.outputs.0.complete ("Ruled 2026-12-10: the caller states the footprint complete, the writer writes claimed_complete. RFC 0001 C5: a producer's own completeness claim is testimony.")
+  left: Object {"missing_record": String("0")}
+ right: String("claimed_complete")
+
+thread 'complete_known_partial_is_the_callers_statement' (36770956) panicked at crates/parley-vous-core/tests/write_outputs.rs:374:10:
+known_partial is written when the caller claims partial completeness
+
+thread 'complete_claimed_complete_is_the_callers_statement' (36770954) panicked at crates/parley-vous-core/tests/write_outputs.rs:348:10:
+claimed_complete is written when the caller claims completeness
+
+thread 'og50_writer_half_fixtures' (36770961) panicked at crates/parley-vous-core/tests/write_outputs.rs:263:9:
+assertion `left == right` failed: "second-binding-refused": second_bind_refused ("OG-50: the writer's interface refuses the second binding. A3: a slot is bound at most once, never reused for a second production.")
+  left: Bool(false)
+ right: Bool(true)
+
+thread 'og05_writer_fixtures' (36770958) panicked at crates/parley-vous-core/tests/write_outputs.rs:263:9:
+assertion `left == right` failed: "handled-failure-after-write": receipt.outputs.count ("Contracts receipt.outputs: a missing claim never stops the writer recording an output it knows of, on a handled failure as on success. RFC 0001 C5: a component reporting actual effects preserves known effects on handled failures.")
+  left: Number(0)
+ right: Number(1)
+error: test failed, to rerun pass `-p parley-vous-core --test write_outputs`
