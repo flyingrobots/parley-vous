@@ -1,0 +1,9 @@
+
+> parley-vous@0.1.0 prepack
+> bun run build:package
+
+Bundled 34 modules in 5ms
+
+  write.js  208.71 KB  (entry point)
+
+parley-vous-0.1.0.tgz

@@ -1,0 +1,1 @@
+bun run scripts/hello-typescript.test.ts ; bun run check ; bun run typecheck in $TMPDIR/… at 074d2cec; CLI probes used packed dist from scratch/consumer-probe; listing 3/4 replay used scratch/readme-consumer/tool/dist/hello.js

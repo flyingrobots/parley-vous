@@ -1,0 +1,2 @@
+074d2cec515db44add2aae53e4872553f93bcc68 e5ae14c410d05d84e7ea7ccb050a57844dd91366 fix(examples): reject a bad greet before the bootstrap line
+e5ae14c410d05d84e7ea7ccb050a57844dd91366 a7b13ed81cdd1b643ae6f2dec762a70a12ef32ad test(examples): require a rejected greet to fail before the bootstrap line

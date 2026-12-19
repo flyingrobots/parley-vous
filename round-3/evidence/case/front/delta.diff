@@ -1,0 +1,115 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 60be3358..f0952503 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,7 +9,7 @@ the entry under it names each schema version it releases, and those are separate
+ 
+ ### Added to examples
+ 
+-- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`.
++- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3.
+ 
+ ### Added to the Rust adapter
+ 
+diff --git a/examples/hello/typescript/README.md b/examples/hello/typescript/README.md
+index b366c057..02dce49d 100644
+--- a/examples/hello/typescript/README.md
++++ b/examples/hello/typescript/README.md
+@@ -59,6 +59,8 @@ _Listing 3. Run `greet` and read the receipt path from the bootstrap line._
+ 
+ A successful `greet --name world` writes three stdout lines and an empty stderr: a `run` bootstrap, one `hello.greeting` result whose `greeting` is `hello, world` and whose `target` is `world`, and an `end` with status `0`. The receipt path is an absolute path under the run's receipt directory.
+ 
++The tool checks `greet` arguments before the bootstrap line. An unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
++
+ ## Check the captured run
+ 
+ Listing 4 runs the repository doctor from the checkout root. The last line is the summary. A conforming run prints `"passed":true`, `"violations":0`, and `"status":0`. The `run` value changes on every execution.
+diff --git a/examples/hello/typescript/src/index.ts b/examples/hello/typescript/src/index.ts
+index b4780e03..26f4da95 100644
+--- a/examples/hello/typescript/src/index.ts
++++ b/examples/hello/typescript/src/index.ts
+@@ -65,33 +65,29 @@ export const tool = defineTool({
+   },
+ });
+ 
++// Checked before the bootstrap line, so a usage error is a startup failure: exit 3,
++// one startup.failed line, and no receipt (spec §3.2). The resolved target is the
++// interpretation after the default is applied, and it enters inv (spec §2.2, §5).
++export function interpretGreet(args: readonly string[], command: string): { command: string; target: string } {
++  const parsed = parseTarget(args);
++  if (!parsed.ok) throw new Error(parsed.problem);
++  return { command, target: parsed.target };
++}
++
+ if (import.meta.main) {
+   const status = await main(
+     tool,
+     [tool.name, ...process.argv.slice(2)],
+     (run, args) => {
+-      const parsed = parseTarget(args);
+-      if (!parsed.ok) {
+-        run.error({
+-          code: "hello.arguments_invalid",
+-          problem: parsed.problem,
+-          remedy: "pass --name <target> with a non-empty target, or omit it to greet world",
+-        });
+-        return;
+-      }
++      const { target } = interpretGreet(args, "greet");
+       const payload: GreetingPayload = {
+         event: "result",
+-        greeting: `hello, ${parsed.target}`,
+-        target: parsed.target,
++        greeting: `hello, ${target}`,
++        target,
+       };
+       run.result(payload as unknown as Record<string, unknown>, GREETING_SCHEMA);
+     },
+-    {
+-      resolved: (args, command) => {
+-        const parsed = parseTarget(args);
+-        return { command, target: parsed.ok ? parsed.target : DEFAULT_TARGET };
+-      },
+-    },
++    { resolved: interpretGreet },
+   );
+   process.exitCode = status;
+ }
+diff --git a/scripts/hello-typescript.test.ts b/scripts/hello-typescript.test.ts
+index 264a3254..13a4019c 100644
+--- a/scripts/hello-typescript.test.ts
++++ b/scripts/hello-typescript.test.ts
+@@ -234,6 +234,33 @@ describe("examples/hello/typescript (#217)", () => {
+       expect(cliSummary.passed).toBe(true);
+       expect(cliSummary.violations).toBe(0);
+ 
++      // A rejected greet must not record the successful default interpretation (spec §2.2, §3.2, §5).
++      const rejected = spawnSync("bun", ["run", builtEntry, "greet", "--nope"], {
++        cwd: runDir,
++        env,
++        encoding: "utf8",
++        timeout: PROCESS_TEST_TIMEOUT,
++      });
++      expect(rejected.status, `greet --nope exited ${String(rejected.status)}\nstdout:\n${rejected.stdout ?? ""}\nstderr:\n${rejected.stderr ?? ""}`).toBe(3);
++      expect(rejected.stdout).toBe("");
++      const startup = JSON.parse((rejected.stderr ?? "").trimEnd().split("\n")[0] ?? "{}") as {
++        event?: string;
++        code?: string;
++        inv?: string;
++      };
++      expect(startup.event).toBe("startup.failed");
++      expect(startup.code).toBe("startup.arguments_invalid");
++      expect(startup.inv).toBeUndefined();
++      const okHead = JSON.parse(receiptText.split("\n")[0] ?? "{}") as {
++        inv?: string;
++        resolved?: { target?: string };
++      };
++      expect(okHead.resolved?.target).toBe("world");
++      expect(okHead.inv).toBe((stdoutLines[0] as { inv?: string }).inv);
++      const readme = readFileSync(join(consumer, "README.md"), "utf8");
++      expect(readme).toContain("before the bootstrap line");
++      expect(readme).toContain("exits 3");
++
+       // Verify discovery (`--schema`) advertises the tool's SDL-declared result message and passes the doctor.
+       const schemaRun = runChecked("bun", ["run", builtEntry, "--schema"], { cwd: runDir, env });
+       expect(schemaRun.stderr).toBe("");
