@@ -1,0 +1,11 @@
+--- a/.github/workflows/release-parley-vous.yml
++++ b/.github/workflows/release-parley-vous.yml
+@@ -82,8 +82,6 @@
+       # Full history: bun test runs the pin ancestry check. A shallow clone does not
+       # contain the commit a package pin names (flyingrobots/parley-vous#470).
+       - uses: actions/checkout@v4
+-        with:
+-          fetch-depth: 0
+       - uses: oven-sh/setup-bun@v2
+         with:
+           bun-version: latest

@@ -1,0 +1,22 @@
+
+scripts/release.test.ts:
+334 |       const w = workflow(file);
+335 |       for (const [name, j] of Object.entries(w.jobs)) {
+336 |         if (!runs(j).some((r) => /\bbun run generate:check\b/.test(r))) continue;
+337 |         seen++;
+338 |         const checkout = j.steps.find((st) => String((st as { uses?: string }).uses ?? "").startsWith("actions/checkout"));
+339 |         expect((checkout as { with?: { "fetch-depth"?: number } } | undefined)?.with?.["fetch-depth"], `${file}: ${name} runs generate:check on a clone with no merge base`).toBe(0);
+                                                                                                                                                                                   ^
+error: release-parley-vous.yml: sanity runs generate:check on a clone with no merge base
+
+Expected: 0
+Received: undefined
+
+      at <anonymous> ($TMPDIR/…)
+(fail) REL-8 the release workflows > every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs [1.06ms]
+
+ 0 pass
+ 20 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [24.00ms]

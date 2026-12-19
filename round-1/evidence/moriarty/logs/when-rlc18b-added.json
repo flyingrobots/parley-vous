@@ -1,0 +1,17 @@
+{
+  "name": "when-rlc18b-added",
+  "command": [
+    "git",
+    "log",
+    "-S",
+    "RLC-18b",
+    "--oneline",
+    "--",
+    "scripts/release-check.test.ts"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "b56e77c9 Test: a package's pinned commit must hold the bytes its copy carries (red: both pin 31d6e6c)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:53Z"
+}

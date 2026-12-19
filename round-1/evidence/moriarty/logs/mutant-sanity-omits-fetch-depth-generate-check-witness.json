@@ -1,0 +1,20 @@
+{
+  "name": "mutant-sanity-omits-fetch-depth-generate-check-witness",
+  "command": [
+    "python3.13",
+    "~/.cursor/skills/baker-street/scripts/run_mutant.py",
+    "--repo",
+    "$TMPDIR/…",
+    "--mutant",
+    "$TMPDIR/…",
+    "--out",
+    "$TMPDIR/…",
+    "--timeout",
+    "60"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 2,
+  "stdout": "{\"base_head\": \"76e5d1f225f0d9edd623205c69a1d2e9f92f3177\", \"command\": [\"bun\", \"test\", \"scripts/release.test.ts\", \"--test-name-pattern\", \"every job that runs generate:check checks out the full history\"], \"elapsed_seconds\": 0.08324604097288102, \"exit_code\": null, \"name\": \"sanity-omits-fetch-depth-generate-check-witness\", \"outcome\": \"BLOCKED\", \"patch_sha256\": \"66a6245b49ea6bd419a2c0f4c84f24958c46676459f91748e682539c28f2bc56\", \"reason\": \"The archive contains an unsafe path or unsupported link\", \"stderr\": \"stderr.txt\", \"stdout\": \"stdout.txt\"}\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:18:14Z"
+}

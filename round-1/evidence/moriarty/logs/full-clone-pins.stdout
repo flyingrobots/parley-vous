@@ -1,0 +1,4 @@
+packages/parley-vous/src/schemas.ts:2:export const SCHEMA_SOURCE = { commit: "83dd6931ec980e295221e7a9dbbb89fb708fa0bf", files: {
+packages/parley-emit-py/parley_emit.py:158:SCHEMA_SOURCE: Dict[str, Any] = {"commit": "83dd6931ec980e295221e7a9dbbb89fb708fa0bf", "files": {
+packages/parley-emit-py/parley_emit.py:214:    """The SHA-256 of each embedded schema's text, to compare against `SCHEMA_SOURCE['files']`."""
+packages/parley-emit-py/parley_emit.py:2668:            "schemas": {"commit": SCHEMA_SOURCE["commit"], "files": len(SCHEMA_SOURCE["files"])},

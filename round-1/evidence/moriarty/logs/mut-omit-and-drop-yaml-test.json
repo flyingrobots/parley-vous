@@ -1,0 +1,16 @@
+{
+  "name": "mut-omit-and-drop-yaml-test",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release.test.ts:\n(pass) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [172.85ms]\n\n 1 pass\n 20 filtered out\n 0 fail\n 11 expect() calls\nRan 1 test across 1 file. [191.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}

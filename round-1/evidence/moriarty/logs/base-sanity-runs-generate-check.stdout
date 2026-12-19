@@ -1,0 +1,2 @@
+7243fc48b55b0362a180f760a442feb9ad91cd95:.github/workflows/release-parley-vous.yml:152:      - run: bun run generate:check
+7243fc48b55b0362a180f760a442feb9ad91cd95:.github/workflows/release-parley-vous.yml:439:      - run: bun run generate:check

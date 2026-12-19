@@ -1,0 +1,17 @@
+{
+  "name": "gha-remote",
+  "command": [
+    "git",
+    "remote",
+    "add",
+    "origin",
+    "file:///tmp/baker-680-r1/subject"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

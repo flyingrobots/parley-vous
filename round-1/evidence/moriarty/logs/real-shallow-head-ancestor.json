@@ -1,0 +1,17 @@
+{
+  "name": "real-shallow-head-ancestor",
+  "command": [
+    "git",
+    "merge-base",
+    "--is-ancestor",
+    "HEAD",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

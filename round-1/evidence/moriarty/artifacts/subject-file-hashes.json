@@ -1,0 +1,20 @@
+{
+  "AGENTS.md": {
+    "path": "$TMPDIR/…",
+    "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332",
+    "bytes": 8661,
+    "exists": true
+  },
+  "release.test.ts": {
+    "path": "$TMPDIR/…",
+    "sha256": "51191a74f2043db867e8bfcf8d2a2d8166fecaacb32d876bee25ee769e721141",
+    "bytes": 32231,
+    "exists": true
+  },
+  "release-parley-vous.yml": {
+    "path": "$TMPDIR/…",
+    "sha256": "10648a204b538030407a7679340caadb8695a5cf8af35160092fa61d7e18461a",
+    "bytes": 22194,
+    "exists": true
+  }
+}

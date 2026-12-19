@@ -1,0 +1,16 @@
+{
+  "name": "sanity-fetch-depth-one",
+  "base_head": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+  "patch": {
+    "path": "sanity-fetch-depth-one.diff",
+    "sha256": "3e218a1574dab2d494cdc59a556fbc459408f69a224055e753ee58a35cb2c5aa"
+  },
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "expected_red": "the new fixture fails because sanity fetch-depth is 1 rather than 0"
+}

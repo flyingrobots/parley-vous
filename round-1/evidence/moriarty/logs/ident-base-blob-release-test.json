@@ -1,0 +1,13 @@
+{
+  "name": "ident-base-blob-release-test",
+  "command": [
+    "git",
+    "rev-parse",
+    "7243fc48b55b0362a180f760a442feb9ad91cd95:scripts/release.test.ts"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "aaf9da191deadf92b3a33c0ff6436de690424d3c\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

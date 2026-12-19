@@ -1,0 +1,16 @@
+{
+  "name": "fixture-drops-yaml-depth-assert",
+  "base_head": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+  "patch": {
+    "path": "fixture-drops-yaml-depth-assert.diff",
+    "sha256": "36dcd0ff26f590bc6f3b1cc869f9020a777f0d36ae15c229305953adbb7dffdc"
+  },
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "expected_red": "not a product red; this probe asks whether the git half alone still passes"
+}

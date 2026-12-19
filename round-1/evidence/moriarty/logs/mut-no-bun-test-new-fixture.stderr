@@ -1,0 +1,22 @@
+
+scripts/release.test.ts:
+348 |   // commit, so that question cannot be answered there. The sanity checkout has to fetch the history.
+349 |   test("the TypeScript release sanity job checks out the history the pin ancestry check needs", () => {
+350 |     const w = workflow("release-parley-vous.yml");
+351 |     const sanity = w.jobs.sanity;
+352 |     expect(sanity, "release-parley-vous.yml: no sanity job").toBeDefined();
+353 |     expect(runs(sanity!).some((r) => r.trim() === "bun test"), "sanity does not run bun test").toBe(true);
+                                                                                                     ^
+error: sanity does not run bun test
+
+Expected: true
+Received: false
+
+      at <anonymous> ($TMPDIR/…)
+(fail) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [0.66ms]
+
+ 0 pass
+ 20 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [22.00ms]

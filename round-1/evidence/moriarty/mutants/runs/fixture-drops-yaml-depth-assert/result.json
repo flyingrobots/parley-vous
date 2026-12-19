@@ -1,0 +1,18 @@
+{
+  "name": "fixture-drops-yaml-depth-assert",
+  "patch_sha256": "36dcd0ff26f590bc6f3b1cc869f9020a777f0d36ae15c229305953adbb7dffdc",
+  "base_head": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.08311158395372331,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

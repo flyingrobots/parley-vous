@@ -1,0 +1,11 @@
+--- a/.github/workflows/release-parley-vous.yml
++++ b/.github/workflows/release-parley-vous.yml
+@@ -83,7 +83,7 @@
+       # contain the commit a package pin names (flyingrobots/parley-vous#470).
+       - uses: actions/checkout@v4
+         with:
+-          fetch-depth: 0
++          fetch-depth: 1
+       - uses: oven-sh/setup-bun@v2
+         with:
+           bun-version: latest

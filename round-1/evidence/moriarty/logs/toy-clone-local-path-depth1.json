@@ -1,0 +1,25 @@
+{
+  "name": "toy-clone-local-path-depth1",
+  "command": [
+    "git",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.test",
+    "clone",
+    "-q",
+    "--depth",
+    "1",
+    "$TMPDIR/…",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "warning: --depth is ignored in local clones; use file:// instead.\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

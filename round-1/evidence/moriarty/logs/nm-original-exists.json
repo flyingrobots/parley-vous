@@ -1,0 +1,13 @@
+{
+  "name": "nm-original-exists",
+  "command": [
+    "bash",
+    "-lc",
+    "test -d ~/git/parley-vous/node_modules && echo yes || echo no"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "yes\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:21Z"
+}

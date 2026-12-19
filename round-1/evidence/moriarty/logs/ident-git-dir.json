@@ -1,0 +1,13 @@
+{
+  "name": "ident-git-dir",
+  "command": [
+    "git",
+    "rev-parse",
+    "--git-dir"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "~/git/parley-vous/.git/worktrees/subject6\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "mut-bun-test-filter-new-fixture",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release.test.ts:\n348 |   // commit, so that question cannot be answered there. The sanity checkout has to fetch the history.\n349 |   test(\"the TypeScript release sanity job checks out the history the pin ancestry check needs\", () => {\n350 |     const w = workflow(\"release-parley-vous.yml\");\n351 |     const sanity = w.jobs.sanity;\n352 |     expect(sanity, \"release-parley-vous.yml: no sanity job\").toBeDefined();\n353 |     expect(runs(sanity!).some((r) => r.trim() === \"bun test\"), \"sanity does not run bun test\").toBe(true);\n                                                                                                     ^\nerror: sanity does not run bun test\n\nExpected: true\nReceived: false\n\n      at <anonymous> ($TMPDIR/…)\n(fail) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [0.57ms]\n\n 0 pass\n 20 filtered out\n 1 fail\n 2 expect() calls\nRan 1 test across 1 file. [21.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "clone-full-head",
+  "command": [
+    "git",
+    "rev-parse",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:16:53Z",
+  "env_delta": {}
+}

@@ -1,0 +1,13 @@
+{
+  "name": "original-status-after-mutants",
+  "command": [
+    "git",
+    "status",
+    "--porcelain=v1"
+  ],
+  "cwd": "~/git/parley-vous",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:18:14Z"
+}

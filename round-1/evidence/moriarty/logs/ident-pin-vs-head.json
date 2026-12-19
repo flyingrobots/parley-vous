@@ -1,0 +1,14 @@
+{
+  "name": "ident-pin-vs-head",
+  "command": [
+    "git",
+    "rev-parse",
+    "HEAD",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177\n83dd6931ec980e295221e7a9dbbb89fb708fa0bf\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

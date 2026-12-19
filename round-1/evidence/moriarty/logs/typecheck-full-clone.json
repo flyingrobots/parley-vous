@@ -1,0 +1,13 @@
+{
+  "name": "typecheck-full-clone",
+  "command": [
+    "bun",
+    "run",
+    "typecheck"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "packages/parley-vous/src/write/transforms/secret-patterns.ts(1,53): error TS2307: Cannot find module '@flyingrobots/secret-shapes' or its corresponding type declarations.\npackages/parley-vous/src/write/transforms/secrets.ts(33,8): error TS2307: Cannot find module '@flyingrobots/secret-shapes/matcher' or its corresponding type declarations.\npackages/parley-vous/test/write/parley-emit.test.ts(2426,70): error TS7006: Parameter 'p' implicitly has an 'any' type.\n",
+  "stderr": "$ tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json\nerror: script \"typecheck\" exited with code 1\n",
+  "retrieved_at": "2026-12-19T13:17:53Z"
+}

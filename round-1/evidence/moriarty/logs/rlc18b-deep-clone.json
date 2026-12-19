@@ -1,0 +1,16 @@
+{
+  "name": "rlc18b-deep-clone",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release-check.test.ts",
+    "--test-name-pattern",
+    "RLC-18b: the commit each package pins holds the bytes its copy carries"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release-check.test.ts:\n(pass) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [351.68ms]\n\n 1 pass\n 60 filtered out\n 0 fail\n 4 expect() calls\nRan 1 test across 1 file. [1157.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:28Z"
+}

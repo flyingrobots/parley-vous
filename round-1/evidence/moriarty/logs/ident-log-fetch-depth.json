@@ -1,0 +1,17 @@
+{
+  "name": "ident-log-fetch-depth",
+  "command": [
+    "git",
+    "log",
+    "--oneline",
+    "-S",
+    "fetch-depth",
+    "--",
+    ".github/workflows/release-parley-vous.yml"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "662be0bb Generate: the released history is the baseline's, not the candidate's; every rejection is shown by the generator's own verdict\nbd010b4b Make parley-emit and parley-read the one npm package parley-vous (#216)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

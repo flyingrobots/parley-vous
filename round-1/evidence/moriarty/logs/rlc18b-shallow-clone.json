@@ -1,0 +1,16 @@
+{
+  "name": "rlc18b-shallow-clone",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release-check.test.ts",
+    "--test-name-pattern",
+    "RLC-18b: the commit each package pins holds the bytes its copy carries"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release-check.test.ts:\n1193 |   // is judged against the baseline (origin/main), so on a branch it holds until the pinned commit\n1194 |   // is merged; what is held here is that the commit is an ancestor of HEAD, and no other pin.*.\n1195 |   test(\"RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker)\", () => {\n1196 |     const lines = check({ phase: \"development\", repo: REPO });\n1197 |     for (const p of packages(lines)) {\n1198 |       expect(p.blockers.filter((c) => c.startsWith(\"pin.\") && c !== \"pin.unreachable\"), `${p.package} pin ${p.pin}`).toEqual([]);\n                                                                                                                            ^\nerror: @flyingrobots/parley-emit-py pin 83dd6931ec980e295221e7a9dbbb89fb708fa0bf\n\n- []\n+ [\n+   \"pin.commit_missing\",\n+ ]\n\n- Expected  - 1\n+ Received  + 3\n\n      at <anonymous> ($TMPDIR/…)\n(fail) release eligibility: output and the real tree (flyingrobots/parley#145) > RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker) [81.41ms]\n\n 0 pass\n 60 filtered out\n 1 fail\n 1 expect() calls\nRan 1 test across 1 file. [838.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:28Z"
+}

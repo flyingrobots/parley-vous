@@ -1,0 +1,14 @@
+{
+  "name": "orig-status-after-nm-copy",
+  "command": [
+    "git",
+    "status",
+    "--porcelain=v1"
+  ],
+  "cwd": "~/git/parley-vous",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:28Z"
+}

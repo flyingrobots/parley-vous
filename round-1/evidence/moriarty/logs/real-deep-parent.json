@@ -1,0 +1,15 @@
+{
+  "name": "real-deep-parent",
+  "command": [
+    "git",
+    "rev-parse",
+    "HEAD^"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "a0f6dec3c75d98063ee88434f0f7574cc21c8439\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

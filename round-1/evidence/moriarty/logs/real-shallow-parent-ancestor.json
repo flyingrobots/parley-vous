@@ -1,0 +1,17 @@
+{
+  "name": "real-shallow-parent-ancestor",
+  "command": [
+    "git",
+    "merge-base",
+    "--is-ancestor",
+    "a0f6dec3c75d98063ee88434f0f7574cc21c8439",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 128,
+  "stdout": "",
+  "stderr": "fatal: Not a valid commit name a0f6dec3c75d98063ee88434f0f7574cc21c8439\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

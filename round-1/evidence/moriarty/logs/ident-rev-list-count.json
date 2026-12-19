@@ -1,0 +1,14 @@
+{
+  "name": "ident-rev-list-count",
+  "command": [
+    "git",
+    "rev-list",
+    "--count",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "2137\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

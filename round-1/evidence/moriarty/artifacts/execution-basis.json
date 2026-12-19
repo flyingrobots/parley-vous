@@ -1,0 +1,36 @@
+{
+  "case_id": "baker-680-r1",
+  "role": "moriarty",
+  "retrieved_at": "2026-12-19T05:21:32-0800",
+  "packet": {
+    "path": "$TMPDIR/…",
+    "sha256": "9893e8923df3ffc9e3c094208fa3e80e734690d197adc28f75a18b30fb0123fd",
+    "bytes": 48757
+  },
+  "isolation": {
+    "sandbox": false,
+    "process_level_only": true,
+    "network": "local file:// git clones and local bun; no GitHub read by this role; no tag, release, or publish",
+    "read_mounts": [
+      "$TMPDIR/…",
+      "$TMPDIR/…",
+      "$TMPDIR/…",
+      "$TMPDIR/…",
+      "~/git/parley-vous/node_modules (copied into scratch only)",
+      "~/.cursor/skills/baker-street/scripts/run_mutant.py"
+    ],
+    "write_mounts": ["$TMPDIR/…"],
+    "forbidden_untouched": [
+      "$TMPDIR/…",
+      "~/git/parley-vous tracked tree",
+      "feat/470-sanity-fetch-depth",
+      "$TMPDIR/… tracked files",
+      "$TMPDIR/…",
+      "$TMPDIR/…"
+    ],
+    "credentials": "not inspected",
+    "subject_head_after": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+    "subject_status_after": "clean",
+    "original_checkout_status_after": "clean"
+  }
+}

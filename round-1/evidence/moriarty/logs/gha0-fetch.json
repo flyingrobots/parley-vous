@@ -1,0 +1,16 @@
+{
+  "name": "gha0-fetch",
+  "command": [
+    "git",
+    "fetch",
+    "origin",
+    "76e5d1f225f0d9edd623205c69a1d2e9f92f3177"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "From file:///tmp/baker-680-r1/subject\n * branch              76e5d1f225f0d9edd623205c69a1d2e9f92f3177 -> FETCH_HEAD\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

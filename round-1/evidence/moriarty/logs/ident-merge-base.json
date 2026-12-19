@@ -1,0 +1,14 @@
+{
+  "name": "ident-merge-base",
+  "command": [
+    "git",
+    "merge-base",
+    "HEAD",
+    "7243fc48b55b0362a180f760a442feb9ad91cd95"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "7243fc48b55b0362a180f760a442feb9ad91cd95\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

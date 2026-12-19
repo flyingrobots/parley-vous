@@ -1,0 +1,2 @@
+662be0bb Generate: the released history is the baseline's, not the candidate's; every rejection is shown by the generator's own verdict
+bd010b4b Make parley-emit and parley-read the one npm package parley-vous (#216)

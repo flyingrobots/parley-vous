@@ -1,0 +1,57 @@
+[
+  {
+    "path": "evidence/snapshots/AGENTS.md",
+    "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332",
+    "bytes": 8661
+  },
+  {
+    "path": "evidence/snapshots/commits.txt",
+    "sha256": "036391b04e8b482d029a0fe3ebccd57e1d3e5594dbaa3f09b2be10755215ed4b",
+    "bytes": 1139
+  },
+  {
+    "path": "evidence/snapshots/diff-stat.txt",
+    "sha256": "01b91889978cd76aefdfe6c23005d3126dff7f0e04c4fef640aba03211dd09d4",
+    "bytes": 166
+  },
+  {
+    "path": "evidence/snapshots/full.diff",
+    "sha256": "fdc4c01551687e8130e7d26b73219b057f3dc2f18aa1ae357723050b05c69d51",
+    "bytes": 3896
+  },
+  {
+    "path": "evidence/snapshots/issue-470.json",
+    "sha256": "9580f1310618fd678f3551bec4867ba18fde914380232f8e83ac1ba0eabf87fe",
+    "bytes": 2782
+  },
+  {
+    "path": "evidence/snapshots/pr-254-finding.json",
+    "sha256": "bb220e645ea80770d4986f1654fdcb60a748d88dadcba6a7705a48472b8df187",
+    "bytes": 6247
+  },
+  {
+    "path": "evidence/snapshots/pr-680-comments.json",
+    "sha256": "0be1de1039783cb88a700671a6d06bbcb5c20edf05eab3122e2ec7c9e3e07add",
+    "bytes": 40007
+  },
+  {
+    "path": "evidence/snapshots/pr-680.body.md",
+    "sha256": "60415a8c63c369fad6cb98d0c8d94bc437642329eece421d4bb5564c6d08d405",
+    "bytes": 1548
+  },
+  {
+    "path": "evidence/snapshots/pr-680.json",
+    "sha256": "2ade34fce9992bba35ab0217c117a027f2b024b80f71cb9fdc2f7cb7bacba6f2",
+    "bytes": 3529
+  },
+  {
+    "path": "evidence/snapshots/release-parley-vous.yml",
+    "sha256": "10648a204b538030407a7679340caadb8695a5cf8af35160092fa61d7e18461a",
+    "bytes": 22194
+  },
+  {
+    "path": "evidence/snapshots/release.test.ts",
+    "sha256": "51191a74f2043db867e8bfcf8d2a2d8166fecaacb32d876bee25ee769e721141",
+    "bytes": 32231
+  }
+]

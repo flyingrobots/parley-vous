@@ -1,0 +1,9 @@
+{
+  "bun_test": true,
+  "generate_check": true,
+  "checkout_uses": "actions/checkout@v4",
+  "fetch_depth": 0,
+  "fetch_depth_type": "number",
+  "fetch_depth_is_0": true,
+  "checkout_steps": 1
+}

@@ -1,0 +1,17 @@
+{
+  "name": "base-has-generate-check-depth-test",
+  "command": [
+    "git",
+    "grep",
+    "-n",
+    "every job that runs generate:check checks out the full history",
+    "7243fc48b55b0362a180f760a442feb9ad91cd95",
+    "--",
+    "scripts/release.test.ts"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "7243fc48b55b0362a180f760a442feb9ad91cd95:scripts/release.test.ts:329:  test(\"every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs\", () => {\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:53Z"
+}

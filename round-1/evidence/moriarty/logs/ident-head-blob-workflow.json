@@ -1,0 +1,13 @@
+{
+  "name": "ident-head-blob-workflow",
+  "command": [
+    "git",
+    "rev-parse",
+    "HEAD:.github/workflows/release-parley-vous.yml"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "04f516247dea1a09f12c78e04bfad2ca57ca8675\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

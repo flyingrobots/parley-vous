@@ -1,0 +1,21 @@
+{
+  "name": "toy-add",
+  "command": [
+    "git",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.test",
+    "add",
+    "f"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

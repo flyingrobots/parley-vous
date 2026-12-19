@@ -1,0 +1,15 @@
+{
+  "name": "ident-diff-stat",
+  "command": [
+    "git",
+    "diff",
+    "--stat",
+    "7243fc48b55b0362a180f760a442feb9ad91cd95",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": " .github/workflows/release-parley-vous.yml |  2 ++\n scripts/release.test.ts                   | 35 +++++++++++++++++++++++++++++++\n 2 files changed, 37 insertions(+)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

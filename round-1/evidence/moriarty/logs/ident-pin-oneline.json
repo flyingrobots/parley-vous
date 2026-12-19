@@ -1,0 +1,15 @@
+{
+  "name": "ident-pin-oneline",
+  "command": [
+    "git",
+    "log",
+    "-1",
+    "--oneline",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "83dd6931 feat(spec): add parley-vous.receipt.outputs 1.0.0 draft schema and bindings\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

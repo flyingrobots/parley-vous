@@ -1,0 +1,15 @@
+{
+  "name": "mut-depth1-new-apply",
+  "command": [
+    "git",
+    "apply",
+    "--whitespace=nowarn",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}

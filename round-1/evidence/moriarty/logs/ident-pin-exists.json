@@ -1,0 +1,14 @@
+{
+  "name": "ident-pin-exists",
+  "command": [
+    "git",
+    "cat-file",
+    "-t",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "commit\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

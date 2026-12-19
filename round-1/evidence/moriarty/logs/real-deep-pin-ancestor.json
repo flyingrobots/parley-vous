@@ -1,0 +1,17 @@
+{
+  "name": "real-deep-pin-ancestor",
+  "command": [
+    "git",
+    "merge-base",
+    "--is-ancestor",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

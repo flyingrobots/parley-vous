@@ -1,0 +1,19 @@
+{
+  "name": "real-clone-shallow",
+  "command": [
+    "git",
+    "clone",
+    "-q",
+    "--depth",
+    "1",
+    "file:///tmp/baker-680-r1/subject",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

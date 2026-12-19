@@ -1,0 +1,14 @@
+{
+  "name": "subject-status-after-scratch-mutants",
+  "command": [
+    "git",
+    "status",
+    "--porcelain=v1"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}

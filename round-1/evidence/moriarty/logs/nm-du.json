@@ -1,0 +1,13 @@
+{
+  "name": "nm-du",
+  "command": [
+    "du",
+    "-sh",
+    "~/git/parley-vous/node_modules"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": " 44M\t~/git/parley-vous/node_modules\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:21Z"
+}

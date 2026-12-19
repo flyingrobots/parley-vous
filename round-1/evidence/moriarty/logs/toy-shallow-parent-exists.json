@@ -1,0 +1,16 @@
+{
+  "name": "toy-shallow-parent-exists",
+  "command": [
+    "git",
+    "cat-file",
+    "-t",
+    "e3cf7007721e4155c7e963ff88e6fdff38b4664d"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 128,
+  "stdout": "",
+  "stderr": "fatal: git cat-file: could not get object info\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

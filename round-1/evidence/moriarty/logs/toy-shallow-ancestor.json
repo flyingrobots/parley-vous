@@ -1,0 +1,17 @@
+{
+  "name": "toy-shallow-ancestor",
+  "command": [
+    "git",
+    "merge-base",
+    "--is-ancestor",
+    "e3cf7007721e4155c7e963ff88e6fdff38b4664d",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 128,
+  "stdout": "",
+  "stderr": "fatal: Not a valid commit name e3cf7007721e4155c7e963ff88e6fdff38b4664d\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

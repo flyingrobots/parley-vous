@@ -1,0 +1,10 @@
+--- a/.github/workflows/release-parley-vous.yml
++++ b/.github/workflows/release-parley-vous.yml
+@@ -84,6 +84,7 @@
+       - uses: actions/checkout@v4
+         with:
+           fetch-depth: 0
++      - uses: actions/checkout@v4
+       - uses: oven-sh/setup-bun@v2
+         with:
+           bun-version: latest

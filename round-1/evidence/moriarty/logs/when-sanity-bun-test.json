@@ -1,0 +1,17 @@
+{
+  "name": "when-sanity-bun-test",
+  "command": [
+    "git",
+    "log",
+    "-S",
+    "bun test",
+    "--oneline",
+    "--",
+    ".github/workflows/release-parley-vous.yml"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "76e5d1f2 test(release): witness the sanity checkout's pin history (#470)\n53db4bcc Delete the transitional SDL derivation and its agreement test; document the generated schemas\nbd010b4b Make parley-emit and parley-read the one npm package parley-vous (#216)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:53Z"
+}

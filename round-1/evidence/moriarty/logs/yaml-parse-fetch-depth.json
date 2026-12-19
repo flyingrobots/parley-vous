@@ -1,0 +1,15 @@
+{
+  "name": "yaml-parse-fetch-depth",
+  "command": [
+    "bun",
+    "-e",
+    "\nconst fs = require(\"fs\");\nconst w = Bun.YAML.parse(fs.readFileSync(\".github/workflows/release-parley-vous.yml\",\"utf8\"));\nconst sanity = w.jobs.sanity;\nconst checkout = sanity.steps.find((s) => String(s.uses||\"\").startsWith(\"actions/checkout@\"));\nconst depth = checkout?.with?.[\"fetch-depth\"];\nconsole.log(JSON.stringify({\n  bun_test: sanity.steps.some((s) => String(s.run||\"\").trim()===\"bun test\"),\n  generate_check: sanity.steps.some((s) => String(s.run||\"\").includes(\"bun run generate:check\")),\n  checkout_uses: checkout?.uses,\n  fetch_depth: depth,\n  fetch_depth_type: typeof depth,\n  fetch_depth_is_0: depth === 0,\n  checkout_steps: sanity.steps.filter((s) => String(s.uses||\"\").startsWith(\"actions/checkout@\")).length\n}, null, 2));\n"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "{\n  \"bun_test\": true,\n  \"generate_check\": true,\n  \"checkout_uses\": \"actions/checkout@v4\",\n  \"fetch_depth\": 0,\n  \"fetch_depth_type\": \"number\",\n  \"fetch_depth_is_0\": true,\n  \"checkout_steps\": 1\n}\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:16:57Z",
+  "env_delta": {}
+}

@@ -1,0 +1,15 @@
+{
+  "name": "shallow-release-check-no-nm",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release-check.test.ts",
+    "--test-name-pattern",
+    "RLC-18b"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release-check.test.ts:\n\n# Unhandled error between tests\n-------------------------------\nerror: Cannot find module 'ajv/dist/2020.js' from '$TMPDIR/…'\n-------------------------------\n\n\n 0 pass\n 1 fail\n 1 error\nRan 1 test across 1 file. [14.00ms]\n",
+  "retrieved_at": "2026-12-19T13:17:21Z"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "sanity-second-shallow-checkout",
+  "base_head": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+  "patch": {
+    "path": "sanity-second-shallow-checkout.diff",
+    "sha256": "7e1b9ced8c5ecf92756a4db83e1a1d9ca7ada7450b4be8049b82ec4665b2ed3a"
+  },
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "expected_red": "the new fixture still passes even though a later checkout omits fetch-depth"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "sanity-omits-fetch-depth-generate-check-witness",
+  "base_head": "76e5d1f225f0d9edd623205c69a1d2e9f92f3177",
+  "patch": {
+    "path": "sanity-omits-fetch-depth.diff",
+    "sha256": "66a6245b49ea6bd419a2c0f4c84f24958c46676459f91748e682539c28f2bc56"
+  },
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "every job that runs generate:check checks out the full history"
+  ],
+  "expected_red": "the existing generate:check history fixture fails because sanity fetch-depth is not 0"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "mut-omit-new-test",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "the TypeScript release sanity job checks out the history the pin ancestry check needs"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release.test.ts:\n350 |     const w = workflow(\"release-parley-vous.yml\");\n351 |     const sanity = w.jobs.sanity;\n352 |     expect(sanity, \"release-parley-vous.yml: no sanity job\").toBeDefined();\n353 |     expect(runs(sanity!).some((r) => r.trim() === \"bun test\"), \"sanity does not run bun test\").toBe(true);\n354 |     const checkout = sanity!.steps.find((s) => s.uses?.startsWith(\"actions/checkout@\"));\n355 |     expect(checkout?.with?.[\"fetch-depth\"], \"sanity checks out a clone with no pin history\").toBe(0);\n                                                                                                   ^\nerror: sanity checks out a clone with no pin history\n\nExpected: 0\nReceived: undefined\n\n      at <anonymous> ($TMPDIR/…)\n(fail) REL-8 the release workflows > the TypeScript release sanity job checks out the history the pin ancestry check needs [0.66ms]\n\n 0 pass\n 20 filtered out\n 1 fail\n 3 expect() calls\nRan 1 test across 1 file. [26.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "base-has-new-test",
+  "command": [
+    "git",
+    "grep",
+    "-n",
+    "pin ancestry check needs",
+    "7243fc48b55b0362a180f760a442feb9ad91cd95",
+    "--",
+    "scripts/release.test.ts"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:53Z"
+}

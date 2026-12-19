@@ -1,0 +1,13 @@
+
+scripts/release-check.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module 'ajv/dist/2020.js' from '$TMPDIR/…'
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file. [14.00ms]

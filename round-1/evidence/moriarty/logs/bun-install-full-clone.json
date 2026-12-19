@@ -1,0 +1,14 @@
+{
+  "name": "bun-install-full-clone",
+  "command": [
+    "bun",
+    "install",
+    "--frozen-lockfile"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "bun install v1.4.5 (826ef2a6f)\n\nChecked 16 installs across 34 packages (no changes) [3.00ms]\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:04Z"
+}

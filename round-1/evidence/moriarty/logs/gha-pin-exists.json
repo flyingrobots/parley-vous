@@ -1,0 +1,16 @@
+{
+  "name": "gha-pin-exists",
+  "command": [
+    "git",
+    "cat-file",
+    "-t",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 128,
+  "stdout": "",
+  "stderr": "fatal: git cat-file: could not get object info\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

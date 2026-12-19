@@ -1,0 +1,19 @@
+{
+  "name": "real-shallow-check-commit",
+  "command": [
+    "git",
+    "-C",
+    "$TMPDIR/…",
+    "rev-parse",
+    "--quiet",
+    "--verify",
+    "83dd6931ec980e295221e7a9dbbb89fb708fa0bf^{commit}"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

@@ -1,0 +1,15 @@
+{
+  "name": "ident-head-oneline",
+  "command": [
+    "git",
+    "log",
+    "-1",
+    "--oneline",
+    "HEAD"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "76e5d1f2 test(release): witness the sanity checkout's pin history (#470)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

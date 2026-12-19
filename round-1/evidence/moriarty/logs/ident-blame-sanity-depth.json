@@ -1,0 +1,16 @@
+{
+  "name": "ident-blame-sanity-depth",
+  "command": [
+    "git",
+    "blame",
+    "-L",
+    "81,86",
+    "--",
+    ".github/workflows/release-parley-vous.yml"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "f59f9e36 .github/workflows/release-parley-emit.yml (James Ross 2026-11-22 11:03:13 -0800 81)     steps:\n76e5d1f2 .github/workflows/release-parley-vous.yml (James Ross 2026-12-19 04:59:32 -0800 82)       # Full history: bun test runs the pin ancestry check. A shallow clone does not\n76e5d1f2 .github/workflows/release-parley-vous.yml (James Ross 2026-12-19 04:59:32 -0800 83)       # contain the commit a package pin names (flyingrobots/parley-vous#470).\nf59f9e36 .github/workflows/release-parley-emit.yml (James Ross 2026-11-22 11:03:13 -0800 84)       - uses: actions/checkout@v4\n662be0bb .github/workflows/release-parley-vous.yml (James Ross 2026-12-03 17:38:03 -0800 85)         with:\n662be0bb .github/workflows/release-parley-vous.yml (James Ross 2026-12-03 17:38:03 -0800 86)           fetch-depth: 0\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

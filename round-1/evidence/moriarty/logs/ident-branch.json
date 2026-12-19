@@ -1,0 +1,13 @@
+{
+  "name": "ident-branch",
+  "command": [
+    "git",
+    "status",
+    "-sb"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "## HEAD (no branch)\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:31Z"
+}

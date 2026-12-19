@@ -1,0 +1,13 @@
+{
+  "name": "bun-pm-cache",
+  "command": [
+    "bash",
+    "-lc",
+    "ls -d \"$HOME/.bun/install/cache\" 2>/dev/null; ls ~/.bun/install/cache >/dev/null 2>&1 && echo cache_login_home || echo no_login_cache"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "~/.bun/install/cache\ncache_login_home\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:21Z"
+}

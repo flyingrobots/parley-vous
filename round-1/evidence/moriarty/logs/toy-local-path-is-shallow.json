@@ -1,0 +1,15 @@
+{
+  "name": "toy-local-path-is-shallow",
+  "command": [
+    "git",
+    "rev-parse",
+    "--is-shallow-repository"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "false\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:17:07Z",
+  "env_delta": {}
+}

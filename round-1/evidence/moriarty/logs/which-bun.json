@@ -1,0 +1,13 @@
+{
+  "name": "which-bun",
+  "command": [
+    "bash",
+    "-lc",
+    "command -v bun; bun --version"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "/opt/homebrew/bin/bun\n1.4.5\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:17:21Z"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "mutant-sanity-second-shallow-checkout",
+  "command": [
+    "python3.13",
+    "~/.cursor/skills/baker-street/scripts/run_mutant.py",
+    "--repo",
+    "$TMPDIR/…",
+    "--mutant",
+    "$TMPDIR/…",
+    "--out",
+    "$TMPDIR/…",
+    "--timeout",
+    "60"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 2,
+  "stdout": "{\"base_head\": \"76e5d1f225f0d9edd623205c69a1d2e9f92f3177\", \"command\": [\"bun\", \"test\", \"scripts/release.test.ts\", \"--test-name-pattern\", \"the TypeScript release sanity job checks out the history the pin ancestry check needs\"], \"elapsed_seconds\": 0.08022558293305337, \"exit_code\": null, \"name\": \"sanity-second-shallow-checkout\", \"outcome\": \"BLOCKED\", \"patch_sha256\": \"7e1b9ced8c5ecf92756a4db83e1a1d9ca7ada7450b4be8049b82ec4665b2ed3a\", \"reason\": \"The archive contains an unsafe path or unsupported link\", \"stderr\": \"stderr.txt\", \"stdout\": \"stdout.txt\"}\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:18:14Z"
+}

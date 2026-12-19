@@ -1,0 +1,17 @@
+{
+  "name": "clone-full-subject",
+  "command": [
+    "git",
+    "clone",
+    "--no-local",
+    "file:///tmp/baker-680-r1/subject",
+    "$TMPDIR/…"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "Cloning into '$TMPDIR/…'...\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:16:53Z",
+  "env_delta": {}
+}

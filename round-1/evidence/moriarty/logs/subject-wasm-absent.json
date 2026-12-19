@@ -1,0 +1,14 @@
+{
+  "name": "subject-wasm-absent",
+  "command": [
+    "bash",
+    "-lc",
+    "test ! -e packages/parley-vous/core/parley-vous.wasm && echo wasm_absent"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "wasm_absent\n",
+  "stderr": "",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:19:05Z"
+}

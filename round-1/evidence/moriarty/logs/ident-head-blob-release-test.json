@@ -1,0 +1,13 @@
+{
+  "name": "ident-head-blob-release-test",
+  "command": [
+    "git",
+    "rev-parse",
+    "HEAD:scripts/release.test.ts"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 0,
+  "stdout": "6c934dfa4c4dff3305be4f259408864d72b6180c\n",
+  "stderr": "",
+  "retrieved_at": "2026-12-19T13:16:38Z"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "mut-omit-generate-test",
+  "command": [
+    "bun",
+    "test",
+    "scripts/release.test.ts",
+    "--test-name-pattern",
+    "every job that runs generate:check checks out the full history"
+  ],
+  "cwd": "$TMPDIR/…",
+  "exit": 1,
+  "stdout": "bun test v1.4.5 (826ef2a6f)\n",
+  "stderr": "\nscripts/release.test.ts:\n334 |       const w = workflow(file);\n335 |       for (const [name, j] of Object.entries(w.jobs)) {\n336 |         if (!runs(j).some((r) => /\\bbun run generate:check\\b/.test(r))) continue;\n337 |         seen++;\n338 |         const checkout = j.steps.find((st) => String((st as { uses?: string }).uses ?? \"\").startsWith(\"actions/checkout\"));\n339 |         expect((checkout as { with?: { \"fetch-depth\"?: number } } | undefined)?.with?.[\"fetch-depth\"], `${file}: ${name} runs generate:check on a clone with no merge base`).toBe(0);\n                                                                                                                                                                                   ^\nerror: release-parley-vous.yml: sanity runs generate:check on a clone with no merge base\n\nExpected: 0\nReceived: undefined\n\n      at <anonymous> ($TMPDIR/…)\n(fail) REL-8 the release workflows > every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs [1.06ms]\n\n 0 pass\n 20 filtered out\n 1 fail\n 2 expect() calls\nRan 1 test across 1 file. [24.00ms]\n",
+  "timeout": false,
+  "retrieved_at": "2026-12-19T13:18:37Z"
+}
