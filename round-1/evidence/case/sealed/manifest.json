@@ -1,0 +1,137 @@
+{
+  "retrieved_at": "2026-12-19T13:13:14Z",
+  "artifacts": {
+    "pr-666.json": {
+      "path": "evidence/sealed/pr-666.json",
+      "sha256": "338283b9b9ef63079bbe33e5c871589494485290fe775d3556a5f52cb5b2cf0d",
+      "bytes": 8025,
+      "retrieved_at": "2026-12-19T13:13:14Z"
+    },
+    "issue-630.json": {
+      "path": "evidence/sealed/issue-630.json",
+      "sha256": "0fea474bd139fb14c4317836ba5ca83524ac81808fa6b7777914ba238ba6c385",
+      "bytes": 4121,
+      "retrieved_at": "2026-12-19T13:13:14Z"
+    },
+    "issue-631.json": {
+      "path": "evidence/sealed/issue-631.json",
+      "sha256": "2cc7f9e447734b4b1741f1512d1fcf62e51db2c56628c195a90afa45f3b60103",
+      "bytes": 3717,
+      "retrieved_at": "2026-12-19T13:13:14Z"
+    },
+    "CHANGELOG.md": {
+      "path": "evidence/sealed/changed/CHANGELOG.md",
+      "sha256": "8f27147fb7fe4c4ea8458aef659e433659d2ee1ab45ce86b60256dcf016da9e2",
+      "bytes": 241233,
+      "git_blob": "2565bc2da8658e38417fa4d64882607281f5395b"
+    },
+    "crates/parley-vous-core/tests/explicit_project/mod.rs": {
+      "path": "evidence/sealed/changed/crates__parley-vous-core__tests__explicit_project__mod.rs",
+      "sha256": "9ec49475add4a59f15af5e760c367641348052853712a59cee2455a1e887bcb7",
+      "bytes": 4587,
+      "git_blob": "d11ed27cbd5c17044fb21bee2a0e37edc60ff6aa"
+    },
+    "crates/parley-vous-core/tests/read_explicit_project.rs": {
+      "path": "evidence/sealed/changed/crates__parley-vous-core__tests__read_explicit_project.rs",
+      "sha256": "5dfa5e438619738ad40be412730081d4651e280b1fd2bdfcad47de31c3ef6916",
+      "bytes": 15293,
+      "git_blob": "505fcba3942b2883bcd90cdc3ffc809c8132c027"
+    },
+    "packages/parley-vous/CHANGELOG.md": {
+      "path": "evidence/sealed/changed/packages__parley-vous__CHANGELOG.md",
+      "sha256": "e9a7660f924fa21bbde707efed23fc79f36be25025357441628d75698023c78a",
+      "bytes": 125577,
+      "git_blob": "3cd39ad2eec31d44e1619bd6956cbf4a63c4663f"
+    },
+    "packages/parley-vous/test/read/explicit-project.test.ts": {
+      "path": "evidence/sealed/changed/packages__parley-vous__test__read__explicit-project.test.ts",
+      "sha256": "b50fb8c53a6a061105ad36a7b5c64ac44228dffe91b169e7df2344ceafb6f4d2",
+      "bytes": 9578,
+      "git_blob": "61e43d40dc566982c708c9c4e9b13c20f960e7af"
+    },
+    "packages/parley-vous/test/read/fixtures/explicit-project.ts": {
+      "path": "evidence/sealed/changed/packages__parley-vous__test__read__fixtures__explicit-project.ts",
+      "sha256": "f7afc21de6f08c3d73fcfa874abea5c9a819be1c5397e5503a8b4bfc5b1a8168",
+      "bytes": 2846,
+      "git_blob": "9b411af3443d840b087c20d6493ad28841ecd41a"
+    },
+    "runner/fixtures/explicit-project/README.md": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__README.md",
+      "sha256": "86d4129e3a708770f58e136dbdb08b9d43617a467dac99b6ce4bb3b036df3e00",
+      "bytes": 2271,
+      "git_blob": "30cad5437116e6e090869fe4603654723600c9d0"
+    },
+    "runner/fixtures/explicit-project/conflict.jsonl": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__conflict.jsonl",
+      "sha256": "f2380ef209f523bccbe0457f534e0132a9d906af01ae2f7949a9367a9e58a72a",
+      "bytes": 1491,
+      "git_blob": "fcaaf1593f68f0b38cc867e366e13e644a1c8e6b"
+    },
+    "runner/fixtures/explicit-project/golden.jsonl": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__golden.jsonl",
+      "sha256": "dcbaf0f6e543b6df581bd87e9c1c1854dc15344b5f0a17dbd7c179243d82c448",
+      "bytes": 1716,
+      "git_blob": "6f4ed8a102ce3cf760d9b8f7a2d9a8ee5e2b0054"
+    },
+    "runner/fixtures/explicit-project/history.jsonl": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__history.jsonl",
+      "sha256": "dcbaf0f6e543b6df581bd87e9c1c1854dc15344b5f0a17dbd7c179243d82c448",
+      "bytes": 1716,
+      "git_blob": "6f4ed8a102ce3cf760d9b8f7a2d9a8ee5e2b0054"
+    },
+    "runner/fixtures/explicit-project/mixed.jsonl": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__mixed.jsonl",
+      "sha256": "9753fe6565ee9c8c8f9aae1b37d2ad90fe0a095614be62d5ffbf2dad7f4011c6",
+      "bytes": 2190,
+      "git_blob": "b9f2d7f6145d43d5f71e18dd82e53fbb57de8cca"
+    },
+    "runner/fixtures/explicit-project/truncated.jsonl": {
+      "path": "evidence/sealed/changed/runner__fixtures__explicit-project__truncated.jsonl",
+      "sha256": "af6f6f31123774ef00902d6b06fd1ed75f260fb00b47d94859045cf0ec114729",
+      "bytes": 1328,
+      "git_blob": "48cd15d396a87c56d8e235b55a0c00beb8e43c51"
+    },
+    "docs/rfc/0002-instrumented-command-runner.md": {
+      "path": "evidence/sealed/docs__rfc__0002-instrumented-command-runner.md",
+      "sha256": "f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503",
+      "bytes": 26862,
+      "git_blob": "21327040cec7f3a7209fb2b21b27fb182e715c41"
+    },
+    "docs/adr/0012-instrumented-command-runner.md": {
+      "path": "evidence/sealed/docs__adr__0012-instrumented-command-runner.md",
+      "sha256": "f93131ee6716a03b27fca1ccdcf296dcaf4b5ada9d7f2b0a87af15dd5c660197",
+      "bytes": 4887,
+      "git_blob": "3c0b22ff7ff09a53ae5bef92a8b7464d766e5b66"
+    },
+    "spec/parley-vous-v0.3.md": {
+      "path": "evidence/sealed/spec__parley-vous-v0.3.md",
+      "sha256": "2a761d364e308e25260aa018b066148eea754af774c80f76e71c5179e985b1c0",
+      "bytes": 104840,
+      "git_blob": "4bf5d50bf3c0eabc6d299686c8e7d34a80e266aa"
+    },
+    "packages/parley-vous/core/identity.json": {
+      "path": "evidence/sealed/packages__parley-vous__core__identity.json",
+      "sha256": "65a50045cff76286abed99dad9e4081102a6f250a9943ea47e8f14a5effaf409",
+      "bytes": 284,
+      "git_blob": "993a27b2cf8d1a8a4b090164c00cd45c100dc2f5"
+    },
+    "AGENTS.md": {
+      "path": "evidence/sealed/AGENTS.md",
+      "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332",
+      "bytes": 8661,
+      "git_blob": "32219b1c2802213a33f2f3300596f0cdf72466df"
+    }
+  },
+  "pr_body_sha256": "172adcedbb524e5bf19923edbcb8d55a4e628dbf01360d17c90f447f3ca42aad",
+  "pr_title": "test(readers): verify explicit project placement without changing native defaults (#630)",
+  "head": "8e4a58cf14d6510fe1af9a06123cd6b4a3240e25",
+  "base": "7243fc48b55b0362a180f760a442feb9ad91cd95",
+  "repo": {
+    "identity": "github:flyingrobots/parley-vous",
+    "head": "8e4a58cf14d6510fe1af9a06123cd6b4a3240e25",
+    "tree": "e7f7d7c88500c9ab047b260077e0f1cc93671b86",
+    "base": "7243fc48b55b0362a180f760a442feb9ad91cd95",
+    "merge_base": "7243fc48b55b0362a180f760a442feb9ad91cd95",
+    "dirty": ""
+  }
+}
