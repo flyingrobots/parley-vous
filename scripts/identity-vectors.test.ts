@@ -2471,6 +2471,82 @@ test("an unobserved sidecar defect stays when another receipt's sidecar resolved
   }
 }, 30_000);
 
+test("an unobserved missing sidecar path refuses the manifest when another receipt's sidecar resolved", () => {
+  // Oracle: spec §2.5 and PR 657 F-10: an unusable path on an unobserved receipt still refuses the manifest.
+  const tmpDir = mkdtempSync(join(tmpdir(), "parley-unobserved-path-"));
+  try {
+    const corpus = join(tmpDir, "corpus");
+    cpSync(IDENTITY_DIR, corpus, { recursive: true });
+    const payload = Buffer.from(
+      '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"ok","because":"valid restored step","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n',
+      "utf8",
+    );
+    writeFileSync(join(corpus, "files", "01M81NYC9E28S33150VJB8ZP7E", "2.json"), payload);
+    const digest = createHash("sha256").update(payload).digest("hex");
+    const receipt = join(corpus, "files", "sidecar-required-tampered.jsonl");
+    const rewritten = readFileSync(receipt, "utf8")
+      .replace('"bytes":16', `"bytes":${payload.length}`)
+      .replace("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", digest);
+    writeFileSync(receipt, rewritten);
+    writeFileSync(
+      join(corpus, "manifest-vectors.jsonl"),
+      `${JSON.stringify({
+        name: "unobserved-missing-path",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [
+            { source: "repository", unit: "r1.jsonl" },
+            { source: "repository", unit: "sidecar-required-tampered.jsonl" },
+          ],
+          entries: [
+            {
+              kind: "receipt",
+              origin: "inventory",
+              source: "repository",
+              unit: "r1.jsonl",
+              id: {
+                over: "receipt-bytes/1",
+                alg: "sha256",
+                hex: "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+              },
+            },
+            {
+              kind: "receipt",
+              origin: "inventory",
+              source: "repository",
+              unit: "sidecar-required-tampered.jsonl",
+              file: "files/sidecar-required-tampered.jsonl",
+              id: {
+                over: "receipt-bytes/1",
+                alg: "sha256",
+                hex: "0".repeat(64),
+              },
+            },
+            {
+              kind: "defect",
+              origin: "sidecar",
+              source: "repository",
+              receipt_unit: "r1.jsonl",
+              code: "invalid",
+              unit_state: "missing",
+            },
+          ],
+        },
+      })}\n`,
+    );
+    for (const [label, cmd] of ORACLE_RUNS) {
+      const res = runCommand(cmd(["manifests", "--corpus", corpus]));
+      expect([label, res.exitCode]).toEqual([label, 0]);
+      const row = parseOracleManifests(res.stdout, `${label}:unobserved-missing-path`)[0];
+      expect([label, row?.built, row?.reason]).toEqual([label, false, "sidecar_path_missing"]);
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("the identity README states restored-record checks for reuse", () => {
   // Oracle: PR 657 review: matching sidecar bytes are not the whole reuse condition.
   const readme = readFileSync(join(IDENTITY_DIR, "README.md"), "utf8");
