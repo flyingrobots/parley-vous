@@ -1,0 +1,877 @@
+// Conformance tests for receipt, artifact and evidence-set identity encodings and vectors
+// (RFC 0001 task T15a, flyingrobots/parley-vous#561; gate rows F2, F5, F6 under ADR 0010).
+// Oracles: docs/rfc/0001-contracts.md Identity contracts (Tables 7, 7a, 8, 9, 10),
+// hand-written vectors under conformance/identity/, and spec/parley-vous-v0.3.md.
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const IDENTITY_DIR = join(ROOT, "conformance", "identity");
+const ORACLES_DIR = join(IDENTITY_DIR, "oracles");
+const OG_DIR = join(ROOT, "conformance", "og");
+const SPEC_PATH = join(ROOT, "spec", "parley-vous-v0.3.md");
+
+const RECEIPT_VECTORS_PATH = join(IDENTITY_DIR, "receipt-vectors.jsonl");
+const MANIFEST_VECTORS_PATH = join(IDENTITY_DIR, "manifest-vectors.jsonl");
+
+const BASH_ORACLE = join(ORACLES_DIR, "oracle.sh");
+const TS_ORACLE = join(ORACLES_DIR, "oracle.ts");
+const PY_ORACLE = join(ORACLES_DIR, "oracle.py");
+
+type JsonRecord = Record<string, unknown>;
+
+interface ReceiptVector {
+  name: string;
+  table10?: string[];
+  table7a_row?: number;
+  cases: string[];
+  file: string;
+  bytes: number;
+  raw_sha256: string;
+  artifact_bytes_1: string;
+  framing: "framed" | "not_framed";
+  failed_step?: number;
+  may_undecide?: boolean;
+  receipt_bytes_1: string | null;
+  expected_commitment?: string;
+  commitment_matches?: boolean;
+  structural_validity: "valid" | "invalid" | "partial" | "undecided";
+  reuse_eligible: boolean;
+  differs_from?: string[];
+  m2_catalogs?: {
+    catalog_with_9_9_9: {
+      framing: "framed";
+      receipt_bytes_1: string;
+      structural_validity: "valid";
+      reuse_eligible: boolean;
+    };
+    catalog_without_9_9_9: {
+      framing: "framed";
+      receipt_bytes_1: string;
+      structural_validity: "partial";
+      reuse_eligible: boolean;
+    };
+  };
+  because: string;
+}
+
+interface ManifestVector {
+  name: string;
+  table10?: string;
+  cases: string[];
+  about: string;
+  because: string;
+  input: JsonRecord;
+  expected: {
+    built: boolean;
+    reason?: string;
+    differs_from?: string[];
+    equals_digest_of?: string;
+    manifest_bytes?: string;
+    evidence_set_1_hex?: string;
+    lens_identity_disclosing?: string;
+    lens_identity_withholding?: string;
+    loss_by_disclosing?: JsonRecord[];
+    loss_by_withheld_run?: JsonRecord[];
+    receipt_identity?: {
+      file: string;
+      over: string;
+      alg: string;
+      hex: string;
+    };
+  };
+}
+
+interface OracleReceiptResult {
+  oracle: string;
+  name: string;
+  bytes: number;
+  raw_sha256: string;
+  artifact_bytes_1: string;
+  framing: "framed" | "not_framed" | "undecided";
+  failed_step: number | null;
+  receipt_bytes_1: string | null;
+  structural_validity: "valid" | "invalid" | "partial" | "undecided";
+  reuse_eligible: boolean;
+}
+
+interface OracleManifestResult {
+  oracle: string;
+  name: string;
+  built: boolean;
+  reason: string | null;
+  manifest_bytes: string | null;
+  evidence_set_1_hex: string | null;
+  lens_identity_disclosing: string;
+  lens_identity_withholding: string;
+  receipt_bytes_1?: string | null;
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function expectString(rec: JsonRecord, key: string, ctx: string): string {
+  const val = rec[key];
+  if (typeof val !== "string") throw new Error(`${ctx}: expected string for ${key}`);
+  return val;
+}
+
+function expectNumber(rec: JsonRecord, key: string, ctx: string): number {
+  const val = rec[key];
+  if (typeof val !== "number") throw new Error(`${ctx}: expected number for ${key}`);
+  return val;
+}
+
+function expectBoolean(rec: JsonRecord, key: string, ctx: string): boolean {
+  const val = rec[key];
+  if (typeof val !== "boolean") throw new Error(`${ctx}: expected boolean for ${key}`);
+  return val;
+}
+
+function expectNullableString(rec: JsonRecord, key: string, ctx: string): string | null {
+  const val = rec[key];
+  if (val === null) return null;
+  if (typeof val !== "string") throw new Error(`${ctx}: expected string|null for ${key}`);
+  return val;
+}
+
+function expectNullableNumber(rec: JsonRecord, key: string, ctx: string): number | null {
+  const val = rec[key];
+  if (val === null) return null;
+  if (typeof val !== "number") throw new Error(`${ctx}: expected number|null for ${key}`);
+  return val;
+}
+
+function expectStringArray(rec: JsonRecord, key: string, ctx: string): string[] {
+  const val = rec[key];
+  if (!Array.isArray(val) || !val.every((item): item is string => typeof item === "string")) {
+    throw new Error(`${ctx}: expected string[] for ${key}`);
+  }
+  return val;
+}
+
+function parseJsonLines(text: string, source: string): JsonRecord[] {
+  const trimmed = text.trim();
+  if (trimmed === "") return [];
+  return trimmed.split("\n").map((line, index) => {
+    const parsed: unknown = JSON.parse(line);
+    if (!isRecord(parsed)) throw new Error(`${source}:${index + 1}: expected JSON object`);
+    return parsed;
+  });
+}
+
+function loadReceiptVectors(): ReceiptVector[] {
+  const raw = readFileSync(RECEIPT_VECTORS_PATH, "utf8");
+  return parseJsonLines(raw, RECEIPT_VECTORS_PATH).map((rec, idx) => {
+    const ctx = `receipt-vectors.jsonl:${idx + 1}`;
+    const framing = expectString(rec, "framing", ctx);
+    if (framing !== "framed" && framing !== "not_framed") {
+      throw new Error(`${ctx}: invalid framing ${framing}`);
+    }
+    const validity = expectString(rec, "structural_validity", ctx);
+    if (validity !== "valid" && validity !== "invalid" && validity !== "partial" && validity !== "undecided") {
+      throw new Error(`${ctx}: invalid structural_validity ${validity}`);
+    }
+    const vector: ReceiptVector = {
+      name: expectString(rec, "name", ctx),
+      cases: expectStringArray(rec, "cases", ctx),
+      file: expectString(rec, "file", ctx),
+      bytes: expectNumber(rec, "bytes", ctx),
+      raw_sha256: expectString(rec, "raw_sha256", ctx),
+      artifact_bytes_1: expectString(rec, "artifact_bytes_1", ctx),
+      framing,
+      receipt_bytes_1: expectNullableString(rec, "receipt_bytes_1", ctx),
+      structural_validity: validity,
+      reuse_eligible: expectBoolean(rec, "reuse_eligible", ctx),
+      because: expectString(rec, "because", ctx),
+    };
+    if (rec.table10 !== undefined) vector.table10 = expectStringArray(rec, "table10", ctx);
+    if (rec.table7a_row !== undefined) vector.table7a_row = expectNumber(rec, "table7a_row", ctx);
+    if (rec.failed_step !== undefined) vector.failed_step = expectNumber(rec, "failed_step", ctx);
+    if (rec.may_undecide !== undefined) vector.may_undecide = expectBoolean(rec, "may_undecide", ctx);
+    if (rec.expected_commitment !== undefined) vector.expected_commitment = expectString(rec, "expected_commitment", ctx);
+    if (rec.commitment_matches !== undefined) vector.commitment_matches = expectBoolean(rec, "commitment_matches", ctx);
+    if (rec.differs_from !== undefined) vector.differs_from = expectStringArray(rec, "differs_from", ctx);
+    if (isRecord(rec.m2_catalogs)) {
+      const with999 = rec.m2_catalogs.catalog_with_9_9_9;
+      const without999 = rec.m2_catalogs.catalog_without_9_9_9;
+      if (!isRecord(with999) || !isRecord(without999)) {
+        throw new Error(`${ctx}: invalid m2_catalogs`);
+      }
+      vector.m2_catalogs = {
+        catalog_with_9_9_9: {
+          framing: "framed",
+          receipt_bytes_1: expectString(with999, "receipt_bytes_1", `${ctx}.with_9_9_9`),
+          structural_validity: "valid",
+          reuse_eligible: expectBoolean(with999, "reuse_eligible", `${ctx}.with_9_9_9`),
+        },
+        catalog_without_9_9_9: {
+          framing: "framed",
+          receipt_bytes_1: expectString(without999, "receipt_bytes_1", `${ctx}.without_9_9_9`),
+          structural_validity: "partial",
+          reuse_eligible: expectBoolean(without999, "reuse_eligible", `${ctx}.without_9_9_9`),
+        },
+      };
+    }
+    return vector;
+  });
+}
+
+function loadManifestVectors(): ManifestVector[] {
+  const raw = readFileSync(MANIFEST_VECTORS_PATH, "utf8");
+  return parseJsonLines(raw, MANIFEST_VECTORS_PATH).map((rec, idx) => {
+    const ctx = `manifest-vectors.jsonl:${idx + 1}`;
+    const input = rec.input;
+    const expected = rec.expected;
+    if (!isRecord(input) || !isRecord(expected)) {
+      throw new Error(`${ctx}: input and expected must be objects`);
+    }
+    const vector: ManifestVector = {
+      name: expectString(rec, "name", ctx),
+      cases: expectStringArray(rec, "cases", ctx),
+      about: expectString(rec, "about", ctx),
+      because: expectString(rec, "because", ctx),
+      input,
+      expected: {
+        built: expectBoolean(expected, "built", `${ctx}.expected`),
+      },
+    };
+    if (rec.table10 !== undefined) vector.table10 = expectString(rec, "table10", ctx);
+    if (expected.reason !== undefined) vector.expected.reason = expectString(expected, "reason", `${ctx}.expected`);
+    if (expected.differs_from !== undefined) {
+      vector.expected.differs_from = expectStringArray(expected, "differs_from", `${ctx}.expected`);
+    }
+    if (expected.equals_digest_of !== undefined) {
+      vector.expected.equals_digest_of = expectString(expected, "equals_digest_of", `${ctx}.expected`);
+    }
+    if (expected.manifest_bytes !== undefined) {
+      vector.expected.manifest_bytes = expectString(expected, "manifest_bytes", `${ctx}.expected`);
+    }
+    if (expected.evidence_set_1_hex !== undefined) {
+      vector.expected.evidence_set_1_hex = expectString(expected, "evidence_set_1_hex", `${ctx}.expected`);
+    }
+    if (expected.lens_identity_disclosing !== undefined) {
+      vector.expected.lens_identity_disclosing = expectString(expected, "lens_identity_disclosing", `${ctx}.expected`);
+    }
+    if (expected.lens_identity_withholding !== undefined) {
+      vector.expected.lens_identity_withholding = expectString(expected, "lens_identity_withholding", `${ctx}.expected`);
+    }
+    if (Array.isArray(expected.loss_by_disclosing) && expected.loss_by_disclosing.every(isRecord)) {
+      vector.expected.loss_by_disclosing = expected.loss_by_disclosing;
+    }
+    if (Array.isArray(expected.loss_by_withheld_run) && expected.loss_by_withheld_run.every(isRecord)) {
+      vector.expected.loss_by_withheld_run = expected.loss_by_withheld_run;
+    }
+    if (isRecord(expected.receipt_identity)) {
+      vector.expected.receipt_identity = {
+        file: expectString(expected.receipt_identity, "file", `${ctx}.expected.receipt_identity`),
+        over: expectString(expected.receipt_identity, "over", `${ctx}.expected.receipt_identity`),
+        alg: expectString(expected.receipt_identity, "alg", `${ctx}.expected.receipt_identity`),
+        hex: expectString(expected.receipt_identity, "hex", `${ctx}.expected.receipt_identity`),
+      };
+    }
+    return vector;
+  });
+}
+
+function runCommand(cmd: string[]): { stdout: string; stderr: string; exitCode: number } {
+  const proc = Bun.spawnSync(cmd, {
+    cwd: ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, LC_ALL: "C" },
+  });
+  return {
+    stdout: new TextDecoder().decode(proc.stdout),
+    stderr: new TextDecoder().decode(proc.stderr),
+    exitCode: proc.exitCode,
+  };
+}
+
+function parseOracleReceipts(stdout: string, label: string): OracleReceiptResult[] {
+  return parseJsonLines(stdout, label).map((rec, idx) => {
+    const ctx = `${label}:${idx + 1}`;
+    const framing = expectString(rec, "framing", ctx);
+    if (framing !== "framed" && framing !== "not_framed" && framing !== "undecided") {
+      throw new Error(`${ctx}: invalid framing ${framing}`);
+    }
+    const validity = expectString(rec, "structural_validity", ctx);
+    if (validity !== "valid" && validity !== "invalid" && validity !== "partial" && validity !== "undecided") {
+      throw new Error(`${ctx}: invalid structural_validity ${validity}`);
+    }
+    return {
+      oracle: expectString(rec, "oracle", ctx),
+      name: expectString(rec, "name", ctx),
+      bytes: expectNumber(rec, "bytes", ctx),
+      raw_sha256: expectString(rec, "raw_sha256", ctx),
+      artifact_bytes_1: expectString(rec, "artifact_bytes_1", ctx),
+      framing,
+      failed_step: expectNullableNumber(rec, "failed_step", ctx),
+      receipt_bytes_1: expectNullableString(rec, "receipt_bytes_1", ctx),
+      structural_validity: validity,
+      reuse_eligible: expectBoolean(rec, "reuse_eligible", ctx),
+    };
+  });
+}
+
+function parseOracleManifests(stdout: string, label: string): OracleManifestResult[] {
+  return parseJsonLines(stdout, label).map((rec, idx) => {
+    const ctx = `${label}:${idx + 1}`;
+    const result: OracleManifestResult = {
+      oracle: expectString(rec, "oracle", ctx),
+      name: expectString(rec, "name", ctx),
+      built: expectBoolean(rec, "built", ctx),
+      reason: expectNullableString(rec, "reason", ctx),
+      manifest_bytes: expectNullableString(rec, "manifest_bytes", ctx),
+      evidence_set_1_hex: expectNullableString(rec, "evidence_set_1_hex", ctx),
+      lens_identity_disclosing: expectString(rec, "lens_identity_disclosing", ctx),
+      lens_identity_withholding: expectString(rec, "lens_identity_withholding", ctx),
+    };
+    if (rec.receipt_bytes_1 !== undefined) {
+      result.receipt_bytes_1 = expectNullableString(rec, "receipt_bytes_1", ctx);
+    }
+    return result;
+  });
+}
+
+function section(text: string, start: string, ends: string[]): string {
+  const lines = text.split("\n");
+  const from = lines.findIndex((line) => line.startsWith(start));
+  if (from === -1) throw new Error(`no line starts with ${JSON.stringify(start)}`);
+  let to = lines.length;
+  for (let i = from + 1; i < lines.length; i++) {
+    if (ends.some((end) => (lines[i] ?? "").startsWith(end))) {
+      to = i;
+      break;
+    }
+  }
+  return lines.slice(from, to).join("\n");
+}
+
+const RECEIPT_VECTORS = loadReceiptVectors();
+const MANIFEST_VECTORS = loadManifestVectors();
+
+test("raw vector files preserve exact byte invariants on disk without pre-decoding or normalisation", () => {
+  // Oracle: docs/rfc/0001-contracts.md Identity contracts, Table 10, and flyingrobots/parley-vous#561.
+  const seenNames = new Set<string>();
+  const coveredTable7aRows = new Set<number>();
+
+  for (const vec of RECEIPT_VECTORS) {
+    expect(seenNames.has(vec.name)).toBe(false);
+    seenNames.add(vec.name);
+    if (vec.table7a_row !== undefined) coveredTable7aRows.add(vec.table7a_row);
+    const fullPath = join(IDENTITY_DIR, vec.file);
+    expect(existsSync(fullPath)).toBe(true);
+    expect(readFileSync(fullPath).length).toBe(vec.bytes);
+  }
+  expect(RECEIPT_VECTORS.length).toBe(39);
+  for (let row = 1; row <= 11; row++) {
+    expect([row, coveredTable7aRows.has(row)]).toEqual([row, true]);
+  }
+
+  // R1 (682 B) and R1cut (681 B, exact prefix missing final 0x0A).
+  const r1 = readFileSync(join(IDENTITY_DIR, "files", "r1.jsonl"));
+  const r1Cut = readFileSync(join(IDENTITY_DIR, "files", "r1-cut.jsonl"));
+  expect(r1.length).toBe(682);
+  expect(r1[r1.length - 1]).toBe(0x0a);
+  expect(r1Cut.length).toBe(681);
+  expect(r1.subarray(0, 681).equals(r1Cut)).toBe(true);
+
+  // Escaped run holds literal 6 ASCII chars \u0041 on line 2 (never pre-decoded by an editor).
+  const escapedRun = readFileSync(join(IDENTITY_DIR, "files", "bytes-escaped-run.jsonl"), "latin1");
+  expect(escapedRun).toContain('"run":"A"');
+  expect(escapedRun).toContain('"run":"\\u0041"');
+
+  // Unpaired surrogate run holds literal \ud800.
+  const loneSurrogate = readFileSync(join(IDENTITY_DIR, "files", "bytes-unpaired-surrogate-run.jsonl"), "latin1");
+  expect(loneSurrogate).toContain("\\ud800");
+
+  // Raw byte 0xFF present verbatim in bytes-raw-0xff.jsonl.
+  const rawFf = readFileSync(join(IDENTITY_DIR, "files", "bytes-raw-0xff.jsonl"));
+  expect(rawFf.includes(0xff)).toBe(true);
+
+  // UTF-8 BOM EF BB BF present verbatim at start of og45-bom.jsonl.
+  const bom = readFileSync(join(IDENTITY_DIR, "files", "og45-bom.jsonl"));
+  expect([bom[0], bom[1], bom[2]]).toEqual([0xef, 0xbb, 0xbf]);
+
+  // Valid end exceeds retention's 8192-byte tail read (crates/parley-vous-core/src/write/retain/candidates.rs CHUNK = 8192).
+  const longEnd = readFileSync(join(IDENTITY_DIR, "files", "og45-long-valid-end.jsonl"));
+  expect(longEnd.length).toBeGreaterThan(8192);
+
+  // CRLF file carries \r\n on every line.
+  const crlf = readFileSync(join(IDENTITY_DIR, "files", "r1-crlf.jsonl"));
+  expect(crlf.includes(Buffer.from("\r\n"))).toBe(true);
+
+  // Repeated grammar-read members appear twice on one line in raw text (defeating keep-first and keep-last parsers).
+  const repeatChecks: [string, string][] = [
+    ["repeat-top-run.jsonl", '"run":'],
+    ["repeat-top-schema.jsonl", '"_schema":'],
+    ["repeat-schema-id.jsonl", '"id":'],
+    ["repeat-interior-schema-version.jsonl", '"version":'],
+  ];
+  for (const [fileName, token] of repeatChecks) {
+    const content = readFileSync(join(IDENTITY_DIR, "files", fileName), "utf8");
+    const hasRepeatedOnOneLine = content.split("\n").some((line) => line.split(token).length - 1 >= 2);
+    expect([fileName, hasRepeatedOnOneLine]).toEqual([fileName, true]);
+  }
+});
+
+test("manifest vectors cover every required acceptance edge and unusable sidecar path rule", () => {
+  // Oracle: flyingrobots/parley-vous#561 Acceptance criteria and docs/rfc/0001-contracts.md Table 8, Table 9, Table 3d row 3.
+  const byName = new Map<string, ManifestVector>();
+  for (const vec of MANIFEST_VECTORS) {
+    expect(byName.has(vec.name)).toBe(false);
+    byName.set(vec.name, vec);
+  }
+  expect(MANIFEST_VECTORS.length).toBe(26);
+
+  const requiredNames = [
+    "v3-m1-round2",
+    "v4-m2-round2",
+    "v5-m3-astral-order-round2",
+    "string-control-chars",
+    "string-quote-and-backslash",
+    "string-unpaired-surrogate",
+    "membership-duplicate-entry",
+    "membership-equal-bytes-two-sources",
+    "membership-swapped-sources-a",
+    "membership-swapped-sources-b",
+    "membership-same-relative-name-two-sources",
+    "membership-projected-copy",
+    "membership-conflicting-entries-one-unit",
+    "membership-unit-not-utf8",
+    "membership-inventory-unit-unopened",
+    "sidecar-single-failed",
+    "sidecar-two-failed-one-receipt",
+    "sidecar-two-receipts-same-missing-path",
+    "sidecar-one-receipt-same-missing-path-twice",
+    "sidecar-inventory-entry-with-receipt-unit-refused",
+    "sidecar-receipt-entry-with-receipt-unit-refused",
+    "sidecar-path-escapes-directory",
+    "sidecar-path-missing",
+    "sidecar-path-empty",
+    "sidecar-path-not-string",
+    "og14-required-sidecar-tampered",
+  ];
+  for (const name of requiredNames) {
+    expect([name, byName.has(name)]).toEqual([name, true]);
+  }
+
+  // Unusable sidecar path vectors state Table 3 loss.by, empty loss.by for a withheld run (Table 3d row 3),
+  // and the receipt's preserved receipt-bytes/1 identity.
+  const receiptByFile = new Map(RECEIPT_VECTORS.map((r) => [r.file, r]));
+  for (const name of ["sidecar-path-escapes-directory", "sidecar-path-missing", "sidecar-path-empty", "sidecar-path-not-string"]) {
+    const vec = byName.get(name);
+    expect(vec).toBeDefined();
+    expect(vec?.expected.built).toBe(false);
+    expect(vec?.expected.lens_identity_disclosing).toBe("unidentified");
+    expect(vec?.expected.lens_identity_withholding).toBe("withheld");
+    expect(vec?.expected.loss_by_disclosing).toEqual([{ kind: "invalid", unit: "sidecar", quantity: "exact", count: 1 }]);
+    expect(vec?.expected.loss_by_withheld_run).toEqual([]);
+    const receiptId = vec?.expected.receipt_identity;
+    expect(receiptId).toBeDefined();
+    const receiptVec = receiptByFile.get(receiptId?.file ?? "");
+    expect(receiptVec?.framing).toBe("framed");
+    expect(receiptVec?.receipt_bytes_1).toBe(receiptId?.hex ?? "");
+  }
+});
+
+test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-check cleanly", () => {
+  // Oracle: conformance/og/index.jsonl and conformance/og/OG-{14,24,25,45}/vectors.json.
+  const indexRows = parseJsonLines(readFileSync(join(OG_DIR, "index.jsonl"), "utf8"), "conformance/og/index.jsonl");
+  const indexByCase = new Map(indexRows.map((row) => [expectString(row, "case", "index"), row]));
+  const receiptByName = new Map(RECEIPT_VECTORS.map((v) => [v.name, v]));
+  const manifestByName = new Map(MANIFEST_VECTORS.map((v) => [v.name, v]));
+
+  for (const caseId of ["OG-14", "OG-24", "OG-25", "OG-45"]) {
+    const row = indexByCase.get(caseId);
+    expect(row).toBeDefined();
+    expect(row?.owner).toBe("T15a");
+    expect(row?.issue).toBe("flyingrobots/parley-vous#561");
+    expect(existsSync(join(OG_DIR, caseId, ".keep"))).toBe(false);
+    const fixturePath = join(OG_DIR, caseId, "vectors.json");
+    expect(existsSync(fixturePath)).toBe(true);
+    const parsed: unknown = JSON.parse(readFileSync(fixturePath, "utf8"));
+    expect(isRecord(parsed)).toBe(true);
+    if (!isRecord(parsed)) continue;
+    expect(parsed.case).toBe(caseId);
+    expect(parsed.owner).toBe("T15a");
+
+    if (Array.isArray(parsed.receipt_vectors)) {
+      for (const entry of parsed.receipt_vectors) {
+        if (!isRecord(entry)) throw new Error(`${caseId}: invalid receipt_vectors entry`);
+        const name = expectString(entry, "name", caseId);
+        const corpus = receiptByName.get(name);
+        expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
+        if (corpus && isRecord(entry.expected)) {
+          if (isRecord(entry.expected.framing)) {
+            expect(entry.expected.framing.equals).toBe(corpus.framing);
+          }
+          if (isRecord(entry.expected.receipt_bytes_1)) {
+            expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
+          }
+          if (isRecord(entry.expected.artifact_bytes_1)) {
+            expect(entry.expected.artifact_bytes_1.equals).toBe(corpus.artifact_bytes_1);
+          }
+          if (isRecord(entry.expected.raw_sha256)) {
+            expect(entry.expected.raw_sha256.equals).toBe(corpus.raw_sha256);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.manifest_vectors)) {
+      for (const entry of parsed.manifest_vectors) {
+        if (!isRecord(entry)) throw new Error(`${caseId}: invalid manifest_vectors entry`);
+        const name = expectString(entry, "name", caseId);
+        const corpus = manifestByName.get(name);
+        expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
+        if (corpus && isRecord(entry.expected)) {
+          if (isRecord(entry.expected.built)) {
+            expect(entry.expected.built.equals).toBe(corpus.expected.built);
+          }
+          if (isRecord(entry.expected.evidence_set_1_hex)) {
+            expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("spec/parley-vous-v0.3.md states the three domains, framing grammar with Table 7a, and canonical manifest encoding", () => {
+  // Oracle: flyingrobots/parley-vous#561 Acceptance criteria and docs/rfc/0001-contracts.md Identity contracts.
+  const spec = readFileSync(SPEC_PATH, "utf8").replaceAll("\r\n", "\n");
+  const sec2 = section(spec, "## 2. Identity", ["## 3."]);
+
+  expect(sec2.toLowerCase()).not.toContain("as the reference implementation does");
+
+  // Three domains and domain-separated hash formula.
+  for (const token of [
+    "receipt-bytes/1",
+    "artifact-bytes/1",
+    "evidence-set/1",
+    'ASCII("parley-vous:" + over) || 0x00 || bytes',
+  ]) {
+    expect([token, sec2.includes(token)]).toEqual([token, true]);
+  }
+
+  // Framing grammar, four grammar-read members, no schema/catalog, byte-level JSON, undecided rule, Table 7a.
+  for (const phrase of [
+    "parley-vous.receipt.head",
+    "parley-vous.end",
+    "no schema",
+    "schema catalog",
+    "1e400",
+    "200 deep",
+    "\\ud800",
+    "\\u0041",
+    "never reports the file as not framed",
+    "A byte-order mark",
+    "A second protocol `end`",
+    "No final LF",
+    "A tool's own record named `end` as the last line",
+  ]) {
+    expect([phrase, sec2.includes(phrase)]).toEqual([phrase, true]);
+  }
+
+  // Canonical manifest membership, sidecar rules, rules 1-6, Table 8, Table 9.
+  for (const phrase of [
+    "receipt_unit",
+    "sidecar.escapes_bundle",
+    "unidentified",
+    "withheld",
+    "0|[1-9][0-9]*",
+    "unsigned bytes, a proper prefix first",
+    "unpaired surrogate",
+    "conformance/identity/",
+  ]) {
+    expect([phrase, sec2.includes(phrase)]).toEqual([phrase, true]);
+  }
+});
+
+test("the bash oracle is executable and uses only printf, shasum, cat and bash builtins", () => {
+  // Oracle: flyingrobots/parley-vous#561 ("a bash script using only printf and shasum").
+  expect(existsSync(BASH_ORACLE)).toBe(true);
+  const mode = statSync(BASH_ORACLE).mode;
+  expect((mode & 0o111) !== 0).toBe(true);
+
+  const script = readFileSync(BASH_ORACLE, "utf8");
+  const codeLines = script
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  for (const forbidden of ["jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
+    // Check as command tokens so words inside comments or string explanations do not false-positive.
+    const pattern = new RegExp(`(^|[\\s|;&(])${forbidden}(\\s|$|[;&|)])`, "m");
+    expect([forbidden, pattern.test(codeLines)]).toEqual([forbidden, false]);
+  }
+});
+
+test("all three independent oracles agree on every receipt vector (default catalog)", () => {
+  // Oracle: conformance/identity/receipt-vectors.jsonl and docs/rfc/0001-contracts.md Table 7, Table 7a, Table 10.
+  expect(existsSync(BASH_ORACLE)).toBe(true);
+  expect(existsSync(TS_ORACLE)).toBe(true);
+  expect(existsSync(PY_ORACLE)).toBe(true);
+
+  const invocations: [string, string[]][] = [
+    ["bash", [BASH_ORACLE, "receipts"]],
+    ["typescript", ["bun", "run", TS_ORACLE, "receipts"]],
+    ["python", ["python3", PY_ORACLE, "receipts"]],
+  ];
+
+  const byOracle = new Map<string, Map<string, OracleReceiptResult>>();
+
+  for (const [label, cmd] of invocations) {
+    const res = runCommand(cmd);
+    if (res.exitCode !== 0) {
+      throw new Error(`${label} oracle exited ${res.exitCode}: ${res.stderr}`);
+    }
+    const rows = parseOracleReceipts(res.stdout, label);
+    expect([label, rows.length]).toEqual([label, RECEIPT_VECTORS.length]);
+    const map = new Map<string, OracleReceiptResult>();
+    for (const row of rows) {
+      expect(row.oracle).toBe(label);
+      map.set(row.name, row);
+    }
+    byOracle.set(label, map);
+
+    for (const expected of RECEIPT_VECTORS) {
+      const actual = map.get(expected.name);
+      expect([label, expected.name, actual !== undefined]).toEqual([label, expected.name, true]);
+      if (!actual) continue;
+      expect([label, expected.name, "bytes", actual.bytes]).toEqual([label, expected.name, "bytes", expected.bytes]);
+      expect([label, expected.name, "raw_sha256", actual.raw_sha256]).toEqual([label, expected.name, "raw_sha256", expected.raw_sha256]);
+      expect([label, expected.name, "artifact_bytes_1", actual.artifact_bytes_1]).toEqual([
+        label,
+        expected.name,
+        "artifact_bytes_1",
+        expected.artifact_bytes_1,
+      ]);
+      expect([label, expected.name, "framing", actual.framing]).toEqual([label, expected.name, "framing", expected.framing]);
+      expect([label, expected.name, "failed_step", actual.failed_step]).toEqual([
+        label,
+        expected.name,
+        "failed_step",
+        expected.failed_step ?? null,
+      ]);
+      expect([label, expected.name, "receipt_bytes_1", actual.receipt_bytes_1]).toEqual([
+        label,
+        expected.name,
+        "receipt_bytes_1",
+        expected.receipt_bytes_1,
+      ]);
+      expect([label, expected.name, "structural_validity", actual.structural_validity]).toEqual([
+        label,
+        expected.name,
+        "structural_validity",
+        expected.structural_validity,
+      ]);
+      expect([label, expected.name, "reuse_eligible", actual.reuse_eligible]).toEqual([
+        label,
+        expected.name,
+        "reuse_eligible",
+        expected.reuse_eligible,
+      ]);
+      if (expected.expected_commitment !== undefined && expected.commitment_matches === false) {
+        expect(actual.receipt_bytes_1).not.toBe(expected.expected_commitment);
+      }
+    }
+
+    // Domain separation on R1: V1a != V1b != V1c.
+    const v1 = map.get("v1-r1");
+    expect(v1).toBeDefined();
+    expect(v1?.raw_sha256).not.toBe(v1?.receipt_bytes_1);
+    expect(v1?.raw_sha256).not.toBe(v1?.artifact_bytes_1);
+    expect(v1?.receipt_bytes_1).not.toBe(v1?.artifact_bytes_1);
+
+    // Every differs_from pair yields distinct receipt or artifact digests.
+    for (const expected of RECEIPT_VECTORS) {
+      if (!expected.differs_from) continue;
+      const lhs = map.get(expected.name);
+      for (const otherName of expected.differs_from) {
+        const rhs = map.get(otherName);
+        expect(lhs?.artifact_bytes_1).not.toBe(rhs?.artifact_bytes_1);
+        if (lhs?.receipt_bytes_1 !== null && rhs?.receipt_bytes_1 !== null) {
+          expect(lhs?.receipt_bytes_1).not.toBe(rhs?.receipt_bytes_1);
+        }
+      }
+    }
+  }
+
+  // Exact three-way agreement across bash, typescript, and python.
+  const bashMap = byOracle.get("bash");
+  const tsMap = byOracle.get("typescript");
+  const pyMap = byOracle.get("python");
+  for (const vec of RECEIPT_VECTORS) {
+    const stripOracle = (r: OracleReceiptResult | undefined): Omit<OracleReceiptResult, "oracle"> | undefined => {
+      if (!r) return undefined;
+      const { oracle: _ignored, ...rest } = r;
+      return rest;
+    };
+    expect(stripOracle(tsMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
+    expect(stripOracle(pyMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
+  }
+});
+
+test("M2 schema-catalog independence: different schema catalogs agree on framing and digest while diverging on validity and reuse", () => {
+  // Oracle: docs/rfc/0001-contracts.md Table 7a row 4, final design review M2, and OG-45.
+  const m2Vector = RECEIPT_VECTORS.find((v) => v.name === "og45-unknown-version-m2");
+  expect(m2Vector?.m2_catalogs).toBeDefined();
+
+  const invocations: [string, string[]][] = [
+    ["bash", [BASH_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
+    ["typescript", ["bun", "run", TS_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
+    ["python", ["python3", PY_ORACLE, "receipts", "--catalog", "with-9.9.9"]],
+  ];
+
+  for (const [label, cmd] of invocations) {
+    const res = runCommand(cmd);
+    if (res.exitCode !== 0) {
+      throw new Error(`${label} oracle (--catalog with-9.9.9) exited ${res.exitCode}: ${res.stderr}`);
+    }
+    const rows = parseOracleReceipts(res.stdout, `${label}:with-9.9.9`);
+    const actual = rows.find((r) => r.name === "og45-unknown-version-m2");
+    expect(actual).toBeDefined();
+    expect(actual?.framing).toBe("framed");
+    expect(actual?.receipt_bytes_1).toBe(m2Vector?.m2_catalogs?.catalog_with_9_9_9.receipt_bytes_1 ?? "");
+    expect(actual?.receipt_bytes_1).toBe(m2Vector?.m2_catalogs?.catalog_without_9_9_9.receipt_bytes_1 ?? "");
+    expect(actual?.structural_validity).toBe("valid");
+    expect(actual?.reuse_eligible).toBe(true);
+  }
+});
+
+test("limit-bound implementations report undecided rather than not_framed on byte-level stress inputs", () => {
+  // Oracle: docs/rfc/0001-contracts.md byte-level JSON rule ("never reports the file as not framed").
+  const cases: [string, string[], string][] = [
+    ["depth-127", ["--max-depth", "127"], "bytes-nested-200"],
+    ["finite-numbers", ["--no-unbounded-numbers"], "bytes-1e400"],
+    ["scalar-strings", ["--no-lone-surrogates"], "bytes-unpaired-surrogate-run"],
+  ];
+
+  for (const [caseLabel, flags, vectorName] of cases) {
+    for (const [oracleLabel, baseCmd] of [
+      ["typescript", ["bun", "run", TS_ORACLE, "receipts"]],
+      ["python", ["python3", PY_ORACLE, "receipts"]],
+    ] as const) {
+      const res = runCommand([...baseCmd, ...flags]);
+      if (res.exitCode !== 0) {
+        throw new Error(`${oracleLabel} (${caseLabel}) exited ${res.exitCode}: ${res.stderr}`);
+      }
+      const rows = parseOracleReceipts(res.stdout, `${oracleLabel}:${caseLabel}`);
+      const row = rows.find((r) => r.name === vectorName);
+      expect([oracleLabel, caseLabel, vectorName, row?.framing]).toEqual([
+        oracleLabel,
+        caseLabel,
+        vectorName,
+        "undecided",
+      ]);
+      expect(row?.framing).not.toBe("not_framed");
+      expect(row?.receipt_bytes_1).toBeNull();
+    }
+  }
+});
+
+test("all three independent oracles agree on every manifest vector", () => {
+  // Oracle: conformance/identity/manifest-vectors.jsonl and docs/rfc/0001-contracts.md Tables 8, 9, 10.
+  expect(existsSync(BASH_ORACLE)).toBe(true);
+  expect(existsSync(TS_ORACLE)).toBe(true);
+  expect(existsSync(PY_ORACLE)).toBe(true);
+
+  const invocations: [string, string[]][] = [
+    ["bash", [BASH_ORACLE, "manifests"]],
+    ["typescript", ["bun", "run", TS_ORACLE, "manifests"]],
+    ["python", ["python3", PY_ORACLE, "manifests"]],
+  ];
+
+  const byOracle = new Map<string, Map<string, OracleManifestResult>>();
+
+  for (const [label, cmd] of invocations) {
+    const res = runCommand(cmd);
+    if (res.exitCode !== 0) {
+      throw new Error(`${label} oracle (manifests) exited ${res.exitCode}: ${res.stderr}`);
+    }
+    const rows = parseOracleManifests(res.stdout, `${label}:manifests`);
+    expect([label, rows.length]).toEqual([label, MANIFEST_VECTORS.length]);
+    const map = new Map<string, OracleManifestResult>();
+    for (const row of rows) {
+      expect(row.oracle).toBe(label);
+      map.set(row.name, row);
+    }
+    byOracle.set(label, map);
+
+    for (const vec of MANIFEST_VECTORS) {
+      const actual = map.get(vec.name);
+      expect([label, vec.name, actual !== undefined]).toEqual([label, vec.name, true]);
+      if (!actual) continue;
+      expect([label, vec.name, "built", actual.built]).toEqual([label, vec.name, "built", vec.expected.built]);
+      if (vec.expected.built) {
+        expect([label, vec.name, "reason", actual.reason]).toEqual([label, vec.name, "reason", null]);
+        expect([label, vec.name, "manifest_bytes", actual.manifest_bytes]).toEqual([
+          label,
+          vec.name,
+          "manifest_bytes",
+          vec.expected.manifest_bytes ?? null,
+        ]);
+        expect([label, vec.name, "evidence_set_1_hex", actual.evidence_set_1_hex]).toEqual([
+          label,
+          vec.name,
+          "evidence_set_1_hex",
+          vec.expected.evidence_set_1_hex ?? null,
+        ]);
+        expect(actual.lens_identity_disclosing).toBe("identified");
+        expect(actual.lens_identity_withholding).toBe("withheld");
+      } else {
+        expect([label, vec.name, "reason", actual.reason]).toEqual([
+          label,
+          vec.name,
+          "reason",
+          vec.expected.reason ?? null,
+        ]);
+        expect(actual.manifest_bytes).toBeNull();
+        expect(actual.evidence_set_1_hex).toBeNull();
+        expect(actual.lens_identity_disclosing).toBe("unidentified");
+        expect(actual.lens_identity_withholding).toBe("withheld");
+      }
+      if (vec.expected.receipt_identity) {
+        expect([label, vec.name, "receipt_bytes_1", actual.receipt_bytes_1]).toEqual([
+          label,
+          vec.name,
+          "receipt_bytes_1",
+          vec.expected.receipt_identity.hex,
+        ]);
+      }
+    }
+
+    // Relational checks: differs_from and equals_digest_of.
+    for (const vec of MANIFEST_VECTORS) {
+      const lhs = map.get(vec.name);
+      for (const otherName of vec.expected.differs_from ?? []) {
+        const rhs = map.get(otherName);
+        expect(lhs?.evidence_set_1_hex).not.toBeNull();
+        expect(lhs?.evidence_set_1_hex).not.toBe(rhs?.evidence_set_1_hex);
+      }
+      if (vec.expected.equals_digest_of) {
+        const rhs = map.get(vec.expected.equals_digest_of);
+        expect(lhs?.evidence_set_1_hex).toBe(rhs?.evidence_set_1_hex);
+        expect(lhs?.manifest_bytes).toBe(rhs?.manifest_bytes);
+      }
+    }
+  }
+
+  // Exact three-way agreement across bash, typescript, and python.
+  const bashMap = byOracle.get("bash");
+  const tsMap = byOracle.get("typescript");
+  const pyMap = byOracle.get("python");
+  for (const vec of MANIFEST_VECTORS) {
+    const stripOracle = (r: OracleManifestResult | undefined): Omit<OracleManifestResult, "oracle"> | undefined => {
+      if (!r) return undefined;
+      const { oracle: _ignored, ...rest } = r;
+      return rest;
+    };
+    expect(stripOracle(tsMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
+    expect(stripOracle(pyMap?.get(vec.name))).toEqual(stripOracle(bashMap?.get(vec.name)));
+  }
+});

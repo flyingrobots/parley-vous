@@ -1,0 +1,81 @@
+{
+  "case": "OG-14",
+  "owner": "T15a",
+  "issue": "flyingrobots/parley-vous#561",
+  "kind": "identity.vectors",
+  "about": "Tampered receipt, terminal record, or required sidecar: expected commitment mismatch or sidecar failure; reuse refused.",
+  "author": "Written by hand from RFC 0001 C9, OG-14, and docs/rfc/0001-contracts.md Identity contracts for flyingrobots/parley-vous#561 before any oracle.",
+  "receipt_vectors": [
+    {
+      "name": "og14-tampered-step",
+      "file": "conformance/identity/files/r1-tampered-step.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "framed",
+          "because": "Contracts framing grammar steps 1-5: the tampered receipt remains syntactically framed."
+        },
+        "receipt_bytes_1": {
+          "equals": "7ec81658a851bbe16b5ccffd571cd9d4cc0294f29049e3d7165f17884132731d",
+          "differs_from": "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+          "because": "Contracts Table 7 and RFC 0001 C9: altering any byte of the receipt changes its receipt-bytes/1 digest away from the expected commitment V1b."
+        },
+        "reuse_eligible": {
+          "equals": false,
+          "because": "RFC 0001 OG-14: commitment mismatch against V1b refuses reuse."
+        }
+      }
+    },
+    {
+      "name": "og14-tampered-end",
+      "file": "conformance/identity/files/r1-tampered-end.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "framed",
+          "because": "Contracts framing grammar steps 1-5: changing status in end keeps framing intact."
+        },
+        "receipt_bytes_1": {
+          "equals": "da0e8615bf5842092d546a81245ddfbb492d0ab265a1b5a07a214bb73921496c",
+          "differs_from": "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+          "because": "Contracts Table 7 and RFC 0001 C9: tampering with the terminal record changes the receipt-bytes/1 digest away from V1b."
+        },
+        "reuse_eligible": {
+          "equals": false,
+          "because": "RFC 0001 OG-14 and spec §2.3: both the commitment mismatch and nonzero end.status refuse reuse."
+        }
+      }
+    },
+    {
+      "name": "og14-sidecar-required-tampered-receipt",
+      "file": "conformance/identity/files/sidecar-required-tampered.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "framed",
+          "because": "Contracts Identity contracts: sidecars are outside receipt bytes, so the receipt itself passes framing."
+        },
+        "receipt_bytes_1": {
+          "equals": "a2125d28eed295b0b23baac0e5f9d1d616ef0117ce39c69c5a068da4e8c79369",
+          "because": "Contracts Table 7: the receipt keeps its own receipt-bytes/1 digest over its exact bytes."
+        },
+        "reuse_eligible": {
+          "equals": false,
+          "because": "Spec §5 and RFC 0001 OG-14: a required sidecar whose stored bytes fail its sha256 check makes the bundle unavailable for reuse."
+        }
+      }
+    }
+  ],
+  "manifest_vectors": [
+    {
+      "name": "og14-required-sidecar-tampered",
+      "expected": {
+        "built": {
+          "equals": true,
+          "because": "Contracts membership rules and Table 9: a failed sidecar with a valid relative path enters the manifest as a sidecar defect entry beside the receipt entry."
+        },
+        "evidence_set_1_hex": {
+          "equals": "8e997ee1b4c5c694e35ced2a34f27be892844991e4c1b5c476c1e0427e329f71",
+          "because": "Contracts Table 7, Table 8, Table 9: canonical manifest over the receipt entry and the invalid sidecar defect entry."
+        }
+      }
+    }
+  ]
+}
