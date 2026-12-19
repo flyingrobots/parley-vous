@@ -4,7 +4,7 @@ The Rust core groups the lines of every receipt file it finds into bundles, one 
 
 ## What a bundle holds
 
-`load_receipts` reads what `read_located` finds and returns a `Load`: the bundles ascending by run, every line that is not a record, and the defects that belong to no bundle (a file that could not be read, a location that could not be worked out). Table 1 lists what one bundle holds.
+`load_receipts` reads what `read_located` finds and returns a `Load`: the bundles ascending by run, every line that is not a record, and `Load::defects`. Every unreadable receipt is in `Load::defects`. A receipt failure that names a run is also in that run's bundle when a readable source names the run; when no readable source names the run, the load builds no bundle, and a caller that walks the bundles does not see that failure. A location failure that names no run stays in `Load::defects` only. Table 1 lists what one bundle holds.
 
 | Part | What it is |
 | --- | --- |
@@ -49,7 +49,7 @@ A line that is not a record is attributed to the run its text names (the owner's
 | `LoadOptions::sidecars` | Resolve and check sidecars; on by default. Off reads nothing and leaves each sidecar `Unchecked` |
 | `Load::located` | What was located: the working directory used, the two locations and their presence, the files, and the problems (core-locate.md) |
 | `Load::files` | One summary per file read: path, where found, the run its name names, how many complete lines, the runs it holds |
-| `Load::quarantined`, `Load::defects` | Every line that is not a record, attributed; and the defects that belong to no bundle (a file that could not be read, a location that could not be worked out). An unreadable receipt named for a run is also in that run's bundle |
+| `Load::quarantined`, `Load::defects` | Every line that is not a record, attributed. `Load::defects` holds every unreadable receipt and every location that could not be worked out. A receipt failure that names a run is also in that run's bundle only when a readable source names the run; the two lists then overlap. When no readable source names the run, no bundle is built, and walking the bundles misses that failure. A location failure that names no run stays in `Load::defects` only |
 | `Bundle::duplicates` | How many lines (and restored records) were folded into a record that already existed: the lines read plus the records restored, less the records returned |
 | `Bundle::terminated` | A record with `event` `end` exists after folding: a newline-terminated `end` line (the fragment is no line), or one restored from a sidecar, or one only a history projection carries. Slice 5 decides what termination means for replay; the field does not say which copy carried the `end` |
 | `LoadedRecord::from_sidecar` | True when any copy was restored from a sidecar; `projected` is true when every copy came from a projection |
