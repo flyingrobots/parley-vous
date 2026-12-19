@@ -1,0 +1,6 @@
+command: bun ../probes/run-positive-rfc-audit.mjs
+cwd: $TMPDIR/…
+oracle: positive_rfc_audit count 0 for retained artifact positives
+exit: 0
+basis: EXECUTED
+stdout: positive-rfc-audit.stdout.json

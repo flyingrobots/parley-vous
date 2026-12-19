@@ -1,0 +1,6 @@
+command: bun ../probes/run-negative-fixtures.mjs
+cwd: $TMPDIR/…
+oracle: negative_leaks array empty
+exit: 0
+basis: EXECUTED
+stdout: negative-leaks.stdout.json

@@ -1,0 +1,5 @@
+command: git -C $TMPDIR/… diff 5fb0610292e3b1df5b6cf64ea7dcb258432e4891...b241259a2dcdb696a19b5408030efa4694fc69d8 --name-only -- schemas spec/parley-vous.graphql generated
+oracle: no output (no protocol paths touched)
+exit: 0
+basis: EXECUTED (read-only worktree; does not mutate subject)
+stdout: protocol-diff.stdout.txt

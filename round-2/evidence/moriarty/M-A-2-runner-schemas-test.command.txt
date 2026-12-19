@@ -1,0 +1,7 @@
+command: bun test scripts/runner-schemas.test.ts
+cwd: $TMPDIR/…
+oracle: all 11 tests pass; every shipped negative fixture fails Ajv
+exit: 0
+basis: EXECUTED
+stdout: runner-schemas-test.stdout.txt
+stderr: (empty)

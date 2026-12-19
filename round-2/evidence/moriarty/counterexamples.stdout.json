@@ -1,0 +1,94 @@
+{
+  "results": [
+    {
+      "id": "counter-sanitized-sum",
+      "schema": "artifact",
+      "oracle": "RFC §5: sanitized_bytes = retained_bytes + omitted_bytes for fully processed stream",
+      "expectedValid": false,
+      "actualValid": false,
+      "surprise": false,
+      "errors": [
+        {
+          "instancePath": "",
+          "schemaPath": "#/allOf/1/then/required",
+          "keyword": "required",
+          "params": {
+            "missingProperty": "loss_reasons"
+          },
+          "message": "must have required property 'loss_reasons'"
+        },
+        {
+          "instancePath": "",
+          "schemaPath": "#/allOf/1/if",
+          "keyword": "if",
+          "params": {
+            "failingKeyword": "then"
+          },
+          "message": "must match \"then\" schema"
+        }
+      ]
+    },
+    {
+      "id": "counter-gap-vs-counts-mismatch",
+      "schema": "artifact",
+      "oracle": "gap.omitted_bytes should match counts.omitted_bytes",
+      "expectedValid": false,
+      "actualValid": true,
+      "surprise": true,
+      "errors": []
+    },
+    {
+      "id": "counter-rfc-20mib-wrong-ranges",
+      "schema": "artifact",
+      "oracle": "RFC §5 worked example: 20 MiB sanitized → ranges [0,4MiB) and [8MiB,20MiB)",
+      "expectedValid": false,
+      "actualValid": true,
+      "surprise": true,
+      "errors": []
+    },
+    {
+      "id": "counter-fictional-exit127-normal-shape",
+      "schema": "completed",
+      "oracle": "RFC §7: launch failure must not produce fictional child exit on completed",
+      "expectedValid": false,
+      "actualValid": true,
+      "surprise": true,
+      "errors": []
+    },
+    {
+      "id": "counter-unobserved-interrupt-drain-truncated",
+      "schema": "completed",
+      "oracle": "RFC §4: unobserved interruption should not carry positive interrupt evidence",
+      "expectedValid": false,
+      "actualValid": true,
+      "surprise": true,
+      "errors": []
+    },
+    {
+      "id": "counter-forbidden-exit-code-field-open",
+      "schema": "started",
+      "oracle": "started must not carry exit_code",
+      "expectedValid": false,
+      "actualValid": false,
+      "surprise": false,
+      "errors": [
+        {
+          "instancePath": "/exit_code",
+          "schemaPath": "#/properties/exit_code/not",
+          "keyword": "not",
+          "params": {},
+          "message": "must NOT be valid"
+        }
+      ]
+    },
+    {
+      "id": "counter-raw-bytes-typosquat",
+      "schema": "artifact",
+      "oracle": "raw stream bytes must not appear inline in JSON records",
+      "expectedValid": false,
+      "actualValid": true,
+      "surprise": true,
+      "errors": []
+    }
+  ]
+}

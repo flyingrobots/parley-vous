@@ -1,0 +1,12 @@
+[
+  {
+    "id": "sanitized-sum-omitted-zero",
+    "valid": true,
+    "errors": []
+  },
+  {
+    "id": "artifact-bytes-mismatch",
+    "valid": true,
+    "errors": []
+  }
+]

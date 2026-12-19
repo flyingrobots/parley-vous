@@ -1,0 +1,7 @@
+command: bun ../probes/counterexamples.mjs
+cwd: $TMPDIR/…
+oracle: custom counterexamples with expectedValid=false should not pass strict Ajv (surprise=false for each)
+exit: 1 (five surprises — see counterexamples.stdout.json)
+basis: EXECUTED (after faulty probe correction; see errata)
+stdout: counterexamples.stdout.json
+stderr: counterexamples.stderr.txt

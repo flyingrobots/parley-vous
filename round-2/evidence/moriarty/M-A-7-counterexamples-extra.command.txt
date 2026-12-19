@@ -1,0 +1,6 @@
+command: bun ../probes/counterexamples-extra.mjs
+cwd: $TMPDIR/…
+oracle: sanitized-sum and artifact-bytes counterexamples should fail validation
+exit: 1 (both passed validation)
+basis: EXECUTED
+stdout: counterexamples-extra.stdout.json
