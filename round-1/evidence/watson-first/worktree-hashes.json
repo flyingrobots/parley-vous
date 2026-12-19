@@ -1,0 +1,102 @@
+[
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "a9ccd01b33273db9ae01cc0f61112ccf7e6ff25c3d6852b42e4b0ab0f878cdc7",
+    "bytes": 235906
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "c85f379336ef79fd7526cf1bc373f9846899d735f2755ab81fbeef3d1cab809e",
+    "bytes": 1438
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "b01b51666ae027888d32b40290d889a2e886d468171b21aa2ea936d4346a92b8",
+    "bytes": 18949
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "484732145c44ce4a94fccb7c66de4f2abe9f3d2cc73437562ecaa345e04e44ca",
+    "bytes": 269
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "664308666ee3159acfc108cf5b704cf61cb75f8c04c187bca1fec4d076e27cfd",
+    "bytes": 816
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "cac15f09f9b1e782e26ec10a9081c9be1bb11e886933952c5c0f7555ea3661fe",
+    "bytes": 1112
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "f5ba4b069a3ee96449ce9d9904bb7c6b4067d5435cb41372953100b504e16e89",
+    "bytes": 5378
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "f8ce86ba46e32699d2da45df8f13d5ba56e7f90718703111fd8a2743f4276cb5",
+    "bytes": 3725
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "1f726b4e5c4709ff02eb7a10178b02b009a42dcb82290999df1f64096ecccf6a",
+    "bytes": 7486
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "d948e77fc35e4c667b4376c5071ade0334907166ddbbc6e41e86b5ee8e474831",
+    "bytes": 17581
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "bf1dd72193f5fd3a92f0ffc3af2f5d362b492f8d4e57269e254070c47a392d17",
+    "bytes": 1164
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "70072f821eeddddf58d59105b7db96cf85571b437ac5459e9bf2ea2a0ca97dcc",
+    "bytes": 11857
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "eff8a965acb2d4d3f0eaa8a57b17963f05ecb2cd1d34c9690db1f9d654fead05",
+    "bytes": 2641
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "535ec035bbbf05f8e0489ed3c71fc38aef8d866b12f3854bbdf697027b6c1e63",
+    "bytes": 29384
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332",
+    "bytes": 8661
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "2b80acb20a007c381b656f091f5eeaa764282b4b29c224a79f476f7ba9f91f6c",
+    "bytes": 25325
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344",
+    "bytes": 1193
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "ebe3e34e70c8e7159ae1a2e8b48b5a55b73d2210991f410fdb54459d6d22f236",
+    "bytes": 335
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "3faa4a0a581c87e713cc0fc4fc9e0095540c0e7c71f651559c0d354d7e5cc6f5",
+    "bytes": 433
+  },
+  {
+    "locator": "$TMPDIR/…",
+    "sha256": "4d4b19134286f64a96111e3d97b0f6e0c5f9f2e0a463a041453629bb595847ad",
+    "bytes": 405
+  }
+]

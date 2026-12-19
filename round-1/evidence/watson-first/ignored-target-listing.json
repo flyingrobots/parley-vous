@@ -1,0 +1,10 @@
+{
+  "observed_at": "2026-12-19T09:57:21Z",
+  "note": "Filesystem listing of ignored worktree residue. No cargo or hello-rust invocation.",
+  "target_debug_hello_rust_exists": true,
+  "example_local_target_binary_exists": false,
+  "target_debug_hello_rust": {
+    "bytes": 1913992,
+    "mtime": 1797672075.602179
+  }
+}

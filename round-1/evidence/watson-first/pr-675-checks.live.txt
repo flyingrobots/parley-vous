@@ -1,0 +1,13 @@
+cargo	pass	8m36s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155734678107	
+checks	pass	3m57s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150412	
+installed-directories (macos-latest)	pass	24s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737311395	
+CodeRabbit	skipping	0	https://coderabbit.ai?utm_source=cr_app&utm_medium=github	
+directory-build (macos-latest)	pass	1m33s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155734677965	
+directory-build (ubuntu-latest)	pass	1m1s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155734677911	
+directory-package	pass	21s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150405	
+generate	pass	2m21s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155734677814	
+installed-directories (ubuntu-latest)	pass	21s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737311397	
+oldest-bun	pass	2m27s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150500	
+oldest-bun (macOS)	pass	26s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150407	
+packed-node-writer	pass	15s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150462	
+packed-node-writer (macOS)	pass	22s	https://github.com/flyingrobots/parley-vous/actions/runs/50471901594/job/155737150480	
