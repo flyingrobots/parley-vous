@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added
+
+- **Explicit project placement fixtures** (flyingrobots/parley-vous#630). Hand-written runner receipts and history segments under `runner/fixtures/explicit-project/` show that an explicit project directory can hold `parley_runner.*` records without writing `.parley-vous/`. The Rust core reader and the TypeScript reader load those receipts as named files and named history segments. Default discovery still looks only in the native locations. Neither reader entry point takes an explicit project directory. A missing named history segment is `history.unreadable` and the query does not report `loss.bound` `none`. A truncated history line is `line.unterminated`, and conflicting `(run, seq)` copies are `copies.disagree`; those two queries still report `loss.bound` `none` when the budget cuts nothing. Whether that bound is incomplete coverage is left for the Phase 0 ruling. Reader protocol is unchanged.
+
 ### Added to examples
 
 - **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3, unless `--help` or `--schema` is present. The example page documents how `hello-typescript` derives `inv` and that the tool has no declared inputs.
