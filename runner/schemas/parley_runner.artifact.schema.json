@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/runner/schemas/parley_runner.artifact/1.0.0",
+  "title": "parley_runner.artifact",
+  "description": "Tool-owned record emitted per stream at disposition by the Parley-vous command runner, capturing stream, capture mode, filter policy, byte counts, retained ranges, gap metadata, loss reasons, and a relative artifact file reference with SHA-256 digest only when retained.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "stream",
+    "mode",
+    "disposition",
+    "storage",
+    "filter",
+    "counts",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "type": "string",
+      "const": "runner.artifact"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stream": {
+      "type": "string",
+      "enum": ["stdout", "stderr", "pty"]
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["pipes", "inherit", "pty"]
+    },
+    "disposition": {
+      "type": "string",
+      "enum": ["retained", "discarded", "disabled", "unavailable"]
+    },
+    "storage": {
+      "description": "Raw stream bytes live only in run-scoped artifact files (never protocol sidecars).",
+      "type": "string",
+      "enum": ["artifact_file", "none"]
+    },
+    "sidecar": {
+      "description": "Forbidden: protocol sidecars hold JSON objects, never raw stream captures.",
+      "not": {}
+    },
+    "raw_bytes": {
+      "description": "Forbidden: raw stream bytes must not be embedded inline in JSON receipt records.",
+      "not": {}
+    },
+    "filter": {
+      "type": "object",
+      "required": ["heuristics", "declared_secrets_applied", "replacements"],
+      "properties": {
+        "heuristics": {
+          "type": "string",
+          "enum": ["enabled", "disabled_by_operator"]
+        },
+        "declared_secrets_applied": {
+          "type": "boolean"
+        },
+        "replacements": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["retained_bytes"],
+      "properties": {
+        "observed_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sanitized_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retained_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "omitted_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "retained_ranges": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["start", "end"],
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    "gap": {
+      "type": "object",
+      "required": ["start", "end", "omitted_bytes"],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "omitted_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "loss_reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "truncated_budget",
+          "policy_discard",
+          "capture_disabled",
+          "filter_withheld",
+          "incomplete_read",
+          "quota_refused",
+          "io_error"
+        ]
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["path", "sha256", "bytes"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "format": "parley-vous-relative-path"
+        },
+        "sha256": {
+          "type": "string",
+          "format": "parley-vous-sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "const": "parley_runner.artifact" },
+        "version": { "type": "string", "const": "1.0.0" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "disposition": { "const": "retained" }
+        },
+        "required": ["disposition"]
+      },
+      "then": {
+        "type": "object",
+        "required": ["artifact", "retained_ranges"],
+        "properties": {
+          "artifact": { "type": "object" },
+          "retained_ranges": { "type": "array" },
+          "storage": { "const": "artifact_file" }
+        }
+      },
+      "else": {
+        "type": "object",
+        "required": ["loss_reasons"],
+        "properties": {
+          "loss_reasons": { "type": "array" },
+          "storage": { "const": "none" },
+          "artifact": { "not": {} },
+          "gap": { "not": {} },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "retained_bytes": { "const": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["counts"],
+        "properties": {
+          "counts": {
+            "type": "object",
+            "required": ["omitted_bytes"],
+            "properties": {
+              "omitted_bytes": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": ["loss_reasons"],
+        "properties": {
+          "loss_reasons": { "type": "array" }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["gap"],
+        "properties": {
+          "gap": { "type": "object" }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": ["retained_ranges", "loss_reasons"],
+        "properties": {
+          "loss_reasons": { "type": "array" },
+          "retained_ranges": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    }
+  ]
+}

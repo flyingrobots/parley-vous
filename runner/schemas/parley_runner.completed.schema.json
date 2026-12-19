@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/runner/schemas/parley_runner.completed/1.0.0",
+  "title": "parley_runner.completed",
+  "description": "Tool-owned record emitted once child termination is observed by the Parley-vous command runner, capturing monotonic duration, tagged exit code or fatal signal, interruption observations, and sourced correlations.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "duration_ms",
+    "termination",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "type": "string",
+      "const": "runner.completed"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "launch_failed": {
+      "description": "Forbidden on completed records: a launch failure uses parley-vous.error and never produces a child termination.",
+      "not": {}
+    },
+    "launch_error": {
+      "description": "Forbidden on completed records: a launch failure uses parley-vous.error and never produces a child termination.",
+      "not": {}
+    },
+    "stage": {
+      "description": "Launch stage failures never emit runner.completed.",
+      "not": {
+        "const": "launch"
+      }
+    },
+    "termination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "code"],
+          "properties": {
+            "kind": { "type": "string", "const": "exit_code" },
+            "code": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+            "signal": { "not": {} },
+            "signal_number": { "not": {} },
+            "core_dumped": { "not": {} }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "signal"],
+          "properties": {
+            "kind": { "type": "string", "const": "signal" },
+            "signal": { "type": "string", "minLength": 1 },
+            "signal_number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "core_dumped": { "type": "boolean" },
+            "code": { "not": {} }
+          }
+        }
+      ]
+    },
+    "interruption": {
+      "type": "object",
+      "required": ["observed"],
+      "properties": {
+        "observed": { "type": "boolean" },
+        "signals_received": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "forwarded": { "type": "boolean" },
+        "escalated": { "type": "boolean" },
+        "grace_expired": { "type": "boolean" },
+        "drain_truncated": { "type": "boolean" },
+        "child_handled": { "type": "boolean" }
+      },
+      "if": {
+        "type": "object",
+        "required": ["observed"],
+        "properties": {
+          "observed": { "const": false }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "forwarded": { "const": false },
+          "escalated": { "const": false },
+          "grace_expired": { "const": false },
+          "child_handled": { "const": false }
+        }
+      }
+    },
+    "correlations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by"],
+            "properties": {
+              "relation": { "type": "string", "const": "triggered_by" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by"],
+            "properties": {
+              "relation": { "type": "string", "const": "inherited_env_ancestor" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by", "basis"],
+            "properties": {
+              "relation": { "type": "string", "const": "correlated_with" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 },
+              "basis": { "type": "string", "minLength": 1 }
+            }
+          }
+        ]
+      }
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "const": "parley_runner.completed" },
+        "version": { "type": "string", "const": "1.0.0" }
+      }
+    }
+  }
+}
