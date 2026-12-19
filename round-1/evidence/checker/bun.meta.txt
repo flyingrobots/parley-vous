@@ -1,0 +1,6 @@
+cwd=$TMPDIR/…
+command=bun test packages/parley-vous/test/read/explicit-project.test.ts
+TMPDIR=$TMPDIR/…
+wasm=308aa39d4db1ce0a11c970f4223a30ae3775d85153dbac60cf147a0578a0e2d9
+started=2026-12-19T13:34:18Z
+exit=0 finished=2026-12-19T13:34:18Z

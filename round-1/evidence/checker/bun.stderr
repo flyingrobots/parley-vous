@@ -1,0 +1,15 @@
+
+packages/parley-vous/test/read/explicit-project.test.ts:
+(pass) writing runner receipts to an explicit project directory writes nothing under .parley-vous [0.56ms]
+(pass) native writer still places receipts under .parley-vous after an explicit project write [54.32ms]
+(pass) default loadReceipts does not discover receipts in the explicit project directory [27.44ms]
+(pass) TypeScript reader loads a named project receipt containing the three runner tool records [33.21ms]
+(pass) TypeScript reader loads error and warning beside the runner tool records [34.42ms]
+(pass) a missing project history segment is unreadable and the read does not claim complete coverage [78.20ms]
+(pass) a truncated project history line is unterminated and the bound stays none [68.31ms]
+(pass) conflicting duplicate (run, seq) records in project history surface copies.disagree [52.06ms]
+
+ 8 pass
+ 0 fail
+ 42 expect() calls
+Ran 8 tests across 1 file. [405.00ms]

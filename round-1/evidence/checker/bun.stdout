@@ -1,0 +1,3 @@
+bun test v1.4.5 (826ef2a6f)
+{"event":"run","t":1797687258209,"seq":0,"run":"01MA785B2Y335DN7WGKQWRBJ6N","tool":"native-fixture","v":"0.0.1","inv":"d6a4bab600861d52d0411bddc1aafe6a7bf4e90ae53337179c2c854c6dae3889","paths":{"receipt":"$TMPDIR/…"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"end","t":1797687258211,"seq":3,"run":"01MA785B2Y335DN7WGKQWRBJ6N","receipt":"$TMPDIR/…","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
