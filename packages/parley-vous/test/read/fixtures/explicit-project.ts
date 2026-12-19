@@ -1,9 +1,10 @@
-// Minimum harness for the explicit-project fixture suite (flyingrobots/parley-vous#630).
-// RED bodies leave the project receipts unwritten so the tests fail on missing behaviour.
+// Harness for the explicit-project fixture suite (flyingrobots/parley-vous#630).
+// It copies the hand-written files under runner/fixtures/explicit-project/ into an RFC 0002
+// project directory and leaves the native worktree's .parley-vous/ untouched.
 
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** RFC 0002 §6 project key: SHA-256 hex, never a displayed name. */
 export const PROJECT_KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -11,6 +12,8 @@ export const PROJECT_KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export const RUN = "01MA6E00000000000000000001";
 /** UTC day of the fixture history segments. */
 export const HISTORY_DAY = "2026-12-18";
+
+const FIXTURES = resolve(import.meta.dir, "../../../../../runner/fixtures/explicit-project");
 
 export interface ExplicitProjectWorld {
   readonly root: string;
@@ -42,11 +45,23 @@ export function emptyWorld(): ExplicitProjectWorld {
   };
 }
 
-/** Materialise the golden explicit-project receipt. RED: writes nothing. */
-export function writeGoldenReceipt(_world: ExplicitProjectWorld): void {}
+function copyFixture(name: string, destination: string): void {
+  copyFileSync(join(FIXTURES, name), destination);
+}
 
-/** Materialise a project receipt that also carries protocol error and warning records. RED: writes nothing. */
-export function writeMixedReceipt(_world: ExplicitProjectWorld): void {}
+/** Materialise the golden explicit-project receipt. */
+export function writeGoldenReceipt(world: ExplicitProjectWorld): void {
+  copyFixture("golden.jsonl", world.receiptPath);
+}
 
-/** Materialise project history used by the defect cases. RED: writes nothing. */
-export function writeHistoryFixtures(_world: ExplicitProjectWorld): void {}
+/** Materialise a project receipt that also carries protocol error and warning records. */
+export function writeMixedReceipt(world: ExplicitProjectWorld): void {
+  copyFixture("mixed.jsonl", world.receiptPath);
+}
+
+/** Materialise project history used by the defect cases. The previous UTC day is left absent. */
+export function writeHistoryFixtures(world: ExplicitProjectWorld): void {
+  copyFixture("history.jsonl", world.historyPath);
+  copyFixture("truncated.jsonl", join(world.projectDir, "history", `truncated-${HISTORY_DAY}.jsonl`));
+  copyFixture("conflict.jsonl", join(world.projectDir, "history", `conflict-${HISTORY_DAY}.jsonl`));
+}

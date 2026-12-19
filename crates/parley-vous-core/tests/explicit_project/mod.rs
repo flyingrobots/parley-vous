@@ -1,6 +1,7 @@
-//! Minimum harness for the explicit-project fixture suite (flyingrobots/parley-vous#630).
+//! Harness for the explicit-project fixture suite (flyingrobots/parley-vous#630).
 //!
-//! RED bodies leave the project receipts unwritten so the tests fail on missing behaviour.
+//! It writes the hand-written files under `runner/fixtures/explicit-project/` into an RFC 0002
+//! project directory and leaves the native worktree's `.parley-vous/` untouched.
 
 #![allow(
     unreachable_pub,
@@ -9,6 +10,8 @@
     clippy::expect_used,
     reason = "a test helper, shared by the explicit-project suite, that fails loudly"
 )]
+
+use std::path::PathBuf;
 
 use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
 use parley_vous_core::port::{Access, Filesystem, UnixNanos};
@@ -59,7 +62,10 @@ impl FixtureWorld {
     pub fn empty() -> Self {
         let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
         fs.create_dir_all(NATIVE_CWD, Access::Default).unwrap();
-        fs.create_dir_all(&project_dir(), Access::Default).unwrap();
+        fs.create_dir_all(&format!("{}/receipts", project_dir()), Access::Default)
+            .unwrap();
+        fs.create_dir_all(&format!("{}/history", project_dir()), Access::Default)
+            .unwrap();
         let mut env = MemoryEnvironment::new(NATIVE_CWD);
         env.set_var("XDG_STATE_HOME", STATE_BASE);
         env.set_home_dir(Some("/home/u"));
@@ -72,11 +78,54 @@ impl FixtureWorld {
     }
 }
 
-/// Materialise the golden explicit-project receipt. RED: writes nothing.
-pub fn write_golden_receipt(_world: &mut FixtureWorld) {}
+fn fixture_bytes(name: &str) -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../runner/fixtures/explicit-project")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {name} could not be read: {error}"))
+}
 
-/// Materialise a project receipt that also carries protocol error and warning records. RED: writes nothing.
-pub fn write_mixed_receipt(_world: &mut FixtureWorld) {}
+fn put(world: &mut FixtureWorld, path: &str, bytes: &[u8]) {
+    let dir = path
+        .rsplit_once('/')
+        .map_or("/", |(dir, _)| if dir.is_empty() { "/" } else { dir });
+    world.fs.create_dir_all(dir, Access::Default).unwrap();
+    world.fs.create_new(path, bytes, Access::Default).unwrap();
+}
 
-/// Materialise project history used by the defect cases. RED: writes nothing.
-pub fn write_history_fixtures(_world: &mut FixtureWorld) {}
+/// Materialise the golden explicit-project receipt.
+pub fn write_golden_receipt(world: &mut FixtureWorld) {
+    put(
+        world,
+        &project_receipt_path(),
+        &fixture_bytes("golden.jsonl"),
+    );
+}
+
+/// Materialise a project receipt that also carries protocol error and warning records.
+pub fn write_mixed_receipt(world: &mut FixtureWorld) {
+    put(
+        world,
+        &project_receipt_path(),
+        &fixture_bytes("mixed.jsonl"),
+    );
+}
+
+/// Materialise project history used by the defect cases. The previous UTC day is left absent.
+pub fn write_history_fixtures(world: &mut FixtureWorld) {
+    put(
+        world,
+        &project_history_path(),
+        &fixture_bytes("history.jsonl"),
+    );
+    put(
+        world,
+        &format!("{}/history/truncated-{HISTORY_DAY}.jsonl", project_dir()),
+        &fixture_bytes("truncated.jsonl"),
+    );
+    put(
+        world,
+        &format!("{}/history/conflict-{HISTORY_DAY}.jsonl", project_dir()),
+        &fixture_bytes("conflict.jsonl"),
+    );
+}
