@@ -1,0 +1,460 @@
+cwd=$TMPDIR/…
+command=bun $TMPDIR/…
+{
+  "scratch": "$TMPDIR/…",
+  "built": "$TMPDIR/…",
+  "parley_tarball": "parley-vous-0.1.0.tgz",
+  "shapes_tarball": "flyingrobots-secret-shapes-0.1.0.tgz",
+  "documented": {
+    "greet": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "help": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "schema": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354"
+  },
+  "results": [
+    {
+      "id": "greet-name-world",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2NRSE87C4M3MFQPJDE4W.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-default",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2NXGQNG5ZRP16S2P87E4.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-name-eq-world",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2P2DZH3192CGYGQ4ZFMH.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-name-mars",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2P6ZC4FQ7P0FFPVP47SJ.jsonl"
+      ],
+      "head_inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+      "head_resolved": {
+        "command": "greet",
+        "target": "mars"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-nope",
+      "status": 3,
+      "stdout_events": [],
+      "stderr_events": [
+        "startup.failed"
+      ],
+      "new_receipts": [],
+      "head_inv": null,
+      "head_resolved": null,
+      "inv_matches_recompute": null,
+      "startup_code": "startup.arguments_invalid",
+      "startup_inv": null
+    },
+    {
+      "id": "greet-name-missing",
+      "status": 3,
+      "stdout_events": [],
+      "stderr_events": [
+        "startup.failed"
+      ],
+      "new_receipts": [],
+      "head_inv": null,
+      "head_resolved": null,
+      "inv_matches_recompute": null,
+      "startup_code": "startup.arguments_invalid",
+      "startup_inv": null
+    },
+    {
+      "id": "greet-name-empty",
+      "status": 3,
+      "stdout_events": [],
+      "stderr_events": [
+        "startup.failed"
+      ],
+      "new_receipts": [],
+      "head_inv": null,
+      "head_resolved": null,
+      "inv_matches_recompute": null,
+      "startup_code": "startup.arguments_invalid",
+      "startup_inv": null
+    },
+    {
+      "id": "greet-nope-help",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2PSMQ923EWGXRC7MH39N.jsonl"
+      ],
+      "head_inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "head_resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-nope-schema",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2PYXJNSNMSMEXD0TTMFH.jsonl"
+      ],
+      "head_inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "head_resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-nope-h",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2Q5JWADMN8RQRGH7FPEE.jsonl"
+      ],
+      "head_inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "head_resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "help",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2QAFC5BH8FFW7F0HJQGC.jsonl"
+      ],
+      "head_inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "head_resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "schema",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2QG2VRY55SMTVTET8FAR.jsonl"
+      ],
+      "head_inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "head_resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-help",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2QNYZ210N18RA3NMD9ZZ.jsonl"
+      ],
+      "head_inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "head_resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-dashdash-help",
+      "status": 3,
+      "stdout_events": [],
+      "stderr_events": [
+        "startup.failed"
+      ],
+      "new_receipts": [],
+      "head_inv": null,
+      "head_resolved": null,
+      "inv_matches_recompute": null,
+      "startup_code": "startup.arguments_invalid",
+      "startup_inv": null
+    },
+    {
+      "id": "greet-name-help",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2QZ9KE3YS1WKQHSF0M2G.jsonl"
+      ],
+      "head_inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+      "head_resolved": {
+        "discovery": "help",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-help-schema",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "command",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "schema",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2R4N5DHT6EEFXVCS5T04.jsonl"
+      ],
+      "head_inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+      "head_resolved": {
+        "discovery": "schema",
+        "command": "greet"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-session",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2R9VPWZ64NAFF9FR8M0A.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "greet-other-cwd",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2REGXRP63W3CHF59FW5K.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    },
+    {
+      "id": "unknown-command",
+      "status": 3,
+      "stdout_events": [],
+      "stderr_events": [
+        "startup.failed"
+      ],
+      "new_receipts": [],
+      "head_inv": null,
+      "head_resolved": null,
+      "inv_matches_recompute": null,
+      "startup_code": "startup.arguments_invalid",
+      "startup_inv": null
+    },
+    {
+      "id": "greet-after-reject",
+      "status": 0,
+      "stdout_events": [
+        "run",
+        "result",
+        "end"
+      ],
+      "stderr_events": [],
+      "new_receipts": [
+        "01MA6R2RQJTEA2WQWDCRDBPCGJ.jsonl"
+      ],
+      "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+      "head_resolved": {
+        "command": "greet",
+        "target": "world"
+      },
+      "inv_matches_recompute": true,
+      "startup_code": null,
+      "startup_inv": null
+    }
+  ]
+}

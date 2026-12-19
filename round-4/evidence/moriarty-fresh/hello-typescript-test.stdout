@@ -1,0 +1,3 @@
+cwd=$TMPDIR/…
+command=bun test scripts/hello-typescript.test.ts
+bun test v1.4.5 (826ef2a6f)

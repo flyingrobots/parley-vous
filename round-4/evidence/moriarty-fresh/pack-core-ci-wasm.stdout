@@ -1,0 +1,10 @@
+=== file ===
+$TMPDIR/… WebAssembly (wasm) binary module version 0x1 (MVP)
+=== size ===
+2180070
+=== magic ===
+00000000: 0061 736d 0100 0000 01aa 0550 6001 7f00  .asm.......P`...
+=== pack-core with CI wasm ===
+PACK_EXIT:1
+=== staged wasm hash if present ===
+STAGED_ABSENT

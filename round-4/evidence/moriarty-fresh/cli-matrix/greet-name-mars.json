@@ -1,0 +1,36 @@
+{
+  "id": "greet-name-mars",
+  "argv": [
+    "greet",
+    "--name",
+    "mars"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "stdout": "{\"event\":\"run\",\"t\":1797670394085,\"seq\":0,\"run\":\"01MA6R2P6ZC4FQ7P0FFPVP47SJ\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}\n{\"event\":\"result\",\"t\":1797670394089,\"seq\":3,\"run\":\"01MA6R2P6ZC4FQ7P0FFPVP47SJ\",\"greeting\":\"hello, mars\",\"target\":\"mars\",\"_schema\":{\"id\":\"hello.greeting\",\"version\":\"1.0.0\"}}\n{\"event\":\"end\",\"t\":1797670394090,\"seq\":4,\"run\":\"01MA6R2P6ZC4FQ7P0FFPVP47SJ\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"status\":0,\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}\n",
+  "stderr": "",
+  "error": null,
+  "stdout_events": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderr_events": [],
+  "new_receipts": [
+    "01MA6R2P6ZC4FQ7P0FFPVP47SJ.jsonl"
+  ],
+  "receipt_path": "$TMPDIR/…",
+  "bootstrap_inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+  "head_inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+  "head_tool": "hello-typescript",
+  "head_v": "0.1.0",
+  "head_resolved": {
+    "command": "greet",
+    "target": "mars"
+  },
+  "head_inputs": [],
+  "head_session": null,
+  "startup": null,
+  "recomputed_inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+  "inv_matches_recompute": true
+}

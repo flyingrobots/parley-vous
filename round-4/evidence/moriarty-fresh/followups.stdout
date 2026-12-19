@@ -1,0 +1,60 @@
+cwd=$TMPDIR/…
+command=bun $TMPDIR/…
+{
+  "pair": {
+    "ok_status": 0,
+    "reject_status": 3,
+    "receipt_path": "$TMPDIR/…",
+    "receipt_unchanged": true,
+    "receipt_count": 1,
+    "reject_stdout": "",
+    "reject_stderr": "{\"event\":\"startup.failed\",\"t\":1797670428689,\"seq\":0,\"run\":\"01MA6R3R0F19BFCCQ1YA825VBE\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"code\":\"startup.arguments_invalid\",\"problem\":\"the arguments could not be interpreted: unrecognised argument \\\"--nope\\\"\",\"remedy\":\"fix the arguments; see the command's --help\",\"_schema\":{\"id\":\"parley-vous.startup.failed\",\"version\":\"1.0.0\"}}\n",
+    "ok_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b"
+  },
+  "doctor_status": 0,
+  "doctor_stdout_tail": "{\"event\":\"doctor.summary\",\"passed\":true,\"violations\":0,\"lines\":{\"stdout\":3,\"stderr\":0,\"receipt\":4},\"run\":\"01MA6R3QY41T5AP9NSC0ZJ2A6E\",\"status\":0,\"partial\":2,\"_schema\":{\"id\":\"parley-vous.tooling.doctor\",\"version\":\"1.1.0\"}}",
+  "agreement": {
+    "sdl_fields": [
+      "id",
+      "version",
+      "event",
+      "t",
+      "seq",
+      "run",
+      "greeting",
+      "target",
+      "_schema"
+    ],
+    "schema_fields": [
+      "event",
+      "t",
+      "seq",
+      "run",
+      "greeting",
+      "target",
+      "_schema"
+    ],
+    "missing_in_schema": [
+      "id",
+      "version"
+    ],
+    "extra_in_schema": [],
+    "required_equal": false,
+    "greeting_minLength": 1,
+    "target_minLength": 1,
+    "event_const": "result",
+    "additionalProperties": true,
+    "sdl_open": true
+  },
+  "oracle": {
+    "original_contains_required": true,
+    "mutated_contains_required": true,
+    "mutated_hash_changed": true,
+    "asserted_substrings": [
+      "SHA-256",
+      "{ tool, v, command, resolved, inputs: [{ path, role?, sha256 }] }",
+      "no declared inputs",
+      "hello-typescript"
+    ]
+  }
+}

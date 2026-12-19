@@ -1,0 +1,10 @@
+=== gh run view 50465593854 ===
+{"conclusion":"success","displayTitle":"feat(examples): add TypeScript hello-world tool on packed parley-vous (#217)","event":"pull_request","headSha":"94338ef983c479c304643a978d9345187210e247","status":"completed","url":"https://github.com/flyingrobots/parley-vous/actions/runs/50465593854"}
+=== download artifact ===
+=== files ===
+total 4264
+drwxr-xr-x@ 3 james  staff       96 Dec 19 00:51 .
+drwxr-xr-x@ 5 james  staff      160 Dec 19 00:51 ..
+-rwxr-xr-x@ 1 james  staff  2180070 Dec 19 00:51 parley_vous_wasm.wasm
+f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758  $TMPDIR/…
+f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758  $TMPDIR/…

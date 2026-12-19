@@ -1,0 +1,29 @@
+=== identity.json sealed ===
+{
+  "core": "0.0.0",
+  "coreSha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+  "schemaSetDigest": "13dd699dc4290e0f691884f2b1ea4fbeff6017b8364ce68a0b727a3568ab3e3e",
+  "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+}
+1c88c96a5c420e7f9e31b8ebb348c71c5dfb1d0250d8cb6dacc45168484655dd  $TMPDIR/…
+=== git log identity ===
+a51f3f9b chore(parley-vous): pin Linux CI Wasm core SHA-256
+9f8e2df4 fix(core,parley-vous,release): repair Baker Street Round 2 findings on PR #404
+7d93050e chore(parley-vous): pin Linux CI Wasm core SHA-256
+c9ccb869 fix(core,parley-vous): repair Baker Street Round 1 findings on PR #404
+e1947a1e Pin Linux CI Wasm core identity for parley-vous (#243)
+=== identity at HEAD blob ===
+{
+  "core": "0.0.0",
+  "coreSha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+  "schemaSetDigest": "13dd699dc4290e0f691884f2b1ea4fbeff6017b8364ce68a0b727a3568ab3e3e",
+  "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+}
+=== artifacts on run ===
+{"created_at":"2026-12-19T08:43:32Z","digest":"sha256:45c23688d65440b192b139177780b574a6b19e73cf130328464db838d923c105","expired":false,"name":"combined-npm","size_in_bytes":1815365}
+{"created_at":"2026-12-19T08:31:58Z","digest":"sha256:2913a841bb5a711d5f43b68496276d764f87dd89f008cbea85fd0e02696a439e","expired":false,"name":"directories-ubuntu-latest","size_in_bytes":469626}
+{"created_at":"2026-12-19T08:39:54Z","digest":"sha256:50df443c8c8cba961ed2fe4ff4e3d7d915d6898af71561ed965fb842a901e29a","expired":false,"name":"parley-vous-core-wasm","size_in_bytes":723329}
+{"created_at":"2026-12-19T08:31:58Z","digest":"sha256:9e25f581829424c5af4ed046efe2467d30812da79d30bd0cd5d403cc742700b4","expired":false,"name":"directories-macos-latest","size_in_bytes":331157}
+=== cargo job ===
+{"conclusion":"success","head_sha":"94338ef983c479c304643a978d9345187210e247","html_url":"https://github.com/flyingrobots/parley-vous/actions/runs/50465593854/job/155714913931","name":"cargo"}
+{"conclusion":"success","head_sha":"94338ef983c479c304643a978d9345187210e247","html_url":"https://github.com/flyingrobots/parley-vous/actions/runs/50465593854/job/155718421455","name":"checks"}

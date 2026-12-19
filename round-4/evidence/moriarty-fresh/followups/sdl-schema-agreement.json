@@ -1,0 +1,33 @@
+{
+  "sdl_fields": [
+    "id",
+    "version",
+    "event",
+    "t",
+    "seq",
+    "run",
+    "greeting",
+    "target",
+    "_schema"
+  ],
+  "schema_fields": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "greeting",
+    "target",
+    "_schema"
+  ],
+  "missing_in_schema": [
+    "id",
+    "version"
+  ],
+  "extra_in_schema": [],
+  "required_equal": false,
+  "greeting_minLength": 1,
+  "target_minLength": 1,
+  "event_const": "result",
+  "additionalProperties": true,
+  "sdl_open": true
+}

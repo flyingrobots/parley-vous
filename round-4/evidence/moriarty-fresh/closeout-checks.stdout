@@ -1,0 +1,17 @@
+=== sealed status ===
+94338ef983c479c304643a978d9345187210e247
+=== red commit README lacked preimage? ===
+16:Start in the checkout, after `bun install`. The package embeds the WebAssembly core whose SHA-256 is `coreSha256` in `packages/parley-vous/core/identity.json`. A local rebuild is not that module: independent macOS and Linux compilations can produce different bytes, and packing refuses a module that does not match the pin. Download the `parley-vous-core-wasm` artifact from the checks run for the checkout commit, extract `parley_vous_wasm.wasm`, and stage it before packing. [Architecture](../../../docs/ARCHITECTURE.md) records the same rule.
+62:The tool checks `greet` arguments before the bootstrap line. An unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
+=== parent of red ===
+c24f9282ff3be4dd7dee84a20f3e71c91bde4d2e test(examples): require the hello page to document inv derivation
+8:- `src/greeting.schema.json`: JSON Schema 2020-12 contract matching `schema/hello.graphql`, advertised by `--schema` and checked by the writer.
+16:Start in the checkout, after `bun install`. The package embeds the WebAssembly core whose SHA-256 is `coreSha256` in `packages/parley-vous/core/identity.json`. A local rebuild is not that module: independent macOS and Linux compilations can produce different bytes, and packing refuses a module that does not match the pin. Download the `parley-vous-core-wasm` artifact from the checks run for the checkout commit, extract `parley_vous_wasm.wasm`, and stage it before packing. [Architecture](../../../docs/ARCHITECTURE.md) records the same rule.
+62:The tool checks `greet` arguments before the bootstrap line. An unrecognised argument, or `--name` with no target, writes one `startup.failed` line on stderr, writes nothing on stdout, leaves no receipt, and exits 3. The resolved interpretation records the target after the default `world` is applied, so a rejected call does not share the successful greet's `inv`.
+78:`scripts/hello-typescript.test.ts` automates the install, build, run, and doctor path in `bun test`, after the checkout has already staged the pinned core. It packs both packages, installs them outside the workspace, builds, runs `greet` and `--schema`, and checks both runs with the doctor.
+=== listing receipt events ===
+receipt.head None b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b
+receipt.step None None
+receipt.step None None
+result None None
+end None None

@@ -1,0 +1,24 @@
+=== live PR ===
+{"baseRefName":"main","baseRefOid":"b750163d0d185560352795f8d2fdf2c2d7791e2d","headRefOid":"94338ef983c479c304643a978d9345187210e247","mergeStateStatus":"CLEAN","mergeable":"MERGEABLE"}
+=== GitHub main ===
+{"date":"2026-12-19T07:45:07Z","sha":"0507d440ae680ef42aba9169544f0288f15a2a97"}
+=== run event payload checkout? ===
+{"event":"pull_request","head_branch":"feat/217-hello-typescript-example","head_sha":"94338ef983c479c304643a978d9345187210e247","pull_requests":[{"base":"b750163d0d185560352795f8d2fdf2c2d7791e2d","head":"94338ef983c479c304643a978d9345187210e247","number":664}]}
+=== cargo checkout lines ===
+cargo	Run actions/checkout@v4	2026-12-19T08:31:05.1503505Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +96fa7a31738f6bdffedc36df05e6e75cdd898415:refs/remotes/pull/664/merge
+cargo	Run actions/checkout@v4	2026-12-19T08:31:05.9884239Z ##[group]Checking out the ref
+cargo	Run actions/checkout@v4	2026-12-19T08:31:05.9887094Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/664/merge
+cargo	Run actions/checkout@v4	2026-12-19T08:31:06.1989668Z Note: switching to 'refs/remotes/pull/664/merge'.
+cargo	Run actions/checkout@v4	2026-12-19T08:31:06.2022106Z HEAD is now at 96fa7a3 Merge 94338ef983c479c304643a978d9345187210e247 into 0507d440ae680ef42aba9169544f0288f15a2a97
+=== sealed merge-base vs main ===
+0507d440 Merge pull request #662 from flyingrobots/feat/565-og58-decision-table-corpus
+9f345cee Merge pull request #659 from flyingrobots/feat/570-receipt-outputs-schema
+99e487a4 Merge pull request #658 from flyingrobots/feat/628-runner-tool-record-schemas
+fd4b7e66 fix(og-58): repair CON02 producer bound, add POL04 noninterference stores, and harden oracle tests (#565)
+cb36468c test(og-58): record baseline conformance run and corpus integrity tests (#565)
+26c1442e test(og-58): add hand-written decision-table corpus for Tables 3a-i to 3a-v (#565)
+19734a5c chore(parley-vous): pin Linux CI Wasm core SHA-256 and update generate-entry count
+b241259a fix(runner): reject signals_received on unobserved interrupts and tighten schema tests
+2a21fec4 chore(packages): sync 18 schemas after adding parley-vous.receipt.outputs
+83dd6931 feat(spec): add parley-vous.receipt.outputs 1.0.0 draft schema and bindings
+=== PR commits touching crates ===

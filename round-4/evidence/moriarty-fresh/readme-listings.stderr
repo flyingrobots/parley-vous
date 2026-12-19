@@ -1,0 +1,100 @@
+$ bun ../../scripts/pack-core.ts --npm && bun run build:writer
+$ bun build ./src/write/index.ts --target=node --format=esm --outfile=dist/write.js
+npm notice
+npm notice 📦  parley-vous@0.1.0
+npm notice Tarball Contents
+npm notice 125.1kB CHANGELOG.md
+npm notice 11.3kB LICENSE
+npm notice 150B NOTICE
+npm notice 137.4kB README.md
+npm notice 284B core/identity.json
+npm notice 2.2MB core/parley-vous.wasm
+npm notice 208.7kB dist/write.js
+npm notice 432B native/directories.d.mts
+npm notice 2.6kB native/directories.mjs
+npm notice 1.6kB package.json
+npm notice 38.3kB src/bridge.generated.ts
+npm notice 5.3kB src/core-loader.ts
+npm notice 13.4kB src/core/abi.ts
+npm notice 6.7kB src/core/bridge.ts
+npm notice 813B src/core/callback-error.ts
+npm notice 6.9kB src/core/direct-run.ts
+npm notice 805B src/core/fd-sink.ts
+npm notice 18.8kB src/core/node-host.ts
+npm notice 14.5kB src/core/opened-run.ts
+npm notice 3.3kB src/core/ports.ts
+npm notice 3.6kB src/core/reader-open.ts
+npm notice 5.3kB src/core/reader-order.ts
+npm notice 5.0kB src/core/reader-plan.ts
+npm notice 2.1kB src/core/reader-rank.ts
+npm notice 2.7kB src/core/reader-ranked.ts
+npm notice 2.5kB src/core/reader-session.ts
+npm notice 2.0kB src/core/reader-standalone.ts
+npm notice 2.9kB src/core/reader-validator.ts
+npm notice 3.1kB src/core/writer-plan.ts
+npm notice 13.3kB src/core/writer-session.ts
+npm notice 777B src/index.ts
+npm notice 36.7kB src/messages.generated.ts
+npm notice 16.7kB src/read/decide.ts
+npm notice 27.5kB src/read/digest.ts
+npm notice 11.5kB src/read/fold.ts
+npm notice 2.6kB src/read/index.ts
+npm notice 3.1kB src/read/lines.ts
+npm notice 14.9kB src/read/load.ts
+npm notice 3.2kB src/read/locate.ts
+npm notice 19.4kB src/read/open.ts
+npm notice 24.5kB src/read/query.ts
+npm notice 9.6kB src/read/rank.ts
+npm notice 4.2kB src/read/strict.ts
+npm notice 10.1kB src/read/validate.ts
+npm notice 77.1kB src/schemas.ts
+npm notice 20.8kB src/write/check.ts
+npm notice 2.4kB src/write/console-capture.ts
+npm notice 2.7kB src/write/core-main.ts
+npm notice 22.7kB src/write/exact.ts
+npm notice 13.4kB src/write/history.ts
+npm notice 2.2kB src/write/index.ts
+npm notice 11.2kB src/write/interactive.ts
+npm notice 5.8kB src/write/inv.ts
+npm notice 15.7kB src/write/location.ts
+npm notice 123B src/write/public-run.ts
+npm notice 15.5kB src/write/redact.ts
+npm notice 2.9kB src/write/refusal.ts
+npm notice 6.8kB src/write/run-contract.ts
+npm notice 1.8kB src/write/run.ts
+npm notice 11.8kB src/write/tool.ts
+npm notice 3.5kB src/write/transforms/declared.ts
+npm notice 83B src/write/transforms/secret-patterns.ts
+npm notice 7.2kB src/write/transforms/secrets.ts
+npm notice 1.7kB src/write/ulid.ts
+npm notice Tarball Details
+npm notice name: parley-vous
+npm notice version: 0.1.0
+npm notice filename: parley-vous-0.1.0.tgz
+npm notice package size: 1.0 MB
+npm notice unpacked size: 3.2 MB
+npm notice shasum: ba5af93a259a8cce94820cb559f119dd0543fbd5
+npm notice integrity: sha512-wzi39ykifZyf6[...]Qtkxo66KY+N+g==
+npm notice total files: 64
+npm notice
+npm notice
+npm notice 📦  @flyingrobots/secret-shapes@0.1.0
+npm notice Tarball Contents
+npm notice 11.3kB LICENSE
+npm notice 150B NOTICE
+npm notice 1.2kB README.md
+npm notice 741B package.json
+npm notice 610B src/index.ts
+npm notice 941B src/matcher.ts
+npm notice 2.4kB src/patterns.json
+npm notice Tarball Details
+npm notice name: @flyingrobots/secret-shapes
+npm notice version: 0.1.0
+npm notice filename: flyingrobots-secret-shapes-0.1.0.tgz
+npm notice package size: 6.5 kB
+npm notice unpacked size: 17.4 kB
+npm notice shasum: c48a8aa8ad91419b515c4d77a62f33f98802769e
+npm notice integrity: sha512-/FhOFkSZj+J/V[...]ntuPmE1+gNApA==
+npm notice total files: 7
+npm notice
+$ bun build ./src/index.ts --target=bun --packages=external --outfile=dist/hello.js

@@ -1,0 +1,10 @@
+{
+  "ok_status": 0,
+  "reject_status": 3,
+  "receipt_path": "$TMPDIR/…",
+  "receipt_unchanged": true,
+  "receipt_count": 1,
+  "reject_stdout": "",
+  "reject_stderr": "{\"event\":\"startup.failed\",\"t\":1797670428689,\"seq\":0,\"run\":\"01MA6R3R0F19BFCCQ1YA825VBE\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"code\":\"startup.arguments_invalid\",\"problem\":\"the arguments could not be interpreted: unrecognised argument \\\"--nope\\\"\",\"remedy\":\"fix the arguments; see the command's --help\",\"_schema\":{\"id\":\"parley-vous.startup.failed\",\"version\":\"1.0.0\"}}\n",
+  "ok_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b"
+}

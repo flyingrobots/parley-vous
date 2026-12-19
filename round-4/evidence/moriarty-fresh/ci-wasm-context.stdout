@@ -1,0 +1,43 @@
+=== PR merge commit? ===
+{"base":"b750163d0d185560352795f8d2fdf2c2d7791e2d","head":"94338ef983c479c304643a978d9345187210e247","merge":null}
+=== cargo logs sha256 lines ===
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:30.5767455Z test read::identity::tests::a_record_is_the_protocols_by_its_exact_id_or_by_naming_none ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:30.5869546Z test read::identity::tests::every_shipped_message_is_recognised_by_the_id_it_ships_with ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:37.0450661Z test identity_reports_the_core_version_and_the_manifests_two_digests ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:37.1559724Z test start_inputs::inputs_defer_identity_until_settlement_with_the_actual_bytes_and_declared_warning_policy ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:37.1869649Z test start_inputs::supplied_resolution_is_exact_scrubbed_and_drives_the_bootstrap_and_head_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:32:37.2287962Z test start_inputs::discovery_uses_its_own_resolution_no_inputs_and_only_a_named_commands_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:33:08.5619678Z test rd_110l_a_session_on_a_tool_s_own_record_is_content_and_on_a_read_s_own_lens_is_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:33:18.0562020Z test rd_15g_a_read_records_its_own_identity_at_the_cores_name_and_version ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:33:19.0309618Z test rd_17d_the_identity_view_ranks_nothing ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:33:53.5159386Z test rd_80a_a_lens_states_each_real_runs_identity_off_its_head ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:10.8499471Z test a_tool_claiming_a_head_pair_cannot_claim_a_writer_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:10.8640563Z test a_tool_diagnostic_uses_a_protocol_schema_and_keeps_no_writer_identity_exemption ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:10.8809936Z test pe24df_envelope_and_writer_identity_survive ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:10.8811236Z test free_identity_named_properties_are_scrubbed_inside_the_body ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:11.0054719Z test receipt_only_free_members_never_inherit_writer_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:17.8929641Z test an_identity_transform_carries_a_number_beyond_the_safe_range_digit_for_digit ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:17.9059640Z test an_identity_transform_changes_nothing_but_the_opening_line ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:17.9740042Z test the_transforms_identity_is_its_name_and_the_digest_of_its_source ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:18.6197808Z test pe_35i_an_integer_beyond_the_safe_range_keeps_its_digits_in_the_identity ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:24.9719305Z test a_long_value_after_the_identity_keeps_the_head_counted ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:40.8974087Z test a_scrubbed_schema_identity_in_a_withheld_error_is_recorded_as_a_redaction ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:40.9009745Z test a_scrubbed_schema_identity_is_scrubbed_once ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:41.0210518Z test a_schema_pair_is_the_tools_public_identity_and_is_never_redacted_or_refused ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:41.1531158Z test a_secret_in_the_session_is_secret_in_identity_and_the_value_is_on_no_stream ... ok
+cargo	Run cargo test --workspace --all-features --locked	2026-12-19T08:34:41.1988510Z      Running unittests src/lib.rs (target/debug/build/parley-vous-wasm/51538c6bb6fbbec1/out/parley_vous_wasm-51538c6bb6fbbec1)
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:35:58.0671115Z test read::identity::tests::a_record_is_the_protocols_by_its_exact_id_or_by_naming_none ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:35:58.0707630Z test read::identity::tests::every_shipped_message_is_recognised_by_the_id_it_ships_with ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:04.7731623Z test identity_reports_the_core_version_and_the_manifests_two_digests ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:04.9019818Z test start_inputs::inputs_defer_identity_until_settlement_with_the_actual_bytes_and_declared_warning_policy ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:04.9269775Z test start_inputs::supplied_resolution_is_exact_scrubbed_and_drives_the_bootstrap_and_head_identity ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:04.9542620Z test start_inputs::discovery_uses_its_own_resolution_no_inputs_and_only_a_named_commands_identity ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:40.6119841Z test rd_110l_a_session_on_a_tool_s_own_record_is_content_and_on_a_read_s_own_lens_is_identity ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:50.0569584Z test rd_15g_a_read_records_its_own_identity_at_the_cores_name_and_version ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:36:51.0482284Z test rd_17d_the_identity_view_ranks_nothing ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:24.1200169Z test rd_80a_a_lens_states_each_real_runs_identity_off_its_head ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:41.5430895Z test a_tool_claiming_a_head_pair_cannot_claim_a_writer_identity ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:41.5592326Z test a_tool_diagnostic_uses_a_protocol_schema_and_keeps_no_writer_identity_exemption ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:41.5750050Z test free_identity_named_properties_are_scrubbed_inside_the_body ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:41.5779453Z test pe24df_envelope_and_writer_identity_survive ... ok
+cargo	Run cargo test -p parley-vous-core --features serde_json/raw_value --locked	2026-12-19T08:37:41.6930126Z test receipt_only_free_members_never_inherit_writer_identity ... ok

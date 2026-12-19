@@ -1,0 +1,35 @@
+{
+  "id": "greet-name-eq-world",
+  "argv": [
+    "greet",
+    "--name=world"
+  ],
+  "cwd": "$TMPDIR/…",
+  "status": 0,
+  "stdout": "{\"event\":\"run\",\"t\":1797670393939,\"seq\":0,\"run\":\"01MA6R2P2DZH3192CGYGQ4ZFMH\",\"tool\":\"hello-typescript\",\"v\":\"0.1.0\",\"inv\":\"b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"_schema\":{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}\n{\"event\":\"result\",\"t\":1797670393944,\"seq\":3,\"run\":\"01MA6R2P2DZH3192CGYGQ4ZFMH\",\"greeting\":\"hello, world\",\"target\":\"world\",\"_schema\":{\"id\":\"hello.greeting\",\"version\":\"1.0.0\"}}\n{\"event\":\"end\",\"t\":1797670393944,\"seq\":4,\"run\":\"01MA6R2P2DZH3192CGYGQ4ZFMH\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"status\":0,\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}\n",
+  "stderr": "",
+  "error": null,
+  "stdout_events": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderr_events": [],
+  "new_receipts": [
+    "01MA6R2P2DZH3192CGYGQ4ZFMH.jsonl"
+  ],
+  "receipt_path": "$TMPDIR/…",
+  "bootstrap_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "head_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "head_tool": "hello-typescript",
+  "head_v": "0.1.0",
+  "head_resolved": {
+    "command": "greet",
+    "target": "world"
+  },
+  "head_inputs": [],
+  "head_session": null,
+  "startup": null,
+  "recomputed_inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "inv_matches_recompute": true
+}

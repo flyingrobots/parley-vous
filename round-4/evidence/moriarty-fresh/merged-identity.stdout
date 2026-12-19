@@ -1,0 +1,12 @@
+tree=bae6be6ae097f85a8f2f9461c038b6b8db020130
+tree
+=== merged identity.json ===
+{
+  "core": "0.0.0",
+  "coreSha256": "f71a4ccea7f717cb7b9f0761bfb44b5b7b02caaac12c43b87c00cde9f0508758",
+  "schemaSetDigest": "854d78a4b6f72d5d47ce39146dede3f431c5520c99cfae254d2c7aca72c5bd23",
+  "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+}
+=== merged README invocation section present? ===
+=== merged CHANGELOG example line ===
+12:- **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3, unless `--help` or `--schema` is present. The example page documents how `hello-typescript` derives `inv` and that the tool has no declared inputs.

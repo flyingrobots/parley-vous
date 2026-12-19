@@ -1,0 +1,11 @@
+{
+  "original_contains_required": true,
+  "mutated_contains_required": true,
+  "mutated_hash_changed": true,
+  "asserted_substrings": [
+    "SHA-256",
+    "{ tool, v, command, resolved, inputs: [{ path, role?, sha256 }] }",
+    "no declared inputs",
+    "hello-typescript"
+  ]
+}
