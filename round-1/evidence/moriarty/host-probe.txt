@@ -1,0 +1,22 @@
+=== M-A production establish, real env ===
+HOME=<passwd-home>
+XDG_CONFIG_HOME=
+cwd=$TMPDIR/…
+not_established config_absent
+=== M-A production establish, spoofed HOME/XDG/cwd ===
+HOME=$TMPDIR/…
+XDG_CONFIG_HOME=$TMPDIR/…
+cwd=$TMPDIR/…
+not_established config_absent
+=== M-A evaluator decoy home ===
+established sources=["$TMPDIR/…"]
+=== M-A launch-only evaluator ===
+not_established config_absent
+=== M-A world-readable file ===
+not_established untrusted_file_permissions
+=== M-A duplicate enabled keys ===
+established sources=[]
+=== eval home group writable ===
+not_established untrusted_ancestor
+=== eval .config symlink ===
+not_established symlink_not_allowed
