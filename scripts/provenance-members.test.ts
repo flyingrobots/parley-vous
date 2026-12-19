@@ -9,7 +9,11 @@
 //    on receipt.inputs. `origin` is not a const. `complete` is not a descriptor
 //    property.
 // 2. Every hand-written fixture under conformance/og/OG-01, OG-02 and OG-17
-//    matches its schema_valid expectation.
+//    matches its schema_valid expectation and its contract_valid expectation.
+//    contract_valid is the schema result and the contract rules the generated
+//    schema does not encode: from and origin stay apart on one descriptor, and
+//    inv_derivation does not appear without inv. The suite evaluates those rules.
+//    No writer emits the members and no reader refuses them in this task.
 
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -24,6 +28,7 @@ interface ProvenanceFixture {
   readonly group: "golden" | "schema_negative" | "contract_negative" | "known_failure";
   readonly id: string;
   readonly schema_valid: boolean;
+  readonly contract_valid: boolean;
   readonly because: string;
   readonly record: Record<string, unknown>;
 }
@@ -74,6 +79,17 @@ function descriptorsKeepFromAndOriginApart(record: Record<string, unknown>): boo
     if (Object.hasOwn(descriptor, "from") && Object.hasOwn(descriptor, "origin")) return false;
   }
   return true;
+}
+
+/** Contracts Table 5: inv_derivation with no inv beside it is invalid on that line. */
+function derivationKeepsInv(record: Record<string, unknown>): boolean {
+  if (!Object.hasOwn(record, "inv_derivation")) return true;
+  return Object.hasOwn(record, "inv");
+}
+
+/** Contract rules the generated schema does not encode for these fixtures. */
+function satisfiesProvenanceContract(record: Record<string, unknown>): boolean {
+  return descriptorsKeepFromAndOriginApart(record) && derivationKeepsInv(record);
 }
 
 function descriptorItems(schema: Record<string, unknown>): Record<string, unknown> {
@@ -179,11 +195,9 @@ describe("provenance and invocation members (#572 / T7a)", () => {
         const coreCheck = checkRecord(fx.record, schemas.get(fx.id)!);
         expect(coreCheck.ok, `${fx.name} failed checkRecord: ${JSON.stringify(coreCheck)}`).toBe(true);
       }
-      if (fx.name.includes("from-beside-origin")) {
-        expect(descriptorsKeepFromAndOriginApart(fx.record), `${fx.name} (${fx.because})`).toBe(false);
-      } else if (fx.group === "golden" && Array.isArray(fx.record.inputs)) {
-        expect(descriptorsKeepFromAndOriginApart(fx.record), `${fx.name} golden descriptors keep from and origin apart`).toBe(true);
-      }
+      expect(typeof fx.contract_valid, `${fx.name} has no contract_valid expectation`).toBe("boolean");
+      const okContract = okAjv && satisfiesProvenanceContract(fx.record);
+      expect(okContract, `${fx.name} (${fx.because}) contract=${okContract}`).toBe(fx.contract_valid);
     }
   });
 });
