@@ -505,7 +505,7 @@ fn custom_integer_places(
         Kept(&'a [Seg]),
         Deep(usize),
     }
-    let mut shallow: Vec<(usize, &[Seg])> = ins
+    let shallow: Vec<(usize, &[Seg])> = ins
         .hits
         .iter()
         .filter(|hit| {
@@ -517,13 +517,8 @@ fn custom_integer_places(
         .map(|hit| (hit.order, hit.path.as_slice()))
         .collect();
     let deep = ins.deep.hit_nodes();
-    if deep.is_empty() {
-        shallow.sort_by_key(|candidate| candidate.0);
-        let candidates: Vec<_> = shallow.into_iter().map(|candidate| candidate.1).collect();
-        if candidates.is_empty() {
-            return Vec::new();
-        }
-        return validator.integer_places(text, &candidates);
+    if shallow.is_empty() && deep.is_empty() {
+        return Vec::new();
     }
     let mut ordered: Vec<(usize, Candidate<'_>)> = shallow
         .into_iter()
@@ -545,7 +540,7 @@ fn custom_integer_places(
         };
         if !batch.is_empty() && batch_segs.saturating_add(path.len()) > budget {
             let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
-            selected.extend(validator.integer_places(text, &refs));
+            keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
             batch.clear();
             batch_segs = 0;
         }
@@ -554,9 +549,21 @@ fn custom_integer_places(
     }
     if !batch.is_empty() {
         let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
-        selected.extend(validator.integer_places(text, &refs));
+        keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
     }
     selected
+}
+
+/// One line keeps the first three pointers the validator names. Later batches
+/// are still asked, so a deep path still reaches the callback, and the
+/// quarantine message does not grow with the number of batches.
+fn keep_diagnostic_pointers(selected: &mut Vec<String>, found: Vec<String>) {
+    for pointer in found {
+        if selected.len() == 3 {
+            break;
+        }
+        selected.push(pointer);
+    }
 }
 
 fn is_beyond_limit(ins: &Inspection) -> Option<String> {

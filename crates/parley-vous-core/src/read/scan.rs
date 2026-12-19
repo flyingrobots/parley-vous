@@ -8,7 +8,7 @@
 //! that answer, never to the walk (spec §1.5: a reader MUST NOT crash on any line).
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -31,7 +31,7 @@ const REPEATS_KEPT: usize = 3;
 pub(crate) use crate::messages::RESERVED_KEYS;
 
 /// One step from the line's own object to a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Seg {
     Key(String),
     Item(usize),
@@ -89,9 +89,9 @@ pub(super) struct Inspection {
 #[derive(Debug, Default)]
 pub(super) struct DeepPaths {
     nodes: Vec<DeepNode>,
-    roots: Vec<usize>,
-    /// Sibling comparisons performed by [`DeepPaths::child`]. Tests read this to
-    /// see whether a lookup rescans earlier siblings.
+    roots: BTreeMap<Seg, usize>,
+    /// Lookups performed by [`DeepPaths::child`]. Tests read this to see whether
+    /// a lookup rescans earlier siblings.
     #[cfg(test)]
     compares: usize,
 }
@@ -100,7 +100,7 @@ pub(super) struct DeepPaths {
 struct DeepNode {
     seg: Seg,
     parent: Option<usize>,
-    children: Vec<usize>,
+    children: BTreeMap<Seg, usize>,
     hit: Option<(usize, String)>,
 }
 
@@ -115,14 +115,16 @@ impl DeepPaths {
                 self.nodes.push(DeepNode {
                     seg: seg.clone(),
                     parent,
-                    children: Vec::new(),
+                    children: BTreeMap::new(),
                     hit: None,
                 });
                 match parent {
-                    None => self.roots.push(id),
+                    None => {
+                        self.roots.insert(seg.clone(), id);
+                    }
                     Some(parent) => {
                         if let Some(node) = self.nodes.get_mut(parent) {
-                            node.children.push(id);
+                            node.children.insert(seg.clone(), id);
                         }
                     }
                 }
@@ -138,20 +140,14 @@ impl DeepPaths {
     }
 
     fn child(&mut self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
-        let ids = match parent {
-            None => self.roots.clone(),
-            Some(id) => self.nodes.get(id)?.children.clone(),
-        };
-        for id in ids {
-            #[cfg(test)]
-            {
-                self.compares = self.compares.saturating_add(1);
-            }
-            if self.nodes.get(id).is_some_and(|node| node.seg == *seg) {
-                return Some(id);
-            }
+        #[cfg(test)]
+        {
+            self.compares = self.compares.saturating_add(1);
         }
-        None
+        match parent {
+            None => self.roots.get(seg).copied(),
+            Some(id) => self.nodes.get(id)?.children.get(seg).copied(),
+        }
     }
 
     /// Each deep hit's order and node, in the order the line wrote it. The path is
