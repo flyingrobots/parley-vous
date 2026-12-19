@@ -605,6 +605,8 @@ scan_json_line() {
           elif [[ $STR_CPS == "$CP_SIG_SCHEMA" ]]; then
             schema_cnt=$((schema_cnt + 1))
             if ((schema_cnt > 1)); then SCAN_REPEATED_GRAMMAR=1; fi
+          elif [[ $STR_CPS == "$CP_SIG_REDACTED" ]]; then
+            SCAN_HEAD_HAS_REDACTED=1
           fi
         elif ((is_sc == 1)); then
           SCAN_SCHEMA_KEY_CNT=$((SCAN_SCHEMA_KEY_CNT + 1))
@@ -766,7 +768,7 @@ scan_json_line() {
               if ((STR_CP_COUNT > 0)); then SCAN_BECAUSE_OK=1; fi
               ;;
             "$CP_SIG_RECEIPT")
-              if ((STR_CP_COUNT >= 2 && STR_HAS_CTRL == 0)) && [[ $STR_PLAIN == /* ]]; then
+              if ((STR_CP_COUNT >= 2)) && [[ $STR_CPS == 47,* ]]; then
                 SCAN_RECEIPT_OK=1
               fi
               ;;

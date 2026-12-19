@@ -1192,6 +1192,7 @@ def assess_receipt_file(
     has_undecided = False
     has_partial = False
     seen_redaction = False
+    end_redacted: Optional[bool] = None
 
     for line_index_1_based, pl in enumerate(parsed_lines, start=1):
         # Spec §1.5: reader limits report undecided, never invalid.
@@ -1235,6 +1236,10 @@ def assess_receipt_file(
                 if (id_str, ver_str) in catalog:
                     if not _validate_known_schema(obj, id_str, ver_str):
                         has_invalid = True
+                    elif id_str == "parley-vous.end":
+                        red_val = obj.get("redacted")
+                        if isinstance(red_val, JsonBool):
+                            end_redacted = red_val.value
                 else:
                     has_partial = True
             else:
@@ -1242,9 +1247,7 @@ def assess_receipt_file(
 
     # Spec §5.3: redaction is sticky; if head carried redacted or any redaction event appeared,
     # end MUST carry redacted: true and reuse is refused.
-    end_obj_check = parsed_lines[-1].root
-    end_redacted_check = end_obj_check.get("redacted")
-    if seen_redaction and isinstance(end_redacted_check, JsonBool) and end_redacted_check.value is False:
+    if seen_redaction and end_redacted is False:
         has_invalid = True
 
     if has_invalid:

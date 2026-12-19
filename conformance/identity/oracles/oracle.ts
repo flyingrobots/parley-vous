@@ -6,7 +6,7 @@
 // evidence-set/1 canonical manifest encoder.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 type FramingState = "framed" | "not_framed" | "undecided";
 type StructuralValidity = "valid" | "invalid" | "partial" | "undecided";
@@ -954,7 +954,7 @@ function assessReceiptFile(
             const baseReal = realpathSync(baseDir);
             const targetReal = realpathSync(resolvedSidecar);
             const rel = relative(baseReal, targetReal);
-            if (rel === "" || rel.startsWith("..") || rel.startsWith("/")) {
+            if (rel === "" || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\") || isAbsolute(rel)) {
               sidecarAllVerified = false;
             } else {
               const scData = readFileSync(resolvedSidecar);
