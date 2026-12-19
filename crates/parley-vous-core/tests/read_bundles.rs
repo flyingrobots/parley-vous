@@ -1521,6 +1521,107 @@ fn a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_b
     assert_eq!(l.defects.len(), 1, "it is still a defect of the load too");
 }
 
+#[test]
+fn a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN, 2, 1, "")]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/zz.jsonl"),
+        &lines(&[rec(RUN, 3, 1, "")]),
+    );
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!((seqs(b), b.foldable()), (vec![3], false));
+    assert_eq!(codes(b), vec![DefectCode::ReceiptUnreadable]);
+    assert_eq!(
+        l.defects
+            .iter()
+            .map(|d| (d.code, d.run.clone()))
+            .collect::<Vec<_>>(),
+        vec![(DefectCode::ReceiptUnreadable, Some(RUN.to_owned()))],
+        "the location failure stays a defect of the load too"
+    );
+}
+
+#[test]
+fn a_receipt_the_locator_cannot_inspect_and_no_other_source_names_builds_no_bundle() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, "")]),
+    );
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    assert!(
+        l.bundles.iter().all(|b| b.run != RUN),
+        "no readable source names the run, so the load builds no bundle for it"
+    );
+    assert_eq!(
+        l.defects
+            .iter()
+            .map(|d| (d.code, d.run.clone()))
+            .collect::<Vec<_>>(),
+        vec![(DefectCode::ReceiptUnreadable, Some(RUN.to_owned()))]
+    );
+}
+
+#[test]
+fn a_location_that_cannot_be_listed_stays_a_load_defect_and_names_no_run() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all(RECEIPTS, Access::Default).unwrap();
+    let state = "/home/u/.local/state/parley-vous/0c9a453fad615c83/receipts";
+    put(
+        &mut fs,
+        &format!("{state}/{RUN2}.jsonl"),
+        &lines(&[rec(RUN2, 1, 1, "")]),
+    );
+    fs.inject(
+        Op::ListDir,
+        Paths::Exactly(RECEIPTS),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let unnamed: Vec<_> = l
+        .defects
+        .iter()
+        .filter(|d| d.code == DefectCode::LocationUnreadable)
+        .collect();
+    assert_eq!(unnamed.len(), 1, "{:?}", l.defects);
+    assert_eq!(unnamed[0].run, None);
+    let b = bundle(&l, RUN2);
+    assert!(b.foldable());
+    assert!(
+        b.defects
+            .iter()
+            .all(|d| d.code != DefectCode::LocationUnreadable),
+        "an unresolved location is not assigned to a run"
+    );
+}
+
 // ---- review of PR 261: which copy is the record --------------------------------------------------------
 
 #[test]

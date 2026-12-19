@@ -159,6 +159,7 @@ pub(super) fn assemble(
     };
     load.defects.extend(loaded.located.problems.iter().cloned());
     let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
+    attribute_located_receipts(&loaded.located.problems, &mut defects_by_run);
     for (_, error) in &loaded.unreadable {
         if let ReadError::Unreadable { defect, .. } = error {
             load.defects.push((**defect).clone());
@@ -249,6 +250,25 @@ pub(super) fn assemble(
     }
     load.counts = count(&load);
     load
+}
+
+/// A receipt the locator listed but could not inspect is not read. When that failure names a
+/// run, the run's missing lines refuse the fold, as a read-stage failure does. A location
+/// failure with no run stays a defect of the load alone.
+fn attribute_located_receipts(
+    problems: &[Defect],
+    defects_by_run: &mut BTreeMap<String, Vec<Defect>>,
+) {
+    for defect in problems {
+        if defect.code == DefectCode::ReceiptUnreadable
+            && let Some(run) = &defect.run
+        {
+            defects_by_run
+                .entry(run.clone())
+                .or_default()
+                .push(defect.clone());
+        }
+    }
 }
 
 fn count(load: &Load) -> Counts {
