@@ -1,0 +1,33 @@
+{
+  "repo": "$TMPDIR/…",
+  "wasmBytes": 2187344,
+  "wasmSha256": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f",
+  "pin": "847bf6c25d0bbd8419f74e3a019ec1b6a5c92ad8436ff071652e8c3e2b0ad28f",
+  "pinMatchesModule": true,
+  "matchingLoad": {
+    "label": "matching-pin-and-bytes",
+    "outcome": "accepted",
+    "value": "[object Object]"
+  },
+  "disagreeingPin": {
+    "label": "disagreeing-pin",
+    "outcome": "refused",
+    "name": "CoreIdentityError",
+    "code": "bridge.core_digest_mismatch",
+    "message": "The bundled module differs from its package's SHA-256."
+  },
+  "missingWasm": {
+    "label": "missing-wasm",
+    "outcome": "refused",
+    "name": "CoreIdentityError",
+    "code": "bridge.core_digest_mismatch",
+    "message": "The bundled module is missing or unreadable."
+  },
+  "truncatedWasm": {
+    "label": "truncated-wasm",
+    "outcome": "refused",
+    "name": "CoreIdentityError",
+    "code": "bridge.core_digest_mismatch",
+    "message": "The bundled module differs from its package's SHA-256."
+  }
+}

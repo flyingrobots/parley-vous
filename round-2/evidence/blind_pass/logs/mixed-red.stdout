@@ -1,0 +1,389 @@
+{
+  "pkg": "$TMPDIR/…",
+  "results": [
+    {
+      "name": "mixed-number-and-depth",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515409,
+        "seq": 5,
+        "run": "01MA70S1R7NDFAXZ98V1FSF0N4",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) of 2 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515409,
+        "seq": 4,
+        "run": "01MA70S1R7NDFAXZ98V1FSF0N4",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    },
+    {
+      "name": "number-only",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515511,
+        "seq": 4,
+        "run": "01MA70S1VJ3Q7M3JTBBXHNJCE2",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001"
+          ],
+          "runs_total": 1
+        },
+        "problem": "1 line(s) of 1 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": null,
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        }
+      ]
+    },
+    {
+      "name": "depth-only",
+      "status": 0,
+      "numberWarning": null,
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515595,
+        "seq": 4,
+        "run": "01MA70S1Y7AQVTY43QXF7WKJ1D",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 1
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    },
+    {
+      "name": "ordinary-exact",
+      "status": 0,
+      "numberWarning": null,
+      "depthWarning": null,
+      "defects": []
+    },
+    {
+      "name": "same-run-both-defects",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515729,
+        "seq": 5,
+        "run": "01MA70S22C2A5SGN4V93M4N396",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001"
+          ],
+          "runs_total": 1
+        },
+        "problem": "1 line(s) of 1 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515728,
+        "seq": 4,
+        "run": "01MA70S22C2A5SGN4V93M4N396",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001"
+          ],
+          "runs_total": 1
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00001"
+        }
+      ]
+    },
+    {
+      "name": "two-number-one-depth",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515789,
+        "seq": 5,
+        "run": "01MA70S248B46NTN3QRM0C6YW8",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 2,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002",
+            "01M81NYC9E28S33150VJB00003"
+          ],
+          "runs_total": 3
+        },
+        "problem": "2 line(s) of 3 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515789,
+        "seq": 4,
+        "run": "01MA70S248B46NTN3QRM0C6YW8",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002",
+            "01M81NYC9E28S33150VJB00003"
+          ],
+          "runs_total": 3
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00002"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00003"
+        }
+      ]
+    },
+    {
+      "name": "seq-beyond-safe-plus-depth",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515855,
+        "seq": 5,
+        "run": "01MA70S26BGM63TQNBZ86PH6XX",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) of 2 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515855,
+        "seq": 4,
+        "run": "01MA70S26BGM63TQNBZ86PH6XX",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    },
+    {
+      "name": "sidecar-unrepresentable-plus-depth",
+      "status": 0,
+      "numberWarning": null,
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515918,
+        "seq": 4,
+        "run": "01MA70S28A6501EWD9B1RMDE03",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 1
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    },
+    {
+      "name": "number-outside-window-plus-depth-inside",
+      "status": 0,
+      "numberWarning": {
+        "event": "warning",
+        "t": 1797679515975,
+        "seq": 5,
+        "run": "01MA70S2A4DAVJJEA3V30HJ4FE",
+        "code": "read.number_unrepresentable",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) of 2 run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "depthWarning": {
+        "event": "warning",
+        "t": 1797679515975,
+        "seq": 4,
+        "run": "01MA70S2A4DAVJJEA3V30HJ4FE",
+        "code": "read.beyond_reader_limit",
+        "detail": {
+          "lines": 1,
+          "runs": [
+            "01M81NYC9E28S33150VJB00001",
+            "01M81NYC9E28S33150VJB00002"
+          ],
+          "runs_total": 2
+        },
+        "problem": "1 line(s) are beyond a limit of this reader (nesting deeper than 127 levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded",
+        "remedy": "read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a line.beyond_reader_limit defect",
+        "_schema": {
+          "id": "parley-vous.warning",
+          "version": "1.0.0"
+        }
+      },
+      "defects": [
+        {
+          "code": "line.number_unrepresentable",
+          "run": "01M81NYC9E28S33150VJB00001"
+        },
+        {
+          "code": "line.beyond_reader_limit",
+          "run": "01M81NYC9E28S33150VJB00002"
+        }
+      ]
+    }
+  ]
+}

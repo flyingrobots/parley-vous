@@ -1,0 +1,32 @@
+
+packages/parley-vous/test/read/exact.test.ts:
+641 |     expect(answer.status).toBe(0);
+642 |     const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === answer.run)!;
+643 |     const warnings = own.records.filter((rec) => rec.event === "warning");
+644 |     const numberWarning = warnings.find((rec) => rec.record.code === "read.number_unrepresentable");
+645 |     expect(numberWarning, JSON.stringify(warnings.map((rec) => rec.record))).toBeDefined();
+646 |     expect(numberWarning!.record.detail).toMatchObject({ lines: 1, runs: [numberRun], runs_total: 1 });
+                                               ^
+error: expect(received).toMatchObject(expected)
+
+  {
+    "lines": 1,
+    "runs": [
+      "01M81NYC9E28S33150VJB00001",
++     "01M81NYC9E28S33150VJB00002",
+    ],
+-   "runs_total": 1,
++   "runs_total": 2,
+  }
+
+- Expected  - 1
++ Received  + 2
+
+      at <anonymous> ($TMPDIR/…)
+(fail) RD-122 a number the reader cannot hold exactly is held back whole and said so > the number warning names only the runs whose lines hold such a number [264.87ms]
+
+ 0 pass
+ 108 filtered out
+ 1 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [329.00ms]
