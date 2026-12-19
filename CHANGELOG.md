@@ -64,6 +64,8 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Fixed in the core
 
+- **A folded record keeps the integer violations of every copy** (flyingrobots/parley-vous#450). A record restored from a sidecar was folded with no violations, and a later projection's violations were dropped when the receipt copy stood or when two projections were folded. The restored record now carries the violations the line reader finds in the stored bytes, and a sidecar whose stored line the receipt reader would quarantine is `Unparseable` and restores nothing. A later projected copy's violations stay on the folded record. No schema moves.
+
 - **A retained bundle field names the copy that supplied it** (flyingrobots/parley-vous#449). The fold kept one source line for the whole record, so a field first supplied by a later copy was reported as if the first copy had stated it. A `copies.disagree` defect now names the file and line of the copy that supplied the standing value. The record still keeps the first copy's location. No schema moves.
 
 - **The missing state directory says `XDG_STATE_HOME` is not absolute** (flyingrobots/parley-vous#455). When the reader could name no state base, the problem said the setting was not set, empty or absolute. An absolute value is the one it uses. The problem now says the setting is not set, empty or not absolute. A diagnostic test covers an absent, empty and relative setting with no home directory, and the cases that still locate the state directory.
