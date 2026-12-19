@@ -1,0 +1,26 @@
+
+scripts/og-58.test.ts:
+56 |     }
+57 | 
+58 |     const doc = readJson<ProducerTable>(join(TABLES, "producer-combinations.json"));
+59 |     expect(doc.case).toBe("OG-58");
+60 |     expect(doc.excluded_nonexistent_combinations).toHaveLength(2);
+61 |     expect(doc.cases).toHaveLength(30);
+                           ^
+error: expect(received).toHaveLength(expected)
+
+Expected length: 30
+Received length: 29
+
+      at <anonymous> ($TMPDIR/…)
+(fail) OG-58 hand-written decision-table corpus (#565) > producer-combinations covers all 30 valid tuples and excludes the 2 impossible tuples [0.42ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > policy-table-3a-iv covers all 6 rows including row-4 noninterference pair [0.14ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > drilldown-records covers all 5 drill-down outcomes under scope records [0.16ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > consumer-table-3a-v covers all 6 consumer fallback rows with producer/consumer split [0.34ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > edges explicitly records count=0 as invalid [0.06ms]
+(pass) OG-58 hand-written decision-table corpus (#565) > conformance runner discovers all 4 runnable OG-58 fixtures with zero index problems [623.99ms]
+
+ 5 pass
+ 1 fail
+ 66 expect() calls
+Ran 6 tests across 1 file. [694.00ms]
