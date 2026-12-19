@@ -1,0 +1,6 @@
+GitHub Actions checks job excerpt for pull request 658.
+Run: https://github.com/flyingrobots/parley-vous/actions/runs/50454683572/job/155684111325
+Checkout: HEAD is now at 83df4a32 Merge b241259a2dcdb696a19b5408030efa4694fc69d8 into 5fb0610292e3b1df5b6cf64ea7dcb258432e4891
+Runner-schema suite: all 11 tests passed, including protocol catalog isolation and named positive and negative fixtures.
+bun test summary: 2112 pass, 11 skip, 0 fail, 2123 tests across 62 files.
+The full job log was withheld from the public evidence branch because it contains GitHub runner home paths. The local case store retains the full log.

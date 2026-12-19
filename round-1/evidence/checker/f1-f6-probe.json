@@ -1,0 +1,183 @@
+{
+  "head": "b241259a2dcdb696a19b5408030efa4694fc69d8",
+  "results": [
+    {
+      "id": "CK-F1-bytes",
+      "note": "artifact.bytes=1 while retained_bytes=520; otherwise the first positive retained fixture",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F1-sum",
+      "note": "sanitized_bytes=10, retained_bytes=520, omitted_bytes=0, complete=true",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F1-ranges",
+      "note": "single retained range span 10 while retained_bytes remains 520",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F1-gap",
+      "note": "gap.omitted_bytes=99 while counts.omitted_bytes=1 on the 16MiB+1 positive fixture",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F6-range-order",
+      "note": "retained range start 5 > end 1",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F6-inherit-always",
+      "note": "inherit mode with stdout/stderr always",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F6-inherit-retained",
+      "note": "retained stdout artifact with mode inherit",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F6-head-oid",
+      "note": "40-character non-hex head_oid",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F2-drain",
+      "note": "observed:false with drain_truncated:true",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-F3-format",
+      "note": "format-only invalid sha256; Ajv should fail, checkRecord may pass",
+      "ajvOk": false,
+      "ajvErrors": [
+        {
+          "instancePath": "/artifact/sha256",
+          "schemaPath": "#/properties/artifact/properties/sha256/format",
+          "keyword": "format",
+          "params": {
+            "format": "parley-vous-sha256"
+          },
+          "message": "must match format \"parley-vous-sha256\""
+        }
+      ],
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    },
+    {
+      "id": "CK-control-positive",
+      "note": "unmodified first positive retained fixture",
+      "ajvOk": true,
+      "ajvErrors": null,
+      "checkRecordOk": true,
+      "checkRecord": {
+        "ok": true
+      }
+    }
+  ],
+  "positiveAccounting": [
+    {
+      "name": "artifact-retained-full",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": true,
+      "range_span_eq_retained": true,
+      "gap_eq_omitted": "no-gap"
+    },
+    {
+      "name": "artifact-retained-exact-16mib-zero-gap",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": true,
+      "range_span_eq_retained": true,
+      "gap_eq_omitted": "no-gap"
+    },
+    {
+      "name": "artifact-truncated-16mib-plus-1-byte-gap",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": true,
+      "range_span_eq_retained": true,
+      "gap_eq_omitted": true
+    },
+    {
+      "name": "artifact-truncated-20mib-with-gap",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": true,
+      "range_span_eq_retained": true,
+      "gap_eq_omitted": true
+    },
+    {
+      "name": "artifact-discarded-on-success",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": "no-artifact",
+      "range_span_eq_retained": "no-ranges",
+      "gap_eq_omitted": "no-gap"
+    },
+    {
+      "name": "artifact-disabled-inherit",
+      "sanitized_eq_retained_plus_omitted": "partial-counts",
+      "artifact_bytes_eq_retained": "no-artifact",
+      "range_span_eq_retained": "no-ranges",
+      "gap_eq_omitted": "no-gap"
+    },
+    {
+      "name": "artifact-unavailable-filter-withheld",
+      "sanitized_eq_retained_plus_omitted": "partial-counts",
+      "artifact_bytes_eq_retained": "no-artifact",
+      "range_span_eq_retained": "no-ranges",
+      "gap_eq_omitted": "no-gap"
+    },
+    {
+      "name": "artifact-pty-retained",
+      "sanitized_eq_retained_plus_omitted": true,
+      "artifact_bytes_eq_retained": true,
+      "range_span_eq_retained": true,
+      "gap_eq_omitted": "no-gap"
+    }
+  ]
+}
