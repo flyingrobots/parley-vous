@@ -1,0 +1,78 @@
+{
+  "case": "OG-58",
+  "section": "drilldown-records",
+  "source": "docs/rfc/0001-contracts.md, drill-down paragraph after Table 3a-iv and 'Fixtures (round 3, R1)'",
+  "author": "Written by hand from contracts for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was changed.",
+  "cases": [
+    {
+      "id": "DD01",
+      "drilldown_outcome": "opened",
+      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "opened" },
+      "expected": {
+        "coverage_scope": "records",
+        "coverage_basis": "listing",
+        "coverage_inventory": "established",
+        "loss_by": [],
+        "coverage_examined": "whole",
+        "loss_bound": "none_in_scope"
+      },
+      "because": "Contracts drill-down rule: every id asked for under scope records was opened, so loss.by is empty and Tables 3a-ii row 4 / 3a-iii row 4 give whole and none_in_scope."
+    },
+    {
+      "id": "DD02",
+      "drilldown_outcome": "over_budget",
+      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "over_budget" },
+      "expected": {
+        "coverage_scope": "records",
+        "coverage_basis": "listing",
+        "coverage_inventory": "established",
+        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
+        "coverage_examined": "partial",
+        "loss_bound": "count_only"
+      },
+      "because": "Contracts drill-down rule: over_budget stopped the reader from opening the record, so it is unavailable (unit record), never budget (which is for examined records); Table 3a-ii row 2 gives partial and Table 3a-iii row 3 gives count_only."
+    },
+    {
+      "id": "DD03",
+      "drilldown_outcome": "sidecar_unavailable",
+      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "sidecar_unavailable" },
+      "expected": {
+        "coverage_scope": "records",
+        "coverage_basis": "listing",
+        "coverage_inventory": "established",
+        "loss_by": [{ "kind": "unavailable", "unit": "sidecar", "quantity": "exact", "count": 1 }],
+        "coverage_examined": "partial",
+        "loss_bound": "count_only"
+      },
+      "because": "Contracts drill-down rule: sidecar_unavailable enters loss.by as unavailable, unit sidecar, exact count 1; Table 3a-ii row 2 gives partial and Table 3a-iii row 3 gives count_only."
+    },
+    {
+      "id": "DD04",
+      "drilldown_outcome": "run_not_found",
+      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "run_not_found", "withheld_run": false },
+      "expected": {
+        "coverage_scope": "records",
+        "coverage_basis": "listing",
+        "coverage_inventory": "established",
+        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
+        "coverage_examined": "partial",
+        "loss_bound": "count_only"
+      },
+      "because": "Contracts drill-down rule: run_not_found (other than a withheld run under Table 3d row 3) enters loss.by as unavailable, unit record, exact count 1, so an id not found never reads whole or none_in_scope."
+    },
+    {
+      "id": "DD05",
+      "drilldown_outcome": "seq_not_found",
+      "input": { "coverage_scope": "records", "coverage_basis": "listing", "coverage_inventory": "established", "asked_count": 1, "outcome": "seq_not_found", "withheld_run": false },
+      "expected": {
+        "coverage_scope": "records",
+        "coverage_basis": "listing",
+        "coverage_inventory": "established",
+        "loss_by": [{ "kind": "unavailable", "unit": "record", "quantity": "exact", "count": 1 }],
+        "coverage_examined": "partial",
+        "loss_bound": "count_only"
+      },
+      "because": "Contracts drill-down rule: seq_not_found (other than a withheld run under Table 3d row 3) enters loss.by as unavailable, unit record, exact count 1, giving partial and count_only."
+    }
+  ]
+}

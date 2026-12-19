@@ -1,0 +1,54 @@
+{
+  "case": "OG-58",
+  "name": "producer-established-not-examined",
+  "kind": "read.lens",
+  "artifacts": ["ts-reader", "rust-reader"],
+  "about": "OG-58 producer combination P08 (Tables 3a-i to 3a-iii): established inventory, not-examined entry only (1 receipt refuses open), exact quantity.",
+  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" },
+      { "file": "receipts/01M81NYC9E28S33150VJB58002.jsonl", "access": "refuses_open" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 100 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "Contracts Table 2: the read asks for a writer_t window."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Contracts Table 2: sources are enumerated once at acquisition."
+      },
+      {
+        "member": "coverage.inventory",
+        "equals": "established",
+        "because": "Contracts Table 3 caption: the directory was enumerated; a per-file open refusal is an unavailable entry, not unknown inventory."
+      },
+      {
+        "member": "loss.by",
+        "equals": [{ "kind": "unavailable", "unit": "receipt", "quantity": "exact", "count": 1 }],
+        "order": "any",
+        "because": "P08 / Table 3 row 1: one receipt refused open, adding one exact unavailable entry with unit receipt."
+      },
+      {
+        "member": "coverage.examined",
+        "equals": "partial",
+        "because": "Table 3a-i places unavailable in not examined; Table 3a-ii row 2 gives partial."
+      },
+      {
+        "member": "loss.bound",
+        "equals": "count_only",
+        "because": "Table 3a-iii row 3: inventory is established, all entries are exact, and loss.by is non-empty."
+      }
+    ]
+  }
+}

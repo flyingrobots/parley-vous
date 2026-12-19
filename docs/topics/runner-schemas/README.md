@@ -17,7 +17,7 @@ names (`parley-vous-sha256`, `parley-vous-absolute-path`, `parley-vous-relative-
 | `parley_runner.artifact` | `1.0.0` | `runner.artifact` | Per stream at disposition | [`runner/schemas/parley_runner.artifact.schema.json`](../../../runner/schemas/parley_runner.artifact.schema.json) |
 | `parley_runner.completed` | `1.0.0` | `runner.completed` | Once child termination is observed | [`runner/schemas/parley_runner.completed.schema.json`](../../../runner/schemas/parley_runner.completed.schema.json) |
 
-_Table 1. Runner-owned tool record schemas. Their field contracts remain draft until Phase 0 compatibility fixtures validate them against the writer and readers._
+_Table 1. Runner-owned tool record schemas. Their field contracts remain draft until Phase 0 compatibility fixtures validate them against the writer and readers. The wrapper-to-recorder fixture suite now checks that the core writer can hold these schemas, emit redacted instances, and warn on an invalid one; it does not freeze the field contracts or cover readers. See [the wrapper-to-recorder boundary](../runner-boundary/README.md)._
 
 ## `parley_runner.started` (`1.0.0`)
 
@@ -185,3 +185,5 @@ A launch failure uses the structured protocol `parley-vous.error` path and never
 2020-12 with spec §4.7 format validators, the Parley-vous writer-subset invariants, protocol
 catalog isolation, positive and negative fixture tables under `runner/fixtures/`, and every fenced
 `parley_runner.*` example in this document.
+
+`cargo test -p parley-vous-core --test wrapper_recorder --locked --offline` holds the same three schemas in a simulated wrapper run against the core writer. That suite checks dedicated protocol sinks, redaction, `output.record_invalid` on an invalid `parley_runner.started`, and the RFC 0002 exit split. It does not spawn a child, and it does not show that the native adapter can bind sinks other than process stdout and stderr. The observed boundary is in [the wrapper-to-recorder reference](../runner-boundary/README.md).

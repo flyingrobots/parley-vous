@@ -1,0 +1,34 @@
+# Result message for the TypeScript hello-world example (`examples/hello/typescript`).
+#
+# Written in the same Wesley SDL conventions as `spec/parley-vous.graphql` (spec §4.4).
+# `src/greeting.schema.json` carries the corresponding JSON Schema 2020-12 contract
+# advertised by `--schema` and checked by the writer.
+
+directive @parley_vous_message(id: String!, version: String!, title: String!) on OBJECT
+directive @parley_vous_int64 on SCALAR
+directive @parley_vous_const(string: String, int: Int, bool: Boolean) on FIELD_DEFINITION
+directive @parley_vous_message_ref on FIELD_DEFINITION
+directive @parley_vous_open on OBJECT
+directive @parley_vous_closed on OBJECT
+directive @parley_vous_minLength(value: Int!) on FIELD_DEFINITION
+directive @parley_vous_minimum(value: Int!) on FIELD_DEFINITION
+directive @parley_vous_maximum(value: Int64!) on FIELD_DEFINITION
+
+"A signed 64-bit integer: POSIX milliseconds and sequence numbers."
+scalar Int64 @parley_vous_int64
+
+type SchemaRef @parley_vous_closed {
+  id: String!
+  version: String!
+}
+
+"A single greeting result emitted by the hello-typescript example tool."
+type HelloGreeting @parley_vous_message(id: "hello.greeting", version: "1.0.0", title: "Greeting result emitted by hello-typescript") @parley_vous_open {
+  event: String! @parley_vous_const(string: "result")
+  t: Int64! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  seq: Int64! @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
+  run: String! @parley_vous_minLength(value: 1)
+  greeting: String! @parley_vous_minLength(value: 1)
+  target: String! @parley_vous_minLength(value: 1)
+  _schema: SchemaRef! @parley_vous_message_ref
+}
