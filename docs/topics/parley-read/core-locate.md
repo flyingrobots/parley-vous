@@ -10,7 +10,7 @@ A writer puts a receipt at `<cwd>/.parley-vous/receipts/<run>.jsonl`, or, when h
 | --- | --- | --- |
 | Working directory | The stated `cwd` when there is one, else the environment's; relative and `..` are resolved by name before any port call. An absolute stated `cwd` asks nothing of the environment | `resolve_cwd` |
 | Repo location | `<cwd>/.parley-vous/receipts` | `repo_receipt_dir` |
-| State base | `XDG_STATE_HOME` when set, non-empty and absolute, else `<home>/.local/state`; when neither is to be had, or the environment cannot give one, no state location and a `receipt.state_base_unavailable` problem | `state_receipt_dir` |
+| State base | `XDG_STATE_HOME` when set, non-empty and absolute, else `<home>/.local/state`; when neither is to be had, or the environment cannot give one, no state location and a `receipt.state_base_unavailable` problem. When there is no home directory, that problem says `XDG_STATE_HOME` is not set, empty or not absolute | `state_receipt_dir` |
 | Key | As spec §5 states it, step by step: the first 16 hex digits of the SHA-256 of the UTF-8 canonical path of the git worktree root (the nearest ancestor, by name, holding a `.git`, file or directory), or of the working directory outside git. The vectors are `conformance/locations/state-keys.jsonl` | `state_receipt_dir`, `digest::sha256_hex` |
 | Files | The regular files named `*.jsonl` in each present directory, sorted by name, repo first; then the history segments the caller named, in the order named, each resolved against the stated `cwd` | `locate_receipt_files` |
 | Reading | Each file through `read_receipt_file`; a file that cannot be read is in `unreadable` with where it was found, and the others are still read | `read_located` |
