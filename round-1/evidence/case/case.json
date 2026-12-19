@@ -1,0 +1,128 @@
+{
+  "header": {
+    "case_id": "baker-street-pr-664-round-1",
+    "target": "flyingrobots/parley-vous pull request 664 at head 928430e2bf1490a1b3cc74cebe9efb98ea5c4c02, closes flyingrobots/parley-vous#217",
+    "requested_decision": "Whether PR 664 at the current head satisfies issue 217 acceptance and is ready to merge",
+    "audience": ["PR author and reviewers", "maintainers merging to main", "consumers of examples/hello/typescript", "CI operators"],
+    "acceptance_criteria": [
+      "Issue 217: examples/hello/typescript is built, run, and its stdout, stderr and receipt pass the doctor in CI",
+      "Issue 217: a minimal tool with one result message declared in SDL; build, run, and examine the artifacts in bun test",
+      "Issue 217: the test builds and runs it and the doctor reports conforming",
+      "Issue 217: the tool depends on the migrated package from flyingrobots/parley-vous#243, installed from its packed artifact (not a workspace link)",
+      "Issue 217: CHANGELOG under Unreleased",
+      "A consumer following the example README can install, run, and doctor the tool",
+      "No confirmed finding that violates evidence fidelity, privacy, identity or a published contract"
+    ],
+    "sealed_basis": {
+      "repository": "flyingrobots/parley-vous",
+      "pr": 664,
+      "head": "928430e2bf1490a1b3cc74cebe9efb98ea5c4c02",
+      "originally_requested_head": "fdfa3911fb0c7f0e0cce8a8022cafe3c8a47009a",
+      "base": "b750163d0d185560352795f8d2fdf2c2d7791e2d",
+      "merge_base": "b750163d0d185560352795f8d2fdf2c2d7791e2d",
+      "dirty_inputs": "NONE on the worktree after staged Wasm and native files were removed",
+      "wasm_sha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4"
+    },
+    "scope": [
+      "PR 664 example, test, changelog, README, packed install path, doctor examination, CI checks job"
+    ],
+    "budget": "One focused sequential review",
+    "authorized_actions": "Review, bounded probes, case files, post Baker Street case to PR 664",
+    "authorized_tools": "Read, search, shell, gh, bun, python3.12, baker-street scripts",
+    "execution": "Scratch exports and a temporary worktree staging of Wasm and native addon, later removed",
+    "write_directory": "$TMPDIR/…",
+    "evidence_locations": ["$TMPDIR/…", "https://github.com/flyingrobots/parley-vous/pull/664"],
+    "capabilities": "No fresh subagent contexts; sequential labeled passes",
+    "separation": "Watson first disclosed prior sealing exposure; later passes saw earlier papers",
+    "phase": "decision-check",
+    "tier": "focused",
+    "plain": false,
+    "review_series": "github:flyingrobots/parley-vous/pull/664",
+    "round": 1,
+    "prior_case": "NONE",
+    "reviewer_basis": "SEQUENTIAL_SELF_CHECK"
+  },
+  "findings": [
+    {
+      "id": "F-1",
+      "mechanism": "The example README tells the consumer to install the packed parley-vous artifact, then prints only bun run build and bun run dist/hello.js, and a doctor command that assumes captured files at the repository root.",
+      "severity": "MODERATE",
+      "status": "CONFIRMED",
+      "basis": ["SOURCE", "EXECUTED"],
+      "sources": [
+        "repo:examples/hello/typescript/README.md#L15-L28@928430e2bf1490a1b3cc74cebe9efb98ea5c4c02",
+        "evidence/moriarty/readme-build.stdout",
+        "evidence/moriarty/run-in-tree/stderr.jsonl",
+        "evidence/moriarty/npm-install-registry.stderr.redacted"
+      ],
+      "disposition": "REQUIRED_REPAIR",
+      "impact": "A consumer following the example page builds successfully, then fails to import parley-vous/write, or npm-installs unpublished parley-vous@0.1.0 and receives 404. The same reader cannot tell how to capture stdout, stderr, and the receipt for the doctor command the page names.",
+      "origin": "INTRODUCED",
+      "decision_relevance": "The example exists to be run. Issue 217 requires the tool to be built, run, and doctored. The maintained test does that; the example's own instructions do not let a consumer repeat it."
+    },
+    {
+      "id": "F-2",
+      "mechanism": "The first maintained test checks the SDL and JSON Schema by substring and property presence, not by agreement of constraints.",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "basis": ["SOURCE", "EXECUTED"],
+      "sources": [
+        "repo:scripts/hello-typescript.test.ts#L76-L87@928430e2bf1490a1b3cc74cebe9efb98ea5c4c02",
+        "evidence/moriarty/mutant-schema.stderr",
+        "evidence/moriarty/schema-sdl-compare.json"
+      ],
+      "disposition": "FOLLOW_UP",
+      "impact": "A later SDL/schema drift that still accepts the emitted greeting would not fail the first test. Current files agree under an independent checklist. The second test fails if the emitted greeting violates the schema.",
+      "origin": "INTRODUCED",
+      "decision_relevance": "Does not prevent this decision: current artifacts match, and issue 217's runtime acceptance is met by the packed-run test."
+    }
+  ],
+  "errata": [
+    {
+      "id": "E-1",
+      "original": "Case opened on fdfa3911fb0c7f0e0cce8a8022cafe3c8a47009a",
+      "correction": "GitHub head advanced to 928430e2bf1490a1b3cc74cebe9efb98ea5c4c02 by a merge of origin/main. Example sources and the hello test are identical. Examination continued at the current head.",
+      "reason": "Subject identity changed during the case"
+    },
+    {
+      "id": "E-2",
+      "original": "Holmes H-C-10 unresolved pending CI",
+      "correction": "CI checks for 928430e2 completed successfully, including the checks job that runs bun test.",
+      "reason": "Later observation"
+    }
+  ],
+  "rulings": [
+    {
+      "id": "C-1",
+      "proposition": "The packed-artifact hello test builds, runs, and the doctor reports conforming",
+      "assessment": "SUPPORTED",
+      "basis": ["EXECUTED", "REPORTED"]
+    },
+    {
+      "id": "C-2",
+      "proposition": "A consumer can follow the example README to a working run",
+      "assessment": "REFUTED",
+      "basis": ["EXECUTED"]
+    }
+  ],
+  "path_to_ready": ["F-1"],
+  "followups": [],
+  "probe_triage": [
+    {"id": "P-1", "attempt": "M-A-1 README build/run", "disposition": "ARCHIVE", "rationale": "Review evidence of the documentation defect"},
+    {"id": "P-2", "attempt": "M-A-2 registry install", "disposition": "ARCHIVE", "rationale": "Unpublished package is already stated on the library README"},
+    {"id": "P-3", "attempt": "M-A-3 packed greet and schema", "disposition": "PROMOTE", "rationale": "Already expressed by scripts/hello-typescript.test.ts for --name world and --schema"},
+    {"id": "P-4", "attempt": "M-A-4 argument errors", "disposition": "ARCHIVE", "rationale": "Conforming error runs; not required by issue 217"},
+    {"id": "P-5", "attempt": "M-A-5 schema minLength mutant", "disposition": "ARCHIVE", "rationale": "Calibration of the existing stderr oracle"},
+    {"id": "P-6", "attempt": "M-A-6 relative entry path", "disposition": "ARCHIVE", "rationale": "Faulty probe"},
+    {"id": "P-7", "attempt": "git-less export full bun test", "disposition": "ARCHIVE", "rationale": "Faulty setup: no .git and no native addon"}
+  ],
+  "coverage_matrix": [
+    {"row": "Polling or retry loops", "status": "INAPPLICABLE", "reason": "The example has no retry loop"},
+    {"row": "Saved positive evidence", "status": "INAPPLICABLE", "reason": "No saved-evidence identity decision"},
+    {"row": "Identity, switch, or readiness decisions", "status": "EXERCISED", "attempts": ["maintained packed-install test"], "property": "installed package is the packed tarball and Wasm pin matches"},
+    {"row": "CLI and recovery commands", "status": "EXERCISED", "attempts": ["M-A-3", "M-A-4"], "property": "greet, --schema, invalid arguments"},
+    {"row": "Repository conventions", "status": "EXERCISED", "attempts": ["bun test", "bun run check", "bun run typecheck", "CI checks"], "property": "repository gate"}
+  ],
+  "decision": "CHANGES_REQUIRED",
+  "notes": "Required repair R-1: rewrite examples/hello/typescript/README.md so a consumer can pack/install parley-vous, build, run, capture stdout/stderr/receipt, and run the doctor. Follow-up R-2: lock SDL/schema agreement in the test. Fresh blind code pass not performed: no fresh context was available. Valid only for the recorded artifacts, environment, and examined scope."
+}
