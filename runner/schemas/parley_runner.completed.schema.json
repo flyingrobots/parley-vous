@@ -103,6 +103,7 @@
       "then": {
         "type": "object",
         "properties": {
+          "signals_received": { "not": {} },
           "forwarded": { "const": false },
           "escalated": { "const": false },
           "grace_expired": { "const": false },

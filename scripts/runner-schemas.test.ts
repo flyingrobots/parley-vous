@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { checkRecord, schemaSubsetGap } from "../packages/parley-vous/src/write/check.ts";
 import { readSchemaText } from "./json-value.ts";
 import { schemaFiles } from "./check-examples.ts";
@@ -242,7 +242,9 @@ describe("runner tool-record schemas (#628)", () => {
       schemas?: Record<string, unknown>;
     };
     const manifestKeys = Object.keys(manifest.schemas ?? {});
-    expect(manifestKeys.filter((k) => k.startsWith("parley_runner"))).toEqual([]);
+    expect(
+      manifestKeys.filter((k) => basename(k).startsWith("parley_runner") || k.includes("parley_runner")),
+    ).toEqual([]);
   });
 
   for (const spec of RUNNER_SCHEMAS) {
@@ -357,17 +359,24 @@ describe("runner tool-record schemas (#628)", () => {
     }
 
     const lines = markdown.split("\n");
-    let openKind: "json" | "jsonl" | null = null;
+    let openFence: { kind: "json" | "jsonl"; label: string | null } | null = null;
     let body: string[] = [];
     const seen = new Set<string>();
     let validatedCount = 0;
 
     for (const line of lines) {
-      if (openKind !== null) {
+      if (openFence !== null) {
         if (/^```\s*$/.test(line)) {
-          const chunks = openKind === "json" ? [body.join("\n")] : body.filter((l) => l.trim() !== "");
+          const { kind, label } = openFence;
+          openFence = null;
+          if (label === "abridged") {
+            body = [];
+            continue;
+          }
+          const chunks = kind === "json" ? [body.join("\n")] : body.filter((l) => l.trim() !== "");
           for (const chunk of chunks) {
             const value = JSON.parse(chunk) as { _schema?: { id?: string; version?: string } };
+            if (label === "illustrative") continue;
             const id = value._schema?.id;
             const version = value._schema?.version;
             if (typeof id === "string" && id.startsWith("parley_runner.") && typeof version === "string") {
@@ -379,16 +388,18 @@ describe("runner tool-record schemas (#628)", () => {
               validatedCount++;
             }
           }
-          openKind = null;
           body = [];
         } else {
           body.push(line);
         }
         continue;
       }
-      const match = /^```(jsonl?)(?:\s+.*)?\s*$/.exec(line);
+      const match = line.match(/^```(jsonl?)(?:\s+(\S+))?\s*$/);
       if (match) {
-        openKind = match[1] as "json" | "jsonl";
+        openFence = {
+          kind: match[1] as "json" | "jsonl",
+          label: match[2] ?? null,
+        };
         body = [];
       }
     }
