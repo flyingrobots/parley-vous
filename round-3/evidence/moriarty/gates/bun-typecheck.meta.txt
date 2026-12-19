@@ -1,0 +1,6 @@
+cwd: $TMPDIR/…
+command: bun run typecheck
+note: rerun after copying packages/parley-vous/node_modules into clone
+start: 2026-12-18T23:18:33-08:00
+exit: 0
+end: 2026-12-18T23:18:34-08:00

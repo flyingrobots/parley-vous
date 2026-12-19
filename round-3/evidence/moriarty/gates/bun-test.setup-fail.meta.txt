@@ -1,0 +1,6 @@
+cwd: $TMPDIR/…
+command: bun test
+env: PARLEY_VOUS_WASM_MODULE unset; PARLEY_VOUS_REQUIRE_WASM unset
+start: 2026-12-18T23:18:37-08:00
+exit: 1
+end: 2026-12-18T23:22:04-08:00

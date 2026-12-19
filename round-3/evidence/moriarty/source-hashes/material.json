@@ -1,0 +1,93 @@
+[
+  {
+    "path": "docs/rfc/0002-instrumented-command-runner.md",
+    "bytes": 26862,
+    "sha256": "f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503"
+  },
+  {
+    "path": "docs/adr/0012-instrumented-command-runner.md",
+    "bytes": 4887,
+    "sha256": "f93131ee6716a03b27fca1ccdcf296dcaf4b5ada9d7f2b0a87af15dd5c660197"
+  },
+  {
+    "path": "spec/parley-vous-v0.3.md",
+    "bytes": 103072,
+    "sha256": "afcd2af8c0b055fd68ea862f5b2a7e03dd70ac6ed4011dac4cdd6cb5f5d0e625"
+  },
+  {
+    "path": "docs/topics/runner-schemas/README.md",
+    "bytes": 7124,
+    "sha256": "d22bece11f00dea88d0806e3b53e7e719137ee601a916f24727ab70b37e93431"
+  },
+  {
+    "path": "docs/README.md",
+    "bytes": 5624,
+    "sha256": "2721c92320a4c6bffa1a46ac6ba4c03e2d6fff54c2d6a5a35c0de164606157e0"
+  },
+  {
+    "path": "scripts/runner-schemas.test.ts",
+    "bytes": 15137,
+    "sha256": "c01f10785c6fdb95aa67fcb9413917f4cdfb4ab152efdbb52bdd953b93dec9b4"
+  },
+  {
+    "path": "runner/schemas/parley_runner.started.schema.json",
+    "bytes": 9550,
+    "sha256": "c393069528118e57cb11ad2481379c67ce6847713572e76b4773b572192e612b"
+  },
+  {
+    "path": "runner/schemas/parley_runner.artifact.schema.json",
+    "bytes": 6996,
+    "sha256": "87b6860caac811bda77aea5d425ce70a59501d083349faa4afe3244c2a1edaa0"
+  },
+  {
+    "path": "runner/schemas/parley_runner.completed.schema.json",
+    "bytes": 5291,
+    "sha256": "def8a5ca4b6b95e779e69b221168394c37e7259ec3d259567bf6d0bdbd8f4d78"
+  },
+  {
+    "path": "runner/fixtures/started.positive.jsonl",
+    "bytes": 3817,
+    "sha256": "b54194914bf65bd2890c611b30bff95f65849944f75dba3454ce82f6bff71017"
+  },
+  {
+    "path": "runner/fixtures/started.negative.jsonl",
+    "bytes": 5843,
+    "sha256": "9d0152a0507ff06446f337c3fdfbb4ebda576001d2203cb616e0fd72eceb90a9"
+  },
+  {
+    "path": "runner/fixtures/artifact.positive.jsonl",
+    "bytes": 5992,
+    "sha256": "3ff3d57b1cddf5e6ead977d2b94f67e825e8a7ce37dc2f6ab16652401f9f03c7"
+  },
+  {
+    "path": "runner/fixtures/artifact.negative.jsonl",
+    "bytes": 11757,
+    "sha256": "2ab1caaa3852c1fd5a6a3992c8d039ab0e733b7507d6957737b8cd0aaa379826"
+  },
+  {
+    "path": "runner/fixtures/completed.positive.jsonl",
+    "bytes": 2310,
+    "sha256": "1535b7452ab2003eebe769de2f6fa12688df41ee3a6df655e4bea6b2ae2056ab"
+  },
+  {
+    "path": "runner/fixtures/completed.negative.jsonl",
+    "bytes": 4916,
+    "sha256": "6fe443183d58332588ec7a67905f0dbbba0f12662270a54cd808053684e98e0c"
+  },
+  {
+    "path": "package.json",
+    "bytes": 1193,
+    "sha256": "c74254281f42442c3af21f230debfcd79e0635c5e4421a4e1903623e7de5f344"
+  },
+  {
+    "path": "generated/manifest.json",
+    "bytes": 8363,
+    "sha256": "2f66ebbff13d4d22e2fd882a454dcf5bda9ecebb2c09e7a048feb84762328ff3"
+  },
+  {
+    "path": "AGENTS.md",
+    "bytes": 8661,
+    "sha256": "8317b754df7fd6262ac1a405b33707c50352bc47d08708d7e912d1e308c98332"
+  }
+]
+rfc_0002_sha256 f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503 expected f2c8d289a64dd359a5a957e3b8ac90fa95c422afc4978bf72b1297f0e75f2503 True

@@ -1,0 +1,5 @@
+cwd: $TMPDIR/…
+command: bun test scripts/runner-schemas.test.ts
+start: 2026-12-18T23:18:12-08:00
+exit: 0
+end: 2026-12-18T23:18:13-08:00

@@ -1,0 +1,4 @@
+{"id":"exact-16mib-with-spurious-gap","ajvOk":true,"errors":[],"note":"exact 16 MiB should have zero gap; schema may still accept a gap object if omitted_bytes stays 0"}
+{"id":"gap-omitted-bytes-disagrees-with-counts","ajvOk":true,"errors":[],"note":"gap.omitted_bytes=1 while counts.omitted_bytes=4194304"}
+{"id":"retained-omitted-unknown-with-gap","ajvOk":true,"errors":[],"note":"RFC unknown counts stay unknown: omitted_bytes absent, gap present"}
+{"id":"positive-fixture-16mib-plus-1","ajvOk":true,"errors":[],"note":"control from fixture table shape"}

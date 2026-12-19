@@ -1,0 +1,7 @@
+cwd: $TMPDIR/…
+command: bun test
+PATH prefix: ~/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin
+note: rerun after first clone bun test used Homebrew cargo without wasm32 target and without prior target/ cache
+start: 2026-12-18T23:22:40-08:00
+exit: 1
+end: 2026-12-18T23:25:40-08:00
