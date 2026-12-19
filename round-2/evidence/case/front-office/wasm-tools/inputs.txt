@@ -1,0 +1,6 @@
+2026-12-19T08:12:20Z
+wasm-tools=$TMPDIR/…
+wasm-tools 1.263.0 (7a2fa422c 2026-10-30)
+tarball_sha256=b568f04746a699c4068b8d751779b60b501cf2cab6d259a3bc973eb5eeb1f62b
+module_sha256=80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4
+command: wasm-tools component new MODULE -o component.wasm

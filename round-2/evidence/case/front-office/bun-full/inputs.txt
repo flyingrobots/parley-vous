@@ -1,0 +1,17 @@
+2026-12-19T08:04:14Z
+HEAD=e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+cwd=$TMPDIR/…
+PARLEY_VOUS_WASM_MODULE=$TMPDIR/…
+PARLEY_VOUS_WIT_JSON=$TMPDIR/…
+PARLEY_VOUS_REQUIRE_WASM=1
+wasm_sha256=80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4
+native_sha256=10c60bc61beb4731bafce520d3d45a8eb96a178521b3b572b3999d6f7f173c12
+wit_json_sha256=46cef13cbd7f4547bfc210afef9f7f87790953d54c60b1027aaf09b180a76adf
+identity={
+  "core": "0.0.0",
+  "coreSha256": "80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4",
+  "schemaSetDigest": "13dd699dc4290e0f691884f2b1ea4fbeff6017b8364ce68a0b727a3568ab3e3e",
+  "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+}
+command=bun test
+artifacts=wasm+darwin-arm64.node staged temporarily; trap removes them

@@ -1,0 +1,4 @@
+date=2026-12-19T07:49:08Z
+HEAD=e4a8d05f0db17a4d8232dd8b7e128dc398366fd5
+cwd=$TMPDIR/…
+artifacts=wasm+darwin-arm64.node staged temporarily
