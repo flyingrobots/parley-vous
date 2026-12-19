@@ -1,0 +1,12 @@
+=== tamper bash ===
+{"oracle":"bash","name":"file","bytes":745,"raw_sha256":"7da59bbbe634925c07965a6700f220f55fc23051e4976001a85006ed7b18889c","artifact_bytes_1":"144399ec99479e4162b2a4e627003695fbbb3bdd5bf391ae5e86f93eaf012026","framing":"framed","failed_step":null,"receipt_bytes_1":"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6","structural_validity":"valid","reuse_eligible":false}
+=== tamper ts ===
+{"oracle":"typescript","name":"file","bytes":745,"raw_sha256":"7da59bbbe634925c07965a6700f220f55fc23051e4976001a85006ed7b18889c","artifact_bytes_1":"144399ec99479e4162b2a4e627003695fbbb3bdd5bf391ae5e86f93eaf012026","framing":"framed","failed_step":null,"receipt_bytes_1":"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6","structural_validity":"valid","reuse_eligible":false}
+=== tamper py ===
+{"oracle":"python","name":"file","bytes":745,"raw_sha256":"7da59bbbe634925c07965a6700f220f55fc23051e4976001a85006ed7b18889c","artifact_bytes_1":"144399ec99479e4162b2a4e627003695fbbb3bdd5bf391ae5e86f93eaf012026","framing":"framed","failed_step":null,"receipt_bytes_1":"b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6","structural_validity":"valid","reuse_eligible":false}
+=== match bash ===
+{"oracle":"bash","name":"file","bytes":745,"raw_sha256":"f00be8dd4935ef2eeabfea98fcaa1286f8354dd6cc2b02cb597df27c7f81174e","artifact_bytes_1":"f70031fe3369bb58eb091c1d5ec56c62db3496109703655d79e6b0012d14281b","framing":"framed","failed_step":null,"receipt_bytes_1":"61fe4f3116217229c266f34b492a3519bbdc4a0223bcfcaab486883c44c46a06","structural_validity":"valid","reuse_eligible":false}
+=== match ts ===
+{"oracle":"typescript","name":"file","bytes":745,"raw_sha256":"f00be8dd4935ef2eeabfea98fcaa1286f8354dd6cc2b02cb597df27c7f81174e","artifact_bytes_1":"f70031fe3369bb58eb091c1d5ec56c62db3496109703655d79e6b0012d14281b","framing":"framed","failed_step":null,"receipt_bytes_1":"61fe4f3116217229c266f34b492a3519bbdc4a0223bcfcaab486883c44c46a06","structural_validity":"valid","reuse_eligible":false}
+=== match py ===
+{"oracle":"python","name":"file","bytes":745,"raw_sha256":"f00be8dd4935ef2eeabfea98fcaa1286f8354dd6cc2b02cb597df27c7f81174e","artifact_bytes_1":"f70031fe3369bb58eb091c1d5ec56c62db3496109703655d79e6b0012d14281b","framing":"framed","failed_step":null,"receipt_bytes_1":"61fe4f3116217229c266f34b492a3519bbdc4a0223bcfcaab486883c44c46a06","structural_validity":"valid","reuse_eligible":false}
