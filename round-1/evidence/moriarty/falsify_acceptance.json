@@ -1,0 +1,67 @@
+{
+  "head": "4fd72e9b83c6aa71165293650f31c25a1d1483a9",
+  "head_matches_seal": true,
+  "attempts": [
+    {
+      "id": "M-A-1",
+      "hypothesis": "A last column was strengthened or a No was relaxed",
+      "outcome": "NOT_REPRODUCED",
+      "detail": []
+    },
+    {
+      "id": "M-A-2",
+      "hypothesis": "Added text reads parsing as offering or omits the required sentences",
+      "outcome": "NOT_REPRODUCED",
+      "section_4_8": "### 4.8 Capabilities\n\nOutput discovery (\u00a74.2) is not capability discovery. The first release advertises no capability.\nParsing a capability's members is not offering it. A component does not advertise a capability\nbecause it parses the fields. Capability discovery can be deferred while no capability is\nadvertised. An unknown capability never implies support. Advertising stays voluntary; a component\nthat emits a core field is bound by that field's semantics whether or not it advertises a\ncapability.\n\n---\n",
+      "detail": []
+    },
+    {
+      "id": "M-A-3",
+      "hypothesis": "A contracts data row is missing or an extra row was added",
+      "outcome": "NOT_REPRODUCED",
+      "spec_lines": [
+        "A known `(id, version)` with a member the schema does not define",
+        "A known pair with an unknown value in a reserved-open member",
+        "A known pair with a value outside a closed set",
+        "A protocol id at a version the reader has no schema for",
+        "A tool-owned id"
+      ],
+      "contract_lines": [
+        "A known `(id, version)` with a member the schema does not define",
+        "A known pair with an unknown value in a reserved-open member",
+        "A known pair with a value outside a closed set",
+        "A protocol id at a version the reader has no schema for",
+        "A tool-owned id"
+      ]
+    },
+    {
+      "id": "M-A-4",
+      "hypothesis": "A validation status was changed in transcription",
+      "outcome": "NOT_REPRODUCED",
+      "detail": []
+    },
+    {
+      "id": "M-A-5",
+      "hypothesis": "The change moved a schema, generated file, package, or crate",
+      "outcome": "NOT_REPRODUCED",
+      "changed": [
+        "CHANGELOG.md",
+        "spec/parley-vous-v0.3.md"
+      ],
+      "schema_like": []
+    },
+    {
+      "id": "M-A-6",
+      "hypothesis": "CHANGELOG Unreleased does not record the spec draft",
+      "outcome": "NOT_REPRODUCED",
+      "recorded": true
+    },
+    {
+      "id": "M-A-7",
+      "hypothesis": "The specification uses reserved-open without defining it",
+      "outcome": "CONFIRMED_FINDING",
+      "spec_reserved_open_count": 1,
+      "note": "Observation for reader completeness; issue acceptance asks that the spec hold the table."
+    }
+  ]
+}
