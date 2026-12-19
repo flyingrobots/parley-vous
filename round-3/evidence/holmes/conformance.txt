@@ -1,0 +1,89 @@
+CMD bun run conformance -- --human
+$ bun run scripts/conformance.ts --human
+OG-01	gate	T7a flyingrobots/parley-vous#572	absent
+OG-02	gate	T7a flyingrobots/parley-vous#572	absent
+OG-03	gate	T6 flyingrobots/parley-vous#569	absent
+OG-04	gate	T8d flyingrobots/parley-vous#586	absent
+OG-05	gate	T10b flyingrobots/parley-vous#571	absent
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json coverage.scope: absent, expected "window"
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json coverage.basis: absent, expected "listing"
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json coverage.inventory: absent, expected "established"
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json loss.by: absent, expected [{"kind":"unavailable","unit":"receipt","quantity":"exact","count":1}]
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json coverage.examined: absent, expected "partial"
+  ts-reader conformance/og/OG-06/unreadable-receipt/fixture.json loss.bound: differ, expected "count_only", observed "count-only"
+  rust-reader conformance/og/OG-06/unreadable-receipt/fixture.json: unavailable: PARLEY_VOUS_CLI names no built parley-vous command
+OG-06	gate	T8a1 flyingrobots/parley-vous#582	failing
+OG-07	capability	unassigned (deferred)	absent
+OG-08	gate	T8a1 flyingrobots/parley-vous#582	absent
+OG-09	gate	T4a flyingrobots/parley-vous#564	absent
+OG-10	gate	T11c flyingrobots/parley-vous#576	absent
+OG-11	gate	T11d flyingrobots/parley-vous#577	absent
+OG-12	gate	T6 flyingrobots/parley-vous#569	absent
+OG-13	gate	T8c3 flyingrobots/parley-vous#588	absent
+OG-14	gate	T15a flyingrobots/parley-vous#561	absent
+OG-15	gate	T8c1 flyingrobots/parley-vous#584	absent
+OG-15 (verification half)	capability	unassigned (deferred)	absent
+OG-16	gate	T5a flyingrobots/parley-vous#567	absent
+OG-17	gate	T7a flyingrobots/parley-vous#572	absent
+OG-18	gate	T10b flyingrobots/parley-vous#571	absent
+OG-19	gate	T8a1 flyingrobots/parley-vous#582	absent
+OG-20	gate	T8a1 flyingrobots/parley-vous#582	absent
+OG-20 (stable half)	capability	unassigned (deferred)	absent
+OG-21	gate	T8a1 flyingrobots/parley-vous#582	absent
+OG-22	capability	unassigned (deferred)	absent
+OG-23	gate	T8b2 flyingrobots/parley-vous#581	absent
+OG-24	gate	T15a flyingrobots/parley-vous#561	absent
+OG-25	gate	T15a flyingrobots/parley-vous#561	absent
+OG-26	capability	unassigned (deferred)	absent
+OG-27	capability	unassigned (deferred)	absent
+OG-28	gate	T18 flyingrobots/parley-vous#587	absent
+OG-29	gate	T11d flyingrobots/parley-vous#577	absent
+OG-30	gate	T12 flyingrobots/parley-vous#591	absent
+OG-31	gate	T8a2 flyingrobots/parley-vous#583	absent
+OG-32	gate	T9 flyingrobots/parley-vous#592	absent
+OG-33	gate	T10b flyingrobots/parley-vous#571	absent
+OG-33 (reader's portion)	gate	T8c3 flyingrobots/parley-vous#588	absent
+OG-34	capability	unassigned (deferred)	absent
+OG-35	gate	T8a1 flyingrobots/parley-vous#582	absent
+OG-36	gate	T8c1 flyingrobots/parley-vous#584	absent
+OG-37	gate	T8c3 flyingrobots/parley-vous#588	absent
+OG-38	gate	T8b2 flyingrobots/parley-vous#581	absent
+OG-38 (Table 3d pairs, rows 1 to 4, 6 and 7)	gate	T8c2 flyingrobots/parley-vous#590	absent
+OG-38 (full case)	capability	unassigned (deferred)	absent
+OG-39	capability	unassigned (deferred)	absent
+OG-40	capability	unassigned (deferred)	absent
+OG-41	capability	unassigned (deferred)	absent
+OG-42	capability	unassigned (deferred)	absent
+OG-43	capability	unassigned (deferred)	absent
+OG-43 (first-release portion)	gate	T8b2 flyingrobots/parley-vous#581	absent
+OG-44	gate	T8b2 flyingrobots/parley-vous#581	absent
+OG-45	gate	T15a flyingrobots/parley-vous#561	absent
+OG-46	gate	T4c flyingrobots/parley-vous#566	absent
+OG-47	gate	T10a flyingrobots/parley-vous#570	absent
+OG-48	gate	T11e flyingrobots/parley-vous#578	absent
+OG-48 (reader's half)	capability	unassigned (deferred)	absent
+OG-49	gate	T16 flyingrobots/parley-vous#595	absent
+OG-50	gate	T10b flyingrobots/parley-vous#571	absent
+OG-50 (reader's half)	gate	T12 flyingrobots/parley-vous#591	absent
+OG-51	gate	T8b2 flyingrobots/parley-vous#581	absent
+OG-51 (host-context fixtures)	gate	T8b1 flyingrobots/parley-vous#580	absent
+OG-52	capability	unassigned (deferred)	absent
+OG-53	gate	T11c flyingrobots/parley-vous#576	absent
+OG-54	capability	unassigned (deferred)	absent
+OG-55	gate	T7b flyingrobots/parley-vous#573	absent
+OG-56	gate	T11d flyingrobots/parley-vous#577	absent
+OG-56 (history-segment half)	gate	T11e flyingrobots/parley-vous#578	absent
+OG-57	gate	T5a flyingrobots/parley-vous#567	absent
+OG-58	gate	T4b flyingrobots/parley-vous#565	absent
+OG-59	gate	T8c1 flyingrobots/parley-vous#584	absent
+OG-59 (Table 1d observation)	gate	T18 flyingrobots/parley-vous#587	absent
+OG-60	gate	T8a2 flyingrobots/parley-vous#583	absent
+OG-60 (Table 3d row 5, the withholding expectation)	gate	T8c2 flyingrobots/parley-vous#590	absent
+OG-61	gate	T8c4 flyingrobots/parley-vous#589	absent
+OG-62	gate	T11c flyingrobots/parley-vous#576	absent
+OG-63	gate	T8c1 flyingrobots/parley-vous#584	absent
+OG-64	gate	T11a flyingrobots/parley-vous#574	absent
+OG-64 (failed writes)	gate	T11c flyingrobots/parley-vous#576	absent
+OG-64 (inventory of shipped wording)	gate	T16 flyingrobots/parley-vous#595	absent
+development: 64 cases, 78 units: 0 passing, 1 failing, 77 absent; 0 problems; passed
+EXIT:0
