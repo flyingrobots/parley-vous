@@ -1,0 +1,11 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running tests/host_context.rs ($TMPDIR/…)
+
+running 4 tests
+test production_negative_launch_only_and_hc04_in_ephemeral_user ... ignored, run as an ephemeral OS user without host.json via scripts/check-host-context-production.sh
+test production_positive_establishes_local_user_context_without_supplied_path ... ignored, run as an ephemeral OS user with a real <pw_dir>/.config/parley-vous/host.json via scripts/check-host-context-production.sh
+test production_launch_only_without_host_config_is_not_established ... ok
+test production_hc04_caller_supplied_path_channels_never_establish_context ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

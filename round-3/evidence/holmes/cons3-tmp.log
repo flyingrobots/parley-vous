@@ -1,0 +1,23 @@
+bun test v1.4.5 (826ef2a6f)
+
+scripts/release-gate.test.ts:
+576 | 
+577 |   test("CONS-3: a directory inside the workspace, a reader that is not the packed tarball, and a failed read are each refused", () => {
+578 |     const inside = join(REPO, "node_modules", ".clean-consumer-test");
+579 |     mkdirSync(inside, { recursive: true });
+580 |     try {
+581 |       expect(codes(check(consumer(undefined, inside)))).toContain("consumer.inside_workspace");
+                                                              ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "consumer.inside_workspace"
+Received: []
+
+      at <anonymous> ($TMPDIR/…)
+(fail) the clean consumer (flyingrobots/parley#147) > CONS-3: a directory inside the workspace, a reader that is not the packed tarball, and a failed read are each refused [1962.18ms]
+
+ 0 pass
+ 17 filtered out
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [4.00s]
