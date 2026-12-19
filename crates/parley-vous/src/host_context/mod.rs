@@ -16,6 +16,8 @@
 //! `local-user` is not a multi-tenant authorization mechanism.
 
 mod config;
+#[cfg(all(test, unix))]
+mod tests;
 #[cfg(unix)]
 mod unix;
 
@@ -36,24 +38,18 @@ pub const MAX_CONFIGURED_SOURCES: usize = 64;
 /// Maximum number of explicitly opted-in environment variable names allowed in `host.json`.
 pub const MAX_ALLOWED_ENV_VARS: usize = 32;
 
-/// Authoritative host-owned OS identity snapshot.
+/// Internal snapshot of OS process credentials and `passwd` identity.
 ///
-/// Contains only operating-system process credentials and the OS `passwd` entry for the effective
-/// user — never any read request field, CLI argument, working directory, or environment variable.
+/// Kept module-private so no external caller can supply a path or fabricate an identity snapshot;
+/// only [`establish_local_user_context`] queries the OS and evaluates authority.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostIdentity {
-    /// Real user ID (`getuid`).
-    pub uid: u32,
-    /// Effective user ID (`geteuid`).
-    pub euid: u32,
-    /// Real group ID (`getgid`).
-    pub gid: u32,
-    /// Effective group ID (`getegid`).
-    pub egid: u32,
-    /// Authoritative OS user name (`pw_name`), if available.
-    pub user_name: Option<String>,
-    /// Authoritative OS home directory (`pw_dir`, absolute path), if available.
-    pub home_dir: Option<String>,
+pub(super) struct HostIdentity {
+    pub(super) uid: u32,
+    pub(super) euid: u32,
+    pub(super) gid: u32,
+    pub(super) egid: u32,
+    pub(super) user_name: Option<String>,
+    pub(super) home_dir: Option<String>,
 }
 
 /// Validated settings loaded from a host-trusted `host.json` configuration.
@@ -138,14 +134,11 @@ impl HostAuthorityContext {
     }
 }
 
-/// Outcome of evaluating a [`HostIdentity`] snapshot without minting a production
-/// [`LocalUserContext`] authority token.
+/// Internal evaluator verdict used by `unix::evaluate` and in-module unit tests.
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HostContextVerdict {
-    /// The host trust checks and configuration validation succeeded.
+pub(super) enum HostContextVerdict {
     Established(TrustedHostConfig),
-    /// A trust check or configuration validation failed.
     NotEstablished(NotEstablishedReason),
 }
 
@@ -253,22 +246,5 @@ pub fn establish_local_user_context() -> HostAuthorityContext {
     #[cfg(not(unix))]
     {
         HostAuthorityContext::NotEstablished(NotEstablishedReason::UnsupportedPlatform)
-    }
-}
-
-/// Evaluate the host trust checks against a supplied [`HostIdentity`] snapshot.
-///
-/// Runs the exact same verification logic as [`establish_local_user_context`], returning a
-/// [`HostContextVerdict`] rather than a [`LocalUserContext`] authority token so conformance
-/// fixtures and tests can exercise isolated host layouts without forging production authority.
-pub fn evaluate_host_identity(identity: &HostIdentity) -> HostContextVerdict {
-    #[cfg(unix)]
-    {
-        unix::evaluate(identity)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = identity;
-        HostContextVerdict::NotEstablished(NotEstablishedReason::UnsupportedPlatform)
     }
 }

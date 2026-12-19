@@ -6,9 +6,9 @@ Launching the `parley-vous` command does not establish that `local-user` applies
 
 `local-user` is **not** a multi-tenant authorization mechanism and MUST NOT be used or described as one.
 
-## What the command checks
+## What the host authority-context check verifies
 
-`parley_vous::host_context::establish_local_user_context()` takes **zero arguments**: it cannot read any field of a read request, CLI flag, working directory, or environment variable.
+`parley_vous::host_context::establish_local_user_context()` takes **zero arguments**: it cannot read any field of a read request, CLI flag, working directory, or environment variable. It is the sole public entry point for establishing `local-user` authority (T8b1 defines and verifies it; T8b2 wires the `parley-vous` command's read entry points to consult it before acquisition).
 
 On Unix, the check succeeds (`HostAuthorityContext::Established(LocalUserContext)`) if and only if every step below passes in order; any failure yields `HostAuthorityContext::NotEstablished(NotEstablishedReason)` with no fallback:
 

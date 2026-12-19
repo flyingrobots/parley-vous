@@ -5,6 +5,9 @@ use super::{
     NotEstablishedReason, TrustedHostConfig,
 };
 use serde::Deserialize;
+use serde::de::{self, DeserializeSeed, Deserializer as _, MapAccess, SeqAccess, Visitor};
+use std::collections::HashSet;
+use std::fmt;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,26 +32,209 @@ struct RawLocalUserConfig {
     allow_builtin_discovery: bool,
 }
 
+/// Validates any JSON value recursively, rejecting duplicate keys at every object level.
+struct UniqueKeysValue;
+
+impl<'de> DeserializeSeed<'de> for UniqueKeysValue {
+    type Value = ();
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(UniqueKeysVisitor)
+    }
+}
+
+struct UniqueKeysVisitor;
+
+impl<'de> Visitor<'de> for UniqueKeysVisitor {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("any valid JSON value with unique object keys")
+    }
+
+    fn visit_bool<E>(self, _v: bool) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_u64<E>(self, _v: u64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_f64<E>(self, _v: f64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_str<E>(self, _v: &str) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        while seq.next_element_seed(UniqueKeysValue)?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut seen = HashSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key) {
+                return Err(de::Error::custom("duplicate JSON object key"));
+            }
+            map.next_value_seed(UniqueKeysValue)?;
+        }
+        Ok(())
+    }
+}
+
+/// Top-level precheck: enforces root object, unique keys across the entire JSON document, and
+/// extracts the top-level `"format"` string without constructing a `serde_json::Value`.
+struct TopLevelPrecheck;
+
+enum TopLevelFormat {
+    MissingOrNonString,
+    String(String),
+}
+
+impl<'de> Visitor<'de> for TopLevelPrecheck {
+    type Value = TopLevelFormat;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a JSON object with unique keys")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut seen = HashSet::new();
+        let mut format = TopLevelFormat::MissingOrNonString;
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key.clone()) {
+                return Err(de::Error::custom("duplicate top-level JSON key"));
+            }
+            if key == "format" {
+                format = map.next_value_seed(FormatOrAny)?;
+            } else {
+                map.next_value_seed(UniqueKeysValue)?;
+            }
+        }
+        Ok(format)
+    }
+}
+
+struct FormatOrAny;
+
+impl<'de> DeserializeSeed<'de> for FormatOrAny {
+    type Value = TopLevelFormat;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(FormatOrAnyVisitor)
+    }
+}
+
+struct FormatOrAnyVisitor;
+
+impl<'de> Visitor<'de> for FormatOrAnyVisitor {
+    type Value = TopLevelFormat;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("format string")
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::String(v.to_owned()))
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::String(v))
+    }
+
+    fn visit_bool<E>(self, _v: bool) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_i64<E>(self, _v: i64) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_u64<E>(self, _v: u64) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_f64<E>(self, _v: f64) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_seq<A>(self, seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        UniqueKeysVisitor.visit_seq(seq)?;
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        UniqueKeysVisitor.visit_map(map)?;
+        Ok(TopLevelFormat::MissingOrNonString)
+    }
+}
+
+fn precheck_json_and_format(text: &str) -> Result<String, NotEstablishedReason> {
+    let mut de = serde_json::Deserializer::from_str(text);
+    let format = de
+        .deserialize_map(TopLevelPrecheck)
+        .map_err(|_| NotEstablishedReason::ConfigMalformed)?;
+    de.end()
+        .map_err(|_| NotEstablishedReason::ConfigMalformed)?;
+    match format {
+        TopLevelFormat::String(value) => Ok(value),
+        TopLevelFormat::MissingOrNonString => Err(NotEstablishedReason::ConfigMalformed),
+    }
+}
+
 pub(super) fn parse_and_validate(
     bytes: &[u8],
     identity: &HostIdentity,
 ) -> Result<TrustedHostConfig, NotEstablishedReason> {
     let text = std::str::from_utf8(bytes).map_err(|_| NotEstablishedReason::ConfigMalformed)?;
-    let value: serde_json::Value =
-        serde_json::from_str(text).map_err(|_| NotEstablishedReason::ConfigMalformed)?;
-    let object = value
-        .as_object()
-        .ok_or(NotEstablishedReason::ConfigMalformed)?;
-    let format = object
-        .get("format")
-        .and_then(serde_json::Value::as_str)
-        .ok_or(NotEstablishedReason::ConfigMalformed)?;
+
+    // Pass 1: enforce valid JSON with unique keys at every nesting level and verify top-level
+    // `format` directly from raw text (never via `serde_json::Value`).
+    let format = precheck_json_and_format(text)?;
     if format != HOST_CONFIG_FORMAT {
         return Err(NotEstablishedReason::UnsupportedFormat);
     }
 
+    // Pass 2: deserialize strictly from the original JSON text so typed fields like `uid: u32`
+    // cannot be satisfied by `serde_json`'s `arbitrary_precision` internal map representation.
     let raw: RawHostConfig =
-        serde_json::from_value(value).map_err(|_| NotEstablishedReason::ConfigMalformed)?;
+        serde_json::from_str(text).map_err(|_| NotEstablishedReason::ConfigMalformed)?;
     if raw.format != HOST_CONFIG_FORMAT {
         return Err(NotEstablishedReason::UnsupportedFormat);
     }

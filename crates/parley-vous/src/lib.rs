@@ -26,8 +26,8 @@ pub use ports::{
 
 pub mod host_context;
 pub use host_context::{
-    HostAuthorityContext, HostContextVerdict, HostIdentity, LocalUserContext, NotEstablishedReason,
-    TrustedHostConfig, establish_local_user_context, evaluate_host_identity,
+    HostAuthorityContext, LocalUserContext, NotEstablishedReason, TrustedHostConfig,
+    establish_local_user_context,
 };
 
 #[cfg(unix)]
