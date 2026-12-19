@@ -1,0 +1,83 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<details>
+<summary>Analysis chain</summary>
+<dl>
+<dd>
+<br>
+
+Script executed:
+
+```shell
+#!/bin/bash
+set -u
+echo '--- HEAD ---'
+git rev-parse HEAD
+echo '--- applicable instruction files ---'
+while IFS= read -r file; do
+  case "$file" in
+    AGENTS.md|conformance/AGENTS.md|conformance/identity/AGENTS.md|conformance/identity/oracles/AGENTS.md|conformance/og/AGENTS.md|conformance/og/OG-45/AGENTS.md|spec/AGENTS.md)
+      printf '\n--- %s ---\n' "$file"
+      cat "$file"
+      ;;
+  esac
+done < <(fd -H -t f '^AGENTS\.md$' . | sed 's#^\./##')
+echo '--- current vectors ---'
+rg -n -C 3 'bytes-unpaired-surrogate-run|unpaired surrogate|unpaired-surrogate' conformance/identity/receipt-vectors.jsonl conformance/og/OG-45/vectors.json
+echo '--- specification reader limits and framing ---'
+rg -n -C 3 'surrogate|reader.limit|reader limit|beyond.reader.limit|undecided|unreadable by' spec/parley-vous-v0.3.md
+echo '--- oracle lone-surrogate handling ---'
+rg -n -C 3 'has_lone_surrogate|no_lone_surrogates|loneSurrogate|lone_surrogate|unpaired.surrogate' conformance/identity/oracles/oracle.py conformance/identity/oracles/oracle.ts conformance/identity/oracles/oracle.sh | head -240
+echo '--- reported revision vector if available ---'
+if git cat-file -e '259fd6c2460bef2ac164aa5c63ce3ca8cc6b4276^{commit}' 2>/dev/null; then
+  git show '259fd6c2460bef2ac164aa5c63ce3ca8cc6b4276:conformance/identity/receipt-vectors.jsonl' | grep 'bytes-unpaired-surrogate-run'
+else
+  echo 'Reported revision is not available locally.'
+fi
+```
+
+Length of output: 42395
+
+---
+
+</dd>
+</dl>
+</details>
+
+`@flyingrobots` You’re right. I withdraw my request to mark this receipt valid and reuse-eligible.
+
+I overlooked the reader-limit case. The receipt can be framed even when a reader cannot represent the surrogate for structural validation. For that reader, `undecided` and not reuse-eligible are appropriate.
+
+I checked both vectors at `259fd6c`. I did not rerun the oracles.
+
+---
+
+<details>
+<summary>Learnings added</summary>
+<dl>
+<dd>
+<br>
+
+```
+Learnt from: flyingrobots
+Repo: flyingrobots/parley-vous PR: 657
+File: conformance/identity/receipt-vectors.jsonl:0-0
+Timestamp: 2026-12-19T07:02:34.173Z
+Learning: Within repository "flyingrobots/parley-vous", only for files matching one of ["conformance/identity/receipt-vectors.jsonl","conformance/og/OG-45/vectors.json"]: For `bytes-unpaired-surrogate-run` in the identity conformance vectors, distinguish byte-level framing from reader-specific structural validation. An escaped unpaired surrogate is grammatical JSON and framing can be decided independently. A reader that cannot represent the surrogate reports structural validity as `undecided` and does not permit reuse; do not require that reader to classify the receipt as either invalid or valid and reuse-eligible.
+```
+
+> Note: Learnings are effective only in the context of similar code segments. To apply general coding guidelines, please configure [review instructions](https://docs.coderabbit.ai/guides/review-instructions). You can manage existing learnings in the [app](https://app.coderabbit.ai/learnings).
+
+</dd>
+</dl>
+</details>
+
+
+
+<!-- <review_comment_withdrawn> -->
+
+Review thread resolved.
+
+<sub><i>You are interacting with an AI system.</i></sub>
+
+<!-- This is an auto-generated reply by CodeRabbit -->

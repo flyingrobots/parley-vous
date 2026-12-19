@@ -1,0 +1,19 @@
+cwd=$TMPDIR/…
+head=259fd6c2460bef2ac164aa5c63ce3ca8cc6b4276
+method=compare saved oracle JSONL to receipt-vectors.jsonl and manifest-vectors.jsonl
+bash5 receipts 40 mismatches 0
+bash32 receipts 40 mismatches 0
+typescript receipts 40 mismatches 0
+python receipts 40 mismatches 0
+bash5 manifests 26 mismatches 0
+bash32 manifests 26 mismatches 0
+typescript manifests 26 mismatches 0
+python manifests 26 mismatches 0
+independent R1 raw 14fb3b2c547b87e14b7c175703ec3c41b1de639c9d93ef3cccd3e3e494182bb4
+independent V1b c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb
+independent V1c 87f59153711007d265cb6663d9b563ca8ed956511d3336ea8a938dcf7104d96c
+independent lone raw dfcc064b2a467a6ed8b257255ce45c865df4e06dbb274a8cc1e488a937eaa3d1
+independent lone receipt 682f53244fce99f341fa7f82fb53a39bb3a33dab2f23c5f6adb1bf698125c3a7
+independent lone artifact fe27b768a267317e5b7d9dca758cf268857a465f541b0555473bc522794479d5
+lone default all oracles: framed undecided reuse false
+lone --no-lone-surrogates TS/Python: framing undecided receipt_bytes_1 null

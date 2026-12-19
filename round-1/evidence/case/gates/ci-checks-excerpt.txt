@@ -1,0 +1,5 @@
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T07:12:05.1363852Z  2111 pass
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T07:12:05.1364168Z  11 skip
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T07:12:05.1364640Z  0 fail
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T07:12:05.1365370Z Ran 2122 tests across 62 files. [263.39s]
+checks	Run bun run check	2026-12-19T07:12:05.4306310Z {"event":"summary","files":64,"examples":181,"ok":62,"skipped":119,"invalid":0,"passed":true,"_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}

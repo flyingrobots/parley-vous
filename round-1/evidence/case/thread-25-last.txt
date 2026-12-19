@@ -1,0 +1,96 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<details>
+<summary>Analysis chain</summary>
+<dl>
+<dd>
+<br>
+
+Script executed:
+
+```shell
+#!/bin/bash
+printf '%s\n' '--- revision ---'
+git rev-parse HEAD
+git log -1 --format='%h %s'
+printf '%s\n' '--- shell structure ---'
+ast-grep outline conformance/identity/oracles/oracle.sh --items all 2>&1 | head -180
+printf '%s\n' '--- manifest implementation locations ---'
+rg -n -C 3 'run_manifests|manifest-vectors\.jsonl|unopened|surrogate|receipt_unit|sidecar|manifest_refus|membership' conformance/identity/oracles/oracle.sh | tail -330
+printf '%s\n' '--- regression test locations ---'
+ast-grep outline scripts/identity-vectors.test.ts --items all --match 'manifest|Manifest|oracle|Oracle' 2>&1
+rg -n -C 3 'input.change|input change|unopened|unpaired|receipt_unit|tampered|unusable|Bash manifest|bash manifest|manifest-vectors\.jsonl' scripts/identity-vectors.test.ts | tail -300
+```
+
+Length of output: 23336
+
+---
+
+Script executed:
+
+```shell
+#!/bin/bash
+printf '%s\n' '--- manifest parser and evaluation links ---'
+rg -n -C 4 'assess_receipt|receipt_file|receipt_id|e_code|sidecar|required|expected_commitment|run_manifests\(' conformance/identity/oracles/oracle.sh | tail -260
+printf '%s\n' '--- evaluation setup ---'
+cat -n conformance/identity/oracles/oracle.sh | sed -n '2750,2920p'
+printf '%s\n' '--- evaluation and runner ---'
+cat -n conformance/identity/oracles/oracle.sh | sed -n '2990,3155p'
+printf '%s\n' '--- manifest regression cases ---'
+cat -n scripts/identity-vectors.test.ts | sed -n '1350,1552p'
+printf '%s\n' '--- tampered manifest vector ---'
+rg -n 'og14-required-sidecar-tampered|sidecar-path-missing|membership-inventory-unit-unopened|string-unpaired-surrogate' conformance/identity/manifest-vectors.jsonl
+```
+
+Length of output: 47142
+
+---
+
+Script executed:
+
+```shell
+#!/bin/bash
+printf '%s\n' '--- receipt extraction and sidecar verification locations ---'
+rg -n -C 4 'extract_receipt_id_from_file|sidecar_ok|sidecar.*sha|sha.*sidecar|sidecar-required-tampered|tamperedSidecar|tampered.*sidecar' conformance/identity/oracles/oracle.sh scripts/identity-vectors.test.ts conformance/identity/README.md spec/parley-vous-v0.3.md
+printf '%s\n' '--- sidecar receipt regression test windows ---'
+rg -n 'test\(|tampered|sidecar|scSha' scripts/identity-vectors.test.ts | sed -n '1,180p'
+printf '%s\n' '--- receipt and manifest vector linkage ---'
+rg -n 'og14-sidecar-required-tampered-receipt|og14-required-sidecar-tampered' conformance/identity/receipt-vectors.jsonl conformance/og/OG-14/vectors.json conformance/identity/README.md
+```
+
+Length of output: 39213
+
+---
+
+Script executed:
+
+```shell
+#!/bin/bash
+printf '%s\n' '--- receipt ID extraction ---'
+cat -n conformance/identity/oracles/oracle.sh | sed -n '2360,2383p'
+printf '%s\n' '--- sidecar digest controls ---'
+cat -n scripts/identity-vectors.test.ts | sed -n '900,997p'
+printf '%s\n' '--- receipt and manifest cross-check assertions ---'
+cat -n scripts/identity-vectors.test.ts | sed -n '694,800p'
+cat -n scripts/identity-vectors.test.ts | sed -n '1553,1665p'
+printf '%s\n' '--- OG-14 expectations ---'
+cat -n conformance/og/OG-14/vectors.json | sed -n '40,90p'
+```
+
+Length of output: 20630
+
+---
+
+</dd>
+</dl>
+</details>
+
+`@flyingrobots` I confirmed that `run_manifests` now reads the corpus and applies input-based membership checks. The new tests also cover custom manifest inputs.
+
+One part of the finding remains: the OG-14 manifest input supplies `code: "invalid"`, and the Bash evaluator encodes it without using the sidecar assessment result. The receipt assessment checks sidecar integrity for reuse, but the manifest check does not connect that result to the defect entry.
+
+Please add a check that links the OG-14 sidecar assessment to the defect entry, with a matching-sidecar control. I did not run the tests, and I am not marking the finding as addressed.
+
+<sub><i>You are interacting with an AI system.</i></sub>
+
+<!-- This is an auto-generated reply by CodeRabbit -->

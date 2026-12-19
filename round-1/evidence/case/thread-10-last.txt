@@ -1,0 +1,45 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<details>
+<summary>Analysis chain</summary>
+<dl>
+<dd>
+<br>
+
+Script executed:
+
+```shell
+#!/bin/bash
+set -u
+printf '%s\n' '--- revision ---'
+git rev-parse HEAD
+git cat-file -t 259fd6c2 2>/dev/null || true
+printf '%s\n' '--- relevant change at reported revision, if present ---'
+if git cat-file -e '259fd6c2^{commit}' 2>/dev/null; then
+  git show --stat --oneline 259fd6c2 -- conformance/identity/oracles/oracle.sh conformance/identity/README.md scripts/identity-vectors.test.ts
+fi
+printf '%s\n' '--- TypeScript test outline ---'
+ast-grep outline scripts/identity-vectors.test.ts --items all 2>/dev/null | head -100 || true
+printf '%s\n' '--- oracle dependency and byte-read sites ---'
+rg -n -C 3 '\b(cat|shasum|read|printf|domain_hash_file)\b|Bash 3\.2|bash 3\.2' conformance/identity/oracles/oracle.sh | head -260
+printf '%s\n' '--- documentation dependency claims ---'
+rg -n -C 3 '\bcat\b|shasum|builtins|Bash 3\.2|bash 3\.2' conformance/identity/README.md
+printf '%s\n' '--- guard and byte-related tests ---'
+rg -n -C 5 'uses only printf|bash oracle|Bash 3\.2|bash 3\.2|dependency|NUL|trailing LF|trailing newline|\bcat\b|shasum' scripts/identity-vectors.test.ts | head -340
+```
+
+Length of output: 20618
+
+---
+
+</dd>
+</dl>
+</details>
+
+`@flyingrobots` The reported test does not fully address the finding. `scripts/identity-vectors.test.ts` Line 687 still uses a blacklist, so it can miss external commands outside that list.
+
+The reported test also does not verify Bash 3.2 compatibility. Please replace the blacklist with a permitted-command check and validate the oracle on Bash 3.2. I’m not marking the finding as addressed yet.
+
+<sub><i>You are interacting with an AI system.</i></sub>
+
+<!-- This is an auto-generated reply by CodeRabbit -->

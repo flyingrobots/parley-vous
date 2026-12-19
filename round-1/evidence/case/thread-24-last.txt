@@ -1,0 +1,128 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<details>
+<summary>Analysis chain</summary>
+<dl>
+<dd>
+<br>
+
+Script executed:
+
+```shell
+#!/bin/bash
+set -u
+printf '%s\n' '--- checkout and fix commit ---'
+git rev-parse HEAD
+git show -s --format='%H %s' 259fd6c2
+printf '%s\n' '--- test outline ---'
+ast-grep outline scripts/identity-vectors.test.ts --items all --match 'OG|expect|cross' --view expanded || true
+printf '%s\n' '--- cross-check locations ---'
+rg -n -C 3 'cross-check|cross.check|failed_step|receipt_identity|refusal|reuse_eligible|unsupported|unknown.*expect|unexpected.*expect' scripts/identity-vectors.test.ts | head -n 260
+printf '%s\n' '--- fix diff for relevant files ---'
+git show --format=fuller --stat 259fd6c2 -- scripts/identity-vectors.test.ts conformance/og
+git show --format= -- scripts/identity-vectors.test.ts conformance/og/OG-14/README.md conformance/og/OG-24/README.md conformance/og/OG-25/README.md 259fd6c2 2>/dev/null | head -n 350
+printf '%s\n' '--- current OG test section ---'
+line=$(rg -n 'index rows and hand-written fixtures' scripts/identity-vectors.test.ts | cut -d: -f1 | head -n1)
+if [ -n "$line" ]; then end=$((line+300)); cat -n scripts/identity-vectors.test.ts | sed -n "${line},${end}p"; fi
+printf '%s\n' '--- README claims ---'
+for f in conformance/og/OG-14/README.md conformance/og/OG-24/README.md conformance/og/OG-25/README.md conformance/og/OG-45/README.md; do echo "=== $f"; cat -n "$f"; done
+printf '%s\n' '--- fixture expected keys and shapes ---'
+python - <<'PY'
+import json
+from collections import Counter
+from pathlib import Path
+for case in ['OG-14','OG-24','OG-25','OG-45']:
+    p = Path('conformance/og')/case/'vectors.json'
+    data=json.loads(p.read_text())
+    print(case)
+    for cat in ('receipt_vectors','manifest_vectors'):
+        rows=data.get(cat,[])
+        print(cat, 'count',len(rows))
+        d=Counter()
+        for r in rows:
+            e=r.get('expected')
+            if not isinstance(e,dict): print('invalid expected',r.get('name'),repr(e)); continue
+            for k,v in e.items():
+                d[(k, json.dumps(v, sort_keys=True, ensure_ascii=True)[:200])]+=1
+        for (k,v), n in d.items():
+            print(' ',n,k,v)
+PY
+```
+
+Length of output: 69218
+
+---
+
+Script executed:
+
+```shell
+#!/bin/bash
+set -u
+printf '%s\n' '--- checkout and fix commit ---'
+git rev-parse HEAD
+git show -s --format='%H %s' 259fd6c2
+printf '%s\n' '--- test outline ---'
+ast-grep outline scripts/identity-vectors.test.ts --items all --match 'OG|expect|cross' --view expanded || true
+printf '%s\n' '--- cross-check locations ---'
+rg -n -C 3 'cross-check|cross.check|failed_step|receipt_identity|refusal|reuse_eligible|unsupported|unknown.*expect|unexpected.*expect' scripts/identity-vectors.test.ts | head -n 260
+printf '%s\n' '--- fix diff for relevant files ---'
+git show --format=fuller --stat 259fd6c2 -- scripts/identity-vectors.test.ts conformance/og
+git show --format= 259fd6c2 -- scripts/identity-vectors.test.ts conformance/og/OG-14/README.md conformance/og/OG-24/README.md conformance/og/OG-25/README.md | head -n 350
+printf '%s\n' '--- current OG test section ---'
+line=$(rg -n 'index rows and hand-written fixtures' scripts/identity-vectors.test.ts | cut -d: -f1 | head -n1)
+if [ -n "$line" ]; then end=$((line+300)); cat -n scripts/identity-vectors.test.ts | sed -n "${line},${end}p"; fi
+printf '%s\n' '--- README claims ---'
+for f in conformance/og/OG-14/README.md conformance/og/OG-24/README.md conformance/og/OG-25/README.md conformance/og/OG-45/README.md; do echo "=== $f"; cat -n "$f"; done
+printf '%s\n' '--- fixture expected keys and shapes ---'
+python - <<'PY'
+import json
+from collections import Counter
+from pathlib import Path
+for case in ['OG-14','OG-24','OG-25','OG-45']:
+    p = Path('conformance/og')/case/'vectors.json'
+    data=json.loads(p.read_text())
+    print(case)
+    for cat in ('receipt_vectors','manifest_vectors'):
+        rows=data.get(cat,[])
+        print(cat, 'count',len(rows))
+        d=Counter()
+        for r in rows:
+            e=r.get('expected')
+            if not isinstance(e,dict):
+                print('invalid expected',r.get('name'),repr(e))
+                continue
+            for k,v in e.items():
+                d[(k, json.dumps(v, sort_keys=True, ensure_ascii=True)[:200])]+=1
+        for (k,v), n in d.items():
+            print(' ',n,k,v)
+PY
+```
+
+Length of output: 69237
+
+---
+
+</dd>
+</dl>
+</details>
+
+`@flyingrobots` The test now compares `failed_step`, reuse eligibility, refusal reasons, and manifest receipt identities. Two gaps remain in `scripts/identity-vectors.test.ts`:
+
+- At Line 541 and Line 596, a missing or non-object `expected` still skips all comparisons.
+- The check rejects unknown top-level fields, but it ignores nested outcomes such as OG-14’s `receipt_bytes_1.differs_from` and OG-45’s `structural_validity.with_catalog_9_9_9`.
+
+Please require valid `expected` objects and compare the nested outcomes, or qualify the README coverage claims. I’m not marking the finding as addressed yet. I inspected the source but did not run the tests.
+
+---
+
+<!-- This is an auto-generated comment: tweet message by coderabbit.ai -->
+
+If you found this review helpful, would you consider giving us a shout-out on [X](https://twitter.com/intent/tweet?related=CodeRabbitAI&text=%40coderabbitai%20caught%20gaps%20in%20conformance%20checks%3A%20they%20now%20compare%20declared%20%60framing.failed_step%60%20against%20the%20corpus%20and%20reject%20unknown%20expected%20fields%2C%20so%20projection%20drift%20can%E2%80%99t%20slip%20by.%20Try%20CodeRabbit%20%F0%9F%90%87%E2%9C%85&url=https%3A%2F%2Fgithub.com%2Fflyingrobots%2Fparley-vous%2Fpull%2F657%23discussion_r4985754797)?
+
+Thank you for using CodeRabbit!
+
+<!-- end of auto-generated comment: tweet message by coderabbit.ai -->
+
+<sub><i>You are interacting with an AI system.</i></sub>
+
+<!-- This is an auto-generated reply by CodeRabbit -->

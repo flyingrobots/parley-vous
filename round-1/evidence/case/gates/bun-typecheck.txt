@@ -1,0 +1,5 @@
+cwd=$TMPDIR/…
+head=259fd6c2460bef2ac164aa5c63ce3ca8cc6b4276
+command=bun run typecheck
+$ tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json
+exit=0
