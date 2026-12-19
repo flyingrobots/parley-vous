@@ -1,0 +1,24 @@
+{
+  "name": "pending-read-swallow-port-error",
+  "patch_sha256": "2314db42c06789af0cba675bcc1e794b3b19216b8185ad97d4c65f70e9606e68",
+  "base_head": "2cea068f2a2b596b7f66772272c61f563463b81c",
+  "command": [
+    "cargo",
+    "test",
+    "-p",
+    "parley-vous-core",
+    "--test",
+    "read_quarantine",
+    "--locked",
+    "--",
+    "a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes",
+    "--exact",
+    "--nocapture"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.1313714999705553,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

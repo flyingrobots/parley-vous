@@ -1,0 +1,24 @@
+{
+  "name": "pending-read-refuse-first-read",
+  "patch_sha256": "9b06cbc9adf09cbd9f0108f83962f9a1fc2d012c010a827fa9c8da1e14929853",
+  "base_head": "2cea068f2a2b596b7f66772272c61f563463b81c",
+  "command": [
+    "cargo",
+    "test",
+    "-p",
+    "parley-vous-core",
+    "--test",
+    "read_quarantine",
+    "--locked",
+    "--",
+    "a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes",
+    "--exact",
+    "--nocapture"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.13965458399616182,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

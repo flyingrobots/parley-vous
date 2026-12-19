@@ -1,0 +1,11 @@
+--- a/crates/parley-vous-core/tests/read_quarantine.rs
++++ b/crates/parley-vous-core/tests/read_quarantine.rs
+@@ -242,7 +242,7 @@
+     let (mut fs, env) = world();
+     let path = format!("/work/{RUN}.jsonl");
+     let base = ok_end(RUN, 1);
+-    let pad = "x".repeat(70_000);
++    let pad = "x".repeat(100);
+     // `_schema` is the last member, so only the object's own closing brace comes off.
+     let line = format!(
+         "{},\"pad\":\"{pad}\"}}",

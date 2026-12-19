@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+command=cargo test -p parley-vous-core --test baker_trace_pending_read --locked -- --nocapture --test-threads=1
+start=2026-12-19T09:40:57Z
+end=2026-12-19T09:40:57Z

@@ -1,0 +1,6 @@
+cwd=$TMPDIR/…
+CARGO_TARGET_DIR=$TMPDIR/…
+command=cargo test -p parley-vous-core --test read_quarantine --locked -- a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes --exact --nocapture
+start=2026-12-19T09:44:37Z
+note=fresh target dir; prior skip-0 trial shared mutant-target after swallow-port-error
+end=2026-12-19T09:44:49Z

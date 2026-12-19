@@ -1,0 +1,11 @@
+
+running 1 test
+test a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes ... FAILED
+
+failures:
+
+failures:
+    a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+

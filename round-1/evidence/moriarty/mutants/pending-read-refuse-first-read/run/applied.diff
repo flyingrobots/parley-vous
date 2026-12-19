@@ -1,0 +1,11 @@
+--- a/crates/parley-vous-core/tests/read_quarantine.rs
++++ b/crates/parley-vous-core/tests/read_quarantine.rs
+@@ -268,7 +268,7 @@
+         Op::ReadAt,
+         Paths::Exactly(&path),
+         Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+-        1,
++        0,
+         None,
+     )
+     .unwrap();

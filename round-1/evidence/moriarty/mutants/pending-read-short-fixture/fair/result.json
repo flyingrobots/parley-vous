@@ -1,0 +1,24 @@
+{
+  "name": "pending-read-short-fixture",
+  "base_head": "2cea068f2a2b596b7f66772272c61f563463b81c",
+  "patch_sha256": "83a5e699155d4ede71dd537d05ef710d2619cd0e778d83e99559a76fd01fa0ee",
+  "command": [
+    "cargo",
+    "test",
+    "-p",
+    "parley-vous-core",
+    "--test",
+    "read_quarantine",
+    "--locked",
+    "--",
+    "a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes",
+    "--exact",
+    "--nocapture"
+  ],
+  "exit_code": 101,
+  "elapsed_seconds": 9.66218113899231,
+  "outcome": "FAILED",
+  "expected_red": "the file must cross one 64 KiB read, so the refused read still holds record bytes",
+  "instrument": "manual fair copy; run_mutant.py BLOCKED on archive symlinks",
+  "cwd": "$TMPDIR/…"
+}

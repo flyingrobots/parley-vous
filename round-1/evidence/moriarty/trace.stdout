@@ -1,0 +1,23 @@
+
+running 2 tests
+test trace_old_short_fixture_second_read_is_eof_probe ... old_file_len=322
+old_faulted read_at path=/work/f.jsonl offset=0 max_len=65536 ok_len=322
+old_faulted read_at path=/work/f.jsonl offset=322 max_len=65536 err=Other
+ok
+test trace_unfaulted_and_faulted_pending_read ... CHUNK_BYTES=65536
+file_len=70170
+newline_in_first_chunk=false
+unfaulted_records=1
+unfaulted read_at path=/work/01M81NYC9E28S33150VJB00001.jsonl offset=0 max_len=65536 ok_len=65536
+unfaulted read_at path=/work/01M81NYC9E28S33150VJB00001.jsonl offset=65536 max_len=65536 ok_len=4634
+unfaulted read_at path=/work/01M81NYC9E28S33150VJB00001.jsonl offset=70170 max_len=65536 ok_len=0
+faulted read_at path=/work/01M81NYC9E28S33150VJB00001.jsonl offset=0 max_len=65536 ok_len=65536
+faulted read_at path=/work/01M81NYC9E28S33150VJB00001.jsonl offset=65536 max_len=65536 err=Other
+faulted_code=receipt.unreadable
+faulted_section=§5
+faulted_run=Some("01M81NYC9E28S33150VJB00001")
+faulted_kind=Other
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,12 @@
+
+running 3 tests
+test skip0_after_prior_successful_read ... prior_records=1
+skip0_after_prior_successful_read: Err Unreadable code=receipt.unreadable section=§5 kind=Other
+ok
+test skip0_without_prior_read ... skip0_without_prior_read: Err Unreadable code=receipt.unreadable section=§5 kind=Other
+ok
+test skip1_after_prior_successful_read ... skip1_after_prior_successful_read: Err Unreadable code=receipt.unreadable section=§5 kind=Other
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -1,0 +1,11 @@
+--- a/crates/parley-vous-core/src/read/lines.rs
++++ b/crates/parley-vous-core/src/read/lines.rs
+@@ -118,7 +118,7 @@
+     let mut lines = Vec::new();
+     let mut offset: u64 = 0;
+     loop {
+-        let bytes = fs.read_at(path, ByteWindow::new(offset, chunk))?;
++        let bytes = match fs.read_at(path, ByteWindow::new(offset, chunk)) { Ok(bytes) => bytes, Err(_) => break };
+         if bytes.is_empty() {
+             break;
+         }

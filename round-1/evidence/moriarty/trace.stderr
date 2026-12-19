@@ -1,0 +1,3 @@
+   Compiling parley-vous-core v0.0.0 ($TMPDIR/…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests/baker_trace_pending_read.rs ($TMPDIR/…)

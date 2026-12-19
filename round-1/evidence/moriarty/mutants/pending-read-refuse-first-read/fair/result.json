@@ -1,0 +1,24 @@
+{
+  "name": "pending-read-refuse-first-read",
+  "base_head": "2cea068f2a2b596b7f66772272c61f563463b81c",
+  "patch_sha256": "9b06cbc9adf09cbd9f0108f83962f9a1fc2d012c010a827fa9c8da1e14929853",
+  "command": [
+    "cargo",
+    "test",
+    "-p",
+    "parley-vous-core",
+    "--test",
+    "read_quarantine",
+    "--locked",
+    "--",
+    "a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes",
+    "--exact",
+    "--nocapture"
+  ],
+  "exit_code": 101,
+  "elapsed_seconds": 0.6951050758361816,
+  "outcome": "FAILED",
+  "expected_red": "NOT EXPECTED: this mutant asks whether the test still passes when the first read is refused",
+  "instrument": "manual fair copy; run_mutant.py BLOCKED on archive symlinks",
+  "cwd": "$TMPDIR/…"
+}
