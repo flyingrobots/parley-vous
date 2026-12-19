@@ -1,0 +1,73 @@
+{
+  "rows": [
+    {
+      "levels": 127,
+      "candidate_frac_depth": 127,
+      "base_frac_depth": 127,
+      "candidate_frac_loose": 128,
+      "base_frac_loose": 128,
+      "candidate_frac_retained": 8255,
+      "base_frac_retained": 8255,
+      "candidate_repeat_dups": 127,
+      "base_repeat_dups": 127,
+      "candidate_repeat_longest": 254,
+      "base_repeat_longest": 254
+    },
+    {
+      "levels": 128,
+      "candidate_frac_depth": 128,
+      "base_frac_depth": 128,
+      "candidate_frac_loose": 127,
+      "base_frac_loose": 129,
+      "candidate_frac_retained": 8128,
+      "base_frac_retained": 8384,
+      "candidate_repeat_dups": 127,
+      "base_repeat_dups": 128,
+      "candidate_repeat_longest": 254,
+      "base_repeat_longest": 256
+    },
+    {
+      "levels": 200,
+      "candidate_frac_depth": 200,
+      "base_frac_depth": 200,
+      "candidate_frac_loose": 127,
+      "base_frac_loose": 201,
+      "candidate_frac_retained": 8128,
+      "base_frac_retained": 20300,
+      "candidate_repeat_dups": 127,
+      "base_repeat_dups": 200,
+      "candidate_repeat_longest": 254,
+      "base_repeat_longest": 400
+    },
+    {
+      "levels": 2000,
+      "candidate_frac_depth": 2000,
+      "base_frac_depth": 2000,
+      "candidate_frac_loose": 127,
+      "base_frac_loose": 2001,
+      "candidate_frac_retained": 8128,
+      "base_frac_retained": 2003000,
+      "candidate_repeat_dups": 127,
+      "base_repeat_dups": 2000,
+      "candidate_repeat_longest": 254,
+      "base_repeat_longest": 4000
+    }
+  ],
+  "atLimit": {
+    "max_depth": 127,
+    "candidate_loose_depth": 127,
+    "candidate_loose_has_path_len_max": true,
+    "base_loose_count": 1,
+    "candidate_repeat": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ],
+    "base_repeat": [
+      "/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/a"
+    ]
+  },
+  "past": {
+    "candidate_depth": 128,
+    "candidate_loose": [],
+    "base_loose_count": 1
+  }
+}

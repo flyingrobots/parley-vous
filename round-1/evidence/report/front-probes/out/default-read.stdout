@@ -1,0 +1,31 @@
+[
+  {
+    "levels": 126,
+    "ms": 109,
+    "records": 1,
+    "codes": [],
+    "problems": []
+  },
+  {
+    "levels": 127,
+    "ms": 62,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 128 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  },
+  {
+    "levels": 2000,
+    "ms": 88,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ],
+    "problems": [
+      "the line nests 2001 levels, deeper than the 127 this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record"
+    ]
+  }
+]

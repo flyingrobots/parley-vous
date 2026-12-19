@@ -1,0 +1,74 @@
+[
+  {
+    "levels": 200,
+    "validate": false,
+    "ms": 72,
+    "rss_before": 20595384,
+    "rss_after": 102548248,
+    "rss_delta": 81952864,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  {
+    "levels": 200,
+    "validate": true,
+    "ms": 126,
+    "rss_before": 66503448,
+    "rss_after": 95290184,
+    "rss_delta": 28786736,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  {
+    "levels": 500,
+    "validate": false,
+    "ms": 70,
+    "rss_before": 70927176,
+    "rss_after": 95126368,
+    "rss_delta": 24199192,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  {
+    "levels": 500,
+    "validate": true,
+    "ms": 267,
+    "rss_before": 71451488,
+    "rss_after": 122471264,
+    "rss_delta": 51019776,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  {
+    "levels": 2000,
+    "validate": false,
+    "ms": 48,
+    "rss_before": 61768544,
+    "rss_after": 66536288,
+    "rss_delta": 4767744,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  },
+  {
+    "levels": 2000,
+    "validate": true,
+    "ms": 9900,
+    "rss_before": 63325024,
+    "rss_after": 2118126040,
+    "rss_delta": 2054801016,
+    "records": 0,
+    "codes": [
+      "line.beyond_reader_limit"
+    ]
+  }
+]

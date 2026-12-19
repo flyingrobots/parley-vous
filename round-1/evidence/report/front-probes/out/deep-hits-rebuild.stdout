@@ -1,0 +1,11 @@
+
+running 1 test
+test read::scan::tests::probe_deep_hits_rebuild_path_entries ... FAILED
+
+failures:
+
+failures:
+    read::scan::tests::probe_deep_hits_rebuild_path_entries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.19s
+

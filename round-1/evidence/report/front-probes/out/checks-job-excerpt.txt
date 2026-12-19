@@ -1,0 +1,6 @@
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:23:22.2864293Z (pass) inspection keeps a bounded set of paths once a line nests past the reader limit [4.04ms]
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:23:22.2888409Z (pass) inspection keeps duplicate pointers bounded once a line nests past the reader limit [2.46ms]
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:23:22.3345017Z (pass) a valid line at the reader limit is still one record [43.61ms]
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:23:22.3767912Z (pass) a repeated name nested past the limit is still quarantined [43.49ms]
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:25:31.4974072Z  2136 pass
+checks	bun test, leaving TMPDIR as it found it	2026-12-19T11:25:31.4974734Z  0 fail
