@@ -1192,26 +1192,41 @@ def assess_receipt_file(
     # repeats, top-level string `run` equal on every line.
     scanned: List[Optional[ParsedLine]] = []
     any_undecided = False
+    step2_failed = False
     first_run: Optional[Tuple[int, ...]] = None
 
     for line_bytes in lines:
         res = scan_json_object_line(line_bytes, limits)
         if isinstance(res, LineSyntaxError):
-            return make_result("not_framed", 2, None, "invalid", False)
+            step2_failed = True
+            scanned.append(None)
+            continue
         if isinstance(res, LineLimitExceeded):
             any_undecided = True
             scanned.append(None)
             continue
         if res.grammar_repeat:
-            return make_result("not_framed", 2, None, "invalid", False)
+            step2_failed = True
+            scanned.append(None)
+            continue
         run_val = res.root.by_key.get(KEY_RUN)
         if not isinstance(run_val, JsonString):
-            return make_result("not_framed", 2, None, "invalid", False)
+            step2_failed = True
+            scanned.append(None)
+            continue
         if first_run is None:
             first_run = run_val.codepoints
         elif run_val.codepoints != first_run:
-            return make_result("not_framed", 2, None, "invalid", False)
+            step2_failed = True
+            scanned.append(res)
+            continue
         scanned.append(res)
+
+    # Spec §2.4: a line this reader cannot decide makes the file undecided, never not framed.
+    if any_undecided:
+        return make_result("undecided", None, None, "undecided", False)
+    if step2_failed:
+        return make_result("not_framed", 2, None, "invalid", False)
 
     # Step 3: first line has _schema.id == "parley-vous.receipt.head" and string version.
     first_line = scanned[0]
@@ -1237,9 +1252,6 @@ def assess_receipt_file(
             id_val = schema_val.by_key.get(KEY_ID)
             if isinstance(id_val, JsonString) and id_val.codepoints == CP_END:
                 return make_result("not_framed", 5, None, "invalid", False)
-
-    if any_undecided:
-        return make_result("undecided", None, None, "undecided", False)
 
     # Narrow list: all entries are ParsedLine now that any_undecided is False.
     parsed_lines: List[ParsedLine] = [pl for pl in scanned if pl is not None]
@@ -1295,6 +1307,10 @@ def assess_receipt_file(
             last_seq = line_seq
             receipt_seqs.add(line_seq)
 
+        event_val = obj.get("event")
+        if not _is_nonempty_str(event_val):
+            has_invalid = True
+
         pair = _extract_schema_pair(obj)
         if pair is None:
             has_invalid = True
@@ -1334,7 +1350,7 @@ def assess_receipt_file(
 
     # Spec §1.3 & §5: receipt line seqs plus sidecar source records must cover 1..=end.seq
     # without gaps or repeats.
-    if not has_undecided and not has_invalid:
+    if not has_undecided and not has_invalid and not has_partial:
         if last_seq is None or len(receipt_seqs) + len(sidecar_sources) != last_seq:
             has_invalid = True
 
@@ -1526,10 +1542,82 @@ def _is_valid_inventory_unit(unit: str) -> bool:
     return True
 
 
+def _observe_named_receipt(file_path: str) -> Tuple[Optional[str], str]:
+    """Return the live receipt digest, or None when the file does not frame, and the sidecar outcome.
+
+    Sidecar outcome is one of: none, resolved, unavailable, invalid, unusable_path.
+    Resolution does not depend on reuse eligibility.
+    """
+    assessed = assess_receipt_file(file_path=file_path, name="file", catalog=set(), limits=ReaderLimits())
+    digest_obj = assessed.get("receipt_bytes_1")
+    digest = digest_obj if isinstance(digest_obj, str) else None
+    if digest is None:
+        return None, "none"
+    try:
+        with open(file_path, "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return digest, "unavailable"
+    if not raw.endswith(b"\n"):
+        return digest, "none"
+    outcome = "none"
+    base_dir = os.path.dirname(os.path.abspath(file_path))
+    base_real = os.path.realpath(base_dir)
+    for line in raw[:-1].split(b"\n"):
+        scanned = scan_json_object_line(line, ReaderLimits())
+        if not isinstance(scanned, ParsedLine):
+            continue
+        pair = _extract_schema_pair(scanned.root)
+        if pair is None or pair[0].as_scalar_str() != "parley-vous.sidecar":
+            continue
+        path_val = scanned.root.get("path")
+        bytes_val = scanned.root.get("bytes")
+        sha_val = scanned.root.get("sha256")
+        if path_val is None:
+            return digest, "path_missing"
+        if not isinstance(path_val, JsonString):
+            return digest, "path_not_string"
+        rel_path = path_val.as_scalar_str()
+        if rel_path is None:
+            return digest, "path_not_string"
+        if rel_path == "":
+            return digest, "path_empty"
+        if not is_relative_path_str(rel_path):
+            return digest, "path_escapes"
+        joined = os.path.join(base_dir, rel_path)
+        if not os.path.isfile(joined):
+            outcome = "unavailable"
+            continue
+        target_real = os.path.realpath(joined)
+        try:
+            common = os.path.commonpath([base_real, target_real])
+        except ValueError:
+            return digest, "path_escapes"
+        if common != base_real or target_real == base_real:
+            return digest, "path_escapes"
+        try:
+            with open(target_real, "rb") as handle:
+                content = handle.read()
+        except OSError:
+            outcome = "unavailable"
+            continue
+        expected_sha = sha_val.as_scalar_str() if isinstance(sha_val, JsonString) else None
+        expected_len = bytes_val.exact_int if isinstance(bytes_val, JsonNumber) else None
+        if expected_sha is None or expected_len is None or len(content) != expected_len or raw_sha256(content) != expected_sha:
+            if outcome != "unavailable":
+                outcome = "invalid"
+            continue
+        if outcome == "none":
+            outcome = "resolved"
+    return digest, outcome
+
+
 def _build_canonical_manifest(
     inp: Dict[str, object],
     live_receipt_hex: Optional[str] = None,
     sidecar_resolved: bool = False,
+    file_digests: Optional[Dict[str, str]] = None,
+    sidecar_outcomes: Optional[Dict[Tuple[str, str], str]] = None,
 ) -> bytes:
     """Build canonical evidence-set/1 manifest UTF-8 bytes or raise _ManifestRefusal."""
     raw_sources = inp.get("sources")
@@ -1618,13 +1706,24 @@ def _build_canonical_manifest(
         unit = _resolve_unit_field(entry, is_sidecar=is_sidecar)
 
         if is_sidecar:
-            # A resolved sidecar does not enter the manifest (contracts Table 3).
-            if sidecar_resolved:
-                continue
             receipt_unit = _require_nonempty_str(entry.get("receipt_unit"), "invalid_sidecar_defect")
+            observed = None if sidecar_outcomes is None else sidecar_outcomes.get((source, receipt_unit))
+            # A resolved sidecar does not enter the manifest (contracts Table 3).
+            if observed == "resolved" or (observed is None and sidecar_resolved):
+                continue
+            if observed == "path_missing":
+                raise _ManifestRefusal("sidecar_path_missing")
+            if observed == "path_empty":
+                raise _ManifestRefusal("sidecar_path_empty")
+            if observed == "path_not_string":
+                raise _ManifestRefusal("sidecar_path_not_string")
+            if observed == "path_escapes":
+                raise _ManifestRefusal("sidecar_path_escapes")
             if not is_relative_path_str(unit):
                 raise _ManifestRefusal("sidecar_path_escapes")
             code = entry.get("code")
+            if observed in ("unavailable", "invalid"):
+                code = observed
             if not isinstance(code, str) or code not in VALID_DEFECT_CODE:
                 raise _ManifestRefusal("invalid_sidecar_defect")
             sidecar_receipt_refs.append((source, receipt_unit))
@@ -1653,8 +1752,14 @@ def _build_canonical_manifest(
 
         if kind == "receipt":
             id_value: object = entry.get("id")
-            if isinstance(entry.get("file"), str) and isinstance(live_receipt_hex, str) and isinstance(id_value, dict):
-                id_value = {**id_value, "hex": live_receipt_hex}
+            if isinstance(entry.get("file"), str) and isinstance(id_value, dict):
+                live_hex = None if file_digests is None else file_digests.get(entry["file"])
+                if file_digests is not None and live_hex is None:
+                    raise _ManifestRefusal("invalid_commitment")
+                if isinstance(live_hex, str):
+                    id_value = {**id_value, "hex": live_hex}
+                elif isinstance(live_receipt_hex, str):
+                    id_value = {**id_value, "hex": live_receipt_hex}
             id_bytes = _encode_commitment(id_value, "receipt-bytes/1", "invalid_commitment")
             receipt_pairs.add((source, unit))
             encoded_entries.append(
@@ -1740,6 +1845,8 @@ def evaluate_manifest_vector(
     receipt_file_digest: Optional[str] = None
     sidecar_resolved = False
     has_file_entry = False
+    file_digests: Dict[str, str] = {}
+    sidecar_outcomes: Dict[Tuple[str, str], str] = {}
     raw_entries = inp.get("entries")
     if isinstance(raw_entries, list):
         for entry in raw_entries:
@@ -1747,19 +1854,22 @@ def evaluate_manifest_vector(
                 has_file_entry = True
                 rel_file = entry["file"]
                 assert_path = os.path.join(corpus_dir, rel_file)
-                assessed = assess_receipt_file(
-                    file_path=assert_path,
-                    name=name,
-                    catalog=catalog,
-                    limits=limits,
-                )
-                digest_obj = assessed.get("receipt_bytes_1")
-                receipt_file_digest = digest_obj if isinstance(digest_obj, str) else None
-                sidecar_resolved = assessed.get("reuse_eligible") is True
-                break
+                digest, outcome = _observe_named_receipt(assert_path)
+                if receipt_file_digest is None:
+                    receipt_file_digest = digest
+                if digest is not None:
+                    file_digests[rel_file] = digest
+                source = entry.get("source")
+                unit = entry.get("unit")
+                if isinstance(source, str) and isinstance(unit, str):
+                    sidecar_outcomes[(source, unit)] = outcome
+                if outcome == "resolved":
+                    sidecar_resolved = True
 
     try:
-        manifest_raw = _build_canonical_manifest(inp, receipt_file_digest, sidecar_resolved)
+        manifest_raw = _build_canonical_manifest(
+            inp, receipt_file_digest, sidecar_resolved, file_digests, sidecar_outcomes
+        )
     except _ManifestRefusal as refusal:
         out: Dict[str, object] = {
             "oracle": "python",

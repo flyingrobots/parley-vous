@@ -1463,26 +1463,39 @@ assess_receipt_vector() {
   local receipt_seq_cnt=0 sidecar_src_cnt=0
   local has_prev_seq=0 prev_seq=0 has_last_seq=0 last_seq=0
   local idx=0 id_ascii ver_ascii pair_key
+  local step2_failed=0 line_undecided=0 line_ok=0
 
   while ((idx < line_count)); do
     scan_json_line "${lines[idx]}"
+    line_ok=1
     if [[ $SCAN_STATUS != "ok" ]] || ((SCAN_REPEATED_GRAMMAR == 1 || SCAN_RUN_IS_STR == 0)); then
-      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":2,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
-        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
-      return 0
-    fi
-    if ((idx == 0)); then
+      step2_failed=1
+      line_ok=0
+    elif ((idx == 0)); then
       expected_run=$SCAN_RUN_CPS
     elif [[ $SCAN_RUN_CPS != "$expected_run" ]]; then
-      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":2,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
-        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
-      return 0
+      step2_failed=1
+    fi
+    # Spec §2.4: a line this reader cannot decide makes a failed framing undecided, never not framed.
+    # A correctly framed file whose lines exceed the decision limit stays framed; structural validity is undecided.
+    if ((line_ok == 1)) && ((SCAN_MAX_DEPTH > 127 || SCAN_HAS_LONE_SURR == 1)); then
+      line_undecided=1
     fi
 
-    l_sc_obj[idx]=$SCAN_SCHEMA_IS_OBJ
-    l_sc_id_str[idx]=$SCAN_SCHEMA_ID_IS_STR
-    l_sc_id_cps[idx]=$SCAN_SCHEMA_ID_CPS
-    l_sc_ver_str[idx]=$SCAN_SCHEMA_VER_IS_STR
+    if ((line_ok == 1)); then
+      l_sc_obj[idx]=$SCAN_SCHEMA_IS_OBJ
+      l_sc_id_str[idx]=$SCAN_SCHEMA_ID_IS_STR
+      l_sc_id_cps[idx]=$SCAN_SCHEMA_ID_CPS
+      l_sc_ver_str[idx]=$SCAN_SCHEMA_VER_IS_STR
+    else
+      l_sc_obj[idx]=0
+      l_sc_id_str[idx]=0
+      l_sc_id_cps[idx]=""
+      l_sc_ver_str[idx]=0
+      idx=$((idx + 1))
+      continue
+    fi
+
 
     # Structural assessment (evaluated only if file passes framing).
     # Spec §1.5: reader limits (depth > 127, unpaired surrogate) report undecided, never invalid.
@@ -1512,6 +1525,10 @@ assess_receipt_vector() {
       fi
       if [[ $id_ascii == "parley-vous.redaction" ]]; then
         seen_redaction=1
+      fi
+      # Spec §1.3: every line carries a non-empty string event, including a schema this reader does not hold.
+      if [[ -z $SCAN_EVENT_CPS ]]; then
+        has_invalid=1
       fi
       pair_key="${id_ascii}@${ver_ascii}"
       case $pair_key in
@@ -1584,18 +1601,39 @@ assess_receipt_vector() {
     idx=$((idx + 1))
   done
 
+  if ((step2_failed == 1)); then
+    if ((line_undecided == 1)); then
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"undecided","failed_step":null,"receipt_bytes_1":null,"structural_validity":"undecided","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    else
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":2,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    fi
+    return 0
+  fi
+
   # Step 3: first line is parley-vous.receipt.head with string version.
   if ((l_sc_obj[0] == 0 || l_sc_id_str[0] == 0 || l_sc_ver_str[0] == 0)) || [[ ${l_sc_id_cps[0]} != "$CP_SIG_HEAD" ]]; then
-    printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":3,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
-      "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    if ((line_undecided == 1)); then
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"undecided","failed_step":null,"receipt_bytes_1":null,"structural_validity":"undecided","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    else
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":3,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    fi
     return 0
   fi
 
   # Step 4: last line is parley-vous.end with string version.
   local last=$((line_count - 1))
   if ((l_sc_obj[last] == 0 || l_sc_id_str[last] == 0 || l_sc_ver_str[last] == 0)) || [[ ${l_sc_id_cps[last]} != "$CP_SIG_END" ]]; then
-    printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":4,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
-      "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    if ((line_undecided == 1)); then
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"undecided","failed_step":null,"receipt_bytes_1":null,"structural_validity":"undecided","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    else
+      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":4,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
+        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+    fi
     return 0
   fi
 
@@ -1603,8 +1641,13 @@ assess_receipt_vector() {
   idx=0
   while ((idx < last)); do
     if ((l_sc_obj[idx] == 1 && l_sc_id_str[idx] == 1)) && [[ ${l_sc_id_cps[idx]} == "$CP_SIG_END" ]]; then
-      printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":5,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
-        "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+      if ((line_undecided == 1)); then
+        printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"undecided","failed_step":null,"receipt_bytes_1":null,"structural_validity":"undecided","reuse_eligible":false}\n' \
+          "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+      else
+        printf '{"oracle":"bash","name":"%s","bytes":%d,"raw_sha256":"%s","artifact_bytes_1":"%s","framing":"not_framed","failed_step":5,"receipt_bytes_1":null,"structural_validity":"invalid","reuse_eligible":false}\n' \
+          "$name" "$byte_len" "$raw_sha" "$artifact_sha"
+      fi
       return 0
     fi
     idx=$((idx + 1))
@@ -1615,7 +1658,7 @@ assess_receipt_vector() {
 
   # Spec §1.3 & §5: receipt line seqs plus sidecar source records must cover 1..=end.seq
   # without gaps or repeats.
-  if ((has_undecided == 0 && has_invalid == 0)); then
+  if ((has_undecided == 0 && has_invalid == 0 && has_unknown_schema == 0)); then
     if ((has_last_seq == 0 || receipt_seq_cnt + sidecar_src_cnt != last_seq)); then
       has_invalid=1
     fi
@@ -1734,52 +1777,163 @@ assess_receipt_vector() {
     "$name" "$byte_len" "$raw_sha" "$artifact_sha" "$receipt_sha" "$validity" "$reuse"
 }
 
+# Top-level string field of one hand-written corpus row. The identity corpus writes
+# name, file, and expected_commitment before the free-text because field, and those
+# values contain no quotation mark.
+json_string_field() {
+  local line=$1
+  local key=$2
+  local needle="\"${key}\":\""
+  JSON_FIELD=""
+  JSON_FIELD_FOUND=0
+  case $line in
+    *"$needle"*)
+      local rest=${line#*"$needle"}
+      local j=0 ch
+      JSON_FIELD=""
+      while ((j < ${#rest})); do
+        ch=${rest:j:1}
+        [[ $ch == '"' ]] && break
+        JSON_FIELD="${JSON_FIELD}${ch}"
+        j=$((j + 1))
+      done
+      JSON_FIELD_FOUND=1
+      ;;
+  esac
+}
+
+# Live digest of a named receipt, and the sidecar outcome observed beside it.
+# Resolution does not depend on reuse eligibility. OBS_DIGEST is empty when the file does not frame.
+OBS_DIGEST=""
+OBS_SIDECAR="none"
+observe_named_receipt() {
+  local file_path=$1
+  local catalog=$2
+  local assessed_line receipt_rest
+  OBS_DIGEST=""
+  OBS_SIDECAR="none"
+  assessed_line=$(assess_receipt_vector "verify" "$file_path" "$catalog" "") || return 1
+  if [[ $assessed_line == *'"receipt_bytes_1":"'* ]]; then
+    receipt_rest=${assessed_line#*'"receipt_bytes_1":"'}
+    local digest_j=0 digest_ch
+    OBS_DIGEST=""
+    while ((digest_j < ${#receipt_rest})); do
+      digest_ch=${receipt_rest:digest_j:1}
+      [[ $digest_ch == '"' ]] && break
+      OBS_DIGEST="${OBS_DIGEST}${digest_ch}"
+      digest_j=$((digest_j + 1))
+    done
+  fi
+  [[ -n $OBS_DIGEST ]] || return 0
+
+  local sc_dir="."
+  if [[ $file_path == */* ]]; then
+    sc_dir=${file_path%/*}
+    [[ -n $sc_dir ]] || sc_dir="/"
+  fi
+  local cur_line id_ascii
+  local saw_sidecar=0
+  while IFS= read -r cur_line || [[ -n $cur_line ]]; do
+    [[ -n $cur_line ]] || continue
+    scan_json_line "$cur_line"
+    [[ $SCAN_STATUS == "ok" ]] || continue
+    ((SCAN_SCHEMA_IS_OBJ == 1 && SCAN_SCHEMA_ID_IS_STR == 1)) || continue
+    id_ascii=$(cps_to_ascii "$SCAN_SCHEMA_ID_CPS")
+    [[ $id_ascii == "parley-vous.sidecar" ]] || continue
+    saw_sidecar=1
+    if ((SCAN_SC_PATH_IS_STR == 0)); then
+      case $cur_line in
+        *'"path":'*) OBS_SIDECAR="path_not_string" ;;
+        *) OBS_SIDECAR="path_missing" ;;
+      esac
+      return 0
+    fi
+    if ((SCAN_SC_PATH_CP_COUNT == 0)) || [[ -z $SCAN_SC_PATH ]]; then
+      OBS_SIDECAR="path_empty"
+      return 0
+    fi
+    if ! is_valid_relative_sidecar_path "$SCAN_SC_PATH" "$SCAN_SC_PATH_HAS_CTRL" "$SCAN_SC_PATH_CP_COUNT"; then
+      OBS_SIDECAR="path_escapes"
+      return 0
+    fi
+    local sc_full sc_parent sc_leaf parent_real base_real base_prefix sc_target sc_read_target sc_len sc_actual_sha
+    if [[ $sc_dir == "/" ]]; then
+      sc_full="/${SCAN_SC_PATH}"
+    else
+      sc_full="${sc_dir}/${SCAN_SC_PATH}"
+    fi
+    if [[ ! -e $sc_full && ! -L $sc_full ]]; then
+      if [[ $OBS_SIDECAR != "invalid" ]]; then OBS_SIDECAR="unavailable"; fi
+      continue
+    fi
+    if ! base_real=$(cd -P -- "$sc_dir" 2>/dev/null && pwd -P); then
+      OBS_SIDECAR="unavailable"
+      continue
+    fi
+    if [[ $base_real == "/" ]]; then base_prefix="/"; else base_prefix="${base_real}/"; fi
+    sc_parent=${sc_full%/*}
+    [[ -n $sc_parent ]] || sc_parent="/"
+    sc_leaf=${sc_full##*/}
+    if ! parent_real=$(cd -P -- "$sc_parent" 2>/dev/null && pwd -P); then
+      OBS_SIDECAR="unavailable"
+      continue
+    fi
+    if [[ $parent_real != "$base_real" && $parent_real != "${base_prefix}"* ]]; then
+      OBS_SIDECAR="path_escapes"
+      return 0
+    fi
+    if [[ $parent_real == "/" ]]; then
+      sc_target="/${sc_leaf}"
+    else
+      sc_target="${parent_real}/${sc_leaf}"
+    fi
+    sc_read_target=$sc_target
+    if [[ -L $sc_target ]]; then
+      if ! find_contained_symlink_target "$base_real" "$sc_target"; then
+        OBS_SIDECAR="path_escapes"
+        return 0
+      fi
+      sc_read_target=$SC_RESOLVED_TARGET
+    elif [[ ! -f $sc_target || ! -r $sc_target ]]; then
+      if [[ $OBS_SIDECAR != "invalid" ]]; then OBS_SIDECAR="unavailable"; fi
+      continue
+    fi
+    if ! inspect_file_raw "$sc_read_target" 0 2>/dev/null; then
+      if [[ $OBS_SIDECAR != "invalid" ]]; then OBS_SIDECAR="unavailable"; fi
+      continue
+    fi
+    sc_len=$FILE_LEN
+    if ! sc_actual_sha=$(sha256_file "$sc_read_target" 2>/dev/null); then
+      if [[ $OBS_SIDECAR != "invalid" ]]; then OBS_SIDECAR="unavailable"; fi
+      continue
+    fi
+    if [[ $sc_len != "$SCAN_SC_BYTES_RAW" || $sc_actual_sha != "$SCAN_SC_SHA" ]]; then
+      if [[ $OBS_SIDECAR != "unavailable" ]]; then OBS_SIDECAR="invalid"; fi
+      continue
+    fi
+    if [[ $OBS_SIDECAR == "none" ]]; then OBS_SIDECAR="resolved"; fi
+  done < "$file_path"
+  if ((saw_sidecar == 0)); then OBS_SIDECAR="none"; fi
+}
+
 run_receipts() {
   local corpus_dir=$1
   local catalog=$2
-  local r1_commit
-  r1_commit=$(domain_hash_file "receipt-bytes/1" "${corpus_dir}/files/r1.jsonl") || return 1
-
-  assess_receipt_vector "v1-r1" "${corpus_dir}/files/r1.jsonl" "$catalog" ""
-  assess_receipt_vector "v2-r1-cut" "${corpus_dir}/files/r1-cut.jsonl" "$catalog" ""
-  assess_receipt_vector "og24-r1-crlf" "${corpus_dir}/files/r1-crlf.jsonl" "$catalog" ""
-  assess_receipt_vector "og14-tampered-step" "${corpus_dir}/files/r1-tampered-step.jsonl" "$catalog" "$r1_commit"
-  assess_receipt_vector "og14-tampered-end" "${corpus_dir}/files/r1-tampered-end.jsonl" "$catalog" "$r1_commit"
-  assess_receipt_vector "og24-projected-copy" "${corpus_dir}/files/r1-projected.jsonl" "$catalog" ""
-  assess_receipt_vector "r2-valid" "${corpus_dir}/files/r2.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-schema-invalid-end" "${corpus_dir}/files/og45-schema-invalid-end.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-schema-invalid-record" "${corpus_dir}/files/og45-schema-invalid-record.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-seq-gap" "${corpus_dir}/files/og45-seq-gap.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-seq-repeat" "${corpus_dir}/files/og45-seq-repeat.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-unknown-version-m2" "${corpus_dir}/files/og45-unknown-version.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-unknown-head-version" "${corpus_dir}/files/og45-unknown-head-version.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-blank-line" "${corpus_dir}/files/og45-blank-line.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-non-object-line" "${corpus_dir}/files/og45-non-object-line.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-two-runs" "${corpus_dir}/files/og45-two-runs.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-second-end" "${corpus_dir}/files/og45-second-end.jsonl" "$catalog" ""
-  assess_receipt_vector "og24-trailing-after-end" "${corpus_dir}/files/og45-trailing-after-end.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-bom" "${corpus_dir}/files/og45-bom.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-tool-end-last" "${corpus_dir}/files/og45-tool-end-last.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-no-head" "${corpus_dir}/files/og45-no-head.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-single-line" "${corpus_dir}/files/og45-single-line.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-empty" "${corpus_dir}/files/og45-empty.jsonl" "$catalog" ""
-  assess_receipt_vector "og45-long-valid-end" "${corpus_dir}/files/og45-long-valid-end.jsonl" "$catalog" ""
-  assess_receipt_vector "repeat-top-run" "${corpus_dir}/files/repeat-top-run.jsonl" "$catalog" ""
-  assess_receipt_vector "repeat-top-schema" "${corpus_dir}/files/repeat-top-schema.jsonl" "$catalog" ""
-  assess_receipt_vector "repeat-schema-id" "${corpus_dir}/files/repeat-schema-id.jsonl" "$catalog" ""
-  assess_receipt_vector "repeat-interior-schema-version" "${corpus_dir}/files/repeat-interior-schema-version.jsonl" "$catalog" ""
-  assess_receipt_vector "repeat-deep-schema" "${corpus_dir}/files/repeat-deep-schema.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-nested-200" "${corpus_dir}/files/bytes-nested-200.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-1e400" "${corpus_dir}/files/bytes-1e400.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-unpaired-surrogate-run" "${corpus_dir}/files/bytes-unpaired-surrogate-run.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-raw-0xff" "${corpus_dir}/files/bytes-raw-0xff.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-raw-nul" "${corpus_dir}/files/bytes-raw-nul.jsonl" "$catalog" ""
-  assess_receipt_vector "bytes-escaped-run" "${corpus_dir}/files/bytes-escaped-run.jsonl" "$catalog" ""
-  assess_receipt_vector "sidecar-path-missing-receipt" "${corpus_dir}/files/sidecar-path-missing.jsonl" "$catalog" ""
-  assess_receipt_vector "sidecar-path-empty-receipt" "${corpus_dir}/files/sidecar-path-empty.jsonl" "$catalog" ""
-  assess_receipt_vector "sidecar-path-not-string-receipt" "${corpus_dir}/files/sidecar-path-not-string.jsonl" "$catalog" ""
-  assess_receipt_vector "sidecar-path-escapes-receipt" "${corpus_dir}/files/sidecar-path-escapes.jsonl" "$catalog" ""
-  assess_receipt_vector "og14-sidecar-required-tampered-receipt" "${corpus_dir}/files/sidecar-required-tampered.jsonl" "$catalog" ""
+  local vec_file="${corpus_dir}/receipt-vectors.jsonl"
+  local cur_line vec_name rel_file expected
+  while IFS= read -r cur_line || [[ -n $cur_line ]]; do
+    [[ -n $cur_line ]] || continue
+    json_string_field "$cur_line" "name"
+    ((JSON_FIELD_FOUND == 1)) || return 1
+    vec_name=$JSON_FIELD
+    json_string_field "$cur_line" "file"
+    ((JSON_FIELD_FOUND == 1)) || return 1
+    rel_file=$JSON_FIELD
+    expected=""
+    json_string_field "$cur_line" "expected_commitment"
+    if ((JSON_FIELD_FOUND == 1)); then expected=$JSON_FIELD; fi
+    assess_receipt_vector "$vec_name" "${corpus_dir}/${rel_file}" "$catalog" "$expected"
+  done < "$vec_file"
 }
 
 # --- Hand-built canonical manifest encoder (spec §2.5 rules 1-6, Tables 8-9) ---
@@ -1828,17 +1982,28 @@ canon_str() {
 # Sort array items ascending by unsigned UTF-8 bytes (LC_ALL=C insertion sort, rule 5).
 SORTED_ITEMS=()
 sort_unsigned_bytes() {
-  SORTED_ITEMS=("$@")
-  local n=${#SORTED_ITEMS[@]}
-  local i=1 j key
+  local input=("$@")
+  local n=${#input[@]}
+  local i=0 j key placed
+  local next=()
+  SORTED_ITEMS=()
   while ((i < n)); do
-    key=${SORTED_ITEMS[i]}
-    j=$((i - 1))
-    while ((j >= 0)) && [[ $key < "${SORTED_ITEMS[j]}" ]]; do
-      SORTED_ITEMS[j + 1]=${SORTED_ITEMS[j]}
-      j=$((j - 1))
+    key=${input[i]}
+    next=()
+    placed=0
+    j=0
+    while ((j < ${#SORTED_ITEMS[@]})); do
+      if ((placed == 0)) && [[ $key < "${SORTED_ITEMS[j]}" ]]; then
+        next+=("$key")
+        placed=1
+      fi
+      next+=("${SORTED_ITEMS[j]}")
+      j=$((j + 1))
     done
-    SORTED_ITEMS[j + 1]=$key
+    if ((placed == 0)); then
+      next+=("$key")
+    fi
+    SORTED_ITEMS=("${next[@]}")
     i=$((i + 1))
   done
 }
@@ -2902,25 +3067,32 @@ evaluate_manifest_vector_line() {
 
   ((has_name == 1 && has_input == 1)) || return 1
 
-  # Derive receipt_bytes_1 and sidecar resolution live when a receipt entry names a file.
-  local has_receipt_id=0 receipt_id="" file_reuse=0 i=0
+  # Derive each named receipt's live digest and sidecar outcome. Resolution is independent of reuse.
+  local has_receipt_id=0 receipt_id="" i=0
   local n_entries=${#e_ok[@]}
-  local assessed_line=""
+  local file_digest_map=$'\n'
+  local sidecar_outcome_map=$'\n'
+  local named_unframed=0
   while ((i < n_entries)); do
     if [[ -n ${e_file[i]} ]]; then
       has_receipt_id=1
-      assessed_line=$(assess_receipt_vector "verify" "${corpus_dir}/${e_file[i]}" "$catalog" "") || return 1
-      if [[ $assessed_line == *'"receipt_bytes_1":"'* ]]; then
-        local receipt_rest=${assessed_line#*'"receipt_bytes_1":"'}
-        receipt_id=${receipt_rest%%\"*}
+      observe_named_receipt "${corpus_dir}/${e_file[i]}" "$catalog" || return 1
+      if [[ -n $OBS_DIGEST ]]; then
+        file_digest_map="${file_digest_map}${e_file[i]}"$'\t'"${OBS_DIGEST}"$'\n'
+        if [[ -z $receipt_id ]]; then receipt_id=$OBS_DIGEST; fi
+      else
+        named_unframed=1
       fi
-      if [[ $assessed_line == *'"reuse_eligible":true'* ]]; then
-        file_reuse=1
+      if ((e_src_str[i] == 1)); then
+        sidecar_outcome_map="${sidecar_outcome_map}${e_src_c[i]} ${e_u_c[i]}"$'\t'"${OBS_SIDECAR}"$'\n'
       fi
-      break
     fi
     i=$((i + 1))
   done
+  if ((named_unframed == 1)); then
+    emit_manifest_refused "$vec_name_c" "invalid_commitment" "$has_receipt_id" "$receipt_id"
+    return 0
+  fi
 
   # Validate top-level enums and non-empty unique sources (Table 8).
   local n_sources=${#src_ok[@]}
@@ -3057,8 +3229,13 @@ evaluate_manifest_vector_line() {
           receipt_pairs_set="${receipt_pairs_set}${pair_key}${nl}"
         fi
         local receipt_hex=${e_id_hex[i]}
-        if [[ -n ${e_file[i]} && -n $receipt_id ]]; then
-          receipt_hex=$receipt_id
+        if [[ -n ${e_file[i]} ]]; then
+          local digest_line=${file_digest_map#*$'\n'"${e_file[i]}"$'\t'}
+          if [[ $digest_line == "$file_digest_map" ]]; then
+            emit_manifest_refused "$vec_name_c" "invalid_commitment" "$has_receipt_id" "$receipt_id"
+            return 0
+          fi
+          receipt_hex=${digest_line%%$'\n'*}
         fi
         encoded_entries+=("{\"kind\":\"receipt\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${receipt_hex}\"}}")
       elif [[ $kind == "artifact" ]]; then
@@ -3084,15 +3261,40 @@ evaluate_manifest_vector_line() {
     else
       # Sidecar defect entry (origin == "sidecar").
       # A resolved sidecar does not enter the manifest (contracts Table 3).
-      if ((file_reuse == 1)); then
+      local observed_sidecar=""
+      local sidecar_code=${e_code[i]}
+      local outcome_line=${sidecar_outcome_map#*$'\n'"${e_src_c[i]} ${e_ru_c[i]}"$'\t'}
+      if [[ $outcome_line != "$sidecar_outcome_map" ]]; then
+        observed_sidecar=${outcome_line%%$'\n'*}
+      fi
+      if [[ $observed_sidecar == "resolved" ]]; then
         i=$((i + 1))
         continue
+      fi
+      if [[ $observed_sidecar == "path_missing" ]]; then
+        emit_manifest_refused "$vec_name_c" "sidecar_path_missing" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ $observed_sidecar == "path_empty" ]]; then
+        emit_manifest_refused "$vec_name_c" "sidecar_path_empty" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ $observed_sidecar == "path_not_string" ]]; then
+        emit_manifest_refused "$vec_name_c" "sidecar_path_not_string" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ $observed_sidecar == "path_escapes" ]]; then
+        emit_manifest_refused "$vec_name_c" "sidecar_path_escapes" "$has_receipt_id" "$receipt_id"
+        return 0
+      fi
+      if [[ $observed_sidecar == "unavailable" || $observed_sidecar == "invalid" ]]; then
+        sidecar_code=$observed_sidecar
       fi
       if [[ $kind != "defect" ]] || ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
         emit_manifest_refused "$vec_name_c" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
-      if ((e_ru_str[i] == 0)) || [[ ${e_code[i]} != "unavailable" && ${e_code[i]} != "invalid" ]]; then
+      if ((e_ru_str[i] == 0)) || [[ $sidecar_code != "unavailable" && $sidecar_code != "invalid" ]]; then
         emit_manifest_refused "$vec_name_c" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
         return 0
       fi
@@ -3121,13 +3323,13 @@ evaluate_manifest_vector_line() {
         return 0
       fi
       sidecar_refs+=("${e_src_c[i]} ${e_ru_c[i]}")
-      dedup_key="${e_src_c[i]} ${e_ru_c[i]} ${e_u_c[i]} ${e_code[i]}"
+      dedup_key="${e_src_c[i]} ${e_ru_c[i]} ${e_u_c[i]} ${sidecar_code}"
       if [[ $seen_sidecars_set == *"${nl}${dedup_key}${nl}"* ]]; then
         i=$((i + 1))
         continue
       fi
       seen_sidecars_set="${seen_sidecars_set}${dedup_key}${nl}"
-      encoded_entries+=("{\"kind\":\"defect\",\"source\":${e_src_c[i]},\"receipt_unit\":${e_ru_c[i]},\"unit\":${e_u_c[i]},\"code\":\"${e_code[i]}\"}")
+      encoded_entries+=("{\"kind\":\"defect\",\"source\":${e_src_c[i]},\"receipt_unit\":${e_ru_c[i]},\"unit\":${e_u_c[i]},\"code\":\"${sidecar_code}\"}")
     fi
 
     i=$((i + 1))

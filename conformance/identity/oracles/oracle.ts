@@ -1029,6 +1029,10 @@ function assessReceiptFile(
     }
     const idStr = codePointsToAsciiOrString(cur.schemaIdCodePoints ?? []);
     const verStr = codePointsToAsciiOrString(cur.schemaVersionCodePoints ?? []);
+    const eventField = cur.topFields.get("event");
+    if (eventField?.kind !== "string" || eventField.value.length === 0) {
+      hasInvalid = true;
+    }
     if (idStr === "parley-vous.receipt.head" && cur.topFields.has("redacted")) {
       seenRedaction = true;
     }
@@ -1149,7 +1153,7 @@ function assessReceiptFile(
 
   // Spec §1.3 & §5: receipt line seqs plus sidecar source records must cover 1..=end.seq
   // without gaps or repeats.
-  if (!hasUndecided && !hasInvalid) {
+  if (!hasUndecided && !hasInvalid && !hasUnknownSchema) {
     if (lastSeq === null || receiptSeqs.size + sidecarSources.size !== lastSeq) {
       hasInvalid = true;
     }
@@ -1315,10 +1319,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function hexToBytes(hex: string): Uint8Array {
+function hexToBytes(hex: string): Uint8Array | null {
+  if (hex.length % 2 !== 0 || !/^[0-9A-Fa-f]*$/.test(hex)) return null;
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    const pair = hex.slice(i * 2, i * 2 + 2);
+    const value = Number.parseInt(pair, 16);
+    if (!Number.isInteger(value)) return null;
+    out[i] = value;
   }
   return out;
 }
@@ -1330,6 +1338,9 @@ function checkCodeUnits(arr: unknown): { ok: true; text: string } | { ok: false;
   let s = "";
   for (let i = 0; i < arr.length; i++) {
     const cu = arr[i] ?? 0;
+    if (!Number.isInteger(cu) || cu < 0 || cu > 65535) {
+      return { ok: false, reason: "invalid_code_units" };
+    }
     if (cu >= 0xd800 && cu <= 0xdbff) {
       const next = i + 1 < arr.length ? (arr[i + 1] ?? 0) : 0;
       if (next >= 0xdc00 && next <= 0xdfff) {
@@ -1343,6 +1354,43 @@ function checkCodeUnits(arr: unknown): { ok: true; text: string } | { ok: false;
     s += String.fromCharCode(cu);
   }
   return { ok: true, text: s };
+}
+
+function observeNamedReceipt(
+  filePath: string,
+  opts: OracleOptions,
+): { digest: string | null; sidecar: string } {
+  const assessed = assessReceiptFile(filePath, opts, null);
+  const digest = assessed.receipt_bytes_1;
+  if (digest === null) return { digest: null, sidecar: "none" };
+  const raw = readFileSync(filePath, "utf8");
+  let sidecar = "none";
+  const baseDir = dirname(resolve(filePath));
+  for (const line of raw.trimEnd().split("\n")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line) as unknown;
+    } catch {
+      continue;
+    }
+    if (!isRecord(parsed) || !isRecord(parsed._schema) || parsed._schema.id !== "parley-vous.sidecar") continue;
+    if (!("path" in parsed)) return { digest, sidecar: "path_missing" };
+    if (typeof parsed.path !== "string") return { digest, sidecar: "path_not_string" };
+    if (parsed.path.length === 0) return { digest, sidecar: "path_empty" };
+    if (!isValidRelativeSidecarPath(parsed.path)) return { digest, sidecar: "path_escapes" };
+    const target = join(baseDir, parsed.path);
+    if (!existsSync(target) || !statSync(target).isFile()) {
+      sidecar = "unavailable";
+      continue;
+    }
+    const data = readFileSync(target);
+    if (typeof parsed.bytes !== "number" || typeof parsed.sha256 !== "string" || data.length !== parsed.bytes || sha256Hex([data]) !== parsed.sha256) {
+      if (sidecar !== "unavailable") sidecar = "invalid";
+      continue;
+    }
+    if (sidecar === "none") sidecar = "resolved";
+  }
+  return { digest, sidecar };
 }
 
 function evaluateManifestVector(
@@ -1371,11 +1419,17 @@ function evaluateManifestVector(
   // Compute receipt_bytes_1 for any referenced receipt file (proving receipt identity stays intact).
   let referencedReceiptBytes1: string | null | undefined = undefined;
   let sidecarResolved = false;
+  const fileDigests = new Map<string, string>();
+  const sidecarOutcomes = new Map<string, string>();
   for (const rawEntry of entriesRaw) {
     if (isRecord(rawEntry) && typeof rawEntry.file === "string") {
-      const assessed = assessReceiptFile(join(opts.corpusDir, rawEntry.file), opts, null);
-      referencedReceiptBytes1 = assessed.receipt_bytes_1;
-      sidecarResolved = assessed.reuse_eligible;
+      const observed = observeNamedReceipt(join(opts.corpusDir, rawEntry.file), opts);
+      if (referencedReceiptBytes1 === undefined) referencedReceiptBytes1 = observed.digest;
+      if (observed.digest !== null) fileDigests.set(rawEntry.file, observed.digest);
+      if (typeof rawEntry.source === "string" && typeof rawEntry.unit === "string") {
+        sidecarOutcomes.set(`${rawEntry.source}\0${rawEntry.unit}`, observed.sidecar);
+      }
+      if (observed.sidecar === "resolved") sidecarResolved = true;
     }
   }
 
@@ -1423,7 +1477,7 @@ function evaluateManifestVector(
     let unitStr: string;
     if (typeof item.unit_hex === "string") {
       const rawBytes = hexToBytes(item.unit_hex);
-      if (!isValidUtf8(rawBytes)) return fail("unit_not_utf8", referencedReceiptBytes1);
+      if (rawBytes === null || !isValidUtf8(rawBytes)) return fail("unit_not_utf8", referencedReceiptBytes1);
       unitStr = Buffer.from(rawBytes).toString("utf8");
     } else if (item.unit_code_units !== undefined) {
       const res = checkCodeUnits(item.unit_code_units);
@@ -1464,7 +1518,7 @@ function evaluateManifestVector(
       let unitStr: string;
       if (typeof entry.unit_hex === "string") {
         const rawBytes = hexToBytes(entry.unit_hex);
-        if (!isValidUtf8(rawBytes)) return fail("unit_not_utf8", referencedReceiptBytes1);
+        if (rawBytes === null || !isValidUtf8(rawBytes)) return fail("unit_not_utf8", referencedReceiptBytes1);
         unitStr = Buffer.from(rawBytes).toString("utf8");
       } else if (entry.unit_code_units !== undefined) {
         const res = checkCodeUnits(entry.unit_code_units);
@@ -1500,10 +1554,12 @@ function evaluateManifestVector(
           return fail("invalid_commitment", referencedReceiptBytes1);
         }
         receiptPairs.add(pairKey);
-        const receiptHex =
-          typeof entry.file === "string" && typeof referencedReceiptBytes1 === "string"
-            ? referencedReceiptBytes1
-            : entry.id.hex;
+        let receiptHex = entry.id.hex;
+        if (typeof entry.file === "string") {
+          const live = fileDigests.get(entry.file);
+          if (live === undefined) return fail("invalid_commitment", referencedReceiptBytes1);
+          receiptHex = live;
+        }
         const eOver = encodeCanonicalString(entry.id.over);
         const eAlg = encodeCanonicalString(entry.id.alg);
         const eHex = encodeCanonicalString(receiptHex);
@@ -1541,8 +1597,17 @@ function evaluateManifestVector(
         return fail("invalid_kind", referencedReceiptBytes1);
       }
     } else if (origin === "sidecar") {
+      const observed =
+        typeof source === "string" && typeof entry.receipt_unit === "string"
+          ? sidecarOutcomes.get(`${source}\0${entry.receipt_unit}`)
+          : undefined;
       // A resolved sidecar does not enter the manifest (contracts Table 3).
-      if (sidecarResolved) continue;
+      if (observed === "resolved" || (observed === undefined && sidecarResolved)) continue;
+      if (observed === "path_missing") return fail("sidecar_path_missing", referencedReceiptBytes1);
+      if (observed === "path_empty") return fail("sidecar_path_empty", referencedReceiptBytes1);
+      if (observed === "path_not_string") return fail("sidecar_path_not_string", referencedReceiptBytes1);
+      if (observed === "path_escapes") return fail("sidecar_path_escapes", referencedReceiptBytes1);
+      if (observed === "unavailable" || observed === "invalid") entry.code = observed;
       if (
         kind !== "defect" ||
         typeof entry.receipt_unit !== "string" ||
