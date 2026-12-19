@@ -1,0 +1,17 @@
+=== commits from 1a0d9a87 to HEAD ===
+e6291910 test(og): record contract_valid on provenance fixtures (#572)
+ce3aba8e test(og): require a contract_valid expectation on provenance fixtures
+7f3c054f chore(parley-vous): pin Linux CI Wasm core SHA-256
+8ef00d1c fix(core): refresh schema fixtures and keep head construction under clippy
+32e335ef chore(packages): sync 18 schemas after provenance member generation
+1a0d9a87 feat(spec): add provenance and invocation members to draft receipt schemas
+=== schema/generated/SDL diff 1a0d9a87..HEAD ===
+schema_quiet_exit=0
+=== package copies present ===
+=== identity.json at HEAD ===
+{
+  "core": "0.0.0",
+  "coreSha256": "c6bdf721d71361cd435d45e8f99649cedc1c3ccc3ba656adf877ac08679b779c",
+  "schemaSetDigest": "e16d3c7635e1bc6afc8db4f3de1f38adff06c751ee1dbac67ec3ceb794f71820",
+  "bridgeSetDigest": "7bc4763896b3c6c620280dace3407586470447553ef8d146fdc4a2d3e4e1a21e"
+}

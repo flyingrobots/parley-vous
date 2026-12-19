@@ -1,0 +1,13 @@
+=== merge-tree sealed head vs sealed current_main ===
+feefae001df734a5eea87bc1d7f9249184c01940
+exit=0
+=== merge-tree sealed head vs live main ===
+6d6a43fcd07b4e33a31abbe432d4e76168ef30f2
+CHANGELOG.md
+packages/parley-vous/core/identity.json
+
+Auto-merging CHANGELOG.md
+CONFLICT (content): Merge conflict in CHANGELOG.md
+Auto-merging packages/parley-vous/core/identity.json
+CONFLICT (content): Merge conflict in packages/parley-vous/core/identity.json
+exit=1
