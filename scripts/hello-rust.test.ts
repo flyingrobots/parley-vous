@@ -1,0 +1,149 @@
+// Issue #221: examples/hello/rust builds, reads the TypeScript hello tool's output with the
+// crate's reader, and writes it back unchanged with its writer. The test builds and runs it
+// and checks that the output equals its input as JSON.
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { liftDefaultTimeout, PROCESS_TEST_TIMEOUT } from "./test-timeout.ts";
+
+liftDefaultTimeout();
+
+const REPO = realpathSync(resolve(import.meta.dir, ".."));
+const TYPESCRIPT = join(REPO, "examples", "hello", "typescript");
+const RUST = join(REPO, "examples", "hello", "rust");
+const PKG_CORE_WASM = join(REPO, "packages", "parley-vous", "core", "parley-vous.wasm");
+
+const within = (child: string, parent: string) =>
+  child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
+
+function runChecked(
+  bin: string,
+  args: string[],
+  opts: {
+    cwd: string;
+    env: Record<string, string | undefined>;
+    input?: string;
+    timeout?: number;
+  },
+): { stdout: string; stderr: string } {
+  const result = spawnSync(bin, args, {
+    cwd: opts.cwd,
+    env: opts.env,
+    input: opts.input,
+    encoding: "utf8",
+    timeout: opts.timeout ?? PROCESS_TEST_TIMEOUT,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `${bin} ${args.join(" ")} exited ${String(result.status)}\nstdout:\n${result.stdout ?? ""}\nstderr:\n${result.stderr ?? ""}${result.error ? `\nerror: ${String(result.error)}` : ""}`,
+    );
+  }
+  return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+function jsonLines(text: string): unknown[] {
+  return text
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as unknown);
+}
+
+function packWorkspacePackage(
+  workspaceName: string,
+  dest: string,
+  env: Record<string, string | undefined>,
+): string {
+  const { stdout } = runChecked(
+    "npm",
+    ["pack", "--ignore-scripts", "--workspace", workspaceName, "--pack-destination", dest],
+    { cwd: REPO, env },
+  );
+  const filename = stdout.trim().split("\n").pop()?.trim();
+  if (!filename) throw new Error(`npm pack for ${workspaceName} returned no filename`);
+  const tarball = join(dest, filename);
+  if (!existsSync(tarball)) throw new Error(`expected tarball at ${tarball}`);
+  return tarball;
+}
+
+describe("examples/hello/rust (#221)", () => {
+  test("builds, reads the TypeScript hello output, and writes the same JSON back", () => {
+    expect(existsSync(join(RUST, "Cargo.toml")), `expected ${RUST}/Cargo.toml`).toBe(true);
+    expect(existsSync(join(RUST, "src", "main.rs")), `expected ${RUST}/src/main.rs`).toBe(true);
+    expect(
+      existsSync(PKG_CORE_WASM),
+      `staged Wasm core missing at ${PKG_CORE_WASM}; run bun scripts/pack-core.ts --npm`,
+    ).toBe(true);
+
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "hello-rust-")));
+    expect(within(scratch, REPO)).toBe(false);
+
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      HOME: scratch,
+      XDG_STATE_HOME: join(scratch, "state"),
+      PARLEY_VOUS_HISTORY: "off",
+      CARGO_TARGET_DIR: join(scratch, "target"),
+      npm_config_cache: join(scratch, "npm-cache"),
+      npm_config_userconfig: join(scratch, "user.npmrc"),
+      npm_config_globalconfig: join(scratch, "global.npmrc"),
+    };
+
+    const tarballs = join(scratch, "tarballs");
+    const consumer = join(scratch, "consumer");
+    const runDir = join(scratch, "run");
+    mkdirSync(tarballs, { recursive: true });
+    mkdirSync(runDir, { recursive: true });
+
+    const parleyTarball = packWorkspacePackage("parley-vous", tarballs, env);
+    const secretShapesTarball = packWorkspacePackage("@flyingrobots/secret-shapes", tarballs, env);
+    cpSync(TYPESCRIPT, consumer, { recursive: true });
+    runChecked(
+      "npm",
+      [
+        "install",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--prefer-offline",
+        parleyTarball,
+        secretShapesTarball,
+      ],
+      { cwd: consumer, env, timeout: 60_000 },
+    );
+    runChecked("npm", ["run", "build"], { cwd: consumer, env, timeout: 60_000 });
+    const hello = runChecked("node", ["dist/index.js", "greet"], {
+      cwd: runDir,
+      env,
+      timeout: 60_000,
+    });
+    expect(hello.stdout.length).toBeGreaterThan(0);
+
+    runChecked(
+      "cargo",
+      ["build", "--manifest-path", join(RUST, "Cargo.toml"), "--locked"],
+      { cwd: REPO, env, timeout: 180_000 },
+    );
+    const binary = join(scratch, "target", "debug", "hello-rust");
+    expect(existsSync(binary), `expected ${binary}`).toBe(true);
+
+    const echoed = runChecked(binary, [], {
+      cwd: runDir,
+      env,
+      input: hello.stdout,
+      timeout: 60_000,
+    });
+    expect(jsonLines(echoed.stdout)).toEqual(jsonLines(hello.stdout));
+    // The reader saw the TypeScript tool's own result, not an empty stream.
+    expect(hello.stdout).toContain("hello.greeting");
+    expect(readFileSync(join(RUST, "src", "main.rs"), "utf8")).toContain("parley_vous");
+  });
+});
