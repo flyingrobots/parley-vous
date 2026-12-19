@@ -9,6 +9,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to examples
 
+- **Hello-world Rust round-trip (`examples/hello/rust`)** ([#221](https://github.com/flyingrobots/parley-vous/issues/221)). The program reads the TypeScript hello tool's output with the crate's reader and writes each accepted line back unchanged. `scripts/hello-rust.test.ts` builds the example, runs the packed TypeScript tool, and checks that the output equals the input as JSON. The example is a workspace member, and `scripts/check-native-identity.py` copies that member into the workspace it builds, so the identity check can still load the copied manifest.
 - **Hello-world TypeScript tool (`examples/hello/typescript`)** ([#217](https://github.com/flyingrobots/parley-vous/issues/217)). A minimal CLI tool declaring one result message (`hello.greeting@1.0.0`) in Wesley SDL (`schema/hello.graphql`) and using the generated `Messages` types from the migrated `parley-vous` (npm) package. `scripts/hello-typescript.test.ts` installs `parley-vous` from its packed tarball outside the workspace, builds and runs the example, and verifies its `stdout`, `stderr` and receipt pass `scripts/doctor.ts`. A rejected `greet` is checked before the bootstrap line and exits 3, unless `--help` or `--schema` is present. The example page documents how `hello-typescript` derives `inv` and that the tool has no declared inputs.
 
 ### Added to the Rust adapter
