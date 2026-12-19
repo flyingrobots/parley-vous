@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+command=bunx tsc -p tsconfig.json --pretty false
+note=first attempt in workspace example dir failed setup: module parley-vous/write not installed there
+started=2026-12-19T08:05:13Z

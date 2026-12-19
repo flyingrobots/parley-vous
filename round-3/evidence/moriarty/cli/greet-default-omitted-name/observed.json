@@ -1,0 +1,96 @@
+{
+  "id": "greet-default-omitted-name",
+  "argv": [
+    "greet"
+  ],
+  "expect": "success",
+  "started": "2026-12-19T08:05:13.720Z",
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": false,
+  "stderrLineCount": 0,
+  "stdoutEvents": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderrEvents": [],
+  "startup": null,
+  "bootstrap": {
+    "event": "run",
+    "t": 1797667513808,
+    "seq": 0,
+    "run": "01MA6NASEC42BCVTYSTXQS70EG",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "receiptCount": 1,
+  "receiptHead": {
+    "event": "receipt.head",
+    "t": 1797667513809,
+    "seq": 1,
+    "run": "01MA6NASEC42BCVTYSTXQS70EG",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+    "argv": [
+      "hello-typescript",
+      "greet"
+    ],
+    "resolved": {
+      "command": "greet",
+      "target": "world"
+    },
+    "inputs": [],
+    "effects": {
+      "reads": [],
+      "writes": [],
+      "network": false,
+      "idempotent": true,
+      "bookkeeping": [
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "append",
+          "scope": "$TMPDIR/…"
+        }
+      ]
+    },
+    "_schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "inv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "resolved": {
+    "command": "greet",
+    "target": "world"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "headInv": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "recomputed": "b8dd97071fd0701d263a86ce41a169dfeeaaa11b3f022b5a05e722ad2b1ba15b",
+  "match": true,
+  "resolved": {
+    "command": "greet",
+    "target": "world"
+  }
+}

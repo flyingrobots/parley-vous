@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+command=bun run typecheck
+started=2026-12-19T08:04:34Z
+ended=2026-12-19T08:04:35Z exit=0

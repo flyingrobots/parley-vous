@@ -1,0 +1,3 @@
+cwd=$TMPDIR/…
+command=bunx tsc -p tsconfig.json --pretty false
+started=2026-12-19T08:05:06Z

@@ -1,0 +1,6 @@
+cwd=$TMPDIR/…
+TMPDIR=$TMPDIR/…
+command=bun test scripts/hello-typescript.test.ts
+timeout_bound=PROCESS_TEST_TIMEOUT=60000; test timeout 90000
+started=2026-12-19T08:04:27Z
+ended=2026-12-19T08:04:30Z exit=0

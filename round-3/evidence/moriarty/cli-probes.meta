@@ -1,0 +1,4 @@
+cwd=$TMPDIR/…
+command=bun https://github.com/flyingrobots/parley-vous/blob/baker-street/pr-664/round-3/evidence/moriarty/run-cli-probes.ts
+timeout_per_probe=60000
+started=2026-12-19T08:05:13Z

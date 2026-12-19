@@ -1,0 +1,113 @@
+{
+  "id": "greet-schema",
+  "argv": [
+    "greet",
+    "--schema"
+  ],
+  "expect": "any",
+  "started": "2026-12-19T08:05:16.889Z",
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": false,
+  "stderrLineCount": 0,
+  "stdoutEvents": [
+    "run",
+    "command",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "schema",
+    "end"
+  ],
+  "stderrEvents": [],
+  "startup": null,
+  "bootstrap": {
+    "event": "run",
+    "t": 1797667516983,
+    "seq": 0,
+    "run": "01MA6NAWHDQ4R7V5NKHTCA72TS",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "receiptCount": 1,
+  "receiptHead": {
+    "event": "receipt.head",
+    "t": 1797667516985,
+    "seq": 1,
+    "run": "01MA6NAWHDQ4R7V5NKHTCA72TS",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+    "argv": [
+      "hello-typescript",
+      "greet",
+      "--schema"
+    ],
+    "resolved": {
+      "discovery": "schema",
+      "command": "greet"
+    },
+    "inputs": [],
+    "effects": {
+      "reads": [],
+      "writes": [],
+      "network": false,
+      "idempotent": true,
+      "bookkeeping": [
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "append",
+          "scope": "$TMPDIR/…"
+        }
+      ]
+    },
+    "_schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "inv": "3a5f4c7d51c921d36c6c26eb433aa9b8fb93761a2055143b93ffba268bbcb354",
+  "resolved": {
+    "discovery": "schema",
+    "command": "greet"
+  }
+}

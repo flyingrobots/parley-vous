@@ -1,0 +1,38 @@
+{
+  "id": "greet-name-missing",
+  "argv": [
+    "greet",
+    "--name"
+  ],
+  "expect": "startup",
+  "started": "2026-12-19T08:05:14.994Z",
+  "exit": 3,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": true,
+  "stderrLineCount": 1,
+  "stdoutEvents": [],
+  "stderrEvents": [
+    "startup.failed"
+  ],
+  "startup": {
+    "event": "startup.failed",
+    "t": 1797667515093,
+    "seq": 0,
+    "run": "01MA6NATPGC0FG5EJEZGNVJY0E",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "code": "startup.arguments_invalid",
+    "problem": "the arguments could not be interpreted: --name requires a non-empty target",
+    "remedy": "fix the arguments; see the command's --help",
+    "_schema": {
+      "id": "parley-vous.startup.failed",
+      "version": "1.0.0"
+    }
+  },
+  "bootstrap": null,
+  "receiptCount": 0,
+  "receiptHead": null,
+  "inv": null,
+  "resolved": null
+}

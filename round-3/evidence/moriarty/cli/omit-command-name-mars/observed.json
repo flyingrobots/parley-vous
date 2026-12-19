@@ -1,0 +1,98 @@
+{
+  "id": "omit-command-name-mars",
+  "argv": [
+    "--name",
+    "mars"
+  ],
+  "expect": "any",
+  "started": "2026-12-19T08:05:14.611Z",
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": false,
+  "stderrLineCount": 0,
+  "stdoutEvents": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderrEvents": [],
+  "startup": null,
+  "bootstrap": {
+    "event": "run",
+    "t": 1797667514714,
+    "seq": 0,
+    "run": "01MA6NATANS0QPT2XWXYB2TMH6",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "receiptCount": 1,
+  "receiptHead": {
+    "event": "receipt.head",
+    "t": 1797667514716,
+    "seq": 1,
+    "run": "01MA6NATANS0QPT2XWXYB2TMH6",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+    "argv": [
+      "hello-typescript",
+      "--name",
+      "mars"
+    ],
+    "resolved": {
+      "command": "greet",
+      "target": "mars"
+    },
+    "inputs": [],
+    "effects": {
+      "reads": [],
+      "writes": [],
+      "network": false,
+      "idempotent": true,
+      "bookkeeping": [
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "append",
+          "scope": "$TMPDIR/…"
+        }
+      ]
+    },
+    "_schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "inv": "58dbad704ef1f276378f3ee05e036862b024d54a4283f79a480317391e3d41e4",
+  "resolved": {
+    "command": "greet",
+    "target": "mars"
+  }
+}

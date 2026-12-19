@@ -1,0 +1,9 @@
+is_symlink False
+realpath $TMPDIR/…
+within_repo False
+lock_link None
+lock_integrity sha512-Ux2I7vomE+XZOReTsFY3/aIejUrRHbU5QREdeI/9g3TMoYyhVepIOt9b5v+Qp3Rer7RYn8jeJ537LPxVgPbUPA==
+wasm_sha256 80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4
+identity_coreSha256 80884d750c2663329a7d0f0a78f69e7cb8114418040f7eea564f2402b2466db4
+wasm_matches_pin True
+setup_ok

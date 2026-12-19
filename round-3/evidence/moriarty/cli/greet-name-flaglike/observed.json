@@ -1,0 +1,100 @@
+{
+  "id": "greet-name-flaglike",
+  "argv": [
+    "greet",
+    "--name",
+    "--nope"
+  ],
+  "expect": "any",
+  "started": "2026-12-19T08:05:16.089Z",
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": false,
+  "stderrLineCount": 0,
+  "stdoutEvents": [
+    "run",
+    "result",
+    "end"
+  ],
+  "stderrEvents": [],
+  "startup": null,
+  "bootstrap": {
+    "event": "run",
+    "t": 1797667516212,
+    "seq": 0,
+    "run": "01MA6NAVSFNKBQ5KEAGV6WN9FE",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "357618e9c42378e87648917939ff0b2ef8ad6f1ba8642bc953bf1fc0bb18ab3e",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "receiptCount": 1,
+  "receiptHead": {
+    "event": "receipt.head",
+    "t": 1797667516214,
+    "seq": 1,
+    "run": "01MA6NAVSFNKBQ5KEAGV6WN9FE",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "357618e9c42378e87648917939ff0b2ef8ad6f1ba8642bc953bf1fc0bb18ab3e",
+    "argv": [
+      "hello-typescript",
+      "greet",
+      "--name",
+      "--nope"
+    ],
+    "resolved": {
+      "command": "greet",
+      "target": "--nope"
+    },
+    "inputs": [],
+    "effects": {
+      "reads": [],
+      "writes": [],
+      "network": false,
+      "idempotent": true,
+      "bookkeeping": [
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "append",
+          "scope": "$TMPDIR/…"
+        }
+      ]
+    },
+    "_schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "inv": "357618e9c42378e87648917939ff0b2ef8ad6f1ba8642bc953bf1fc0bb18ab3e",
+  "resolved": {
+    "command": "greet",
+    "target": "--nope"
+  }
+}

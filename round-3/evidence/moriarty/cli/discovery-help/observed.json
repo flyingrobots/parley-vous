@@ -1,0 +1,99 @@
+{
+  "id": "discovery-help",
+  "argv": [
+    "--help"
+  ],
+  "expect": "discovery",
+  "started": "2026-12-19T08:05:16.515Z",
+  "exit": 0,
+  "signal": null,
+  "timedOut": false,
+  "stdoutEmpty": false,
+  "stderrLineCount": 0,
+  "stdoutEvents": [
+    "run",
+    "command",
+    "schema",
+    "schema",
+    "schema",
+    "end"
+  ],
+  "stderrEvents": [],
+  "startup": null,
+  "bootstrap": {
+    "event": "run",
+    "t": 1797667516618,
+    "seq": 0,
+    "run": "01MA6NAW62R1PXQWV0G34J1ZYF",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "paths": {
+      "receipt": "$TMPDIR/…"
+    },
+    "_schema": {
+      "id": "parley-vous.run.bootstrap",
+      "version": "1.0.0"
+    }
+  },
+  "receiptCount": 1,
+  "receiptHead": {
+    "event": "receipt.head",
+    "t": 1797667516619,
+    "seq": 1,
+    "run": "01MA6NAW62R1PXQWV0G34J1ZYF",
+    "tool": "hello-typescript",
+    "v": "0.1.0",
+    "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+    "argv": [
+      "hello-typescript",
+      "--help"
+    ],
+    "resolved": {
+      "discovery": "help",
+      "command": "greet"
+    },
+    "inputs": [],
+    "effects": {
+      "reads": [],
+      "writes": [],
+      "network": false,
+      "idempotent": true,
+      "bookkeeping": [
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "create",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "delete",
+          "scope": "$TMPDIR/…"
+        },
+        {
+          "op": "append",
+          "scope": "$TMPDIR/…"
+        }
+      ]
+    },
+    "_schema": {
+      "id": "parley-vous.receipt.head",
+      "version": "1.0.0"
+    }
+  },
+  "inv": "a902fd00143f7f973a542c9751bb256699e89f8417d5a1e5cbf4af65fffa1aca",
+  "resolved": {
+    "discovery": "help",
+    "command": "greet"
+  }
+}
