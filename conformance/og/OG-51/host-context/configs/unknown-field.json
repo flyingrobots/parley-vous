@@ -1,0 +1,7 @@
+{
+  "format": "parley-vous.host-config/1",
+  "local_user": {
+    "enabled": true,
+    "allow_env": true
+  }
+}
