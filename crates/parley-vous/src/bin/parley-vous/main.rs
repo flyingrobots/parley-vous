@@ -9,11 +9,13 @@
 
 mod arguments;
 mod declaration;
+mod human;
 mod refusal;
 
 use arguments::{Read, query_record};
 use declaration::{COMMANDS, TOOL, VERSION, declaration};
-use parley_vous::bridge::{ReadRequest, ReaderPackage, StartConfiguration};
+use human::{HumanStreams, render_opened};
+use parley_vous::bridge::{Host, ReadAnswer, ReadRequest, ReaderPackage, StartConfiguration};
 use parley_vous::{Adapter, process_arguments};
 use parley_vous_core::write::{Invocation, StartupFailure, parse_invocation};
 use refusal::{SINK_FAILED, finish, refuse};
@@ -34,6 +36,7 @@ fn status() -> u8 {
         Err(error) => {
             return refuse(
                 &mut adapter,
+                false,
                 StartupFailure::arguments_invalid(&error.to_string()),
             );
         }
@@ -59,22 +62,23 @@ fn command(
     args: &[String],
     (human, dry_run): (bool, bool),
 ) -> u8 {
-    let unsupported = if human {
-        Some("--human is not available: this command prints JSON Lines only")
-    } else if dry_run {
-        Some("--dry-run is not available: a read records itself and has nothing to rehearse")
-    } else {
-        None
-    };
-    if let Some(message) = unsupported {
-        return refuse(adapter, StartupFailure::arguments_invalid(message));
+    if dry_run {
+        return refuse(
+            adapter,
+            human,
+            StartupFailure::arguments_invalid(
+                "--dry-run is not available: a read records itself and has nothing to rehearse",
+            ),
+        );
     }
     let Some(read) = Read::named(name) else {
-        return refuse(adapter, StartupFailure::unknown_command(&COMMANDS));
+        return refuse(adapter, human, StartupFailure::unknown_command(&COMMANDS));
     };
     let query = match query_record(read, name, args) {
         Ok(query) => query,
-        Err(message) => return refuse(adapter, StartupFailure::arguments_invalid(&message)),
+        Err(message) => {
+            return refuse(adapter, human, StartupFailure::arguments_invalid(&message));
+        }
     };
     let request = ReadRequest {
         reader: Some(ReaderPackage {
@@ -85,10 +89,40 @@ fn command(
         load: None,
         complete: None,
     };
-    match adapter.read(&request) {
-        Ok(answer) => finish(adapter, &answer),
-        Err(_) => SINK_FAILED,
+    let Some(answer) = read_with_mode(adapter, &request, human) else {
+        return SINK_FAILED;
+    };
+    let status = finish(adapter, &answer, human);
+    if human
+        && read == Read::Open
+        && let Some(opened) = answer.opened.as_deref()
+    {
+        let (_, host) = adapter.wire();
+        if render_opened(host.streams, opened).is_err() {
+            return SINK_FAILED;
+        }
     }
+    status
+}
+
+/// Runs the bridge's read, wrapping the process streams in [`HumanStreams`] when `--human` /
+/// `--humanize` was requested. Receipts always remain canonical JSON Lines.
+fn read_with_mode(adapter: &mut Adapter, request: &ReadRequest, human: bool) -> Option<ReadAnswer> {
+    if !human {
+        return adapter.read(request).ok();
+    }
+    let payload = serde_json::to_vec(request).ok()?;
+    let (bridge, host) = adapter.wire();
+    let mut human_streams = HumanStreams::new(host.streams);
+    let mut human_host = Host {
+        fs: host.fs,
+        env: host.env,
+        clock: host.clock,
+        randomness: host.randomness,
+        streams: &mut human_streams,
+    };
+    let bytes = bridge.read_with_callbacks(&mut human_host, &payload);
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// A run the core starts from the arguments as given: a discovery run, which writes its lines
