@@ -1,0 +1,10 @@
+CMD bun $TMPDIR/…
+CWD $TMPDIR/…
+{"name":"og47-produce-withheld-and-unknown-distinct","fixture_schema_valid":true,"fixture_table5a_valid":true,"ajv":true,"reader_state":"validated","writer_ok":true}
+{"name":"neg-table5a-sha256-beside-state","fixture_schema_valid":true,"fixture_table5a_valid":false,"ajv":true,"reader_state":"validated","writer_ok":true}
+{"name":"neg-table5a-delete-with-digest","fixture_schema_valid":true,"fixture_table5a_valid":false,"ajv":true,"reader_state":"validated","writer_ok":true}
+{"name":"neg-table5a-produce-neither-digest-nor-state","fixture_schema_valid":true,"fixture_table5a_valid":false,"ajv":true,"reader_state":"validated","writer_ok":true}
+{"name":"neg-schema-complete-null","fixture_schema_valid":false,"fixture_table5a_valid":false,"ajv":false,"reader_state":"invalid","writer_ok":false}
+{"name":"og47-unknown-op-validates-as-reserved-open","fixture_schema_valid":true,"fixture_table5a_valid":true,"ajv":true,"reader_state":"validated","writer_ok":true}
+{"item_keywords":["properties","required","type"],"has_not":false,"has_allOf":false,"has_if":false}
+EXIT:0

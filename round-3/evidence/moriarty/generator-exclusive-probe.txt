@@ -1,0 +1,36 @@
+IMAGE baker-pr659-fresh-generate sha256:63f3fcb0d0bd8e6177213715aec006b228d417dc2b60063ee5d9ab5e32b23abd
+NETWORK none; bind /probe ro
+===== version =====
+wesley-parley-vous: unknown command --version
+
+usage:
+  wesley-parley-vous json-schema --out <dir> [--bundle <file>] [--ir <file>]
+                                                            write <id>.schema.json for every message and
+                                                            <Type>.schema.json for every payload, and
+                                                            with --bundle one 2020-12 document embedding every message
+  wesley-parley-vous typescript --out <file> [--ir <file>]   write the message and payload types as one TypeScript module
+  wesley-parley-vous bindings --out <file> --types <module> [--ir <file>]
+                                                            write each tool message's emits entry, emit function and
+                                                            reader, importing the types from <module> (the typescript output)
+  wesley-parley-vous rust --out <file> [--ir <file>]         write the message and payload types as one Rust module
+  wesley-parley-vous versions --released <dir> [--ir <file>] check every message version against the released snapshots
+  wesley-parley-vous model [--ir <file>]                     print the interpreted model as JSON
+
+The IR is Wesley's (`wesley schema lower --json`), read from --ir or stdin.
+0.3.0-alpha.4
+/usr/bin/python3
+uid=10001(generate) gid=10001(generate) groups=10001(generate)
+===== graphql-enum-exclusive =====
+LOWER:0
+wesley-parley-vous: Parley-vous vocabulary: @parley_vous_exclusive names OutputDescriptor.state, which has no single JSON type
+SCHEMA:1
+FILE:/tmp/out/*
+cat: '$TMPDIR/…': No such file or directory
+GRAPHQL_ENUM_CONTAINER:1
+===== string-enum-exclusive =====
+LOWER:0
+wesley-parley-vous: Parley-vous vocabulary: @parley_vous_exclusive names OutputDescriptor.state, which has no single JSON type
+SCHEMA:1
+FILE:/tmp/out/*
+cat: '$TMPDIR/…': No such file or directory
+STRING_ENUM_CONTAINER:1

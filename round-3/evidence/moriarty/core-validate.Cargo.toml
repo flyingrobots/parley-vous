@@ -1,0 +1,9 @@
+[package]
+name = "core-validate-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+parley-vous-core = { path = "$TMPDIR/…" }
+serde_json = { version = "1", features = ["preserve_order"] }

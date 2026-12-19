@@ -1,0 +1,202 @@
+IMAGE baker-pr659-fresh-generate sha256:63f3fcb0d0bd8e6177213715aec006b228d417dc2b60063ee5d9ab5e32b23abd
+===== plain-string-exclusive =====
+LOWER:0
+SCHEMA:0
+FILE:/tmp/out/parley-vous.probe.plain-string.schema.json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.probe.plain-string/1.0.0",
+  "title": "probe plain string exclusive",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "outputs",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "const": "probe.plain-string"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slot",
+          "path",
+          "op"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "op": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "format": "parley-vous-sha256"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "not": {
+          "type": "object",
+          "required": [
+            "sha256",
+            "state"
+          ],
+          "properties": {
+            "sha256": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "parley-vous.probe.plain-string"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    }
+  }
+}
+PLAIN_CONTAINER:0
+===== string-enum-no-exclusive =====
+LOWER:0
+SCHEMA:0
+FILE:/tmp/out/parley-vous.probe.string-enum-open.schema.json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.probe.string-enum-open/1.0.0",
+  "title": "probe string enum no exclusive",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "outputs",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "const": "probe.string-enum-open"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slot",
+          "path",
+          "op"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "op": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "format": "parley-vous-sha256"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "withheld"
+            ]
+          }
+        }
+      }
+    },
+    "complete": {
+      "enum": [
+        "claimed_complete",
+        "known_partial",
+        "unknown"
+      ]
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "parley-vous.probe.string-enum-open"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    }
+  }
+}
+STRING_ENUM_OPEN_CONTAINER:0
