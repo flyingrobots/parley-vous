@@ -66,8 +66,13 @@ pub(super) struct Inspection {
     /// The first member names repeated in one object, at any depth.
     pub(super) repeated: Vec<String>,
     pub(super) repeated_total: usize,
-    /// Shipped integer fields and, with a custom validator, every non-integer spelling.
+    /// Shipped integer fields and, with a custom validator, every non-integer spelling
+    /// whose path is within [`READER_DEPTH_LIMIT`].
     pub(super) hits: Vec<Hit>,
+    /// Custom non-integer spellings past the reader limit. The names are kept once, in a
+    /// prefix tree, so a caller's integer-place callback can still see them without a copy
+    /// of every deeper path.
+    pub(super) deep: DeepPaths,
     /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
     /// with no partner, as the line spelt it (`run_is_escaped`).
     pub(super) run: Option<String>,
@@ -78,6 +83,107 @@ pub(super) struct Inspection {
     pub(super) schema_version: Option<String>,
     /// A string holds a surrogate escape with no partner, which no Rust string can hold.
     pub(super) lone_surrogate: bool,
+}
+
+/// Custom loose numbers past the reader limit, stored as a prefix tree.
+#[derive(Debug, Default)]
+pub(super) struct DeepPaths {
+    nodes: Vec<DeepNode>,
+    roots: Vec<usize>,
+}
+
+#[derive(Debug)]
+struct DeepNode {
+    seg: Seg,
+    children: Vec<usize>,
+    hit: Option<(usize, String)>,
+}
+
+impl DeepPaths {
+    fn insert(&mut self, path: &[Seg], order: usize, token: String) {
+        let mut parent = None;
+        for seg in path {
+            let id = if let Some(id) = self.child(parent, seg) {
+                id
+            } else {
+                let id = self.nodes.len();
+                self.nodes.push(DeepNode {
+                    seg: seg.clone(),
+                    children: Vec::new(),
+                    hit: None,
+                });
+                match parent {
+                    None => self.roots.push(id),
+                    Some(parent) => {
+                        if let Some(node) = self.nodes.get_mut(parent) {
+                            node.children.push(id);
+                        }
+                    }
+                }
+                id
+            };
+            parent = Some(id);
+        }
+        if let Some(id) = parent
+            && let Some(node) = self.nodes.get_mut(id)
+        {
+            node.hit = Some((order, token));
+        }
+    }
+
+    fn child(&self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
+        let ids = match parent {
+            None => self.roots.as_slice(),
+            Some(id) => self.nodes.get(id)?.children.as_slice(),
+        };
+        ids.iter()
+            .copied()
+            .find(|id| self.nodes.get(*id).is_some_and(|node| node.seg == *seg))
+    }
+
+    /// Each deep hit, in the order the line wrote it, with its path rebuilt once.
+    pub(super) fn hits(&self) -> Vec<(usize, Vec<Seg>)> {
+        let mut out = Vec::new();
+        let mut stack: Vec<(usize, usize)> = Vec::new();
+        let mut path: Vec<Seg> = Vec::new();
+        let mut roots = self.roots.iter().copied();
+        loop {
+            let next = if let Some((id, child_at)) = stack.last_mut() {
+                let Some(node) = self.nodes.get(*id) else {
+                    break;
+                };
+                if *child_at < node.children.len() {
+                    let child = node.children.get(*child_at).copied();
+                    *child_at = child_at.saturating_add(1);
+                    child
+                } else {
+                    path.pop();
+                    stack.pop();
+                    continue;
+                }
+            } else {
+                roots.next()
+            };
+            let Some(id) = next else {
+                break;
+            };
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            path.push(node.seg.clone());
+            if let Some((order, _)) = &node.hit {
+                out.push((*order, path.clone()));
+            }
+            stack.push((id, 0));
+        }
+        out.sort_by_key(|hit| hit.0);
+        out
+    }
+
+    #[cfg(test)]
+    fn segments(&self) -> usize {
+        self.nodes.len()
+    }
 }
 
 /// The text is not JSON.
@@ -310,6 +416,7 @@ struct Walk<'a> {
     order_bytes: usize,
     path_limit: usize,
     path: Vec<Seg>,
+    next_hit: usize,
     out: Inspection,
 }
 
@@ -416,12 +523,17 @@ impl Walk<'_> {
             && (bounds::is_place_anywhere(&self.path)
                 || (self.custom && !bounds::is_plain_integer(token)))
         {
-            let order = self.out.hits.len();
-            self.out.hits.push(Hit {
-                order,
-                path: self.path.clone(),
-                token: token.to_owned(),
-            });
+            let order = self.next_hit;
+            self.next_hit = self.next_hit.saturating_add(1);
+            if self.path.len() <= READER_DEPTH_LIMIT {
+                self.out.hits.push(Hit {
+                    order,
+                    path: self.path.clone(),
+                    token: token.to_owned(),
+                });
+            } else if self.custom && !bounds::is_plain_integer(token) {
+                self.out.deep.insert(&self.path, order, token.to_owned());
+            }
         }
         Ok(())
     }
@@ -438,8 +550,9 @@ impl Walk<'_> {
             b'f' => self.s.literal(b"false")?,
             b'n' => {
                 self.s.literal(b"null")?;
-                if bounds::is_place_anywhere(&self.path) {
-                    let order = self.out.hits.len();
+                if self.path.len() <= READER_DEPTH_LIMIT && bounds::is_place_anywhere(&self.path) {
+                    let order = self.next_hit;
+                    self.next_hit = self.next_hit.saturating_add(1);
                     self.out.hits.push(Hit {
                         order,
                         path: self.path.clone(),
@@ -533,7 +646,9 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
         keep_order,
         order_bytes: 0,
         // The shipped schemas bind only shallow paths. A caller's integer-place callback
-        // can name any depth, even on a line the reader will subsequently hold back.
+        // can name any depth, including on a line the reader will not return, so a custom
+        // walk keeps the names. Past the reader limit those names go into a prefix tree,
+        // not onto a copied path for every deeper number.
         path_limit: if custom || keep_order {
             usize::MAX
         } else {
@@ -541,6 +656,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
         },
         frames: Vec::new(),
         path: Vec::new(),
+        next_hit: 0,
         out: Inspection {
             top: Top::Other,
             order: crate::write::MemberOrder::new(),
@@ -548,6 +664,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
             repeated: Vec::new(),
             repeated_total: 0,
             hits: Vec::new(),
+            deep: DeepPaths::default(),
             run: None,
             run_is_escaped: false,
             reserved_key: false,
@@ -619,6 +736,8 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, reason = "test code fails loudly")]
+
     use super::{READER_DEPTH_LIMIT, inspect};
     use alloc::string::String;
 
@@ -663,6 +782,11 @@ mod tests {
         assert!(
             retained <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
             "custom inspection retained {retained} path entries, more than the square of the reader limit"
+        );
+        let kept = seen.deep.segments();
+        assert!(
+            kept <= 2_000 * 4,
+            "custom inspection kept {kept} deep path segments, more than the line's own nesting"
         );
     }
 

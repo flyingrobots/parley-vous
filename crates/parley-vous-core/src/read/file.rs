@@ -541,7 +541,8 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
         &mut why,
     );
     if let Some(validator) = custom {
-        let candidates: Vec<_> = ins
+        let deep = ins.deep.hits();
+        let mut ordered: Vec<(usize, &[Seg])> = ins
             .hits
             .iter()
             .filter(|hit| {
@@ -550,8 +551,11 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
                     && !is_top_level(hit, "t")
                     && !is_top_level(hit, "seq")
             })
-            .map(|hit| hit.path.as_slice())
+            .map(|hit| (hit.order, hit.path.as_slice()))
             .collect();
+        ordered.extend(deep.iter().map(|(order, path)| (*order, path.as_slice())));
+        ordered.sort_by_key(|candidate| candidate.0);
+        let candidates: Vec<_> = ordered.into_iter().map(|candidate| candidate.1).collect();
         if !candidates.is_empty() {
             let selected = validator.integer_places(text, &candidates);
             if !selected.is_empty() {
@@ -783,4 +787,77 @@ pub(super) fn read_file_for(
         }
     }
     Ok(read)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::panic, reason = "test code fails loudly")]
+
+    use super::{DefectCode, LineOutcome, scan_for};
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::scan::{READER_DEPTH_LIMIT, Seg};
+    use crate::read::{NumberProfile, ReadValidator, Validation};
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    struct DeepInteger;
+
+    impl ReadValidator for DeepInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            paths
+                .iter()
+                .filter(|path| path.len() > 6)
+                .map(|path| alloc::format!("deep:{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    /// A receipt line whose `x` nests a fraction, `levels` counting the line's own object.
+    fn nested_fraction(levels: usize) -> String {
+        let mut inner = String::from("0.5");
+        for _ in 0..levels.saturating_sub(1) {
+            inner = alloc::format!("{{\"k\":{inner}}}");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{inner}}}"
+        )
+    }
+
+    fn custom_code(levels: usize) -> DefectCode {
+        let text = nested_fraction(levels);
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &DeepInteger,
+        };
+        match scan_for("f.jsonl", 1, text.as_bytes(), numbers) {
+            LineOutcome::Defect(defect) => defect.code,
+            LineOutcome::Record(_) => panic!("a custom integer fraction was read as a record"),
+        }
+    }
+
+    #[test]
+    fn a_custom_integer_fraction_at_the_reader_limit_is_quarantined() {
+        assert_eq!(custom_code(READER_DEPTH_LIMIT), DefectCode::Quarantined);
+    }
+
+    #[test]
+    fn a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back() {
+        assert_eq!(custom_code(READER_DEPTH_LIMIT + 8), DefectCode::Quarantined);
+    }
 }

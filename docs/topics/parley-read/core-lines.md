@@ -88,6 +88,7 @@ Table 4 maps each row of this rule area to the core test that gives it its resul
 | RD-6a | `read_quarantine.rs`: `rd_6a_…` (the runs of one file; deduplication is the folding slice's) |
 | RD-127a, RD-127b, RD-127c | `line_vectors.rs` (every case of `conformance/lines/cases.jsonl`), `rd_127b_…`, `rd_127c_…` |
 | RD-128 | `read_quarantine.rs`: `rd_128_…`, and 5,000, 50,000 and 500,000 levels |
+| RD-128b | `scan.rs`: `custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit` and `a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit`; `file.rs`: `a_custom_integer_fraction_at_the_reader_limit_is_quarantined` and `a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back` |
 | flyingrobots/parley-vous#198, #201, #202 | `read_quarantine.rs`: the tests named for them, #202 with a file named for one run that holds two; `depth.test.ts` for the TypeScript reader's repair |
 | `read/lines.ts:66`, `read/load.ts:811`, `readFileLines` and path normalisation (#246 review) | `read_paths.rs` |
 
