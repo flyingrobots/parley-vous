@@ -404,7 +404,7 @@ holds neither.
 
 ### 2.4 Evidence identities: receipt, artifact and evidence-set
 
-A commitment over stored evidence hashes a domain prefix, a NUL byte (`0x00`), and the exact bytes under one of three domains ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c9-evidence-identity-and-framing), C9, ratified by [ADR 0010](../docs/adr/0010-observer-geometry-compatibility.md)):
+A commitment over stored evidence hashes a domain prefix, a NUL byte (`0x00`), and the exact bytes under one of three domains ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c9-receipt-identities-are-external-commitments-over-complete-bytes), C9, ratified by [ADR 0010](../docs/adr/0010-observer-geometry-compatibility.md)):
 
 ```text
 hex = lowercase_hex( SHA-256( ASCII("parley-vous:" + over) || 0x00 || bytes ) )

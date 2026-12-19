@@ -5,8 +5,8 @@
 // the five-step receipt-bytes/1 framing grammar, schema-catalog assessment, and the closed
 // evidence-set/1 canonical manifest encoder.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 type FramingState = "framed" | "not_framed" | "undecided";
 type StructuralValidity = "valid" | "invalid" | "partial" | "undecided";
@@ -521,7 +521,7 @@ function scanLine(bytes: Uint8Array, opts: OracleOptions): ScannedLine {
     const isTopSchemaValue = frame.kind === "object" && frame.isTopLevel && equalCodePoints(frame.currentKey, CP_SCHEMA);
     const isSchemaIdValue = frame.kind === "object" && frame.isTopSchema && equalCodePoints(frame.currentKey, CP_ID);
     const isSchemaVersionValue = frame.kind === "object" && frame.isTopSchema && equalCodePoints(frame.currentKey, CP_VERSION);
-    const captureSubtree = frame.depth <= 2 && (frame.objValue !== null || frame.arrValue !== null);
+    const captureSubtree = frame.depth <= 4 && (frame.objValue !== null || frame.arrValue !== null);
 
     if (b === 0x7b) {
       const nextDepth = frame.depth + 1;
@@ -668,6 +668,38 @@ function isHex64Lower(str: string): boolean {
   return true;
 }
 
+function isParleyVousCode(str: string): boolean {
+  const segs = str.split(".");
+  if (segs.length < 2) return false;
+  return segs.every((seg) => /^[a-z0-9_]+$/.test(seg));
+}
+
+function validateInputDescriptors(val: ParsedValue | undefined): boolean {
+  if (!val || val.kind !== "array") return false;
+  for (const item of val.items) {
+    if (item.kind !== "object") return false;
+    const p = item.entries.get("path");
+    if (!p || p.kind !== "string" || p.value.length === 0) return false;
+    const role = item.entries.get("role");
+    if (role !== undefined && (role.kind !== "string" || role.value.length === 0)) return false;
+    const sha = item.entries.get("sha256");
+    const err = item.entries.get("error");
+    if (sha !== undefined && (sha.kind !== "string" || !isHex64Lower(sha.value))) return false;
+    if (err !== undefined && (err.kind !== "string" || !isParleyVousCode(err.value))) return false;
+    if (sha !== undefined && err !== undefined) return false;
+  }
+  return true;
+}
+
+function isValidInventoryUnit(unit: string): boolean {
+  if (unit.length === 0 || unit.startsWith("/")) return false;
+  if (/^[A-Za-z]:[\\/]/.test(unit)) return false;
+  for (const seg of unit.split("/")) {
+    if (seg === "" || seg === "." || seg === "..") return false;
+  }
+  return true;
+}
+
 interface AssessedReceipt {
   bytes: number;
   raw_sha256: string;
@@ -779,6 +811,7 @@ function assessReceiptFile(
   let hasUndecided = false;
   let hasInvalid = false;
   let hasUnknownSchema = false;
+  let seenRedaction = false;
   let endStatus: number | null = null;
   let endRedacted: boolean | null = null;
   let sidecarAllVerified = true;
@@ -824,9 +857,21 @@ function assessReceiptFile(
     }
     const idStr = codePointsToAsciiOrString(cur.schemaIdCodePoints ?? []);
     const verStr = codePointsToAsciiOrString(cur.schemaVersionCodePoints ?? []);
+    if (idStr === "parley-vous.receipt.head" && cur.topFields.has("redacted")) {
+      seenRedaction = true;
+    }
+    if (idStr === "parley-vous.redaction") {
+      seenRedaction = true;
+    }
     const pairKey = `${idStr}@${verStr}`;
     if (!knownSchemas.has(pairKey)) {
       hasUnknownSchema = true;
+      continue;
+    }
+
+    const schemaVal = cur.topFields.get("_schema");
+    if (!schemaVal || schemaVal.kind !== "object" || schemaVal.entries.size !== 2) {
+      hasInvalid = true;
       continue;
     }
 
@@ -845,8 +890,9 @@ function assessReceiptFile(
         v?.kind !== "string" ||
         v.value.length === 0 ||
         argv?.kind !== "array" ||
+        !argv.items.every((item) => item.kind === "string") ||
         resolved?.kind !== "object" ||
-        inputs?.kind !== "array"
+        !validateInputDescriptors(inputs)
       ) {
         hasInvalid = true;
       }
@@ -857,7 +903,9 @@ function assessReceiptFile(
         ev?.kind !== "string" ||
         ev.value !== "receipt.step" ||
         decision?.kind !== "string" ||
-        because?.kind !== "string"
+        decision.value.length === 0 ||
+        because?.kind !== "string" ||
+        because.value.length === 0
       ) {
         hasInvalid = true;
       }
@@ -869,7 +917,10 @@ function assessReceiptFile(
         ev?.kind !== "string" ||
         ev.value !== "end" ||
         status === null ||
+        status === 3 ||
         receipt?.kind !== "string" ||
+        receipt.value.length < 2 ||
+        !receipt.value.startsWith("/") ||
         redacted?.kind !== "boolean"
       ) {
         hasInvalid = true;
@@ -878,12 +929,14 @@ function assessReceiptFile(
         endRedacted = redacted.value;
       }
     } else if (idStr === "parley-vous.sidecar") {
+      const scSource = parseExactInteger(cur.topFields.get("source"), 1, Number.MAX_SAFE_INTEGER);
       const scPath = cur.topFields.get("path");
       const scBytes = parseExactInteger(cur.topFields.get("bytes"), 0, Number.MAX_SAFE_INTEGER);
       const scSha = cur.topFields.get("sha256");
       if (
         ev?.kind !== "string" ||
         ev.value !== "sidecar" ||
+        scSource === null ||
         scPath?.kind !== "string" ||
         !isValidRelativeSidecarPath(scPath.value) ||
         scBytes === null ||
@@ -892,17 +945,35 @@ function assessReceiptFile(
       ) {
         hasInvalid = true;
       } else {
-        const resolvedSidecar = join(dirname(filePath), scPath.value);
-        if (!existsSync(resolvedSidecar)) {
-          sidecarAllVerified = false;
-        } else {
-          const scData = readFileSync(resolvedSidecar);
-          if (scData.length !== scBytes || sha256Hex([scData]) !== scSha.value) {
+        const baseDir = dirname(resolve(filePath));
+        const resolvedSidecar = join(baseDir, scPath.value);
+        try {
+          if (!existsSync(resolvedSidecar) || !statSync(resolvedSidecar).isFile()) {
             sidecarAllVerified = false;
+          } else {
+            const baseReal = realpathSync(baseDir);
+            const targetReal = realpathSync(resolvedSidecar);
+            const rel = relative(baseReal, targetReal);
+            if (rel === "" || rel.startsWith("..") || rel.startsWith("/")) {
+              sidecarAllVerified = false;
+            } else {
+              const scData = readFileSync(resolvedSidecar);
+              if (scData.length !== scBytes || sha256Hex([scData]) !== scSha.value) {
+                sidecarAllVerified = false;
+              }
+            }
           }
+        } catch {
+          sidecarAllVerified = false;
         }
       }
     }
+  }
+
+  // Spec §5.3: redaction is sticky; if head carried redacted or any redaction event appeared,
+  // end MUST carry redacted: true and reuse is refused.
+  if (seenRedaction && endRedacted === false) {
+    hasInvalid = true;
   }
 
   let structural_validity: StructuralValidity;
@@ -918,7 +989,12 @@ function assessReceiptFile(
 
   const commitmentOk = expectedCommitment === null || receipt_bytes_1 === expectedCommitment;
   const reuse_eligible =
-    structural_validity === "valid" && endStatus === 0 && endRedacted === false && commitmentOk && sidecarAllVerified;
+    structural_validity === "valid" &&
+    endStatus === 0 &&
+    endRedacted === false &&
+    !seenRedaction &&
+    commitmentOk &&
+    sidecarAllVerified;
 
   return {
     bytes: bytes.length,
@@ -1027,10 +1103,47 @@ function evaluateManifestVector(
     }
   }
 
-  // Validate inventory_units names (UTF-8 / surrogates).
+  // Validate top-level enums and non-empty unique sources (Table 2.3 / Table 8).
+  if (sourcesRaw.length === 0) return fail("empty_sources", referencedReceiptBytes1);
+  if (inventory !== "established" && inventory !== "unknown") {
+    return fail("invalid_inventory", referencedReceiptBytes1);
+  }
+  if (stable !== "stable" && stable !== "unstable" && stable !== "unknown") {
+    return fail("invalid_stable", referencedReceiptBytes1);
+  }
+
+  // Validate and encode sources (Table 8).
+  const seenSourceKeys = new Set<string>();
+  const encodedSources: { text: string; bytes: Uint8Array }[] = [];
+  for (const src of sourcesRaw) {
+    if (
+      !isRecord(src) ||
+      typeof src.key !== "string" ||
+      src.key.length === 0 ||
+      typeof src.kind !== "string" ||
+      src.kind.length === 0 ||
+      typeof src.location !== "string" ||
+      src.location.length === 0
+    ) {
+      return fail("invalid_source", referencedReceiptBytes1);
+    }
+    if (seenSourceKeys.has(src.key)) return fail("duplicate_source_key", referencedReceiptBytes1);
+    seenSourceKeys.add(src.key);
+    const ek = encodeCanonicalString(src.key);
+    const ekind = encodeCanonicalString(src.kind);
+    const eloc = encodeCanonicalString(src.location);
+    if (ek === null || ekind === null || eloc === null) return fail("unpaired_surrogate", referencedReceiptBytes1);
+    const text = `{"key":${ek},"kind":${ekind},"location":${eloc}}`;
+    encodedSources.push({ text, bytes: Buffer.from(text, "utf8") });
+  }
+  encodedSources.sort((a, b) => compareUnsignedBytes(a.bytes, b.bytes));
+
+  // Validate inventory_units names (UTF-8 / surrogates / relative coordinate / known source).
   const expectedInventoryPairs = new Set<string>();
   for (const item of inventoryUnitsRaw) {
-    if (!isRecord(item) || typeof item.source !== "string") return fail("invalid_inventory_unit", referencedReceiptBytes1);
+    if (!isRecord(item) || typeof item.source !== "string" || !seenSourceKeys.has(item.source)) {
+      return fail("invalid_inventory_unit", referencedReceiptBytes1);
+    }
     let unitStr: string;
     if (typeof item.unit_hex === "string") {
       const rawBytes = hexToBytes(item.unit_hex);
@@ -1046,38 +1159,16 @@ function evaluateManifestVector(
     } else {
       return fail("invalid_inventory_unit", referencedReceiptBytes1);
     }
-    expectedInventoryPairs.add(`${item.source}\0${unitStr}`);
-  }
-
-  // Validate top-level enums and non-empty unique sources (Table 2.3 / Table 8).
-  if (sourcesRaw.length === 0) return fail("empty_sources", referencedReceiptBytes1);
-  if (inventory !== "established" && inventory !== "unknown") {
-    return fail("invalid_inventory", referencedReceiptBytes1);
-  }
-  if (stable !== "stable" && stable !== "unstable" && stable !== "unknown") {
-    return fail("invalid_stable", referencedReceiptBytes1);
-  }
-
-  // Validate and encode sources (Table 8).
-  const seenSourceKeys = new Set<string>();
-  const encodedSources: { text: string; bytes: Uint8Array }[] = [];
-  for (const src of sourcesRaw) {
-    if (!isRecord(src) || typeof src.key !== "string" || typeof src.kind !== "string" || typeof src.location !== "string") {
-      return fail("invalid_source", referencedReceiptBytes1);
+    if (!isValidInventoryUnit(unitStr)) {
+      return fail("invalid_inventory_unit", referencedReceiptBytes1);
     }
-    if (seenSourceKeys.has(src.key)) return fail("duplicate_source_key", referencedReceiptBytes1);
-    seenSourceKeys.add(src.key);
-    const ek = encodeCanonicalString(src.key);
-    const ekind = encodeCanonicalString(src.kind);
-    const eloc = encodeCanonicalString(src.location);
-    if (ek === null || ekind === null || eloc === null) return fail("unpaired_surrogate", referencedReceiptBytes1);
-    const text = `{"key":${ek},"kind":${ekind},"location":${eloc}}`;
-    encodedSources.push({ text, bytes: Buffer.from(text, "utf8") });
+    expectedInventoryPairs.add(JSON.stringify([item.source, unitStr]));
   }
-  encodedSources.sort((a, b) => compareUnsignedBytes(a.bytes, b.bytes));
 
   // Validate entries, check inventory completeness, deduplicate sidecars per (source, receipt_unit, unit, code).
   const coveredInventoryPairs = new Set<string>();
+  const receiptPairs = new Set<string>();
+  const sidecarReceiptRefs: string[] = [];
   const seenSidecars = new Set<string>();
   const encodedEntries: { text: string; bytes: Uint8Array }[] = [];
 
@@ -1086,6 +1177,9 @@ function evaluateManifestVector(
     const kind = typeof entry.kind === "string" ? entry.kind : "";
     const origin = typeof entry.origin === "string" ? entry.origin : "";
     const source = typeof entry.source === "string" ? entry.source : "";
+    if (!seenSourceKeys.has(source)) {
+      return fail(origin === "sidecar" ? "invalid_sidecar_defect" : "invalid_defect", referencedReceiptBytes1);
+    }
 
     if (origin === "inventory") {
       if (entry.receipt_unit !== undefined) {
@@ -1106,16 +1200,30 @@ function evaluateManifestVector(
       } else {
         return fail("invalid_unit", referencedReceiptBytes1);
       }
-      coveredInventoryPairs.add(`${source}\0${unitStr}`);
+      if (!isValidInventoryUnit(unitStr)) {
+        return fail("invalid_inventory_unit", referencedReceiptBytes1);
+      }
+      const pairKey = JSON.stringify([source, unitStr]);
+      if (!expectedInventoryPairs.has(pairKey)) {
+        return fail("unlisted_inventory_unit", referencedReceiptBytes1);
+      }
+      coveredInventoryPairs.add(pairKey);
 
       const eSource = encodeCanonicalString(source);
       const eUnit = encodeCanonicalString(unitStr);
       if (eSource === null || eUnit === null) return fail("unpaired_surrogate", referencedReceiptBytes1);
 
       if (kind === "receipt") {
-        if (!isRecord(entry.id) || typeof entry.id.over !== "string" || typeof entry.id.alg !== "string" || typeof entry.id.hex !== "string") {
+        if (
+          !isRecord(entry.id) ||
+          entry.id.over !== "receipt-bytes/1" ||
+          entry.id.alg !== "sha256" ||
+          typeof entry.id.hex !== "string" ||
+          !isHex64Lower(entry.id.hex)
+        ) {
           return fail("invalid_commitment", referencedReceiptBytes1);
         }
+        receiptPairs.add(pairKey);
         const eOver = encodeCanonicalString(entry.id.over);
         const eAlg = encodeCanonicalString(entry.id.alg);
         const eHex = encodeCanonicalString(entry.id.hex);
@@ -1127,9 +1235,10 @@ function evaluateManifestVector(
           typeof entry.copy !== "string" ||
           (entry.copy !== "incomplete" && entry.copy !== "segment" && entry.copy !== "projected") ||
           !isRecord(entry.id) ||
-          typeof entry.id.over !== "string" ||
-          typeof entry.id.alg !== "string" ||
-          typeof entry.id.hex !== "string"
+          entry.id.over !== "artifact-bytes/1" ||
+          entry.id.alg !== "sha256" ||
+          typeof entry.id.hex !== "string" ||
+          !isHex64Lower(entry.id.hex)
         ) {
           return fail("invalid_artifact", referencedReceiptBytes1);
         }
@@ -1155,6 +1264,7 @@ function evaluateManifestVector(
       if (
         kind !== "defect" ||
         typeof entry.receipt_unit !== "string" ||
+        entry.receipt_unit.length === 0 ||
         (entry.code !== "unavailable" && entry.code !== "invalid")
       ) {
         return fail("invalid_sidecar_defect", referencedReceiptBytes1);
@@ -1171,7 +1281,8 @@ function evaluateManifestVector(
       if (!isValidRelativeSidecarPath(entry.unit)) {
         return fail("sidecar_path_escapes", referencedReceiptBytes1);
       }
-      const dedupKey = `${source}\0${entry.receipt_unit}\0${entry.unit}\0${entry.code}`;
+      sidecarReceiptRefs.push(JSON.stringify([source, entry.receipt_unit]));
+      const dedupKey = JSON.stringify([source, entry.receipt_unit, entry.unit, entry.code]);
       if (seenSidecars.has(dedupKey)) continue;
       seenSidecars.add(dedupKey);
 
@@ -1192,6 +1303,11 @@ function evaluateManifestVector(
   for (const requiredPair of expectedInventoryPairs) {
     if (!coveredInventoryPairs.has(requiredPair)) {
       return fail("inventory_unit_unopened", referencedReceiptBytes1);
+    }
+  }
+  for (const ref of sidecarReceiptRefs) {
+    if (!receiptPairs.has(ref)) {
+      return fail("unknown_sidecar_receipt", referencedReceiptBytes1);
     }
   }
 

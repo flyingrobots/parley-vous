@@ -202,17 +202,27 @@ function loadReceiptVectors(): ReceiptVector[] {
       if (!isRecord(with999) || !isRecord(without999)) {
         throw new Error(`${ctx}: invalid m2_catalogs`);
       }
+      const withFraming = expectString(with999, "framing", `${ctx}.with_9_9_9`);
+      const withValidity = expectString(with999, "structural_validity", `${ctx}.with_9_9_9`);
+      const withoutFraming = expectString(without999, "framing", `${ctx}.without_9_9_9`);
+      const withoutValidity = expectString(without999, "structural_validity", `${ctx}.without_9_9_9`);
+      if (withFraming !== "framed" || withoutFraming !== "framed") {
+        throw new Error(`${ctx}: expected m2_catalogs framing to be framed`);
+      }
+      if (withValidity !== "valid" || withoutValidity !== "partial") {
+        throw new Error(`${ctx}: unexpected m2_catalogs structural_validity`);
+      }
       vector.m2_catalogs = {
         catalog_with_9_9_9: {
-          framing: "framed",
+          framing: withFraming,
           receipt_bytes_1: expectString(with999, "receipt_bytes_1", `${ctx}.with_9_9_9`),
-          structural_validity: "valid",
+          structural_validity: withValidity,
           reuse_eligible: expectBoolean(with999, "reuse_eligible", `${ctx}.with_9_9_9`),
         },
         catalog_without_9_9_9: {
-          framing: "framed",
+          framing: withoutFraming,
           receipt_bytes_1: expectString(without999, "receipt_bytes_1", `${ctx}.without_9_9_9`),
-          structural_validity: "partial",
+          structural_validity: withoutValidity,
           reuse_eligible: expectBoolean(without999, "reuse_eligible", `${ctx}.without_9_9_9`),
         },
       };
@@ -278,12 +288,15 @@ function loadManifestVectors(): ManifestVector[] {
   });
 }
 
-function runCommand(cmd: string[]): { stdout: string; stderr: string; exitCode: number } {
+function runCommand(
+  cmd: string[],
+  opts?: { cwd?: string; env?: Record<string, string | undefined> },
+): { stdout: string; stderr: string; exitCode: number } {
   const proc = Bun.spawnSync(cmd, {
-    cwd: ROOT,
+    cwd: opts?.cwd ?? ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, LC_ALL: "C" },
+    env: { ...process.env, LC_ALL: "C", ...opts?.env },
   });
   return {
     stdout: new TextDecoder().decode(proc.stdout),
@@ -522,6 +535,9 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
         if (corpus && isRecord(entry.expected)) {
           if (isRecord(entry.expected.framing)) {
             expect(entry.expected.framing.equals).toBe(corpus.framing);
+            if (entry.expected.framing.failed_step !== undefined) {
+              expect(entry.expected.framing.failed_step).toBe(corpus.failed_step ?? null);
+            }
           }
           if (isRecord(entry.expected.receipt_bytes_1)) {
             expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
@@ -531,6 +547,12 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
           }
           if (isRecord(entry.expected.raw_sha256)) {
             expect(entry.expected.raw_sha256.equals).toBe(corpus.raw_sha256);
+          }
+          if (isRecord(entry.expected.structural_validity)) {
+            expect(entry.expected.structural_validity.equals).toBe(corpus.structural_validity);
+          }
+          if (isRecord(entry.expected.reuse_eligible)) {
+            expect(entry.expected.reuse_eligible.equals).toBe(corpus.reuse_eligible);
           }
         }
       }
@@ -545,9 +567,15 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
         if (corpus && isRecord(entry.expected)) {
           if (isRecord(entry.expected.built)) {
             expect(entry.expected.built.equals).toBe(corpus.expected.built);
+            if (entry.expected.built.reason !== undefined) {
+              expect(entry.expected.built.reason).toBe(corpus.expected.reason ?? null);
+            }
           }
           if (isRecord(entry.expected.evidence_set_1_hex)) {
-            expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex);
+            expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
+          }
+          if (isRecord(entry.expected.receipt_bytes_1)) {
+            expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.expected.receipt_identity?.hex ?? null);
           }
         }
       }
@@ -788,10 +816,10 @@ test("limit-bound implementations report undecided rather than not_framed on byt
       expect(row?.receipt_bytes_1).toBeNull();
     }
   }
-});
+}, 30_000);
 
-test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest pass/fail, backslash path, empty run, escaped strings)", () => {
-  // Oracle: spec/parley-vous-v0.3.md §1.5, §2.1, §2.4, §4.7, §5.
+test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, backslash path, schema & manifest checks)", () => {
+  // Oracle: spec/parley-vous-v0.3.md §1.5, §2.1, §2.4, §2.5, §3.3, §4.7, §5, §5.3.
   const tmpDir = mkdtempSync(join(tmpdir(), "parley-identity-edges-"));
   try {
     const assessAllThree = (filePath: string): Record<string, OracleReceiptResult> => {
@@ -853,6 +881,15 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest pa
     expect(scOkRes.bash?.structural_validity).toBe("valid");
     expect(scOkRes.bash?.reuse_eligible).toBe(true);
 
+    // 2b. Slashless relative script path and slashless receipt filename work cleanly in oracle.sh.
+    const slashlessScriptRes = runCommand(["bash", "oracle.sh", "assess-file", scOkPath], { cwd: ORACLES_DIR });
+    expect(slashlessScriptRes.exitCode).toBe(0);
+    expect(parseOracleReceipts(slashlessScriptRes.stdout, "bash:slashless-script")[0]?.reuse_eligible).toBe(true);
+
+    const slashlessFileRes = runCommand([BASH_ORACLE, "assess-file", "sidecar-verified.jsonl"], { cwd: tmpDir });
+    expect(slashlessFileRes.exitCode).toBe(0);
+    expect(parseOracleReceipts(slashlessFileRes.stdout, "bash:slashless-file")[0]?.reuse_eligible).toBe(true);
+
     // 3. Empty run ("") passes framing step 2, fails §2.1 structural validation.
     const emptyRunPath = join(tmpDir, "empty-run.jsonl");
     writeFileSync(
@@ -913,10 +950,172 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest pa
     expect(unicodeToolRes.bash?.framing).toBe("framed");
     expect(unicodeToolRes.bash?.structural_validity).toBe("valid");
     expect(unicodeToolRes.bash?.reuse_eligible).toBe(true);
+
+    // 7. Escaped control character in event ("en\nd") does not match "end".
+    const ctrlEventPath = join(tmpDir, "ctrl-event.jsonl");
+    writeFileSync(
+      ctrlEventPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"en\\nd","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const ctrlEventRes = assessAllThree(ctrlEventPath);
+    expect(ctrlEventRes.bash?.framing).toBe("framed");
+    expect(ctrlEventRes.bash?.structural_validity).toBe("invalid");
+    expect(ctrlEventRes.bash?.reuse_eligible).toBe(false);
+
+    // 8. Non-string element in receipt.head.argv ([42]) is schema-invalid.
+    const badArgvPath = join(tmpDir, "bad-argv.jsonl");
+    writeFileSync(
+      badArgvPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":[42],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const badArgvRes = assessAllThree(badArgvPath);
+    expect(badArgvRes.bash?.framing).toBe("framed");
+    expect(badArgvRes.bash?.structural_validity).toBe("invalid");
+    expect(badArgvRes.bash?.reuse_eligible).toBe(false);
+
+    // 9. Invalid receipt.head.inputs descriptor (both sha256 and error) is schema-invalid.
+    const badInputsPath = join(tmpDir, "bad-inputs.jsonl");
+    writeFileSync(
+      badInputsPath,
+      [
+        `{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[{"path":"a.txt","sha256":"${scSha}","error":"io.failed"}],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const badInputsRes = assessAllThree(badInputsPath);
+    expect(badInputsRes.bash?.framing).toBe("framed");
+    expect(badInputsRes.bash?.structural_validity).toBe("invalid");
+    expect(badInputsRes.bash?.reuse_eligible).toBe(false);
+
+    // 10. end.status == 3 is forbidden by parley-vous.end 1.0.0.
+    const status3Path = join(tmpDir, "status-3.jsonl");
+    writeFileSync(
+      status3Path,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":3,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const status3Res = assessAllThree(status3Path);
+    expect(status3Res.bash?.framing).toBe("framed");
+    expect(status3Res.bash?.structural_validity).toBe("invalid");
+    expect(status3Res.bash?.reuse_eligible).toBe(false);
+
+    // 11. Sticky redaction (§5.3): head.redacted with end.redacted: false is invalid and bars reuse.
+    const stickyRedactedPath = join(tmpDir, "sticky-redacted.jsonl");
+    writeFileSync(
+      stickyRedactedPath,
+      [
+        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"redacted":{"env":["API_TOKEN"]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+      ].join("\n") + "\n",
+    );
+    const stickyRedactedRes = assessAllThree(stickyRedactedPath);
+    expect(stickyRedactedRes.bash?.framing).toBe("framed");
+    expect(stickyRedactedRes.bash?.structural_validity).toBe("invalid");
+    expect(stickyRedactedRes.bash?.reuse_eligible).toBe(false);
+
+    // 12. Closed manifest checks in TS and Python oracles reject locators, unlisted units, orphan sidecars, and bad commitments.
+    const negCorpus = join(tmpDir, "neg-manifests");
+    mkdirSync(negCorpus, { recursive: true });
+    const negVectors = [
+      {
+        name: "abs-inventory-unit",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "/private/receipts/run.jsonl" }],
+          entries: [{ kind: "defect", origin: "inventory", source: "repository", unit: "/private/receipts/run.jsonl", code: "unavailable" }],
+        },
+        expectedReason: "invalid_inventory_unit",
+      },
+      {
+        name: "unlisted-inventory-unit",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [
+            { kind: "defect", origin: "inventory", source: "repository", unit: "a.jsonl", code: "unavailable" },
+            { kind: "defect", origin: "inventory", source: "repository", unit: "unlisted.jsonl", code: "unavailable" },
+          ],
+        },
+        expectedReason: "unlisted_inventory_unit",
+      },
+      {
+        name: "orphan-sidecar-receipt",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [
+            { kind: "defect", origin: "inventory", source: "repository", unit: "a.jsonl", code: "unavailable" },
+            { kind: "defect", origin: "sidecar", source: "repository", receipt_unit: "missing.jsonl", unit: "a/2.json", code: "unavailable" },
+          ],
+        },
+        expectedReason: "unknown_sidecar_receipt",
+      },
+      {
+        name: "wrong-commitment-domain",
+        input: {
+          sources: [{ key: "repository", kind: "receipts", location: "repository" }],
+          inventory: "established",
+          stable: "unknown",
+          inventory_units: [{ source: "repository", unit: "a.jsonl" }],
+          entries: [
+            {
+              kind: "receipt",
+              origin: "inventory",
+              source: "repository",
+              unit: "a.jsonl",
+              id: { over: "artifact-bytes/1", alg: "sha256", hex: scSha },
+            },
+          ],
+        },
+        expectedReason: "invalid_commitment",
+      },
+    ];
+    writeFileSync(
+      join(negCorpus, "manifest-vectors.jsonl"),
+      negVectors.map((v) => JSON.stringify({ name: v.name, input: v.input })).join("\n") + "\n",
+    );
+    for (const [label, cmd] of [
+      ["typescript", ["bun", "run", TS_ORACLE, "manifests", "--corpus", negCorpus]],
+      ["python", ["python3", PY_ORACLE, "manifests", "--corpus", negCorpus]],
+    ] as const) {
+      const res = runCommand([...cmd]);
+      if (res.exitCode !== 0) throw new Error(`${label} neg-manifests failed: ${res.stderr}`);
+      const rows = parseOracleManifests(res.stdout, `${label}:neg-manifests`);
+      expect(rows.length).toBe(negVectors.length);
+      for (let i = 0; i < negVectors.length; i++) {
+        const expected = negVectors[i];
+        const actual = rows[i];
+        expect([label, expected?.name, actual?.built, actual?.reason]).toEqual([
+          label,
+          expected?.name,
+          false,
+          expected?.expectedReason,
+        ]);
+      }
+    }
+
+    // 13. Python oracle emits UTF-8 cleanly even under PYTHONUTF8=0 and LC_ALL=C.
+    const pyAsciiLocale = runCommand(["python3", PY_ORACLE, "manifests"], { env: { PYTHONUTF8: "0", LC_ALL: "C" } });
+    expect(pyAsciiLocale.exitCode).toBe(0);
+    expect(parseOracleManifests(pyAsciiLocale.stdout, "python:PYTHONUTF8=0").length).toBe(MANIFEST_VECTORS.length);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("all three independent oracles agree on every manifest vector", () => {
   // Oracle: conformance/identity/manifest-vectors.jsonl and docs/rfc/0001-contracts.md Tables 8, 9, 10.

@@ -1191,8 +1191,18 @@ def assess_receipt_file(
     has_invalid = False
     has_undecided = False
     has_partial = False
+    seen_redaction = False
 
     for line_index_1_based, pl in enumerate(parsed_lines, start=1):
+        # Spec §1.5: reader limits report undecided, never invalid.
+        if (
+            pl.max_depth_seen > validation_depth_limit
+            or pl.has_lone_surrogate
+            or (limits.no_unbounded_numbers and pl.has_overflow_number)
+        ):
+            has_undecided = True
+            continue
+
         obj = pl.root
 
         if pl.any_duplicate_key:
@@ -1218,6 +1228,10 @@ def assess_receipt_file(
             id_str = pair[0].as_scalar_str()
             ver_str = pair[1].as_scalar_str()
             if id_str is not None and ver_str is not None:
+                if id_str == "parley-vous.receipt.head" and obj.has("redacted"):
+                    seen_redaction = True
+                if id_str == "parley-vous.redaction":
+                    seen_redaction = True
                 if (id_str, ver_str) in catalog:
                     if not _validate_known_schema(obj, id_str, ver_str):
                         has_invalid = True
@@ -1226,12 +1240,12 @@ def assess_receipt_file(
             else:
                 has_undecided = True
 
-        if pl.max_depth_seen > validation_depth_limit:
-            has_undecided = True
-        if pl.has_lone_surrogate:
-            has_undecided = True
-        if limits.no_unbounded_numbers and pl.has_overflow_number:
-            has_undecided = True
+    # Spec §5.3: redaction is sticky; if head carried redacted or any redaction event appeared,
+    # end MUST carry redacted: true and reuse is refused.
+    end_obj_check = parsed_lines[-1].root
+    end_redacted_check = end_obj_check.get("redacted")
+    if seen_redaction and isinstance(end_redacted_check, JsonBool) and end_redacted_check.value is False:
+        has_invalid = True
 
     if has_invalid:
         structural_validity = "invalid"
@@ -1249,7 +1263,7 @@ def assess_receipt_file(
         status_val = end_obj.get("status")
         redacted_val = end_obj.get("redacted")
         status_ok = isinstance(status_val, JsonNumber) and status_val.exact_int == 0
-        redacted_ok = isinstance(redacted_val, JsonBool) and redacted_val.value is False
+        redacted_ok = (not seen_redaction) and isinstance(redacted_val, JsonBool) and redacted_val.value is False
         commitment_ok = expected_commitment is None or receipt_hex == expected_commitment
         if status_ok and redacted_ok and commitment_ok:
             reuse_eligible = _check_sidecars_intact(parsed_lines, file_path)
@@ -1397,6 +1411,18 @@ def _encode_commitment(id_obj: object, expected_over: str, error_reason: str) ->
     )
 
 
+def _is_valid_inventory_unit(unit: str) -> bool:
+    """Validate relative logical inventory unit coordinate (spec §2.5: no absolute path or traversal)."""
+    if not unit or unit.startswith("/"):
+        return False
+    if len(unit) >= 3 and unit[0].isascii() and unit[0].isalpha() and unit[1] == ":" and unit[2] in ("/", "\\"):
+        return False
+    for seg in unit.split("/"):
+        if seg in ("", ".", ".."):
+            return False
+    return True
+
+
 def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
     """Build canonical evidence-set/1 manifest UTF-8 bytes or raise _ManifestRefusal."""
     raw_sources = inp.get("sources")
@@ -1440,11 +1466,13 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
     required_units: Set[Tuple[str, str]] = set()
     for inv_item in raw_inventory_units:
         if not isinstance(inv_item, dict):
-            raise _ManifestRefusal("invalid_inventory")
-        inv_source = _require_nonempty_str(inv_item.get("source"), "invalid_inventory")
+            raise _ManifestRefusal("invalid_inventory_unit")
+        inv_source = _require_nonempty_str(inv_item.get("source"), "invalid_inventory_unit")
         if inv_source not in source_keys:
-            raise _ManifestRefusal("invalid_inventory")
+            raise _ManifestRefusal("invalid_inventory_unit")
         inv_unit = _resolve_unit_field(inv_item, is_sidecar=False)
+        if not _is_valid_inventory_unit(inv_unit):
+            raise _ManifestRefusal("invalid_inventory_unit")
         required_units.add((inv_source, inv_unit))
 
     raw_entries = inp.get("entries")
@@ -1452,6 +1480,8 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
         raise _ManifestRefusal("invalid_defect")
 
     covered_units: Set[Tuple[str, str]] = set()
+    receipt_pairs: Set[Tuple[str, str]] = set()
+    sidecar_receipt_refs: List[Tuple[str, str]] = []
     seen_sidecars: Set[Tuple[str, str, str, str]] = set()
     encoded_entries: List[bytes] = []
 
@@ -1460,6 +1490,8 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
             raise _ManifestRefusal("invalid_defect")
         kind = entry.get("kind")
         origin = entry.get("origin", "inventory")
+        if origin not in ("inventory", "sidecar"):
+            raise _ManifestRefusal("invalid_origin")
         is_sidecar = origin == "sidecar"
 
         if not is_sidecar:
@@ -1485,6 +1517,7 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
             code = entry.get("code")
             if not isinstance(code, str) or code not in VALID_DEFECT_CODE:
                 raise _ManifestRefusal("invalid_sidecar_defect")
+            sidecar_receipt_refs.append((source, receipt_unit))
             dedup_key = (source, receipt_unit, unit, code)
             if dedup_key in seen_sidecars:
                 continue
@@ -1502,10 +1535,15 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
             )
             continue
 
+        if not _is_valid_inventory_unit(unit):
+            raise _ManifestRefusal("invalid_inventory_unit")
+        if (source, unit) not in required_units:
+            raise _ManifestRefusal("unlisted_inventory_unit")
         covered_units.add((source, unit))
 
         if kind == "receipt":
-            id_bytes = _encode_commitment(entry.get("id"), "receipt-bytes/1", "invalid_artifact")
+            id_bytes = _encode_commitment(entry.get("id"), "receipt-bytes/1", "invalid_commitment")
+            receipt_pairs.add((source, unit))
             encoded_entries.append(
                 b'{"kind":"receipt","source":'
                 + _encode_canonical_string(source)
@@ -1549,6 +1587,10 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
 
     if not required_units.issubset(covered_units):
         raise _ManifestRefusal("inventory_unit_unopened")
+
+    for ref in sidecar_receipt_refs:
+        if ref not in receipt_pairs:
+            raise _ManifestRefusal("unknown_sidecar_receipt")
 
     encoded_entries.sort()
     for idx in range(1, len(encoded_entries)):
@@ -1730,20 +1772,24 @@ def _parse_args(argv: Sequence[str]) -> CliConfig:
 
 
 def _emit_json_line(record: Dict[str, object]) -> None:
-    sys.stdout.write(json.dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n")
+    payload = (json.dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    sys.stdout.buffer.write(payload)
+    sys.stdout.buffer.flush()
 
 
 def _load_jsonl_objects(path: str) -> List[Dict[str, object]]:
     records: List[Dict[str, object]] = []
-    with open(path, "r", encoding="utf-8") as handle:
-        for line_no, line in enumerate(handle, start=1):
-            stripped = line.strip()
-            if not stripped:
-                continue
-            parsed: object = json.loads(stripped)
-            if not isinstance(parsed, dict):
-                raise ValueError(f"{path}:{line_no}: expected JSON object")
-            records.append(parsed)
+    with open(path, "rb") as handle:
+        raw_bytes = handle.read()
+    text = raw_bytes.decode("utf-8")
+    for line_no, line in enumerate(text.split("\n"), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parsed: object = json.loads(stripped)
+        if not isinstance(parsed, dict):
+            raise ValueError(f"{path}:{line_no}: expected JSON object")
+        records.append(parsed)
     return records
 
 

@@ -31,7 +31,8 @@ SCAN_SCHEMA_VER_IS_STR=0
 SCAN_SCHEMA_VER_CPS=""
 
 # Top-level fields captured for structural validity assessment.
-SCAN_EVENT=""
+SCAN_EVENT_CPS=""
+SCAN_SCHEMA_KEY_CNT=0
 SCAN_T_RAW=""
 SCAN_SEQ_RAW=""
 SCAN_TOOL_OK=0
@@ -39,11 +40,13 @@ SCAN_V_OK=0
 SCAN_ARGV_OK=0
 SCAN_RESOLVED_OK=0
 SCAN_INPUTS_OK=0
+SCAN_HEAD_HAS_REDACTED=0
 SCAN_DECISION_OK=0
 SCAN_BECAUSE_OK=0
 SCAN_STATUS_RAW=""
 SCAN_RECEIPT_OK=0
 SCAN_REDACTED_VAL=""
+SCAN_SC_SOURCE_RAW=""
 SCAN_SC_PATH=""
 SCAN_SC_PATH_IS_STR=0
 SCAN_SC_PATH_HAS_CTRL=0
@@ -51,6 +54,8 @@ SCAN_SC_PATH_CP_COUNT=0
 SCAN_SC_BYTES_RAW=""
 SCAN_SC_SHA=""
 SCAN_SC_SHA_IS_STR=0
+SCAN_SC_SHA_HAS_CTRL=0
+SCAN_SC_SHA_CP_COUNT=0
 
 # --- Low-level hashing helpers (printf + cat + shasum only) ---
 
@@ -232,6 +237,13 @@ CP_SIG_REDACTED=$(ascii_cps "redacted")
 CP_SIG_PATH=$(ascii_cps "path")
 CP_SIG_BYTES=$(ascii_cps "bytes")
 CP_SIG_SHA256=$(ascii_cps "sha256")
+CP_SIG_SOURCE=$(ascii_cps "source")
+CP_SIG_ERROR=$(ascii_cps "error")
+CP_SIG_ROLE=$(ascii_cps "role")
+CP_SIG_EV_HEAD=$(ascii_cps "receipt.head")
+CP_SIG_EV_STEP=$(ascii_cps "receipt.step")
+CP_SIG_EV_END=$(ascii_cps "end")
+CP_SIG_EV_SIDECAR=$(ascii_cps "sidecar")
 
 # Scan a JSON string starting at index $2 in $1.
 # When $3 == 1, computes full decoded STR_CPS and STR_PLAIN; when $3 == 0, fast-skips printable ASCII.
@@ -480,7 +492,8 @@ scan_json_line() {
   SCAN_SCHEMA_ID_CPS=""
   SCAN_SCHEMA_VER_IS_STR=0
   SCAN_SCHEMA_VER_CPS=""
-  SCAN_EVENT=""
+  SCAN_EVENT_CPS=""
+  SCAN_SCHEMA_KEY_CNT=0
   SCAN_T_RAW=""
   SCAN_SEQ_RAW=""
   SCAN_TOOL_OK=0
@@ -488,11 +501,13 @@ scan_json_line() {
   SCAN_ARGV_OK=0
   SCAN_RESOLVED_OK=0
   SCAN_INPUTS_OK=0
+  SCAN_HEAD_HAS_REDACTED=0
   SCAN_DECISION_OK=0
   SCAN_BECAUSE_OK=0
   SCAN_STATUS_RAW=""
   SCAN_RECEIPT_OK=0
   SCAN_REDACTED_VAL=""
+  SCAN_SC_SOURCE_RAW=""
   SCAN_SC_PATH=""
   SCAN_SC_PATH_IS_STR=0
   SCAN_SC_PATH_HAS_CTRL=0
@@ -500,6 +515,8 @@ scan_json_line() {
   SCAN_SC_BYTES_RAW=""
   SCAN_SC_SHA=""
   SCAN_SC_SHA_IS_STR=0
+  SCAN_SC_SHA_HAS_CTRL=0
+  SCAN_SC_SHA_CP_COUNT=0
 
   is_valid_utf8 "$line" || return 0
 
@@ -523,6 +540,7 @@ scan_json_line() {
   local -a st_schema=()
   local -a st_keys=()
   local -a st_curkey=()
+  local -a st_role=()
 
   local sp=0
   st_kind[0]="O"
@@ -531,11 +549,13 @@ scan_json_line() {
   st_schema[0]=0
   st_keys[0]="|"
   st_curkey[0]=""
+  st_role[0]=""
   SCAN_MAX_DEPTH=1
   pos=$((pos + 1))
 
   local run_cnt=0 schema_cnt=0 sc_id_cnt=0 sc_ver_cnt=0
-  local kind expect is_top is_sc curkey keys_str
+  local in_has_path=0 in_has_sha=0 in_has_err=0 in_item_bad=0
+  local kind expect is_top is_sc curkey keys_str role next_role
 
   while ((sp >= 0)); do
     while ((pos < len)); do
@@ -553,9 +573,15 @@ scan_json_line() {
     expect=${st_expect[sp]}
     is_top=${st_top[sp]}
     is_sc=${st_schema[sp]}
+    role=${st_role[sp]}
 
     if [[ $kind == "O" ]]; then
       if [[ $expect == "key_or_end" && $ch == '}' ]]; then
+        if [[ $role == "input_item" ]]; then
+          if ((in_has_path == 0 || in_item_bad == 1 || (in_has_sha == 1 && in_has_err == 1))); then
+            SCAN_INPUTS_OK=0
+          fi
+        fi
         pos=$((pos + 1))
         sp=$((sp - 1))
         if ((sp >= 0)); then st_expect[sp]="comma_or_end"; fi
@@ -581,6 +607,7 @@ scan_json_line() {
             if ((schema_cnt > 1)); then SCAN_REPEATED_GRAMMAR=1; fi
           fi
         elif ((is_sc == 1)); then
+          SCAN_SCHEMA_KEY_CNT=$((SCAN_SCHEMA_KEY_CNT + 1))
           if [[ $STR_CPS == "$CP_SIG_ID" ]]; then
             sc_id_cnt=$((sc_id_cnt + 1))
             if ((sc_id_cnt > 1)); then SCAN_REPEATED_GRAMMAR=1; fi
@@ -606,6 +633,11 @@ scan_json_line() {
           continue
         fi
         if [[ $ch == '}' ]]; then
+          if [[ $role == "input_item" ]]; then
+            if ((in_has_path == 0 || in_item_bad == 1 || (in_has_sha == 1 && in_has_err == 1))); then
+              SCAN_INPUTS_OK=0
+            fi
+          fi
           pos=$((pos + 1))
           sp=$((sp - 1))
           if ((sp >= 0)); then st_expect[sp]="comma_or_end"; fi
@@ -639,6 +671,7 @@ scan_json_line() {
     # Value position.
     curkey=${st_curkey[sp]}
     local next_is_schema=0
+    next_role=""
     if [[ $kind == "O" && $is_top -eq 1 && $curkey == "$CP_SIG_SCHEMA" ]]; then
       next_is_schema=1
     fi
@@ -646,8 +679,18 @@ scan_json_line() {
     case $ch in
       '{')
         if ((next_is_schema == 1)); then SCAN_SCHEMA_IS_OBJ=1; fi
-        if [[ $kind == "O" && $is_top -eq 1 && $curkey == "$CP_SIG_RESOLVED" ]]; then
-          SCAN_RESOLVED_OK=1
+        if [[ $kind == "O" && $is_top -eq 1 ]]; then
+          if [[ $curkey == "$CP_SIG_RESOLVED" ]]; then SCAN_RESOLVED_OK=1; fi
+          if [[ $curkey == "$CP_SIG_REDACTED" ]]; then SCAN_HEAD_HAS_REDACTED=1; fi
+        elif [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          next_role="input_item"
+          in_has_path=0; in_has_sha=0; in_has_err=0; in_item_bad=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
         fi
         pos=$((pos + 1))
         sp=$((sp + 1))
@@ -658,11 +701,20 @@ scan_json_line() {
         st_schema[sp]=$next_is_schema
         st_keys[sp]="|"
         st_curkey[sp]=""
+        st_role[sp]=$next_role
         ;;
       '[')
         if [[ $kind == "O" && $is_top -eq 1 ]]; then
-          if [[ $curkey == "$CP_SIG_ARGV" ]]; then SCAN_ARGV_OK=1; fi
-          if [[ $curkey == "$CP_SIG_INPUTS" ]]; then SCAN_INPUTS_OK=1; fi
+          if [[ $curkey == "$CP_SIG_ARGV" ]]; then SCAN_ARGV_OK=1; next_role="argv"; fi
+          if [[ $curkey == "$CP_SIG_INPUTS" ]]; then SCAN_INPUTS_OK=1; next_role="inputs"; fi
+        elif [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
         fi
         pos=$((pos + 1))
         sp=$((sp + 1))
@@ -673,13 +725,18 @@ scan_json_line() {
         st_schema[sp]=0
         st_keys[sp]=""
         st_curkey[sp]=""
+        st_role[sp]=$next_role
         ;;
       '"')
         local need_decode=0
         if [[ $kind == "O" && ($is_top -eq 1 || $is_sc -eq 1) ]]; then
           if [[ $curkey == "$CP_SIG_RUN" || $curkey == "$CP_SIG_ID" || $curkey == "$CP_SIG_VERSION" || \
                 $curkey == "$CP_SIG_EVENT" || $curkey == "$CP_SIG_TOOL" || $curkey == "$CP_SIG_V" || \
-                $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_SHA256" ]]; then
+                $curkey == "$CP_SIG_RECEIPT" || $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_SHA256" ]]; then
+            need_decode=1
+          fi
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
             need_decode=1
           fi
         fi
@@ -695,16 +752,24 @@ scan_json_line() {
                 SCAN_RUN_CP_COUNT=$STR_CP_COUNT
               fi
               ;;
-            "$CP_SIG_EVENT") SCAN_EVENT=$STR_PLAIN ;;
+            "$CP_SIG_EVENT") SCAN_EVENT_CPS=$STR_CPS ;;
             "$CP_SIG_TOOL")
               if ((STR_CP_COUNT > 0)); then SCAN_TOOL_OK=1; fi
               ;;
             "$CP_SIG_V")
               if ((STR_CP_COUNT > 0)); then SCAN_V_OK=1; fi
               ;;
-            "$CP_SIG_DECISION") SCAN_DECISION_OK=1 ;;
-            "$CP_SIG_BECAUSE") SCAN_BECAUSE_OK=1 ;;
-            "$CP_SIG_RECEIPT") SCAN_RECEIPT_OK=1 ;;
+            "$CP_SIG_DECISION")
+              if ((STR_CP_COUNT > 0)); then SCAN_DECISION_OK=1; fi
+              ;;
+            "$CP_SIG_BECAUSE")
+              if ((STR_CP_COUNT > 0)); then SCAN_BECAUSE_OK=1; fi
+              ;;
+            "$CP_SIG_RECEIPT")
+              if ((STR_CP_COUNT >= 2 && STR_HAS_CTRL == 0)) && [[ $STR_PLAIN == /* ]]; then
+                SCAN_RECEIPT_OK=1
+              fi
+              ;;
             "$CP_SIG_PATH")
               SCAN_SC_PATH=$STR_PLAIN
               SCAN_SC_PATH_IS_STR=1
@@ -714,6 +779,8 @@ scan_json_line() {
             "$CP_SIG_SHA256")
               SCAN_SC_SHA=$STR_PLAIN
               SCAN_SC_SHA_IS_STR=1
+              SCAN_SC_SHA_HAS_CTRL=$STR_HAS_CTRL
+              SCAN_SC_SHA_CP_COUNT=$STR_CP_COUNT
               ;;
             *) : ;;
           esac
@@ -725,6 +792,30 @@ scan_json_line() {
             SCAN_SCHEMA_VER_IS_STR=1
             SCAN_SCHEMA_VER_CPS=$STR_CPS
           fi
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          case $curkey in
+            "$CP_SIG_PATH")
+              if ((STR_CP_COUNT > 0)); then in_has_path=1; else in_item_bad=1; fi
+              ;;
+            "$CP_SIG_ROLE")
+              if ((STR_CP_COUNT == 0)); then in_item_bad=1; fi
+              ;;
+            "$CP_SIG_SHA256")
+              in_has_sha=1
+              if ((STR_HAS_CTRL != 0 || STR_CP_COUNT != 64)) || ! is_hex64_lower "$STR_PLAIN"; then
+                in_item_bad=1
+              fi
+              ;;
+            "$CP_SIG_ERROR")
+              in_has_err=1
+              if ((STR_HAS_CTRL != 0)) || ! is_parley_vous_code "$STR_PLAIN"; then
+                in_item_bad=1
+              fi
+              ;;
+            *) : ;;
+          esac
         fi
         st_expect[sp]="comma_or_end"
         ;;
@@ -733,6 +824,14 @@ scan_json_line() {
         pos=$((pos + 4))
         if [[ $kind == "O" && $is_top -eq 1 && $curkey == "$CP_SIG_REDACTED" ]]; then
           SCAN_REDACTED_VAL="true"
+        elif [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
         fi
         st_expect[sp]="comma_or_end"
         ;;
@@ -741,12 +840,29 @@ scan_json_line() {
         pos=$((pos + 5))
         if [[ $kind == "O" && $is_top -eq 1 && $curkey == "$CP_SIG_REDACTED" ]]; then
           SCAN_REDACTED_VAL="false"
+        elif [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
         fi
         st_expect[sp]="comma_or_end"
         ;;
       n)
         [[ ${line:pos:4} == "null" ]] || return 0
         pos=$((pos + 4))
+        if [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
+        fi
         st_expect[sp]="comma_or_end"
         ;;
       '-' | [0-9])
@@ -757,9 +873,18 @@ scan_json_line() {
             "$CP_SIG_T") SCAN_T_RAW=$NUM_RAW ;;
             "$CP_SIG_SEQ") SCAN_SEQ_RAW=$NUM_RAW ;;
             "$CP_SIG_STATUS") SCAN_STATUS_RAW=$NUM_RAW ;;
+            "$CP_SIG_SOURCE") SCAN_SC_SOURCE_RAW=$NUM_RAW ;;
             "$CP_SIG_BYTES") SCAN_SC_BYTES_RAW=$NUM_RAW ;;
             *) : ;;
           esac
+        elif [[ $role == "argv" ]]; then
+          SCAN_ARGV_OK=0
+        elif [[ $role == "inputs" ]]; then
+          SCAN_INPUTS_OK=0
+        elif [[ $role == "input_item" ]]; then
+          if [[ $curkey == "$CP_SIG_PATH" || $curkey == "$CP_SIG_ROLE" || $curkey == "$CP_SIG_SHA256" || $curkey == "$CP_SIG_ERROR" ]]; then
+            in_item_bad=1
+          fi
         fi
         st_expect[sp]="comma_or_end"
         ;;
@@ -850,6 +975,32 @@ inspect_file_raw() {
   fi
 }
 
+is_exact_pos_int() {
+  local raw=$1
+  is_exact_nonneg_int "$raw" && [[ $raw != "0" ]]
+}
+
+is_parley_vous_code() {
+  local s=$1
+  [[ $s == *.* ]] || return 1
+  local rest=$s seg
+  while :; do
+    if [[ $rest == *.* ]]; then
+      seg=${rest%%.*}
+      rest=${rest#*.}
+    else
+      seg=$rest
+      rest=""
+    fi
+    [[ -n $seg && $seg != *[!a-z0-9_]* ]] || return 1
+    if [[ -z $rest ]]; then
+      [[ $s != *. ]] || return 1
+      break
+    fi
+  done
+  return 0
+}
+
 is_hex64_lower() {
   local s=$1
   [[ ${#s} -eq 64 && $s != *[!0-9a-f]* ]]
@@ -918,7 +1069,8 @@ assess_receipt_vector() {
   # Step 2 + capture per-line framing & validation summaries.
   local expected_run=""
   local -a l_sc_obj=() l_sc_id_str=() l_sc_id_cps=() l_sc_ver_str=()
-  local has_undecided=0 has_invalid=0 has_unknown_schema=0
+  local -a sc_paths=() sc_bytes=() sc_shas=()
+  local has_undecided=0 has_invalid=0 has_unknown_schema=0 seen_redaction=0
   local end_status="" end_redacted="" sidecar_ok=1
   local idx=0 id_ascii ver_ascii pair_key
 
@@ -955,20 +1107,26 @@ assess_receipt_vector() {
     else
       id_ascii=$(cps_to_ascii "$SCAN_SCHEMA_ID_CPS")
       ver_ascii=$(cps_to_ascii "$SCAN_SCHEMA_VER_CPS")
+      if [[ $id_ascii == "parley-vous.receipt.head" ]] && ((SCAN_HEAD_HAS_REDACTED == 1)); then
+        seen_redaction=1
+      fi
+      if [[ $id_ascii == "parley-vous.redaction" ]]; then
+        seen_redaction=1
+      fi
       pair_key="${id_ascii}@${ver_ascii}"
       case $pair_key in
         parley-vous.receipt.head@1.0.0)
-          if [[ $SCAN_EVENT != "receipt.head" ]] || ((SCAN_TOOL_OK == 0 || SCAN_V_OK == 0 || SCAN_ARGV_OK == 0 || SCAN_RESOLVED_OK == 0 || SCAN_INPUTS_OK == 0)); then
+          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_HEAD" ]] || ((SCAN_TOOL_OK == 0 || SCAN_V_OK == 0 || SCAN_ARGV_OK == 0 || SCAN_RESOLVED_OK == 0 || SCAN_INPUTS_OK == 0)); then
             has_invalid=1
           fi
           ;;
         parley-vous.receipt.step@1.0.0)
-          if [[ $SCAN_EVENT != "receipt.step" ]] || ((SCAN_DECISION_OK == 0 || SCAN_BECAUSE_OK == 0)); then
+          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_STEP" ]] || ((SCAN_DECISION_OK == 0 || SCAN_BECAUSE_OK == 0)); then
             has_invalid=1
           fi
           ;;
         parley-vous.end@1.0.0)
-          if [[ $SCAN_EVENT != "end" ]] || ! is_exact_nonneg_int "$SCAN_STATUS_RAW" || ((10#$SCAN_STATUS_RAW > 255)) || ((SCAN_RECEIPT_OK == 0)) || [[ $SCAN_REDACTED_VAL != "true" && $SCAN_REDACTED_VAL != "false" ]]; then
+          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_END" ]] || ! is_exact_nonneg_int "$SCAN_STATUS_RAW" || [[ $SCAN_STATUS_RAW == "3" ]] || ((10#$SCAN_STATUS_RAW > 255)) || ((SCAN_RECEIPT_OK == 0)) || [[ $SCAN_REDACTED_VAL != "true" && $SCAN_REDACTED_VAL != "false" ]]; then
             has_invalid=1
           else
             end_status=$SCAN_STATUS_RAW
@@ -977,7 +1135,7 @@ assess_receipt_vector() {
           ;;
         parley-vous.end@9.9.9)
           if [[ $catalog == "with-9.9.9" ]]; then
-            if [[ $SCAN_EVENT != "end" ]] || ! is_exact_nonneg_int "$SCAN_STATUS_RAW" || ((10#$SCAN_STATUS_RAW > 255)) || ((SCAN_RECEIPT_OK == 0)) || [[ $SCAN_REDACTED_VAL != "true" && $SCAN_REDACTED_VAL != "false" ]]; then
+            if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_END" ]] || ! is_exact_nonneg_int "$SCAN_STATUS_RAW" || [[ $SCAN_STATUS_RAW == "3" ]] || ((10#$SCAN_STATUS_RAW > 255)) || ((SCAN_RECEIPT_OK == 0)) || [[ $SCAN_REDACTED_VAL != "true" && $SCAN_REDACTED_VAL != "false" ]]; then
               has_invalid=1
             else
               end_status=$SCAN_STATUS_RAW
@@ -988,22 +1146,17 @@ assess_receipt_vector() {
           fi
           ;;
         parley-vous.sidecar@1.0.0)
-          if [[ $SCAN_EVENT != "sidecar" ]] || ((SCAN_SC_PATH_IS_STR == 0)) || ! is_valid_relative_sidecar_path "$SCAN_SC_PATH" "$SCAN_SC_PATH_HAS_CTRL" "$SCAN_SC_PATH_CP_COUNT" || ! is_exact_nonneg_int "$SCAN_SC_BYTES_RAW" || ((SCAN_SC_SHA_IS_STR == 0)) || ! is_hex64_lower "$SCAN_SC_SHA"; then
+          if ((SCAN_SCHEMA_KEY_CNT != 2)) || [[ $SCAN_EVENT_CPS != "$CP_SIG_EV_SIDECAR" ]] || ! is_exact_pos_int "$SCAN_SC_SOURCE_RAW" || ((SCAN_SC_PATH_IS_STR == 0)) || ! is_valid_relative_sidecar_path "$SCAN_SC_PATH" "$SCAN_SC_PATH_HAS_CTRL" "$SCAN_SC_PATH_CP_COUNT" || ! is_exact_nonneg_int "$SCAN_SC_BYTES_RAW" || ((SCAN_SC_SHA_IS_STR == 0 || SCAN_SC_SHA_HAS_CTRL != 0 || SCAN_SC_SHA_CP_COUNT != 64)) || ! is_hex64_lower "$SCAN_SC_SHA"; then
             has_invalid=1
           else
-            local sc_dir=${file_path%/*}
-            local sc_full="${sc_dir}/${SCAN_SC_PATH}"
-            if [[ ! -f $sc_full ]]; then
-              sidecar_ok=0
-            else
-              local sc_len sc_actual_sha
-              inspect_file_raw "$sc_full"
-              sc_len=$FILE_LEN
-              sc_actual_sha=$(sha256_file "$sc_full") || return 1
-              if [[ $sc_len != "$SCAN_SC_BYTES_RAW" || $sc_actual_sha != "$SCAN_SC_SHA" ]]; then
-                sidecar_ok=0
-              fi
-            fi
+            sc_paths+=("$SCAN_SC_PATH")
+            sc_bytes+=("$SCAN_SC_BYTES_RAW")
+            sc_shas+=("$SCAN_SC_SHA")
+          fi
+          ;;
+        parley-vous.redaction@1.0.0 | parley-vous.receipt.inputs@1.0.0 | parley-vous.error@1.0.0 | parley-vous.warning@1.0.0)
+          if ((SCAN_SCHEMA_KEY_CNT != 2)); then
+            has_invalid=1
           fi
           ;;
         *)
@@ -1044,6 +1197,12 @@ assess_receipt_vector() {
   local receipt_sha
   receipt_sha=$(domain_hash_file "receipt-bytes/1" "$file_path") || return 1
 
+  # Spec §5.3: redaction is sticky; if head carried redacted or any redaction event appeared,
+  # end MUST carry redacted: true and reuse is refused.
+  if ((seen_redaction == 1)) && [[ $end_redacted == "false" ]]; then
+    has_invalid=1
+  fi
+
   local validity="valid"
   if ((has_invalid == 1)); then
     validity="invalid"
@@ -1053,8 +1212,38 @@ assess_receipt_vector() {
     validity="partial"
   fi
 
+  # Sidecar filesystem verification happens strictly after framing succeeds.
+  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && ${#sc_paths[@]} > 0)); then
+    local sc_dir="."
+    if [[ $file_path == */* ]]; then
+      sc_dir=${file_path%/*}
+    fi
+    local sc_i=0 sc_full sc_len sc_actual_sha
+    while ((sc_i < ${#sc_paths[@]})); do
+      sc_full="${sc_dir}/${sc_paths[sc_i]}"
+      if [[ ! -f $sc_full || ! -r $sc_full ]]; then
+        sidecar_ok=0
+        break
+      fi
+      if ! inspect_file_raw "$sc_full" 2>/dev/null; then
+        sidecar_ok=0
+        break
+      fi
+      sc_len=$FILE_LEN
+      if ! sc_actual_sha=$(sha256_file "$sc_full" 2>/dev/null); then
+        sidecar_ok=0
+        break
+      fi
+      if [[ $sc_len != "${sc_bytes[sc_i]}" || $sc_actual_sha != "${sc_shas[sc_i]}" ]]; then
+        sidecar_ok=0
+        break
+      fi
+      sc_i=$((sc_i + 1))
+    done
+  fi
+
   local reuse="false"
-  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((sidecar_ok == 1)); then
+  if [[ $validity == "valid" && $end_status == "0" && $end_redacted == "false" ]] && ((seen_redaction == 0 && sidecar_ok == 1)); then
     if [[ -z $expected_commitment || $receipt_sha == "$expected_commitment" ]]; then
       reuse="true"
     fi
@@ -1470,8 +1659,11 @@ main() {
     return 1
   }
 
-  local script_dir
-  script_dir=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)
+  local script_dir="."
+  if [[ ${BASH_SOURCE[0]} == */* ]]; then
+    script_dir=${BASH_SOURCE[0]%/*}
+  fi
+  script_dir=$(cd -- "$script_dir" && pwd)
   local corpus_dir=${script_dir%/*}
   local mode="all"
   local catalog="default"
