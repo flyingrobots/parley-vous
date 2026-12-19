@@ -32,8 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
     CacheHit, Command, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery,
-    ReceiptHead, ReceiptInputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed,
-    Warning, from_line,
+    ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar,
+    StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -126,6 +126,7 @@ fn registry() -> BTreeMap<&'static str, Reader> {
         ReadQuery,
         ReceiptHead,
         ReceiptInputs,
+        ReceiptOutputs,
         ReceiptStep,
         Redaction,
         RunBootstrap,
@@ -144,7 +145,7 @@ fn schema_ids() -> BTreeSet<String> {
         .filter_map(|n| n.strip_suffix(".schema.json").map(str::to_owned))
         .filter(|id| id.starts_with("parley-vous."))
         .collect();
-    assert!(ids.len() >= 17, "found only {ids:?}");
+    assert!(ids.len() >= 18, "found only {ids:?}");
     ids
 }
 
@@ -453,7 +454,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 48;
+const DOCUMENT_TYPED: usize = 49;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).
@@ -493,7 +494,7 @@ fn an_unknown_field_is_kept_in_every_type_that_has_extra() {
     // Checked here too, not only inside the scan: a test that requires nothing proves nothing.
     let with_extra = types_with_extra();
     assert!(
-        with_extra.len() >= 17,
+        with_extra.len() >= 18,
         "only {} types with extra found; the scan is broken",
         with_extra.len()
     );
