@@ -24,6 +24,12 @@ pub use ports::{
     process_arguments,
 };
 
+pub mod host_context;
+pub use host_context::{
+    HostAuthorityContext, LocalUserContext, NotEstablishedReason, TrustedHostConfig,
+    establish_local_user_context,
+};
+
 #[cfg(unix)]
 mod adapter;
 #[cfg(unix)]

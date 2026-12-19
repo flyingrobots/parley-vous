@@ -1,0 +1,6 @@
+{
+  "format": "parley-vous.host-config/999",
+  "local_user": {
+    "enabled": true
+  }
+}
