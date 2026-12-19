@@ -234,6 +234,33 @@ describe("examples/hello/typescript (#217)", () => {
       expect(cliSummary.passed).toBe(true);
       expect(cliSummary.violations).toBe(0);
 
+      // A rejected greet must not record the successful default interpretation (spec §2.2, §3.2, §5).
+      const rejected = spawnSync("bun", ["run", builtEntry, "greet", "--nope"], {
+        cwd: runDir,
+        env,
+        encoding: "utf8",
+        timeout: PROCESS_TEST_TIMEOUT,
+      });
+      expect(rejected.status, `greet --nope exited ${String(rejected.status)}\nstdout:\n${rejected.stdout ?? ""}\nstderr:\n${rejected.stderr ?? ""}`).toBe(3);
+      expect(rejected.stdout).toBe("");
+      const startup = JSON.parse((rejected.stderr ?? "").trimEnd().split("\n")[0] ?? "{}") as {
+        event?: string;
+        code?: string;
+        inv?: string;
+      };
+      expect(startup.event).toBe("startup.failed");
+      expect(startup.code).toBe("startup.arguments_invalid");
+      expect(startup.inv).toBeUndefined();
+      const okHead = JSON.parse(receiptText.split("\n")[0] ?? "{}") as {
+        inv?: string;
+        resolved?: { target?: string };
+      };
+      expect(okHead.resolved?.target).toBe("world");
+      expect(okHead.inv).toBe((stdoutLines[0] as { inv?: string }).inv);
+      const readme = readFileSync(join(consumer, "README.md"), "utf8");
+      expect(readme).toContain("before the bootstrap line");
+      expect(readme).toContain("exit 3");
+
       // Verify discovery (`--schema`) advertises the tool's SDL-declared result message and passes the doctor.
       const schemaRun = runChecked("bun", ["run", builtEntry, "--schema"], { cwd: runDir, env });
       expect(schemaRun.stderr).toBe("");
