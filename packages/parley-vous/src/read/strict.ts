@@ -3,14 +3,17 @@
 // known to be JSON and reports both, without building a value, so no repeated name is ever
 // resolved to one of its values and no number is ever read back from a double. It does not
 // recurse, so a line of any depth is walked the same way, and says how deep it was.
+// Paths and duplicate pointers are kept only while they are within `MAX_DEPTH`: a deeper
+// one is never read, and keeping every one of them allocates with the square of the depth.
+// The walk still finishes, and still reports how deep the line was.
 
 /** A path to a value: member names and array indexes, outermost first. */
 export type Path = ReadonlyArray<string | number>;
 
 export interface Inspection {
-  /** One entry for each repeated member name, as a path to it (names decoded, so `"a"` and `"a"` are one). */
+  /** One entry for each repeated member name within `MAX_DEPTH`, as a path to it (names decoded, so `"a"` and `"a"` are one). A repeat past that limit is not listed: its pointer is not kept. */
   readonly duplicates: string[];
-  /** Each number not written as plain digits (a fraction, an exponent, `-0`), with where it stands. */
+  /** Each number within `MAX_DEPTH` that is not written as plain digits (a fraction, an exponent, `-0`), with where it stands. A deeper one is not kept. */
   readonly loose: Array<{ readonly path: Path; readonly token: string }>;
   /** How many levels the text nests: the outermost object is 1, and an empty object or array counts. */
   readonly depth: number;
@@ -51,7 +54,10 @@ export function inspect(text: string): Inspection {
     const key = string();
     ws();
     i++; // :
-    if (frame.keys!.has(key)) duplicates.push(pointer(path, key));
+    // The member stands one level past the container path. A pointer past the
+    // reader's limit is not kept: the line is not read, and each deeper pointer
+    // grows with the depth. The walk itself continues, so the depth is still known.
+    if (frame.keys!.has(key) && path.length < MAX_DEPTH) duplicates.push(pointer(path, key));
     frame.keys!.add(key);
     path.push(key);
   };
@@ -81,7 +87,10 @@ export function inspect(text: string): Inspection {
       }
       const token = text.slice(i, end);
       i = end;
-      if (!PLAIN_INTEGER.test(token)) loose.push({ path: [...path], token });
+      // A path past the reader's limit is never consulted: the line is held back or
+      // quarantined whole. Copying it would retain an entry for every deeper level,
+      // and the copies grow with the square of the depth, before any depth check.
+      if (!PLAIN_INTEGER.test(token) && path.length <= MAX_DEPTH) loose.push({ path: [...path], token });
     }
     if (!complete) continue;
     // A value is complete: step out of every container it closes, or on to the next member.

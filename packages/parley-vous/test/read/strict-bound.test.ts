@@ -52,6 +52,20 @@ test("inspection keeps duplicate pointers bounded once a line nests past the rea
   expect(longest).toBeLessThanOrEqual(2 * MAX_DEPTH);
 });
 
+test("a loose number and a repeated name at the reader limit are still reported", () => {
+  let looseText = "0.5";
+  for (let n = 0; n < MAX_DEPTH; n++) looseText = `{"k":${looseText}}`;
+  const loose = inspect(looseText);
+  expect(loose.depth).toBe(MAX_DEPTH);
+  expect(loose.loose.some((item) => item.path.length === MAX_DEPTH && item.token === "0.5")).toBe(true);
+
+  let repeatText = `{"a":1,"a":2}`;
+  for (let n = 1; n < MAX_DEPTH; n++) repeatText = `{"k":${repeatText}}`;
+  const repeated = inspect(repeatText);
+  expect(repeated.depth).toBe(MAX_DEPTH);
+  expect(repeated.duplicates).toHaveLength(1);
+});
+
 test("a valid line at the reader limit is still one record", () => {
   const inner = "[".repeat(MAX_DEPTH - 1) + "]".repeat(MAX_DEPTH - 1);
   const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${inner},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
