@@ -226,6 +226,8 @@ pub struct Run {
     redacted: bool,
     /// What the head declared that retention needs; empty until the head is written.
     declared: Declared,
+    /// Bound output slots and occurrences not yet written in a `receipt.outputs` record.
+    pub(crate) outputs: crate::write::outputs::OutputLog,
     phase: Phase,
 }
 
@@ -416,6 +418,11 @@ impl Run {
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
+            outputs: crate::write::outputs::OutputLog {
+                bound: Vec::new(),
+                pending: Vec::new(),
+                next_slot: 1,
+            },
             phase: Phase::Started,
         }
     }
