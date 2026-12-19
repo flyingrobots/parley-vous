@@ -29,6 +29,24 @@ pub enum BookkeepingOp {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum DoctorViolationStream {
+    #[serde(rename = "stdout")]
+    Stdout,
+    #[serde(rename = "stderr")]
+    Stderr,
+    #[serde(rename = "receipt")]
+    Receipt,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum DroppedField {
     #[serde(rename = "resolved")]
     Resolved,
@@ -235,6 +253,83 @@ pub struct CommandEffects {
     pub idempotent: bool,
     /// Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     pub bookkeeping: ::alloc::vec::Vec<Bookkeeping>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorLineCounts {
+    pub stdout: i64,
+    pub stderr: i64,
+    pub receipt: i64,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// What \`parley-vous doctor\` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before \`end\`. \`passed\` is true exactly when \`violations\` is 0. \`capture\` is the run the capture is about, absent when none is named: the line's own \`run\` is the doctor's execution (spec §2.1) and cannot also name the capture. \`status\` is the status the capture's \`end\` gave, when it has one that is an integer, and is absent otherwise. \`capture\` and \`status\` are never null: an optional field is absent when unset.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorSummary {
+    /// Always `"doctor.summary"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The doctor's own execution (spec §2.1).
+    pub run: ::alloc::string::String,
+    /// Whether no violation was found.
+    pub passed: bool,
+    /// How many violations were found, and how many \`doctor.violation\` lines precede this one.
+    pub violations: i64,
+    /// How many newline-terminated lines each captured stream held.
+    pub lines: DoctorLineCounts,
+    /// The run the capture is about, when one is named. Absent when none is; never null.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_doctor_summary_capture",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub capture: ::core::option::Option<::alloc::string::String>,
+    /// The status the capture's \`end\` gave, when it has one that is an integer. Absent otherwise; never null.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_doctor_summary_status",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub status: ::core::option::Option<i64>,
+    /// Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
+    pub partial: i64,
+    /// Always `{"id": "parley-vous.doctor.summary", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// One violation of the specification, found by \`parley-vous doctor\` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; \`problem\` is the doctor's sentence and is not part of the comparison with an earlier doctor.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorViolation {
+    /// Always `"doctor.violation"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The doctor's own execution, not the run the capture is about (spec §2.1).
+    pub run: ::alloc::string::String,
+    /// The rule, such as \`R7.no_end\`.
+    pub rule: ::alloc::string::String,
+    /// The section of the specification the rule is in, such as \`§3.3\`.
+    pub section: ::alloc::string::String,
+    /// The stream the line is on.
+    pub stream: DoctorViolationStream,
+    /// The line's 1-based number; \`0\` for a finding about the whole stream.
+    pub line: i64,
+    /// What is wrong, in one sentence.
+    pub problem: ::alloc::string::String,
+    /// Always `{"id": "parley-vous.doctor.violation", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1243,6 +1338,18 @@ impl Command {
     /// The schema version this type carries in `_schema.version`.
     pub const SCHEMA_VERSION: &'static str = "1.0.0";
 }
+impl DoctorSummary {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.doctor.summary";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
+impl DoctorViolation {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.doctor.violation";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
 impl End {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.end";
@@ -1372,6 +1479,16 @@ where
             )
         }
     }
+}
+fn deserialize_doctor_summary_capture<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "capture")
+}
+fn deserialize_doctor_summary_status<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "status")
 }
 fn deserialize_error_remedy<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

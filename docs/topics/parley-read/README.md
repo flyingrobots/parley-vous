@@ -444,7 +444,7 @@ top-level file of each message, and every released snapshot under `schemas/relea
 the top-level file does not hold. A test fails when that copy goes stale. Nothing is fetched, and
 no other version's schema is ever run over a line and called validation.
 
-That is seventeen schemas today: every message at its draft `1.0.0` (spec v0.3,
+That is nineteen schemas today: every message at its draft `1.0.0` (spec v0.3,
 flyingrobots/parley-vous#212). `schemas/released/` does not exist until the first Parley-vous
 release; from then on a released version the top-level file still holds is shipped once, as the
 top-level file, which states its snapshot's JSON value (§4.5, rule (A)), and each released snapshot

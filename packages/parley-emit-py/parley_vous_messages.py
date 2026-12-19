@@ -16,6 +16,10 @@ class CommandEffects(_CommandEffectsRequired):
     """writes: Subject-matter writes only (spec §4.3).
     bookkeeping: Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     """
+_DoctorLineCountsRequired = TypedDict('_DoctorLineCountsRequired', {'stdout': int, 'stderr': int, 'receipt': int})
+
+class DoctorLineCounts(_DoctorLineCountsRequired):
+    pass
 _EmittedTypeRequired = TypedDict('_EmittedTypeRequired', {'id': str, 'version': str})
 
 class EmittedType(_EmittedTypeRequired):
@@ -174,6 +178,48 @@ class Command(_CommandRequired):
     intent: One line: what question the command answers.
     secrets: Arguments by flag, environment variables by name, and credential sources by logical name, whose values are secrets (spec §4.3, §5.3).
     emits: Message types this command can emit, by exact (id, version).
+    """
+_DoctorSummarySchemaRefRequired = TypedDict('_DoctorSummarySchemaRefRequired', {'id': Literal['parley-vous.doctor.summary'], 'version': Literal['1.0.0']})
+
+class DoctorSummarySchemaRef(_DoctorSummarySchemaRefRequired):
+    """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
+_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef})
+_DoctorSummaryOptional = TypedDict('_DoctorSummaryOptional', {'capture': str, 'status': int}, total=False)
+
+class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
+    """What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+
+    Message `parley-vous.doctor.summary`, schema version `1.0.0`.
+
+    t: POSIX time in milliseconds (spec §1.3).
+    seq: The run's single counter (spec §1.3).
+    run: The doctor's own execution (spec §2.1).
+    passed: Whether no violation was found.
+    violations: How many violations were found, and how many `doctor.violation` lines precede this one.
+    lines: How many newline-terminated lines each captured stream held.
+    capture: The run the capture is about, when one is named. Absent when none is; never null.
+    status: The status the capture's `end` gave, when it has one that is an integer. Absent otherwise; never null.
+    partial: Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
+    """
+_DoctorViolationSchemaRefRequired = TypedDict('_DoctorViolationSchemaRefRequired', {'id': Literal['parley-vous.doctor.violation'], 'version': Literal['1.0.0']})
+
+class DoctorViolationSchemaRef(_DoctorViolationSchemaRefRequired):
+    """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
+_DoctorViolationRequired = TypedDict('_DoctorViolationRequired', {'event': Literal['doctor.violation'], 't': int, 'seq': int, 'run': str, 'rule': str, 'section': str, 'stream': Literal['stdout', 'stderr', 'receipt'], 'line': int, 'problem': str, '_schema': DoctorViolationSchemaRef})
+
+class DoctorViolation(_DoctorViolationRequired):
+    """One violation of the specification, found by `parley-vous doctor` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; `problem` is the doctor's sentence and is not part of the comparison with an earlier doctor.
+
+    Message `parley-vous.doctor.violation`, schema version `1.0.0`.
+
+    t: POSIX time in milliseconds (spec §1.3).
+    seq: The run's single counter (spec §1.3).
+    run: The doctor's own execution, not the run the capture is about (spec §2.1).
+    rule: The rule, such as `R7.no_end`.
+    section: The section of the specification the rule is in, such as `§3.3`.
+    stream: The stream the line is on.
+    line: The line's 1-based number; `0` for a finding about the whole stream.
+    problem: What is wrong, in one sentence.
     """
 _EndSchemaRefRequired = TypedDict('_EndSchemaRefRequired', {'id': Literal['parley-vous.end'], 'version': Literal['1.0.0']})
 
@@ -484,5 +530,5 @@ class Warning(_WarningRequired, _WarningOptional):
     remedy: The lever to pull. Omit rather than invent one.
     remedy_target: What the remedy applies to.
     """
-Line = Union[CacheHit, Command, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
+Line = Union[CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
 'Any Parley-vous message, told apart by `event`.'

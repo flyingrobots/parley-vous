@@ -31,9 +31,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
-    CacheHit, Command, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery,
-    ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar,
-    StartupFailed, Warning, from_line,
+    CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens,
+    MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep,
+    Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -75,7 +75,7 @@ const DOCTOR_FILES: [(&str, &str); 5] = [
         include_str!("../../../scripts/fixtures/doctor/startup-failed/stderr.jsonl"),
     ),
 ];
-const DOCUMENTS: [(&str, &str); 4] = [
+const DOCUMENTS: [(&str, &str); 5] = [
     ("spec", include_str!("../../../spec/parley-vous-v0.3.md")),
     (
         "reader page",
@@ -84,6 +84,10 @@ const DOCUMENTS: [(&str, &str); 4] = [
     (
         "writer page",
         include_str!("../../../docs/topics/parley-emit/README.md"),
+    ),
+    (
+        "doctor page",
+        include_str!("../../../docs/topics/parley-read/core-doctor.md"),
     ),
     (
         "package README",
@@ -117,6 +121,8 @@ fn registry() -> BTreeMap<&'static str, Reader> {
     types!(
         CacheHit,
         Command,
+        DoctorSummary,
+        DoctorViolation,
         End,
         Error,
         HistoryTransform,
@@ -454,7 +460,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 49;
+const DOCUMENT_TYPED: usize = 52;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).
