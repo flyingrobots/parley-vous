@@ -2902,13 +2902,21 @@ evaluate_manifest_vector_line() {
 
   ((has_name == 1 && has_input == 1)) || return 1
 
-  # Derive receipt_bytes_1 live for any referenced receipt file before manifest validation.
-  local has_receipt_id=0 receipt_id="" i=0
+  # Derive receipt_bytes_1 and sidecar resolution live when a receipt entry names a file.
+  local has_receipt_id=0 receipt_id="" file_reuse=0 i=0
   local n_entries=${#e_ok[@]}
+  local assessed_line=""
   while ((i < n_entries)); do
     if [[ -n ${e_file[i]} ]]; then
       has_receipt_id=1
-      receipt_id=$(extract_receipt_id_from_file "${corpus_dir}/${e_file[i]}" "$catalog") || return 1
+      assessed_line=$(assess_receipt_vector "verify" "${corpus_dir}/${e_file[i]}" "$catalog" "") || return 1
+      if [[ $assessed_line == *'"receipt_bytes_1":"'* ]]; then
+        local receipt_rest=${assessed_line#*'"receipt_bytes_1":"'}
+        receipt_id=${receipt_rest%%\"*}
+      fi
+      if [[ $assessed_line == *'"reuse_eligible":true'* ]]; then
+        file_reuse=1
+      fi
       break
     fi
     i=$((i + 1))
@@ -3048,7 +3056,11 @@ evaluate_manifest_vector_line() {
         if [[ $receipt_pairs_set != *"${nl}${pair_key}${nl}"* ]]; then
           receipt_pairs_set="${receipt_pairs_set}${pair_key}${nl}"
         fi
-        encoded_entries+=("{\"kind\":\"receipt\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${e_id_hex[i]}\"}}")
+        local receipt_hex=${e_id_hex[i]}
+        if [[ -n ${e_file[i]} && -n $receipt_id ]]; then
+          receipt_hex=$receipt_id
+        fi
+        encoded_entries+=("{\"kind\":\"receipt\",\"source\":${e_src_c[i]},\"unit\":${e_u_c[i]},\"id\":{\"over\":\"receipt-bytes/1\",\"alg\":\"sha256\",\"hex\":\"${receipt_hex}\"}}")
       elif [[ $kind == "artifact" ]]; then
         if [[ ${e_copy[i]} != "incomplete" && ${e_copy[i]} != "segment" && ${e_copy[i]} != "projected" ]]; then
           emit_manifest_refused "$vec_name_c" "invalid_artifact" "$has_receipt_id" "$receipt_id"
@@ -3071,6 +3083,11 @@ evaluate_manifest_vector_line() {
       fi
     else
       # Sidecar defect entry (origin == "sidecar").
+      # A resolved sidecar does not enter the manifest (contracts Table 3).
+      if ((file_reuse == 1)); then
+        i=$((i + 1))
+        continue
+      fi
       if [[ $kind != "defect" ]] || ((e_src_str[i] == 0 || e_src_lone[i] == 1)) || [[ $seen_sources != *"${nl}${e_src_c[i]}${nl}"* ]]; then
         emit_manifest_refused "$vec_name_c" "invalid_sidecar_defect" "$has_receipt_id" "$receipt_id"
         return 0

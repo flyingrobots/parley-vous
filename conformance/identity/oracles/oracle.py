@@ -1526,7 +1526,11 @@ def _is_valid_inventory_unit(unit: str) -> bool:
     return True
 
 
-def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
+def _build_canonical_manifest(
+    inp: Dict[str, object],
+    live_receipt_hex: Optional[str] = None,
+    sidecar_resolved: bool = False,
+) -> bytes:
     """Build canonical evidence-set/1 manifest UTF-8 bytes or raise _ManifestRefusal."""
     raw_sources = inp.get("sources")
     if not isinstance(raw_sources, list) or len(raw_sources) == 0:
@@ -1614,6 +1618,9 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
         unit = _resolve_unit_field(entry, is_sidecar=is_sidecar)
 
         if is_sidecar:
+            # A resolved sidecar does not enter the manifest (contracts Table 3).
+            if sidecar_resolved:
+                continue
             receipt_unit = _require_nonempty_str(entry.get("receipt_unit"), "invalid_sidecar_defect")
             if not is_relative_path_str(unit):
                 raise _ManifestRefusal("sidecar_path_escapes")
@@ -1645,7 +1652,10 @@ def _build_canonical_manifest(inp: Dict[str, object]) -> bytes:
         covered_units.add((source, unit))
 
         if kind == "receipt":
-            id_bytes = _encode_commitment(entry.get("id"), "receipt-bytes/1", "invalid_commitment")
+            id_value: object = entry.get("id")
+            if isinstance(entry.get("file"), str) and isinstance(live_receipt_hex, str) and isinstance(id_value, dict):
+                id_value = {**id_value, "hex": live_receipt_hex}
+            id_bytes = _encode_commitment(id_value, "receipt-bytes/1", "invalid_commitment")
             receipt_pairs.add((source, unit))
             encoded_entries.append(
                 b'{"kind":"receipt","source":'
@@ -1728,6 +1738,7 @@ def evaluate_manifest_vector(
         raise ValueError(f"manifest vector {name!r} missing input object")
 
     receipt_file_digest: Optional[str] = None
+    sidecar_resolved = False
     has_file_entry = False
     raw_entries = inp.get("entries")
     if isinstance(raw_entries, list):
@@ -1744,10 +1755,11 @@ def evaluate_manifest_vector(
                 )
                 digest_obj = assessed.get("receipt_bytes_1")
                 receipt_file_digest = digest_obj if isinstance(digest_obj, str) else None
+                sidecar_resolved = assessed.get("reuse_eligible") is True
                 break
 
     try:
-        manifest_raw = _build_canonical_manifest(inp)
+        manifest_raw = _build_canonical_manifest(inp, receipt_file_digest, sidecar_resolved)
     except _ManifestRefusal as refusal:
         out: Dict[str, object] = {
             "oracle": "python",

@@ -515,9 +515,6 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
   // Oracle: conformance/og/index.jsonl and conformance/og/OG-{14,24,25,45}/vectors.json.
   const indexRows = parseJsonLines(readFileSync(join(OG_DIR, "index.jsonl"), "utf8"), "conformance/og/index.jsonl");
   const indexByCase = new Map(indexRows.map((row) => [expectString(row, "case", "index"), row]));
-  const receiptByName = new Map(RECEIPT_VECTORS.map((v) => [v.name, v]));
-  const manifestByName = new Map(MANIFEST_VECTORS.map((v) => [v.name, v]));
-
   for (const caseId of ["OG-14", "OG-24", "OG-25", "OG-45"]) {
     const row = indexByCase.get(caseId);
     expect(row).toBeDefined();
@@ -531,94 +528,7 @@ test("OG-14, OG-24, OG-25 and OG-45 index rows and hand-written fixtures cross-c
     if (!isRecord(parsed)) continue;
     expect(parsed.case).toBe(caseId);
     expect(parsed.owner).toBe("T15a");
-
-    if (Array.isArray(parsed.receipt_vectors)) {
-      for (const entry of parsed.receipt_vectors) {
-        if (!isRecord(entry)) throw new Error(`${caseId}: invalid receipt_vectors entry`);
-        const name = expectString(entry, "name", caseId);
-        const corpus = receiptByName.get(name);
-        expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
-        if (corpus && isRecord(entry.expected)) {
-          const receiptFields = new Set([
-            "framing",
-            "receipt_bytes_1",
-            "artifact_bytes_1",
-            "raw_sha256",
-            "structural_validity",
-            "reuse_eligible",
-          ]);
-          for (const key of Object.keys(entry.expected)) {
-            expect([caseId, name, key, receiptFields.has(key)]).toEqual([caseId, name, key, true]);
-          }
-          if (isRecord(entry.expected.framing)) {
-            expect(entry.expected.framing.equals).toBe(corpus.framing);
-            if (entry.expected.framing.failed_step !== undefined) {
-              expect(entry.expected.framing.failed_step).toBe(corpus.failed_step ?? null);
-            }
-          } else if (entry.expected.framing !== undefined) {
-            throw new Error(`${caseId} ${name}: framing expectation is not an object`);
-          }
-          if (isRecord(entry.expected.receipt_bytes_1)) {
-            expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
-          } else if (entry.expected.receipt_bytes_1 !== undefined) {
-            throw new Error(`${caseId} ${name}: receipt_bytes_1 expectation is not an object`);
-          }
-          if (isRecord(entry.expected.artifact_bytes_1)) {
-            expect(entry.expected.artifact_bytes_1.equals).toBe(corpus.artifact_bytes_1);
-          } else if (entry.expected.artifact_bytes_1 !== undefined) {
-            throw new Error(`${caseId} ${name}: artifact_bytes_1 expectation is not an object`);
-          }
-          if (isRecord(entry.expected.raw_sha256)) {
-            expect(entry.expected.raw_sha256.equals).toBe(corpus.raw_sha256);
-          } else if (entry.expected.raw_sha256 !== undefined) {
-            throw new Error(`${caseId} ${name}: raw_sha256 expectation is not an object`);
-          }
-          if (isRecord(entry.expected.structural_validity)) {
-            expect(entry.expected.structural_validity.equals).toBe(corpus.structural_validity);
-          } else if (entry.expected.structural_validity !== undefined) {
-            throw new Error(`${caseId} ${name}: structural_validity expectation is not an object`);
-          }
-          if (isRecord(entry.expected.reuse_eligible)) {
-            expect(entry.expected.reuse_eligible.equals).toBe(corpus.reuse_eligible);
-          } else if (entry.expected.reuse_eligible !== undefined) {
-            throw new Error(`${caseId} ${name}: reuse_eligible expectation is not an object`);
-          }
-        }
-      }
-    }
-
-    if (Array.isArray(parsed.manifest_vectors)) {
-      for (const entry of parsed.manifest_vectors) {
-        if (!isRecord(entry)) throw new Error(`${caseId}: invalid manifest_vectors entry`);
-        const name = expectString(entry, "name", caseId);
-        const corpus = manifestByName.get(name);
-        expect([caseId, name, corpus !== undefined]).toEqual([caseId, name, true]);
-        if (corpus && isRecord(entry.expected)) {
-          const manifestFields = new Set(["built", "evidence_set_1_hex", "receipt_bytes_1"]);
-          for (const key of Object.keys(entry.expected)) {
-            expect([caseId, name, key, manifestFields.has(key)]).toEqual([caseId, name, key, true]);
-          }
-          if (isRecord(entry.expected.built)) {
-            expect(entry.expected.built.equals).toBe(corpus.expected.built);
-            if (entry.expected.built.reason !== undefined) {
-              expect(entry.expected.built.reason).toBe(corpus.expected.reason ?? null);
-            }
-          } else if (entry.expected.built !== undefined) {
-            throw new Error(`${caseId} ${name}: built expectation is not an object`);
-          }
-          if (isRecord(entry.expected.evidence_set_1_hex)) {
-            expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
-          } else if (entry.expected.evidence_set_1_hex !== undefined) {
-            throw new Error(`${caseId} ${name}: evidence_set_1_hex expectation is not an object`);
-          }
-          if (isRecord(entry.expected.receipt_bytes_1)) {
-            expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.expected.receipt_identity?.hex ?? null);
-          } else if (entry.expected.receipt_bytes_1 !== undefined) {
-            throw new Error(`${caseId} ${name}: receipt_bytes_1 expectation is not an object`);
-          }
-        }
-      }
-    }
+    crossCheckOgFixtures(caseId, parsed);
   }
 });
 
@@ -680,15 +590,7 @@ test("the bash oracle is executable and uses only printf, shasum, and bash built
   expect((mode & 0o111) !== 0).toBe(true);
 
   const script = readFileSync(BASH_ORACLE, "utf8");
-  const codeLines = script
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("#"))
-    .join("\n");
-  for (const forbidden of ["cat", "jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
-    // Check as command tokens so words inside comments or string explanations do not false-positive.
-    const pattern = new RegExp(`(^|[\\s|;&(])${forbidden}(\\s|$|[;&|)])`, "m");
-    expect([forbidden, pattern.test(codeLines)]).toEqual([forbidden, false]);
-  }
+  expect(bashScriptUsesOnlyPermittedCommands(script)).toBe(true);
 });
 
 test("all three independent oracles agree on every receipt vector (default catalog)", () => {
@@ -1652,18 +1554,310 @@ test("all three independent oracles agree on every manifest vector", () => {
   }
 }, 30_000);
 
-// Red for PR 657 review threads 10, 24 and 25. The guards below still encode the
-// behaviour those threads rejected, so the new assertions fail until the repair.
+// PR 657 review threads 10, 24 and 25: permitted-command guard, required OG
+// expectations including nested outcomes, and sidecar defects that follow assessment.
+const BASH_WORDS = new Set([
+  ":", ".", "[", "]", "alias", "bg", "bind", "break", "builtin", "cd", "command", "continue",
+  "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false",
+  "fc", "fg", "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout",
+  "popd", "printf", "pushd", "pwd", "read", "readonly", "return", "set", "shift", "shopt",
+  "source", "suspend", "test", "times", "trap", "true", "type", "typeset", "ulimit", "umask",
+  "unalias", "unset", "wait", "shasum",
+  "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+  "in", "function", "select", "time", "!", "{", "}", "[[", "]]",
+]);
+
+type CaseFrame = { phase: "word" | "in" | "pattern" | "body" };
+
 function bashScriptUsesOnlyPermittedCommands(script: string): boolean {
-  const codeLines = script
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("#"))
-    .join("\n");
-  for (const forbidden of ["cat", "jq", "python", "node", "bun", "ruby", "perl", "awk", "sed", "openssl", "xxd", "od"]) {
-    const pattern = new RegExp(`(^|[\\s|;&(])${forbidden}(\\s|$|[;&|)])`, "m");
-    if (pattern.test(codeLines)) return false;
+  const functions = new Set<string>();
+  for (const match of script.matchAll(/(?:^|\n)\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)/g)) {
+    const name = match[1];
+    if (name !== undefined) functions.add(name);
+  }
+  const allowed = (word: string): boolean => BASH_WORDS.has(word) || functions.has(word);
+
+  let i = 0;
+  const n = script.length;
+  let commandPos = true;
+  const cases: CaseFrame[] = [];
+  let pendingFor = false;
+  let pendingFunc = false;
+  let inBracket = false;
+
+  const skipSpace = (): void => {
+    while (i < n && (script[i] === " " || script[i] === "\t" || script[i] === "\r")) i++;
+  };
+
+  const readWord = (): string => {
+    let word = "";
+    while (i < n) {
+      const c = script[i]!;
+      if (
+        c === " " || c === "\t" || c === "\r" || c === "\n" || c === ";" || c === "|" || c === "&" ||
+        c === "(" || c === ")" || c === "<" || c === ">" || c === "`" || c === "'" || c === '"'
+      ) {
+        break;
+      }
+      word += c;
+      i++;
+    }
+    return word;
+  };
+
+  const skipArithmetic = (): void => {
+    let depth = 1;
+    while (i < n && depth > 0) {
+      if (script[i] === "(") depth++;
+      else if (script[i] === ")") depth--;
+      i++;
+    }
+  };
+
+  const scanUntilClose = (): boolean => {
+    if (script[i] === "(") {
+      i++;
+      skipArithmetic();
+      commandPos = false;
+      return true;
+    }
+    const saved = commandPos;
+    commandPos = true;
+    const startCases = cases.length;
+    while (i < n) {
+      if (script[i] === ")" && cases.length === startCases) {
+        i++;
+        commandPos = saved;
+        return true;
+      }
+      if (!step()) return false;
+    }
+    return false;
+  };
+
+  const skipQuoted = (quote: string): boolean => {
+    i++;
+    while (i < n) {
+      const c = script[i]!;
+      if (quote === '"' && c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (quote === '"' && c === "$" && script[i + 1] === "(") {
+        i += 2;
+        if (!scanUntilClose()) return false;
+        continue;
+      }
+      if (c === quote) {
+        i++;
+        return true;
+      }
+      i++;
+    }
+    return false;
+  };
+
+  function step(): boolean {
+    skipSpace();
+    if (i >= n) return true;
+    const c = script[i]!;
+    if (c === ";") {
+      if (script[i + 1] === ";") {
+        i += 2;
+        const frame = cases[cases.length - 1];
+        if (frame) frame.phase = "pattern";
+        commandPos = true;
+        return true;
+      }
+      i++;
+      commandPos = true;
+      return true;
+    }
+    if (c === "\n") {
+      const continued = i > 0 && script[i - 1] === "\\";
+      i++;
+      if (!continued) commandPos = true;
+      return true;
+    }
+    if (c === "#" && (i === 0 || /\s/.test(script[i - 1] ?? "\n"))) {
+      while (i < n && script[i] !== "\n") i++;
+      return true;
+    }
+    if (c === "|") {
+      i += script[i + 1] === "|" ? 2 : 1;
+      if (!inBracket) commandPos = true;
+      return true;
+    }
+    if (c === "&") {
+      i += script[i + 1] === "&" ? 2 : 1;
+      if (!inBracket) commandPos = true;
+      return true;
+    }
+    if (c === "(") {
+      if (script[i + 1] === "(") {
+        i += 2;
+        let depth = 1;
+        while (i < n && depth > 0) {
+          if (script[i] === "(" && script[i + 1] === "(") {
+            depth++;
+            i += 2;
+            continue;
+          }
+          if (script[i] === ")" && script[i + 1] === ")") {
+            depth--;
+            i += 2;
+            continue;
+          }
+          i++;
+        }
+        commandPos = false;
+        return true;
+      }
+      i++;
+      commandPos = true;
+      return true;
+    }
+    if (c === ")") {
+      const frame = cases[cases.length - 1];
+      if (frame && frame.phase === "pattern") {
+        frame.phase = "body";
+        i++;
+        commandPos = true;
+        return true;
+      }
+      i++;
+      commandPos = false;
+      return true;
+    }
+    if (c === "<" || c === ">") {
+      i++;
+      if (script[i] === c || script[i] === "&") i++;
+      skipSpace();
+      const quote = script[i];
+      if (quote === "'" || quote === '"') skipQuoted(quote);
+      else readWord();
+      return true;
+    }
+    if (c === "'" || c === '"') {
+      if (!skipQuoted(c)) return false;
+      commandPos = false;
+      return true;
+    }
+    if (c === "$" && script[i + 1] === "(") {
+      i += 2;
+      return scanUntilClose();
+    }
+    if (c === "`") {
+      i++;
+      return true;
+    }
+
+    const frame = cases[cases.length - 1];
+    if (frame?.phase === "pattern") {
+      const word = readWord();
+      if (word === "esac") {
+        cases.pop();
+        commandPos = true;
+      }
+      return true;
+    }
+
+    const word = readWord();
+    if (word.length === 0) {
+      i++;
+      return true;
+    }
+
+    if (pendingFunc) {
+      functions.add(word);
+      pendingFunc = false;
+      commandPos = false;
+      return true;
+    }
+    if (pendingFor) {
+      pendingFor = false;
+      commandPos = false;
+      return true;
+    }
+
+    if (frame?.phase === "word") {
+      frame.phase = "in";
+      return true;
+    }
+    if (frame?.phase === "in") {
+      if (word !== "in") return false;
+      frame.phase = "pattern";
+      return true;
+    }
+
+    if (word === "[[") {
+      inBracket = true;
+      commandPos = false;
+      return true;
+    }
+    if (word === "]]") {
+      inBracket = false;
+      commandPos = false;
+      return true;
+    }
+    if (inBracket) return true;
+
+    if (commandPos) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word)) {
+        if (script[i] === "(") {
+          i++;
+          let depth = 1;
+          while (i < n && depth > 0) {
+            if (script[i] === "(") depth++;
+            else if (script[i] === ")") depth--;
+            i++;
+          }
+        }
+        commandPos = true;
+        return true;
+      }
+      if (word === "function") {
+        pendingFunc = true;
+        commandPos = false;
+        return true;
+      }
+      if (word === "for" || word === "select") {
+        pendingFor = true;
+        commandPos = false;
+        return true;
+      }
+      if (word === "case") {
+        cases.push({ phase: "word" });
+        commandPos = false;
+        return true;
+      }
+      if (word === "esac") {
+        cases.pop();
+        commandPos = true;
+        return true;
+      }
+      if (!allowed(word)) return false;
+      commandPos =
+        word === "then" || word === "do" || word === "else" || word === "elif" || word === "if" ||
+        word === "while" || word === "until" || word === "!" || word === "time" || word === "{" || word === "}";
+      if (word === "in") commandPos = false;
+      return true;
+    }
+    return true;
+  }
+
+  while (i < n) {
+    if (!step()) return false;
   }
   return true;
+}
+
+function requireExpectation(value: unknown, ctx: string): JsonRecord {
+  if (!isRecord(value)) throw new Error(`${ctx}: expectation is not an object`);
+  if (typeof value.because !== "string" || value.because.trim() === "") {
+    throw new Error(`${ctx}: expectation needs a because citation`);
+  }
+  return value;
 }
 
 function crossCheckOgFixtures(caseId: string, parsed: JsonRecord): void {
@@ -1674,9 +1868,61 @@ function crossCheckOgFixtures(caseId: string, parsed: JsonRecord): void {
       if (!isRecord(entry)) throw new Error(`${caseId}: invalid receipt_vectors entry`);
       const name = expectString(entry, "name", caseId);
       const corpus = receiptByName.get(name);
-      if (corpus && isRecord(entry.expected)) {
-        if (isRecord(entry.expected.receipt_bytes_1)) {
-          expect(entry.expected.receipt_bytes_1.equals).toBe(corpus.receipt_bytes_1);
+      if (!corpus) throw new Error(`${caseId} ${name}: receipt vector is not in the identity corpus`);
+      if (!isRecord(entry.expected)) throw new Error(`${caseId} ${name}: missing receipt expectation`);
+      const receiptFields = new Set([
+        "framing",
+        "receipt_bytes_1",
+        "artifact_bytes_1",
+        "raw_sha256",
+        "structural_validity",
+        "reuse_eligible",
+      ]);
+      for (const key of Object.keys(entry.expected)) {
+        if (!receiptFields.has(key)) throw new Error(`${caseId} ${name}: unexpected receipt field ${key}`);
+      }
+      if (entry.expected.framing !== undefined) {
+        const framing = requireExpectation(entry.expected.framing, `${caseId} ${name} framing`);
+        expect(framing.equals).toBe(corpus.framing);
+        if (framing.failed_step !== undefined) expect(framing.failed_step).toBe(corpus.failed_step ?? null);
+        if (framing.may_undecide !== undefined) expect(framing.may_undecide).toBe(corpus.may_undecide === true);
+      }
+      if (entry.expected.receipt_bytes_1 !== undefined) {
+        const digest = requireExpectation(entry.expected.receipt_bytes_1, `${caseId} ${name} receipt_bytes_1`);
+        expect(digest.equals).toBe(corpus.receipt_bytes_1);
+        if (digest.differs_from !== undefined) {
+          const otherName = corpus.differs_from?.[0];
+          const other = otherName === undefined ? undefined : receiptByName.get(otherName);
+          if (typeof digest.differs_from !== "string" || other === undefined || other.receipt_bytes_1 === null) {
+            throw new Error(`${caseId} ${name}: receipt differs_from does not name a corpus digest`);
+          }
+          expect(digest.differs_from).toBe(other.receipt_bytes_1);
+        }
+      }
+      if (entry.expected.artifact_bytes_1 !== undefined) {
+        const digest = requireExpectation(entry.expected.artifact_bytes_1, `${caseId} ${name} artifact_bytes_1`);
+        expect(digest.equals).toBe(corpus.artifact_bytes_1);
+      }
+      if (entry.expected.raw_sha256 !== undefined) {
+        const digest = requireExpectation(entry.expected.raw_sha256, `${caseId} ${name} raw_sha256`);
+        expect(digest.equals).toBe(corpus.raw_sha256);
+      }
+      if (entry.expected.structural_validity !== undefined) {
+        const validity = requireExpectation(entry.expected.structural_validity, `${caseId} ${name} structural_validity`);
+        expect(validity.equals).toBe(corpus.structural_validity);
+        if (validity.with_catalog_9_9_9 !== undefined) {
+          const catalogValidity = corpus.m2_catalogs?.catalog_with_9_9_9.structural_validity;
+          if (catalogValidity === undefined) throw new Error(`${caseId} ${name}: missing catalog 9.9.9 validity`);
+          expect(validity.with_catalog_9_9_9).toBe(catalogValidity);
+        }
+      }
+      if (entry.expected.reuse_eligible !== undefined) {
+        const reuse = requireExpectation(entry.expected.reuse_eligible, `${caseId} ${name} reuse_eligible`);
+        expect(reuse.equals).toBe(corpus.reuse_eligible);
+        if (reuse.with_catalog_9_9_9 !== undefined) {
+          const catalogReuse = corpus.m2_catalogs?.catalog_with_9_9_9.reuse_eligible;
+          if (catalogReuse === undefined) throw new Error(`${caseId} ${name}: missing catalog 9.9.9 reuse`);
+          expect(reuse.with_catalog_9_9_9).toBe(catalogReuse);
         }
       }
     }
@@ -1686,8 +1932,33 @@ function crossCheckOgFixtures(caseId: string, parsed: JsonRecord): void {
       if (!isRecord(entry)) throw new Error(`${caseId}: invalid manifest_vectors entry`);
       const name = expectString(entry, "name", caseId);
       const corpus = manifestByName.get(name);
-      if (corpus && isRecord(entry.expected) && isRecord(entry.expected.evidence_set_1_hex)) {
-        expect(entry.expected.evidence_set_1_hex.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
+      if (!corpus) throw new Error(`${caseId} ${name}: manifest vector is not in the identity corpus`);
+      if (!isRecord(entry.expected)) throw new Error(`${caseId} ${name}: missing manifest expectation`);
+      const manifestFields = new Set(["built", "evidence_set_1_hex", "receipt_bytes_1"]);
+      for (const key of Object.keys(entry.expected)) {
+        if (!manifestFields.has(key)) throw new Error(`${caseId} ${name}: unexpected manifest field ${key}`);
+      }
+      if (entry.expected.built !== undefined) {
+        const built = requireExpectation(entry.expected.built, `${caseId} ${name} built`);
+        expect(built.equals).toBe(corpus.expected.built);
+        if (built.reason !== undefined) expect(built.reason).toBe(corpus.expected.reason ?? null);
+      }
+      if (entry.expected.evidence_set_1_hex !== undefined) {
+        const digest = requireExpectation(entry.expected.evidence_set_1_hex, `${caseId} ${name} evidence_set_1_hex`);
+        expect(digest.equals).toBe(corpus.expected.evidence_set_1_hex ?? null);
+        if (digest.differs_from !== undefined) {
+          const otherName = corpus.expected.differs_from?.[0];
+          const other = otherName === undefined ? undefined : manifestByName.get(otherName);
+          const otherDigest = other?.expected.evidence_set_1_hex;
+          if (typeof digest.differs_from !== "string" || otherDigest === undefined) {
+            throw new Error(`${caseId} ${name}: manifest differs_from does not name a corpus digest`);
+          }
+          expect(digest.differs_from).toBe(otherDigest);
+        }
+      }
+      if (entry.expected.receipt_bytes_1 !== undefined) {
+        const digest = requireExpectation(entry.expected.receipt_bytes_1, `${caseId} ${name} receipt_bytes_1`);
+        expect(digest.equals).toBe(corpus.expected.receipt_identity?.hex ?? null);
       }
     }
   }

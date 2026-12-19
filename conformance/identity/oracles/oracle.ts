@@ -1370,10 +1370,12 @@ function evaluateManifestVector(
 
   // Compute receipt_bytes_1 for any referenced receipt file (proving receipt identity stays intact).
   let referencedReceiptBytes1: string | null | undefined = undefined;
+  let sidecarResolved = false;
   for (const rawEntry of entriesRaw) {
     if (isRecord(rawEntry) && typeof rawEntry.file === "string") {
       const assessed = assessReceiptFile(join(opts.corpusDir, rawEntry.file), opts, null);
       referencedReceiptBytes1 = assessed.receipt_bytes_1;
+      sidecarResolved = assessed.reuse_eligible;
     }
   }
 
@@ -1498,9 +1500,13 @@ function evaluateManifestVector(
           return fail("invalid_commitment", referencedReceiptBytes1);
         }
         receiptPairs.add(pairKey);
+        const receiptHex =
+          typeof entry.file === "string" && typeof referencedReceiptBytes1 === "string"
+            ? referencedReceiptBytes1
+            : entry.id.hex;
         const eOver = encodeCanonicalString(entry.id.over);
         const eAlg = encodeCanonicalString(entry.id.alg);
-        const eHex = encodeCanonicalString(entry.id.hex);
+        const eHex = encodeCanonicalString(receiptHex);
         if (eOver === null || eAlg === null || eHex === null) return fail("unpaired_surrogate", referencedReceiptBytes1);
         const text = `{"kind":"receipt","source":${eSource},"unit":${eUnit},"id":{"over":${eOver},"alg":${eAlg},"hex":${eHex}}}`;
         encodedEntries.push({ text, bytes: Buffer.from(text, "utf8") });
@@ -1535,6 +1541,8 @@ function evaluateManifestVector(
         return fail("invalid_kind", referencedReceiptBytes1);
       }
     } else if (origin === "sidecar") {
+      // A resolved sidecar does not enter the manifest (contracts Table 3).
+      if (sidecarResolved) continue;
       if (
         kind !== "defect" ||
         typeof entry.receipt_unit !== "string" ||
