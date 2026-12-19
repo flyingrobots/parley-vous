@@ -140,7 +140,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(e, readFileSync(e, "utf8").replace("POSIX time", "Unix time"));
     const h = harness(r, () => ({ dir: out }));
     expect(run([], h.deps)).toBe(0);
-    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 16 });
+    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 17 });
     expect(existsSync(join(r, SCHEMAS, "parley-vous.page.schema.json"))).toBe(false);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.end.schema.json"), "utf8")).toContain("Unix time");
     expect(checkFresh(r)).toEqual([]);
