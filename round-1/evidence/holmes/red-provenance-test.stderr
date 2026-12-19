@@ -1,0 +1,48 @@
+
+scripts/provenance-members.test.ts:
+(pass) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 each hold a hand-written records.jsonl [0.29ms]
+89 |     const inputs = loadSchema(INPUTS);
+90 |     for (const schema of [head, inputs]) {
+91 |       const item = descriptorItems(schema);
+92 |       const props = item.properties as Record<string, Record<string, unknown>>;
+93 |       const required = (item.required as string[] | undefined) ?? [];
+94 |       expect(props.from, "InputDescriptor.from is missing from the generated schema").toBeDefined();
+                                                                                           ^
+error: InputDescriptor.from is missing from the generated schema
+
+Received: undefined
+
+      at <anonymous> ($TMPDIR/…)
+(fail) provenance and invocation members (#572 / T7a) > descriptor names optional from and reserved-open origin, mutually exclusive; complete is not a descriptor member [1.04ms]
+118 |     const inputs = loadSchema(INPUTS);
+119 |     const bootstrap = loadSchema(BOOTSTRAP);
+120 |     for (const schema of [head, bootstrap, inputs]) {
+121 |       const props = schema.properties as Record<string, Record<string, unknown>>;
+122 |       const required = schema.required as string[];
+123 |       expect(props.inv_derivation, `${String(props.event && (props.event as { const?: string }).const)} inv_derivation is missing`).toBeDefined();
+                                                                                                                                          ^
+error: receipt.head inv_derivation is missing
+
+Received: undefined
+
+      at <anonymous> ($TMPDIR/…)
+(fail) provenance and invocation members (#572 / T7a) > bootstrap, head and receipt.inputs carry inv_derivation; head carries inputs_complete; receipt.inputs carries complete [0.49ms]
+159 |         schemas.set(fx.id, schema);
+160 |         validators.set(fx.id, ajv.compile(schema));
+161 |       }
+162 |       const validate = validators.get(fx.id)!;
+163 |       const okAjv = Boolean(validate(fx.record));
+164 |       expect(okAjv, `${fx.name} (${fx.because}) Ajv=${okAjv}, errors=${JSON.stringify(validate.errors)}`).toBe(fx.schema_valid);
+                                                                                                                ^
+error: neg-schema-from-beside-origin (#572 edge: from beside origin is invalid; the two are mutually exclusive on one descriptor.) Ajv=true, errors=null
+
+Expected: false
+Received: true
+
+      at <anonymous> ($TMPDIR/…)
+(fail) provenance and invocation members (#572 / T7a) > OG-01, OG-02 and OG-17 fixtures match schema validation [33.89ms]
+
+ 1 pass
+ 3 fail
+ 44 expect() calls
+Ran 4 tests across 1 file. [64.00ms]

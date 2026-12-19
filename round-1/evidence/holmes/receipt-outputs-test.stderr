@@ -1,0 +1,9 @@
+
+scripts/receipt-outputs.test.ts:
+(pass) parley-vous.receipt.outputs 1.0.0 draft (OG-47 / Table 5a, #570) > generated schema compiles strictly, pins _schema, keeps complete optional/no-null and op reserved-open [16.76ms]
+(pass) parley-vous.receipt.outputs 1.0.0 draft (OG-47 / Table 5a, #570) > OG-47 fixtures match both schema validation and Table 5a semantic rules [7.35ms]
+
+ 2 pass
+ 0 fail
+ 77 expect() calls
+Ran 2 tests across 1 file. [149.00ms]
