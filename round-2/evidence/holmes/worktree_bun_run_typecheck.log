@@ -1,0 +1,5 @@
+=== command ===
+cwd: $TMPDIR/…
+/opt/homebrew/bin/bun run typecheck
+$ tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json
+exit=0
