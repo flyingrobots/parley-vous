@@ -235,6 +235,54 @@ fn a_file_that_fails_after_a_good_chunk_is_an_error_and_gives_none_of_its_lines(
 }
 
 #[test]
+fn a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes() {
+    // The earlier test fails the read that follows a file smaller than one chunk, so every
+    // record byte has already been returned. This file's only record crosses the 64 KiB chunk,
+    // and the second read fails while that record is still incomplete.
+    let (mut fs, env) = world();
+    let path = format!("/work/{RUN}.jsonl");
+    let base = ok_end(RUN, 1);
+    let pad = "x".repeat(70_000);
+    // `_schema` is the last member, so only the object's own closing brace comes off.
+    let line = format!(
+        "{},\"pad\":\"{pad}\"}}",
+        base.strip_suffix('}').expect("an end line ends with }")
+    );
+    assert!(
+        line.len() + 1 > 64 * 1024,
+        "the file must cross one 64 KiB read, so the refused read still holds record bytes"
+    );
+    assert!(
+        line.contains("\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"},\"pad\":"),
+        "pad is a sibling of _schema, not a member of it"
+    );
+    put(&mut fs, &path, format!("{line}\n").as_bytes());
+    let whole = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
+    assert_eq!(
+        whole.records.len(),
+        1,
+        "without the fault the record is read: {:?}",
+        whole.defects
+    );
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&path),
+        Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+        1,
+        None,
+    )
+    .unwrap();
+    let (d, source) =
+        unreadable(read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap_err());
+    assert_eq!(d.code, DefectCode::ReceiptUnreadable);
+    assert_eq!(
+        (d.run.as_deref(), d.file.as_str(), d.section),
+        (Some(RUN), path.as_str(), "§5")
+    );
+    assert_eq!(source.kind(), FsErrorKind::Other);
+}
+
+#[test]
 fn a_missing_file_and_a_history_segment_are_unreadable_under_their_own_codes() {
     let (fs, env) = world();
     let (d, source) = unreadable(
