@@ -4,7 +4,7 @@
 // hand-written vectors under conformance/identity/, and spec/parley-vous-v0.3.md.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -860,20 +860,27 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
     expect(nulRes.bash?.framing).toBe("not_framed");
     expect(nulRes.bash?.failed_step).toBe(2);
 
-    // 2. Sidecar integrity calibration: matching sidecar flips reuse_eligible to true.
+    // 2. Sidecar integrity calibration with genuine §5 sequence layout (head seq: 1, oversized step at seq: 2
+    // stored in sidecar, sidecar event seq: 3 source: 2, end seq: 4): matching sidecar flips reuse_eligible to true.
     const scDir = join(tmpDir, "01M81NYC9E28S33150VJB8ZP7E");
     mkdirSync(scDir, { recursive: true });
+    const bigStepPayload = Buffer.from(
+      `{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"big","because":"over 65536 bytes","detail":{"blob":"${"x".repeat(66024)}"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n`,
+      "utf8",
+    );
+    expect(bigStepPayload.length).toBeGreaterThan(65536);
+    const bigStepSha = createHash("sha256").update(bigStepPayload).digest("hex");
+    writeFileSync(join(scDir, "2.json"), bigStepPayload);
     const scPayload = Buffer.from('{"verified":123}', "utf8");
     expect(scPayload.length).toBe(16);
     const scSha = createHash("sha256").update(scPayload).digest("hex");
-    writeFileSync(join(scDir, "2.json"), scPayload);
     const scOkPath = join(tmpDir, "sidecar-verified.jsonl");
     writeFileSync(
       scOkPath,
       [
         '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
-        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
-        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":${bigStepPayload.length},"sha256":"${bigStepSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
       ].join("\n") + "\n",
     );
     const scOkRes = assessAllThree(scOkPath);
@@ -904,23 +911,100 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
     expect(emptyRunRes.bash?.structural_validity).toBe("invalid");
     expect(emptyRunRes.bash?.reuse_eligible).toBe(false);
 
-    // 4. Leading backslash in parley-vous-relative-path is allowed per §4.7.
-    const bsDir = join(tmpDir, "\\bs");
-    mkdirSync(bsDir, { recursive: true });
-    writeFileSync(join(bsDir, "ok.json"), scPayload);
-    const bsPath = join(tmpDir, "sidecar-backslash.jsonl");
-    writeFileSync(
-      bsPath,
+    // 4. Leading backslash and ".."-prefixed sidecar filenames (..payload.json, ..\payload.json) are allowed on POSIX per §4.7.
+    if (process.platform !== "win32") {
+      const bsDir = join(tmpDir, "\\bs");
+      mkdirSync(bsDir, { recursive: true });
+      writeFileSync(join(bsDir, "ok.json"), scPayload);
+      writeFileSync(join(tmpDir, "..payload.json"), scPayload);
+      writeFileSync(join(tmpDir, "..\\payload.json"), scPayload);
+      for (const [label, jsonPath] of [
+        ["leading-bs", "\\\\bs/ok.json"],
+        ["dotdot-prefix", "..payload.json"],
+        ["dotdot-bs-prefix", "..\\\\payload.json"],
+      ] as const) {
+        const p = join(tmpDir, `sidecar-${label}.jsonl`);
+        writeFileSync(
+          p,
+          [
+            '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+            `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${jsonPath}","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+            '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+          ].join("\n") + "\n",
+        );
+        const res = assessAllThree(p);
+        expect(res.bash?.framing).toBe("framed");
+        expect(res.bash?.structural_validity).toBe("valid");
+        expect(res.bash?.reuse_eligible).toBe(true);
+      }
+
+      // 4b. Symlink containment (§4.7): a sidecar resolving outside the receipt directory refuses reuse in all 3 oracles.
+      const outsideDir = mkdtempSync(join(tmpdir(), "parley-outside-"));
+      try {
+        const outsideFile = join(outsideDir, "secret.json");
+        writeFileSync(outsideFile, scPayload);
+        const bundleDir = join(tmpDir, "sym-bundle");
+        mkdirSync(bundleDir, { recursive: true });
+        symlinkSync(outsideFile, join(bundleDir, "link.json"));
+        symlinkSync(outsideDir, join(bundleDir, "sub"));
+        for (const [label, scRel] of [
+          ["leaf-symlink", "link.json"],
+          ["dir-symlink", "sub/secret.json"],
+        ] as const) {
+          const symReceipt = join(bundleDir, `${label}.jsonl`);
+          writeFileSync(
+            symReceipt,
+            [
+              '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+              `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"${scRel}","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+              '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+            ].join("\n") + "\n",
+          );
+          const symRes = assessAllThree(symReceipt);
+          expect(symRes.bash?.framing).toBe("framed");
+          expect(symRes.bash?.structural_validity).toBe("valid");
+          expect(symRes.bash?.reuse_eligible).toBe(false);
+        }
+      } finally {
+        rmSync(outsideDir, { recursive: true, force: true });
+      }
+    }
+
+    // 4c. Sidecar sequence negative cases: source == seq, unaccounted gap beside sidecar, and source colliding with inline seq.
+    for (const [label, lines] of [
       [
-        '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
-        `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"\\\\bs/ok.json","bytes":16,"sha256":"${scSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
-        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
-      ].join("\n") + "\n",
-    );
-    const bsRes = assessAllThree(bsPath);
-    expect(bsRes.bash?.framing).toBe("framed");
-    expect(bsRes.bash?.structural_validity).toBe("valid");
-    expect(bsRes.bash?.reuse_eligible).toBe(true);
+        "sidecar-self-source",
+        [
+          '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+          `{"event":"sidecar","t":1795326412360,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":${bigStepPayload.length},"sha256":"${bigStepSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+          '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        ],
+      ],
+      [
+        "sidecar-with-gap",
+        [
+          '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+          `{"event":"sidecar","t":1795326412360,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":${bigStepPayload.length},"sha256":"${bigStepSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+          '{"event":"end","t":1795326412400,"seq":5,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        ],
+      ],
+      [
+        "sidecar-source-collides-inline",
+        [
+          '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}',
+          '{"event":"receipt.step","t":1795326412352,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"d","because":"b","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}',
+          `{"event":"sidecar","t":1795326412360,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","source":2,"path":"01M81NYC9E28S33150VJB8ZP7E/2.json","bytes":${bigStepPayload.length},"sha256":"${bigStepSha}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+          '{"event":"end","t":1795326412400,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        ],
+      ],
+    ] as const) {
+      const p = join(tmpDir, `${label}.jsonl`);
+      writeFileSync(p, lines.join("\n") + "\n");
+      const r = assessAllThree(p);
+      expect(r.bash?.framing).toBe("framed");
+      expect(r.bash?.structural_validity).toBe("invalid");
+      expect(r.bash?.reuse_eligible).toBe(false);
+    }
 
     // 5. Escaped control character (\n) in sidecar.path is rejected per §4.7.
     const ctrlPath = join(tmpDir, "sidecar-ctrl-path.jsonl");
@@ -1020,6 +1104,93 @@ test("all three oracles agree on targeted edge cases (raw NUL, sidecar digest, b
     expect(stickyRedactedRes.bash?.framing).toBe("framed");
     expect(stickyRedactedRes.bash?.structural_validity).toBe("invalid");
     expect(stickyRedactedRes.bash?.reuse_eligible).toBe(false);
+
+    // 11b. Known-catalog schema validation for receipt.inputs, error, warning, redaction, and escaped controls in end.receipt.
+    const headLine =
+      '{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"t","v":"0.0.1","argv":["t"],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}';
+    const endLineSeq3 =
+      '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}';
+    const endLineSeq3Redacted =
+      '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/r.jsonl","redacted":true,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}';
+    for (const [label, mid, endL, wantValidity, wantReuse] of [
+      [
+        "inputs-valid",
+        '{"event":"receipt.inputs","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","inputs":[{"path":"a.txt"}],"_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}',
+        endLineSeq3,
+        "valid",
+        true,
+      ],
+      [
+        "inputs-missing-field",
+        '{"event":"receipt.inputs","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}',
+        endLineSeq3,
+        "invalid",
+        false,
+      ],
+      [
+        "error-valid",
+        '{"event":"error","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","code":"io.failed","problem":"read failed","retryable":false,"_schema":{"id":"parley-vous.error","version":"1.0.0"}}',
+        endLineSeq3,
+        "valid",
+        true,
+      ],
+      [
+        "error-bad-code",
+        '{"event":"error","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","code":"notacode","problem":"read failed","_schema":{"id":"parley-vous.error","version":"1.0.0"}}',
+        endLineSeq3,
+        "invalid",
+        false,
+      ],
+      [
+        "error-bad-retryable",
+        '{"event":"error","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","code":"io.failed","problem":"read failed","retryable":"no","_schema":{"id":"parley-vous.error","version":"1.0.0"}}',
+        endLineSeq3,
+        "invalid",
+        false,
+      ],
+      [
+        "warning-valid",
+        '{"event":"warning","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","code":"io.slow","problem":"slow disk","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}',
+        endLineSeq3,
+        "valid",
+        true,
+      ],
+      [
+        "warning-empty-problem",
+        '{"event":"warning","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","code":"io.slow","problem":"","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}',
+        endLineSeq3,
+        "invalid",
+        false,
+      ],
+      [
+        "redaction-valid",
+        '{"event":"redaction","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","in":1,"at":"/resolved/token~1key","_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}',
+        endLineSeq3Redacted,
+        "valid",
+        false,
+      ],
+      [
+        "redaction-bad-pointer",
+        '{"event":"redaction","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","in":1,"at":"/~2","_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}',
+        endLineSeq3Redacted,
+        "invalid",
+        false,
+      ],
+      [
+        "end-receipt-escaped-newline",
+        '{"event":"receipt.step","t":1795326412355,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"d","because":"b","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}',
+        '{"event":"end","t":1795326412400,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/work/a\\nb.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}',
+        "valid",
+        true,
+      ],
+    ] as const) {
+      const p = join(tmpDir, `schema-${label}.jsonl`);
+      writeFileSync(p, [headLine, mid, endL].join("\n") + "\n");
+      const r = assessAllThree(p);
+      expect(r.bash?.framing).toBe("framed");
+      expect(r.bash?.structural_validity).toBe(wantValidity);
+      expect(r.bash?.reuse_eligible).toBe(wantReuse);
+    }
 
     // 12. Closed manifest checks in TS and Python oracles reject locators, unlisted units, orphan sidecars, and bad commitments.
     const negCorpus = join(tmpDir, "neg-manifests");

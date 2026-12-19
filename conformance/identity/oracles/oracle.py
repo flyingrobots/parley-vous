@@ -1073,7 +1073,7 @@ def _check_sidecars_intact(parsed_lines: Sequence[ParsedLine], receipt_file_path
         if common != base_real or target_real == base_real:
             return False
         try:
-            with open(joined, "rb") as handle:
+            with open(target_real, "rb") as handle:
                 content = handle.read()
         except OSError:
             return False
@@ -1193,6 +1193,10 @@ def assess_receipt_file(
     has_partial = False
     seen_redaction = False
     end_redacted: Optional[bool] = None
+    receipt_seqs: Set[int] = set()
+    sidecar_sources: Set[int] = set()
+    prev_seq: Optional[int] = None
+    last_seq: Optional[int] = None
 
     for line_index_1_based, pl in enumerate(parsed_lines, start=1):
         # Spec §1.5: reader limits report undecided, never invalid.
@@ -1217,10 +1221,18 @@ def assess_receipt_file(
             has_invalid = True
 
         seq_val = obj.get("seq")
+        line_seq: Optional[int] = None
         if not _is_exact_int(seq_val, 1, MAX_SAFE_INT):
             has_invalid = True
-        elif isinstance(seq_val, JsonNumber) and seq_val.exact_int != line_index_1_based:
-            has_invalid = True
+        elif isinstance(seq_val, JsonNumber) and seq_val.exact_int is not None:
+            line_seq = seq_val.exact_int
+            if line_index_1_based == 1 and line_seq != 1:
+                has_invalid = True
+            if prev_seq is not None and line_seq <= prev_seq:
+                has_invalid = True
+            prev_seq = line_seq
+            last_seq = line_seq
+            receipt_seqs.add(line_seq)
 
         pair = _extract_schema_pair(obj)
         if pair is None or len(pair[0].codepoints) == 0 or len(pair[1].codepoints) == 0:
@@ -1240,10 +1252,30 @@ def assess_receipt_file(
                         red_val = obj.get("redacted")
                         if isinstance(red_val, JsonBool):
                             end_redacted = red_val.value
+                    elif id_str == "parley-vous.sidecar":
+                        src_val = obj.get("source")
+                        if (
+                            line_seq is None
+                            or not isinstance(src_val, JsonNumber)
+                            or src_val.exact_int is None
+                            or src_val.exact_int <= 1
+                            or src_val.exact_int >= line_seq
+                            or src_val.exact_int in receipt_seqs
+                            or src_val.exact_int in sidecar_sources
+                        ):
+                            has_invalid = True
+                        else:
+                            sidecar_sources.add(src_val.exact_int)
                 else:
                     has_partial = True
             else:
                 has_undecided = True
+
+    # Spec §1.3 & §5: receipt line seqs plus sidecar source records must cover 1..=end.seq
+    # without gaps or repeats.
+    if not has_undecided and not has_invalid:
+        if last_seq is None or len(receipt_seqs) + len(sidecar_sources) != last_seq:
+            has_invalid = True
 
     # Spec §5.3: redaction is sticky; if head carried redacted or any redaction event appeared,
     # end MUST carry redacted: true and reuse is refused.

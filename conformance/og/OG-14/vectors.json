@@ -54,7 +54,7 @@
           "because": "Contracts Identity contracts: sidecars are outside receipt bytes, so the receipt itself passes framing."
         },
         "receipt_bytes_1": {
-          "equals": "a2125d28eed295b0b23baac0e5f9d1d616ef0117ce39c69c5a068da4e8c79369",
+          "equals": "b982267c00ab606bb6f7aecf37a068351d2ae7ce2f0699f0fe1f669e8cc465c6",
           "because": "Contracts Table 7: the receipt keeps its own receipt-bytes/1 digest over its exact bytes."
         },
         "reuse_eligible": {
@@ -73,7 +73,7 @@
           "because": "Contracts membership rules and Table 9: a failed sidecar with a valid relative path enters the manifest as a sidecar defect entry beside the receipt entry."
         },
         "evidence_set_1_hex": {
-          "equals": "8e997ee1b4c5c694e35ced2a34f27be892844991e4c1b5c476c1e0427e329f71",
+          "equals": "d1442376412a48a9b4606f41122a50d208d65e39b17ec96121da9bd94194e578",
           "because": "Contracts Table 7, Table 8, Table 9: canonical manifest over the receipt entry and the invalid sidecar defect entry."
         }
       }

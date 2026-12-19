@@ -6,7 +6,7 @@
 // evidence-set/1 canonical manifest encoder.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 type FramingState = "framed" | "not_framed" | "undecided";
 type StructuralValidity = "valid" | "invalid" | "partial" | "undecided";
@@ -674,6 +674,86 @@ function isParleyVousCode(str: string): boolean {
   return segs.every((seg) => /^[a-z0-9_]+$/.test(seg));
 }
 
+function isJsonPointer(str: string): boolean {
+  if (str.length === 0) return true;
+  if (!str.startsWith("/")) return false;
+  for (let i = 1; i < str.length; i++) {
+    if (str[i] === "~") {
+      const next = str[i + 1];
+      if (next !== "0" && next !== "1") return false;
+      i += 1;
+    }
+  }
+  return true;
+}
+
+function validateEffects(val: ParsedValue | undefined): boolean {
+  if (!val || val.kind !== "object") return false;
+  for (const key of ["reads", "writes"] as const) {
+    const arr = val.entries.get(key);
+    if (arr !== undefined) {
+      if (arr.kind !== "array" || !arr.items.every((it) => it.kind === "string")) return false;
+    }
+  }
+  for (const key of ["network", "idempotent"] as const) {
+    const flag = val.entries.get(key);
+    if (flag !== undefined && flag.kind !== "boolean") return false;
+  }
+  return true;
+}
+
+function validateHeadRedacted(val: ParsedValue | undefined): boolean {
+  if (!val || val.kind !== "object" || val.entries.size < 1) return false;
+  let hasNonemptyBranch = false;
+
+  const argv = val.entries.get("argv");
+  if (argv !== undefined) {
+    if (argv.kind !== "array") return false;
+    for (const it of argv.items) {
+      if (parseExactInteger(it, 0, Number.MAX_SAFE_INTEGER) === null) return false;
+    }
+    if (argv.items.length >= 1) hasNonemptyBranch = true;
+  }
+
+  const resolved = val.entries.get("resolved");
+  if (resolved !== undefined) {
+    if (resolved.kind !== "array") return false;
+    for (const it of resolved.items) {
+      if (it.kind !== "string" || it.value.length === 0 || !isJsonPointer(it.value)) return false;
+    }
+    if (resolved.items.length >= 1) hasNonemptyBranch = true;
+  }
+
+  const env = val.entries.get("env");
+  if (env !== undefined) {
+    if (env.kind !== "array") return false;
+    for (const it of env.items) {
+      if (it.kind !== "string" || it.value.length === 0) return false;
+    }
+    if (env.items.length >= 1) hasNonemptyBranch = true;
+  }
+
+  const inputs = val.entries.get("inputs");
+  if (inputs !== undefined) {
+    if (inputs.kind !== "array") return false;
+    for (const it of inputs.items) {
+      if (parseExactInteger(it, 0, Number.MAX_SAFE_INTEGER) === null) return false;
+    }
+    if (inputs.items.length >= 1) hasNonemptyBranch = true;
+  }
+
+  const sources = val.entries.get("sources");
+  if (sources !== undefined) {
+    if (sources.kind !== "array") return false;
+    for (const it of sources.items) {
+      if (it.kind !== "string" || it.value.length === 0) return false;
+    }
+    if (sources.items.length >= 1) hasNonemptyBranch = true;
+  }
+
+  return hasNonemptyBranch;
+}
+
 function validateInputDescriptors(val: ParsedValue | undefined): boolean {
   if (!val || val.kind !== "array") return false;
   for (const item of val.items) {
@@ -815,6 +895,10 @@ function assessReceiptFile(
   let endStatus: number | null = null;
   let endRedacted: boolean | null = null;
   let sidecarAllVerified = true;
+  const receiptSeqs = new Set<number>();
+  const sidecarSources = new Set<number>();
+  let prevSeq: number | null = null;
+  let lastSeq: number | null = null;
 
   const knownSchemas = new Set<string>([
     "parley-vous.receipt.head@1.0.0",
@@ -846,10 +930,19 @@ function assessReceiptFile(
 
     const tVal = parseExactInteger(cur.topFields.get("t"), 0, Number.MAX_SAFE_INTEGER);
     const seqVal = parseExactInteger(cur.topFields.get("seq"), 1, Number.MAX_SAFE_INTEGER);
-    if (tVal === null || seqVal === null || seqVal !== i + 1) {
+    if (tVal === null || seqVal === null) {
       hasInvalid = true;
       continue;
     }
+    if (i === 0 && seqVal !== 1) {
+      hasInvalid = true;
+    }
+    if (prevSeq !== null && seqVal <= prevSeq) {
+      hasInvalid = true;
+    }
+    prevSeq = seqVal;
+    lastSeq = seqVal;
+    receiptSeqs.add(seqVal);
 
     if (!cur.schemaIsObject || !cur.schemaIdIsString || !cur.schemaVersionIsString) {
       hasInvalid = true;
@@ -879,9 +972,14 @@ function assessReceiptFile(
     if (idStr === "parley-vous.receipt.head") {
       const tool = cur.topFields.get("tool");
       const v = cur.topFields.get("v");
+      const inv = cur.topFields.get("inv");
+      const session = cur.topFields.get("session");
       const argv = cur.topFields.get("argv");
       const resolved = cur.topFields.get("resolved");
       const inputs = cur.topFields.get("inputs");
+      const effects = cur.topFields.get("effects");
+      const headRedacted = cur.topFields.get("redacted");
+      const dryRun = cur.topFields.get("dry_run");
       if (
         ev?.kind !== "string" ||
         ev.value !== "receipt.head" ||
@@ -889,23 +987,30 @@ function assessReceiptFile(
         tool.value.length === 0 ||
         v?.kind !== "string" ||
         v.value.length === 0 ||
+        (inv !== undefined && (inv.kind !== "string" || inv.value.length === 0)) ||
+        (session !== undefined && (session.kind !== "string" || session.value.length === 0)) ||
         argv?.kind !== "array" ||
         !argv.items.every((item) => item.kind === "string") ||
         resolved?.kind !== "object" ||
-        !validateInputDescriptors(inputs)
+        !validateInputDescriptors(inputs) ||
+        (effects !== undefined && !validateEffects(effects)) ||
+        (headRedacted !== undefined && !validateHeadRedacted(headRedacted)) ||
+        (dryRun !== undefined && dryRun.kind !== "boolean")
       ) {
         hasInvalid = true;
       }
     } else if (idStr === "parley-vous.receipt.step") {
       const decision = cur.topFields.get("decision");
       const because = cur.topFields.get("because");
+      const detail = cur.topFields.get("detail");
       if (
         ev?.kind !== "string" ||
         ev.value !== "receipt.step" ||
         decision?.kind !== "string" ||
         decision.value.length === 0 ||
         because?.kind !== "string" ||
-        because.value.length === 0
+        because.value.length === 0 ||
+        (detail !== undefined && detail.kind !== "object")
       ) {
         hasInvalid = true;
       }
@@ -945,6 +1050,16 @@ function assessReceiptFile(
       ) {
         hasInvalid = true;
       } else {
+        if (
+          scSource <= 1 ||
+          scSource >= seqVal ||
+          receiptSeqs.has(scSource) ||
+          sidecarSources.has(scSource)
+        ) {
+          hasInvalid = true;
+        } else {
+          sidecarSources.add(scSource);
+        }
         const baseDir = dirname(resolve(filePath));
         const resolvedSidecar = join(baseDir, scPath.value);
         try {
@@ -954,10 +1069,10 @@ function assessReceiptFile(
             const baseReal = realpathSync(baseDir);
             const targetReal = realpathSync(resolvedSidecar);
             const rel = relative(baseReal, targetReal);
-            if (rel === "" || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\") || isAbsolute(rel)) {
+            if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
               sidecarAllVerified = false;
             } else {
-              const scData = readFileSync(resolvedSidecar);
+              const scData = readFileSync(targetReal);
               if (scData.length !== scBytes || sha256Hex([scData]) !== scSha.value) {
                 sidecarAllVerified = false;
               }
@@ -967,6 +1082,74 @@ function assessReceiptFile(
           sidecarAllVerified = false;
         }
       }
+    } else if (idStr === "parley-vous.receipt.inputs") {
+      const inputs = cur.topFields.get("inputs");
+      const inv = cur.topFields.get("inv");
+      if (
+        ev?.kind !== "string" ||
+        ev.value !== "receipt.inputs" ||
+        !validateInputDescriptors(inputs) ||
+        (inv !== undefined && (inv.kind !== "string" || inv.value.length === 0))
+      ) {
+        hasInvalid = true;
+      }
+    } else if (idStr === "parley-vous.error") {
+      const code = cur.topFields.get("code");
+      const problem = cur.topFields.get("problem");
+      const remedy = cur.topFields.get("remedy");
+      const remedyTarget = cur.topFields.get("remedy_target");
+      const retryable = cur.topFields.get("retryable");
+      if (
+        ev?.kind !== "string" ||
+        ev.value !== "error" ||
+        code?.kind !== "string" ||
+        !isParleyVousCode(code.value) ||
+        problem?.kind !== "string" ||
+        problem.value.length === 0 ||
+        (remedy !== undefined && remedy.kind !== "string") ||
+        (remedyTarget !== undefined && remedyTarget.kind !== "string") ||
+        (retryable !== undefined && retryable.kind !== "boolean")
+      ) {
+        hasInvalid = true;
+      }
+    } else if (idStr === "parley-vous.warning") {
+      const code = cur.topFields.get("code");
+      const problem = cur.topFields.get("problem");
+      const remedy = cur.topFields.get("remedy");
+      const remedyTarget = cur.topFields.get("remedy_target");
+      if (
+        ev?.kind !== "string" ||
+        ev.value !== "warning" ||
+        code?.kind !== "string" ||
+        !isParleyVousCode(code.value) ||
+        problem?.kind !== "string" ||
+        problem.value.length === 0 ||
+        (remedy !== undefined && remedy.kind !== "string") ||
+        (remedyTarget !== undefined && remedyTarget.kind !== "string")
+      ) {
+        hasInvalid = true;
+      }
+    } else if (idStr === "parley-vous.redaction") {
+      const inVal = parseExactInteger(cur.topFields.get("in"), 1, Number.MAX_SAFE_INTEGER);
+      const atVal = cur.topFields.get("at");
+      if (
+        ev?.kind !== "string" ||
+        ev.value !== "redaction" ||
+        inVal === null ||
+        atVal?.kind !== "string" ||
+        atVal.value.length === 0 ||
+        !isJsonPointer(atVal.value)
+      ) {
+        hasInvalid = true;
+      }
+    }
+  }
+
+  // Spec §1.3 & §5: receipt line seqs plus sidecar source records must cover 1..=end.seq
+  // without gaps or repeats.
+  if (!hasUndecided && !hasInvalid) {
+    if (lastSeq === null || receiptSeqs.size + sidecarSources.size !== lastSeq) {
+      hasInvalid = true;
     }
   }
 
