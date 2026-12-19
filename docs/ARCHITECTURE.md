@@ -615,7 +615,7 @@ So the protocol SDL feeds the schemas and the Rust, TypeScript and Python messag
 
 ### The package rule
 
-A package is a thin, idiomatic API over the core plus the host's side of the ports, and nothing else. Table 7 says what a package may own and what it may not. The rule is the design's, adopted on 2026-12-04; it is not yet enforced by a check (flyingrobots/parley-vous#314), and the two packages today break it, which is why Table 2 calls them legacy.
+A package is a thin, idiomatic API over the core plus the host's side of the ports, and nothing else. Table 7 says what a package may own and what it may not. The rule is the design's, adopted on 2026-12-04. The check is [`scripts/package-responsibility.ts`](../scripts/package-responsibility.ts) (flyingrobots/parley-vous#314). It walks a migrated package's production modules from its entry points and fails when a module decides a protocol rule, or falls back to a local rule when the core cannot be loaded. Unmigrated packages stay out of scope. The TypeScript package still fails that check, because the standalone helpers in Table 5 still decide protocol rules, and the Python package is unmigrated.
 
 | A package may own | A package must not |
 | --- | --- |
@@ -627,7 +627,7 @@ A package is a thin, idiomatic API over the core plus the host's side of the por
 
 _Table 7. The package responsibility rule. The right column is what makes a package thin in fact: a rule lives in the core, and a package that decides one has stopped being an adapter._
 
-The rule is simple to state and not yet checked: it is the standard the migration tasks are held to.
+The rule is the standard the migration tasks are held to. [`scripts/package-responsibility.ts`](../scripts/package-responsibility.ts) is the check, and `bun test scripts/package-responsibility.test.ts` runs it.
 
 ### What is guaranteed
 

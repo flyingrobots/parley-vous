@@ -1,0 +1,6 @@
+{
+  "name": "planted-rule",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
