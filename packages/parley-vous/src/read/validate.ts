@@ -23,7 +23,7 @@ import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 export type SchemaRef = Readonly<GeneratedSchemaRef>;
 
 /** The fields §1.3 puts on every line. */
-export const ENVELOPE = ["event", "t", "seq", "run", "_schema"] as const;
+export const ENVELOPE = ["event", "t", "seq", "run", "producer", "_schema"] as const;
 /** A `_schema.id` outside this prefix belongs to a tool, not to the protocol (§4.6). */
 export const PROTOCOL_PREFIX = "parley-vous.";
 

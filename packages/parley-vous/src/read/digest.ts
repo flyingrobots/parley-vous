@@ -351,6 +351,7 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
   const excluded = total - kept.length;
   return {
     event: "lens",
+    producer: { tool: "parley-vous", v: "0.4.0", hostname: "localhost" },
     query: answers,
     asker: query.asker,
     view: query.view,

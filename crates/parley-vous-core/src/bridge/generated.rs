@@ -607,6 +607,24 @@ pub struct DigestTreeRequest {
 pub struct DirectRunRequest {
     pub tool: ::alloc::string::String,
     pub version: ::alloc::string::String,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_direct_run_request_hostname",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub hostname: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_direct_run_request_pid",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pid: ::core::option::Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_direct_run_request_instance",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub instance: ::core::option::Option<::alloc::string::String>,
     #[serde(rename = "runId")]
     pub run_id: ::alloc::string::String,
     #[serde(
@@ -1870,6 +1888,27 @@ pub struct StartConfiguration {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+    /// Host, container, or pod hostname where the process ran (spec §1.3).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_hostname",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub hostname: ::core::option::Option<::alloc::string::String>,
+    /// OS process ID when running in a host process.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_pid",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pid: ::core::option::Option<i64>,
+    /// Optional logical instance or worker ID.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_instance",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub instance: ::core::option::Option<::alloc::string::String>,
 }
 /// What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -2281,10 +2320,25 @@ fn deserialize_direct_run_request_history_sink<'de, D: ::serde::Deserializer<'de
 ) -> ::core::result::Result<::core::option::Option<HistorySinkSelection>, D::Error> {
     refuse_null_field(deserializer, "historySink")
 }
+fn deserialize_direct_run_request_hostname<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "hostname")
+}
 fn deserialize_direct_run_request_human_renderer<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<HumanRenderer>, D::Error> {
     refuse_null_field(deserializer, "humanRenderer")
+}
+fn deserialize_direct_run_request_instance<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "instance")
+}
+fn deserialize_direct_run_request_pid<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "pid")
 }
 fn deserialize_direct_run_request_resolved_json<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2988,6 +3042,11 @@ fn deserialize_start_configuration_history_sink<'de, D: ::serde::Deserializer<'d
 ) -> ::core::result::Result<::core::option::Option<HistorySinkSelection>, D::Error> {
     refuse_null_field(deserializer, "historySink")
 }
+fn deserialize_start_configuration_hostname<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "hostname")
+}
 fn deserialize_start_configuration_human_renderer<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<HumanRenderer>, D::Error> {
@@ -3000,6 +3059,11 @@ fn deserialize_start_configuration_inputs<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "inputs")
+}
+fn deserialize_start_configuration_instance<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "instance")
 }
 fn deserialize_start_configuration_interactive_failure<
     'de,
@@ -3016,6 +3080,11 @@ fn deserialize_start_configuration_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_start_configuration_pid<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "pid")
 }
 fn deserialize_start_configuration_present_sources<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

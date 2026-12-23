@@ -248,6 +248,13 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
         // the one line that may (spec §3.2).
         writer = LineWriter::for_secret_placeholder(config.secrets.clone());
     }
+    writer.set_producer(crate::messages::Producer {
+        tool: String::from(config.tool),
+        v: String::from(config.version),
+        hostname: String::from("unknown"),
+        pid: None,
+        instance: None,
+    });
     let routing = config.early_failure.as_ref().filter(|f| {
         matches!(
             f.code,
@@ -463,7 +470,8 @@ where
                 continue;
             }
             candidate = drawn;
-            *writer = LineWriter::new(candidate.clone(), secrets.clone());
+            let existing = writer.producer().clone();
+            *writer = LineWriter::new(candidate.clone(), secrets.clone()).with_producer(existing);
         }
         tried.push(candidate.clone());
         match place_new(fs, env, &candidate, secrets, skip_repo.as_deref()) {
@@ -527,10 +535,11 @@ where
         }
     }
     let failure = exhausted(retired.as_ref(), collision.as_ref(), unusable);
+    let existing = writer.producer().clone();
     *writer = match failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets) {
-        Some(named) => LineWriter::new(named, secrets.clone()),
+        Some(named) => LineWriter::new(named, secrets.clone()).with_producer(existing),
         // Every id the search allows carries a secret: §3.2's one case for the placeholder.
-        None => LineWriter::for_secret_placeholder(secrets.clone()),
+        None => LineWriter::for_secret_placeholder(secrets.clone()).with_producer(existing),
     };
     Err((failure, left_behind))
 }
@@ -651,6 +660,7 @@ fn say<C: Clock, S: Streams>(
             id: String::from(StartupFailed::SCHEMA_ID),
             version: String::from(StartupFailed::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: serde_json::Map::new(),
     };
     // The spec's example order: the envelope, `tool`, `v`, then the §6 fields, then the stamp.
@@ -739,6 +749,7 @@ impl Reserved {
                 id: String::from(RunBootstrap::SCHEMA_ID),
                 version: String::from(RunBootstrap::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             dry_run: config.dry_run.then_some(true),
             extra: serde_json::Map::new(),
         };

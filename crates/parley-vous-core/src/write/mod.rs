@@ -243,6 +243,9 @@ mod withhold;
 
 pub use check::check_line;
 pub use copies::Copies;
+pub(crate) use line::{
+    placeholder_producer, render_record_unchecked_with_producer, render_record_with_producer,
+};
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
@@ -271,7 +274,7 @@ pub use inputs::{
 };
 pub use inv::Question;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
-pub(crate) use line::{render_record, render_record_unchecked};
+
 pub(crate) use measure::within;
 pub use outputs::{CompletenessClaim, ObservedOutput, OutputEffect};
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};

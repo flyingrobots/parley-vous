@@ -58,7 +58,7 @@ Under `--human` / `--humanize`, `query` renders the core's `lens` digest (view, 
 The command checks its arguments before the bootstrap line, so a usage error is a startup failure: one `startup.failed` line on stderr, nothing on stdout, no receipt, and status 3 (spec §3.2). The line is the core's, written by `write::reserve_run` with the failure as `StartConfig::early_failure`. A question the core refuses writes nothing, so the command reports it the same way, naming the core's code and the flag that stated the refused member:
 
 ```json
-{"event":"startup.failed","t":1796482297362,"seq":0,"run":"01M93B0VGJM8SYA129G1ZW2A76","tool":"parley-vous","v":"0.0.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: the read refused them as query.view_unknown: see --view","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
+{"event":"startup.failed","t":1796482297362,"seq":0,"run":"01M93B0VGJM8SYA129G1ZW2A76","producer":{"tool":"parley-vous","v":"0.0.0","hostname":"mac-desk"},"tool":"parley-vous","v":"0.0.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: the read refused them as query.view_unknown: see --view","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
 ```
 
 Table 3 gives every status.

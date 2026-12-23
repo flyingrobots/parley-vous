@@ -48,7 +48,7 @@ use crate::write::shape::escape;
 use crate::write::withhold::{Check, ScrubbedPointer};
 
 /// The members of a receipt's copy the writer owns: a tool never supplies one.
-const OWNED: [&str; 4] = ["t", "seq", "run", "_schema"];
+const OWNED: [&str; 5] = ["t", "seq", "run", "_schema", "producer"];
 
 /// The copies of one event: one `seq`, one `t`, one `event`, and the receipt's copy carrying the
 /// members only it has.

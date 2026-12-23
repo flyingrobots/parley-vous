@@ -89,7 +89,7 @@ pub const TRANSFORM_UNREDACTED_CODE: &str = "history.transform_unredacted";
 pub const NUMBER_UNREPRESENTABLE_CODE: &str = "history.number_unrepresentable";
 
 /// The members of the envelope, which are the receipt line's on every copy (§1.3).
-pub(super) const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+pub(super) const ENVELOPE: [&str; 6] = ["event", "t", "seq", "run", "_schema", "producer"];
 
 /// How many of the numbers a `history.number_unrepresentable` warning names, and how many
 /// characters of each.
@@ -383,6 +383,7 @@ struct Envelope {
     t: Value,
     seq: Value,
     run: Value,
+    producer: Value,
     schema: Value,
 }
 
@@ -733,7 +734,7 @@ impl WithheldLine {
     }
 }
 
-/// The envelope of a receipt line, when it has all five members.
+/// The envelope of a receipt line, when it has all six members.
 fn envelope_of(line: &Map<String, Value>) -> Option<Envelope> {
     let get = |key: &str| line.get(key).cloned();
     Some(Envelope {
@@ -741,6 +742,7 @@ fn envelope_of(line: &Map<String, Value>) -> Option<Envelope> {
         t: get("t")?,
         seq: get("seq")?,
         run: get("run")?,
+        producer: get("producer")?,
         schema: get("_schema")?,
     })
 }
@@ -768,6 +770,7 @@ fn with_envelope(envelope: &Envelope, returned: Map<String, Value>) -> Map<Strin
     out.insert(String::from("t"), envelope.t.clone());
     out.insert(String::from("seq"), envelope.seq.clone());
     out.insert(String::from("run"), envelope.run.clone());
+    out.insert(String::from("producer"), envelope.producer.clone());
     out.insert(String::from("_schema"), envelope.schema.clone());
     out
 }
@@ -883,7 +886,7 @@ impl Marked {
             track: !secrets.is_empty(),
         };
         marked.text.push('{');
-        let order = ["event", "t", "seq", "run"]
+        let order = ["event", "t", "seq", "run", "producer"]
             .into_iter()
             .chain(
                 members

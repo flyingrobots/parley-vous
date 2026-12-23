@@ -284,13 +284,13 @@ fn writable(section: &RunSection) -> Result<(), Refusal> {
 /// [`Record::from_message`] and of the writer's rendering (a number it cannot write exactly, a
 /// nesting beyond what it writes).
 pub fn lens_line(lens: &Lens) -> Result<String, Refusal> {
-    render_lens(lens, crate::write::render_record)
+    render_lens(lens, crate::write::render_record_with_producer)
 }
 
 /// The text of a lens's line, rendered by `render` at the lens's own envelope.
 fn render_lens(
     lens: &Lens,
-    render: fn(&Record, u64, u64, &str) -> Result<String, Refusal>,
+    render: fn(&Record, u64, u64, &str, &crate::messages::Producer) -> Result<String, Refusal>,
 ) -> Result<String, Refusal> {
     let unsigned = |n: i64, at: &str| {
         u64::try_from(n).map_err(|_| {
@@ -303,7 +303,7 @@ fn render_lens(
     let t = unsigned(lens.t, "/t")?;
     let seq = unsigned(lens.seq, "/seq")?;
     let record = Record::from_message(lens)?;
-    let mut text = render(&record, t, seq, &lens.run)?;
+    let mut text = render(&record, t, seq, &lens.run, &lens.producer)?;
     text.push('\n');
     Ok(text)
 }
@@ -325,6 +325,7 @@ fn lens_view(view: View) -> LensView {
 /// measures is the digest [`digest_for`] writes.
 fn build_lens(
     spec: &DigestSpec<'_>,
+    producer: crate::messages::Producer,
     budget: LensBudget,
     kept: Vec<RecordRef>,
     runs: Vec<RunSection>,
@@ -340,6 +341,7 @@ fn build_lens(
         t: to_i64(spec.envelope.t),
         seq: to_i64(spec.envelope.seq),
         run: spec.envelope.run.clone(),
+        producer,
         session: spec.session.map(ToOwned::to_owned),
         query: LensQueryRef {
             run: spec.answers.run.clone(),
@@ -407,7 +409,7 @@ fn line_bytes(lens: &Lens) -> Result<usize, Refusal> {
 /// as its token: the bound then decides whether the prefix reaches that section, and a prefix that
 /// does is refused for it.
 fn candidate_bytes(lens: &Lens) -> Result<usize, Refusal> {
-    match render_lens(lens, crate::write::render_record_unchecked) {
+    match render_lens(lens, crate::write::render_record_unchecked_with_producer) {
         Ok(line) => Ok(line.len()),
         Err(Refusal::Unrepresentable { .. } | Refusal::TooDeep) => serde_json::to_string(lens)
             .map(|text| text.len() + 1)
@@ -435,10 +437,20 @@ pub fn sufficient_bytes(
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
+    sufficient_bytes_with_producer(spec, &crate::write::placeholder_producer(), total, folded)
+}
+
+pub(crate) fn sufficient_bytes_with_producer(
+    spec: &DigestSpec<'_>,
+    producer: &crate::messages::Producer,
+    total: usize,
+    folded: usize,
+) -> Result<u64, Refusal> {
     let size = |bytes: u64| {
         let budget = lens_budget(spec.query, Some(to_i64(bytes)));
         line_bytes(&build_lens(
             spec,
+            producer.clone(),
             budget,
             Vec::new(),
             Vec::new(),
@@ -476,6 +488,22 @@ pub fn sufficient_bytes(
 /// Those of [`run_section`] and [`lens_line`]: a section or the line cannot be written.
 pub fn digest_for<'a>(
     spec: &DigestSpec<'_>,
+    ranked: &[&'a LoadedRecord],
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    held_back: &BTreeSet<String>,
+) -> Result<Digested<'a>, Refusal> {
+    digest_for_with_producer(
+        spec,
+        &crate::write::placeholder_producer(),
+        ranked,
+        outcomes,
+        held_back,
+    )
+}
+
+pub(crate) fn digest_for_with_producer<'a>(
+    spec: &DigestSpec<'_>,
+    producer: &crate::messages::Producer,
     ranked: &[&'a LoadedRecord],
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
@@ -523,7 +551,7 @@ pub fn digest_for<'a>(
             .filter(|(from, _, _)| *from <= keep)
             .map(|(_, s, _)| s.clone())
             .collect();
-        build_lens(spec, lens_budget(query, stated), kept, runs, counts)
+        build_lens(spec, producer.clone(), lens_budget(query, stated), kept, runs, counts)
     };
     let limit = stated.and_then(|b| usize::try_from(b).ok());
     let mut keep = cap;

@@ -261,9 +261,9 @@ This order matters. A tool that conforms is fully useful with no daemon, no data
 A run announces itself, answers and closes, as Listing 1 shows.
 
 ```jsonl
-{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"run","t":1795326412345,"seq":0,"producer":{"tool":"theme-book","v":"0.2.1","hostname":"mac-desk"},"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795326412380,"seq":2,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","value":5,"_schema":{"id":"theme-book.count","version":"1.0.0"}}
-{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","producer":{"tool":"theme-book","v":"0.2.1","hostname":"mac-desk"},"status":0,"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 _Listing 1. The stdout of a run that answers one number. The bootstrap and `end` lines are validated against their schemas by `bun run check`; the result is the tool's own record._

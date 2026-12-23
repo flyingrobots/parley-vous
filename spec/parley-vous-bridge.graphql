@@ -380,6 +380,12 @@ type StartConfiguration @parley_vous_payload @parley_vous_closed {
   session: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "The identity of the question, when known before the run starts (spec §2.2)."
   inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Host, container, or pod hostname where the process ran (spec §1.3)."
+  hostname: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "OS process ID when running in a host process."
+  pid: Int @parley_vous_optional @parley_vous_minimum(value: 0)
+  "Optional logical instance or worker ID."
+  instance: String @parley_vous_optional @parley_vous_minLength(value: 1)
 }
 
 "What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle."
@@ -881,6 +887,9 @@ type DirectRunSchema @parley_vous_closed {
 type DirectRunRequest @parley_vous_payload @parley_vous_closed {
   tool: String!
   version: String!
+  hostname: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  pid: Int @parley_vous_optional @parley_vous_minimum(value: 0)
+  instance: String @parley_vous_optional @parley_vous_minLength(value: 1)
   runId: String!
   session: String @parley_vous_optional
   dryRun: Boolean!

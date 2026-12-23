@@ -1202,6 +1202,10 @@ impl Run {
     /// # Errors
     ///
     /// The clock's refusal: nothing built, no `seq` taken, a failed port.
+    pub(crate) fn producer(&self) -> &crate::messages::Producer {
+        self.started.writer.producer()
+    }
+
     fn stage_projection<C: Clock>(&mut self, clock: &mut C) -> Result<Announcement, Refusal> {
         let Some(identity) = self.started.history.to_announce() else {
             return Ok(Announcement::None);
@@ -1218,6 +1222,7 @@ impl Run {
                 id: String::from(HistoryTransformLine::SCHEMA_ID),
                 version: String::from(HistoryTransformLine::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let built = Record::from_message(&message).and_then(|record| {
@@ -1469,6 +1474,7 @@ impl Run {
                 id: String::from(End::SCHEMA_ID),
                 version: String::from(End::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let record = Record::from_message(&message)?;
@@ -1727,6 +1733,7 @@ impl Run {
                 id: String::from(Sidecar::SCHEMA_ID),
                 version: String::from(Sidecar::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let built = Record::from_message(&message).and_then(|record| {
@@ -2022,6 +2029,7 @@ fn projection_step(seq: u64, name: &str, sha256: &str) -> Result<Record, Refusal
             id: String::from(ReceiptStep::SCHEMA_ID),
             version: String::from(ReceiptStep::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&message)
@@ -2045,6 +2053,7 @@ fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
             id: String::from(Redaction::SCHEMA_ID),
             version: String::from(Redaction::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&message)
@@ -2126,6 +2135,7 @@ fn error_record_with(
             id: String::from(Error::SCHEMA_ID),
             version: String::from(Error::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra,
     };
     Record::from_message(&message)

@@ -211,6 +211,21 @@
       "type": "string",
       "minLength": 1,
       "description": "The identity of the question, when known before the run starts (spec §2.2)."
+    },
+    "hostname": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Host, container, or pod hostname where the process ran (spec §1.3)."
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "OS process ID when running in a host process."
+    },
+    "instance": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional logical instance or worker ID."
     }
   }
 }

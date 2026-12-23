@@ -16,7 +16,7 @@ use super::answer::{
 };
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::LoadedRecord;
-use super::lens::{DigestSpec, digest_for, sufficient_bytes};
+use super::lens::{DigestSpec, digest_for_with_producer, sufficient_bytes_with_producer};
 use super::load::{Load, LoadOptions, load_for};
 use super::locate::LocateOptions;
 use super::query::AcceptedQuery;
@@ -301,9 +301,11 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         envelope: &envelope,
         unread: !load.defects.is_empty(),
     };
+    let producer = run.producer().clone();
     let ranked = ranking.records();
     let digested =
-        digest_for(&spec, &ranked, Some(&ranking.outcomes), never).map_err(QueryError::Write)?;
+        digest_for_with_producer(&spec, &producer, &ranked, Some(&ranking.outcomes), never)
+            .map_err(QueryError::Write)?;
     // The last check: the digest is built and only writing it is left. A byte bound that even an
     // empty digest is over declines here too, beside the deadline when both fail.
     let reading = asked.deadline.check(ports.clock);
@@ -311,7 +313,8 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         let total = ranked.len();
         let smallest = |query: &AcceptedQuery| {
             let spec = DigestSpec { query, ..spec };
-            sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)
+            sufficient_bytes_with_producer(&spec, &producer, total, digested.folded)
+                .map_err(QueryError::Write)
         };
         // When the stated `bytes` cannot hold an empty digest, the digest `digest_for` returned is
         // that empty digest, rendered and checked under the budget as the read stated it.

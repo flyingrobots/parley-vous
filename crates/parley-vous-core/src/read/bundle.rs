@@ -281,7 +281,7 @@ fn field_sources(
         .collect()
 }
 
-const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+const ENVELOPE: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 fn str_of<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str)

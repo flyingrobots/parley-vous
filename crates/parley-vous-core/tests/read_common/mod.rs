@@ -34,7 +34,7 @@ pub fn put(fs: &mut MemoryFilesystem, path: &str, bytes: &[u8]) {
 /// An `end` line of `run`, with `t`, `seq` and `status` as the text given.
 pub fn end(run: &str, t: &str, seq: &str, status: &str) -> String {
     format!(
-        "{{\"event\":\"end\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"status\":{status},\"receipt\":\"/p\",\"redacted\":false,\"_schema\":{{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"end\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"status\":{status},\"receipt\":\"/p\",\"redacted\":false,\"_schema\":{{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}}}"
     )
 }
 
@@ -46,7 +46,7 @@ pub fn ok_end(run: &str, seq: u32) -> String {
 /// A line of a tool's own pair, which no schema here covers, holding `value` as written.
 pub fn result(run: &str, seq: u32, value: &str) -> String {
     format!(
-        "{{\"event\":\"result\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"value\":{value},\"_schema\":{{\"id\":\"t.count\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"result\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"value\":{value},\"_schema\":{{\"id\":\"t.count\",\"version\":\"1.0.0\"}}}}"
     )
 }
 
@@ -54,14 +54,14 @@ pub fn result(run: &str, seq: u32, value: &str) -> String {
 /// when it holds any).
 pub fn rec(run: &str, seq: u32, t: u32, extra: &str) -> String {
     format!(
-        "{{\"event\":\"x\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\"{extra},\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"x\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}}{extra},\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}"
     )
 }
 
 /// The opening line of a projected copy of `run` (§8): the transform's name and digest.
 pub fn transform(run: &str, seq: u32, name: &str, sha: &str) -> String {
     format!(
-        "{{\"event\":\"history.transform\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"name\":\"{name}\",\"sha256\":\"{sha}\",\"_schema\":{{\"id\":\"parley-vous.history.transform\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"history.transform\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"name\":\"{name}\",\"sha256\":\"{sha}\",\"_schema\":{{\"id\":\"parley-vous.history.transform\",\"version\":\"1.0.0\"}}}}"
     )
 }
 

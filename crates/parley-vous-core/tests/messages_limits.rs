@@ -24,13 +24,13 @@ use serde_json::{Value, json};
 
 fn error_line(extra: &str) -> String {
     format!(
-        r#"{{"event":"error","t":1,"seq":3,"run":"r","code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+        r#"{{"event":"error","t":1,"seq":3,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
     )
 }
 
 fn end_line(t: &str, status: &str) -> String {
     format!(
-        r#"{{"event":"end","t":{t},"seq":4,"run":"r","status":{status},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+        r#"{{"event":"end","t":{t},"seq":4,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"status":{status},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
     )
 }
 
@@ -145,7 +145,7 @@ fn a_bound_is_not_enforced_in_any_integer_field_either() {
 
 fn head_line(extra: &str) -> String {
     format!(
-        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"r","tool":"t","v":"1","argv":["t"],"resolved":{{}},"inputs":[],{extra},"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"tool":"t","v":"1","argv":["t"],"resolved":{{}},"inputs":[],{extra},"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#
     )
 }
 
@@ -294,7 +294,7 @@ fn an_object_is_written_with_its_keys_sorted_and_the_line_in_field_order() {
         "{text}"
     );
     assert!(
-        text.ends_with(r#""_schema":{"id":"parley-vous.error","version":"1.0.0"},"aa":2,"zz":1}"#),
+        text.ends_with(r#""_schema":{"id":"parley-vous.error","version":"1.0.0"},"producer":{"tool":"t","v":"0.1.0","hostname":"localhost"},"aa":2,"zz":1}"#),
         "{text}"
     );
 }
@@ -387,7 +387,7 @@ fn a_format_and_a_minimum_length_are_not_enforced() {
 #[test]
 fn a_conditional_requirement_is_not_enforced() {
     // A page that says more follows must carry a cursor (`if`/`then`).
-    let line = r#"{"event":"page","t":1,"seq":2,"run":"r","has_more":true,"_schema":{"id":"parley-vous.page","version":"1.0.0"}}"#;
+    let line = r#"{"event":"page","t":1,"seq":2,"run":"r","producer":{"tool":"t","v":"0.1.0","hostname":"localhost"},"has_more":true,"_schema":{"id":"parley-vous.page","version":"1.0.0"}}"#;
     let page: Result<Page, _> = from_line(line);
     assert!(page.is_ok(), "{page:?}");
 }
@@ -426,7 +426,7 @@ fn serde_json_reads_its_private_number_object_as_a_number_so_from_line_refuses_i
 
 #[test]
 fn a_step_detail_is_a_free_value_and_is_kept_as_written() {
-    let line = r#"{"event":"receipt.step","t":1,"seq":2,"run":"r","decision":"d","because":"b","detail":{"n":9007199254740993},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}"#;
+    let line = r#"{"event":"receipt.step","t":1,"seq":2,"run":"r","producer":{"tool":"t","v":"0.1.0","hostname":"localhost"},"decision":"d","because":"b","detail":{"n":9007199254740993},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}"#;
     let step: ReceiptStep = from_line(line).expect("parses");
     assert!(
         serde_json::to_string(&step)

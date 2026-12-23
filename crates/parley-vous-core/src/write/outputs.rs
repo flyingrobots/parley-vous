@@ -215,6 +215,7 @@ impl Run {
                 id: String::from(ReceiptOutputs::SCHEMA_ID),
                 version: String::from(ReceiptOutputs::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         Record::from_message(&message)

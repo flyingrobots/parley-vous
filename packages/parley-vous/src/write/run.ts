@@ -11,7 +11,7 @@ export const SIDECAR_THRESHOLD = 65_536;
 export const DIGEST_KEYS = new Set(["sha256", "inv", "tool", "v", "name", "id", "version", "code", "op", "error"]);
 
 export interface RunInit {
-  tool: string; v: string; id: string; session?: string; dryRun: boolean;
+  tool: string; v: string; id: string; hostname?: string; pid?: number; instance?: string; session?: string; dryRun: boolean;
   stdout: Sink; stderr: Sink; receiptFd: number; receiptPath: string; receiptDir: string;
   secretValues: Set<string>; now: () => number; cwd: string;
   command: string; resolved: unknown; inputs: InputDecl[];

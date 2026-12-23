@@ -10,7 +10,7 @@ use super::lines::{Findings, Line, count};
 use crate::read::{Validation, Validator};
 
 /// The fields §1.3 puts on every line.
-const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+const ENVELOPE: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 /// R2: the envelope of every protocol line.
 pub(super) fn envelope(all: &[&Line], out: &mut Findings) {

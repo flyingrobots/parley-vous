@@ -84,7 +84,7 @@ impl Default for Validator {
 }
 
 /// The fields §1.3 puts on every line.
-const ENVELOPE_KEYS: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+const ENVELOPE_KEYS: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 fn envelope_gaps(record: &Value) -> Vec<String> {
     let Some(map) = record.as_object() else {

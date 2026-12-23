@@ -158,6 +158,9 @@ export interface DigestTreeRequest {
 export interface DirectRunRequest {
     tool: string;
     version: string;
+    hostname?: string;
+    pid?: number | bigint;
+    instance?: string;
     runId: string;
     session?: string;
     dryRun: boolean;
@@ -644,6 +647,12 @@ export interface StartConfiguration {
     session?: string;
     /** The identity of the question, when known before the run starts (spec §2.2). */
     inv?: string;
+    /** Host, container, or pod hostname where the process ran (spec §1.3). */
+    hostname?: string;
+    /** OS process ID when running in a host process. */
+    pid?: number | bigint;
+    /** Optional logical instance or worker ID. */
+    instance?: string;
 }
 /** What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle. */
 export interface StartOutcome {

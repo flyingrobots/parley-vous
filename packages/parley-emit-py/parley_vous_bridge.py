@@ -133,7 +133,7 @@ _DigestTreeRequestRequired = TypedDict('_DigestTreeRequestRequired', {'root': st
 class DigestTreeRequest(_DigestTreeRequestRequired):
     """Digest an explicit directory through the filesystem port."""
 _DirectRunRequestRequired = TypedDict('_DirectRunRequestRequired', {'tool': str, 'version': str, 'runId': str, 'dryRun': bool, 'cwd': str, 'receiptPath': str, 'receiptDir': str, 'command': str, 'inputs': List[DeclaredRunInput], 'secretValues': List[str], 'headRedacted': bool, 'schemas': List['DirectRunSchema']})
-_DirectRunRequestOptional = TypedDict('_DirectRunRequestOptional', {'session': str, 'resolvedJson': str, 'humanRenderer': 'HumanRenderer', 'historyProjection': 'HistoryProjection', 'historySink': 'HistorySinkSelection'}, total=False)
+_DirectRunRequestOptional = TypedDict('_DirectRunRequestOptional', {'hostname': str, 'pid': int, 'instance': str, 'session': str, 'resolvedJson': str, 'humanRenderer': 'HumanRenderer', 'historyProjection': 'HistoryProjection', 'historySink': 'HistorySinkSelection'}, total=False)
 
 class DirectRunRequest(_DirectRunRequestRequired, _DirectRunRequestOptional):
     """Attach the shared core to a caller-owned, already-open receipt. Construction emits nothing.
@@ -542,7 +542,7 @@ class StandaloneRankRequest(_StandaloneRankRequestRequired, _StandaloneRankReque
     outcomes: Run outcomes supplied by the caller for folding, keyed by run id.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'sourceMemberOrder': bool, 'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'sourceMemberOrder': bool, 'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str, 'hostname': str, 'pid': int, 'instance': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
@@ -561,6 +561,9 @@ class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptiona
     inputs: The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement.
     session: The session, when the caller supplied one or one was inherited (spec §2.1). Never invented.
     inv: The identity of the question, when known before the run starts (spec §2.2).
+    hostname: Host, container, or pod hostname where the process ran (spec §1.3).
+    pid: OS process ID when running in a host process.
+    instance: Optional logical instance or worker ID.
     """
 _StartOutcomeRequired = TypedDict('_StartOutcomeRequired', {'outcome': Outcome})
 _StartOutcomeOptional = TypedDict('_StartOutcomeOptional', {'run': int, 'runId': str, 'receiptPath': str, 'status': int, 'line': Dict[str, Any], 'stderrRefused': bool, 'left': List[str]}, total=False)

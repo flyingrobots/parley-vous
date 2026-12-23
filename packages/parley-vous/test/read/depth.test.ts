@@ -11,7 +11,7 @@ import { BEYOND_READER_LIMIT, readReceiptFile } from "../../src/read/index.ts";
 import { MAX_DEPTH } from "../../src/read/strict.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";
-const line = (x: string) => `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"x":${x},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+const line = (x: string) => `{"event":"end","t":1,"seq":4,"run":"${RUN}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"status":0,"receipt":"/p","redacted":false,"x":${x},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
 const dir = mkdtempSync(join(tmpdir(), "parley-depth-"));
 
 function read(text: string, name: string) {

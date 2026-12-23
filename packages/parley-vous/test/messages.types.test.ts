@@ -14,21 +14,23 @@ import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker
 const RUN = "01J9Z8Q4M6V3K2T1R0P9N8M7K6";
 const SCHEMA = <Id extends string>(id: Id) => ({ id, version: "1.0.0" }) as const;
 
+const PRODUCER: Messages.Producer = { tool: "demo", v: "1.0.0", hostname: "localhost" };
+
 const bootstrap: Messages.RunBootstrap = {
-  event: "run", t: 1, seq: 0, tool: "demo", v: "1.0.0", run: RUN,
+  event: "run", t: 1, seq: 0, tool: "demo", v: "1.0.0", run: RUN, producer: PRODUCER,
   paths: { receipt: "/tmp/receipts/demo.jsonl" },
   _schema: SCHEMA("parley-vous.run.bootstrap"),
 };
 const end: Messages.End = {
-  event: "end", t: 2, seq: 3, run: RUN, status: 0, receipt: "/tmp/receipts/demo.jsonl", redacted: false,
+  event: "end", t: 2, seq: 3, run: RUN, producer: PRODUCER, status: 0, receipt: "/tmp/receipts/demo.jsonl", redacted: false,
   _schema: SCHEMA("parley-vous.end"),
 };
 const error: Messages.Error = {
-  event: "error", t: 2, seq: 2, run: RUN, code: "demo.failed", problem: "it failed", remedy: "run it again",
+  event: "error", t: 2, seq: 2, run: RUN, producer: PRODUCER, code: "demo.failed", problem: "it failed", remedy: "run it again",
   _schema: SCHEMA("parley-vous.error"),
 };
 const head: Messages.ReceiptHead = {
-  event: "receipt.head", t: 1, seq: 1, run: RUN, tool: "demo", v: "1.0.0", argv: ["demo"], resolved: {},
+  event: "receipt.head", t: 1, seq: 1, run: RUN, producer: PRODUCER, tool: "demo", v: "1.0.0", argv: ["demo"], resolved: {},
   inputs: [{ path: "/tmp/in.txt", role: "source" }],
   _schema: SCHEMA("parley-vous.receipt.head"),
 };

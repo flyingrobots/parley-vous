@@ -43,6 +43,7 @@ impl Bridge {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "direct-run attachment validates and constructs all hooks in one place")]
     fn attach_direct_run<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,
@@ -98,6 +99,11 @@ impl Bridge {
         let metadata = DirectBootstrap {
             tool: request.tool,
             version: request.version,
+            hostname: request
+                .hostname
+                .unwrap_or_else(|| alloc::string::String::from("unknown")),
+            pid: request.pid,
+            instance: request.instance,
             session: request.session,
             dry_run: request.dry_run,
         };
