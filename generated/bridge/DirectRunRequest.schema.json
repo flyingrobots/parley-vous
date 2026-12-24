@@ -25,6 +25,19 @@
     "version": {
       "type": "string"
     },
+    "hostname": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "instance": {
+      "type": "string",
+      "minLength": 1
+    },
     "runId": {
       "type": "string"
     },

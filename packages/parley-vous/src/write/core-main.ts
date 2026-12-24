@@ -1,4 +1,5 @@
 // The package boundary for one CLI invocation, including any terminal-owned streams.
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import type { InteractiveStartupFailure } from "../bridge.generated.ts";
 import { fdSink } from "../core/fd-sink.ts";
@@ -13,6 +14,14 @@ const failures: Record<string, InteractiveStartupFailure> = {
   "startup.interactive_terminal": "terminal",
   "startup.interactive_capture_callback": "notification",
 };
+
+function safeHostname(): string {
+  try {
+    return hostname() || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 export async function mainWithCoreRouting(
   spec: ToolSpec, argv: readonly string[], handler: (run: Run, args: string[]) => void | Promise<void>,
@@ -47,7 +56,7 @@ export async function mainWithCoreRouting(
       }
       return { captureDirectories: (routing.bookkeeping ?? []).map(entry => entry.scope) };
     });
-    return await conductCoreWriter(spec, { argv: argv.slice(1), ...(session ? { session } : {}) },
+    return await conductCoreWriter(spec, { argv: argv.slice(1), ...(session ? { session } : {}), hostname: safeHostname(), pid: process.pid },
       host, handler, undefined, initialize, capture);
   } finally {
     capture.release();

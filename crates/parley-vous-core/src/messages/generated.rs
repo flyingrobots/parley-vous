@@ -29,6 +29,24 @@ pub enum BookkeepingOp {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum DoctorViolationStream {
+    #[serde(rename = "stdout")]
+    Stdout,
+    #[serde(rename = "stderr")]
+    Stderr,
+    #[serde(rename = "receipt")]
+    Receipt,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum DroppedField {
     #[serde(rename = "resolved")]
     Resolved,
@@ -196,6 +214,8 @@ pub struct CacheHit {
     /// Always `{"id": "parley-vous.cache.hit", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -222,6 +242,8 @@ pub struct Command {
     /// Always `{"id": "parley-vous.command", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -235,6 +257,87 @@ pub struct CommandEffects {
     pub idempotent: bool,
     /// Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     pub bookkeeping: ::alloc::vec::Vec<Bookkeeping>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorLineCounts {
+    pub stdout: i64,
+    pub stderr: i64,
+    pub receipt: i64,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// What \`parley-vous doctor\` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before \`end\`. \`passed\` is true exactly when \`violations\` is 0. \`capture\` is the run the capture is about, absent when none is named: the line's own \`run\` is the doctor's execution (spec §2.1) and cannot also name the capture. \`status\` is the status the capture's \`end\` gave, when it has one that is an integer, and is absent otherwise. \`capture\` and \`status\` are never null: an optional field is absent when unset.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorSummary {
+    /// Always `"doctor.summary"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The doctor's own execution (spec §2.1).
+    pub run: ::alloc::string::String,
+    /// Whether no violation was found.
+    pub passed: bool,
+    /// How many violations were found, and how many \`doctor.violation\` lines precede this one.
+    pub violations: i64,
+    /// How many newline-terminated lines each captured stream held.
+    pub lines: DoctorLineCounts,
+    /// The run the capture is about, when one is named. Absent when none is; never null.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_doctor_summary_capture",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub capture: ::core::option::Option<::alloc::string::String>,
+    /// The status the capture's \`end\` gave, when it has one that is an integer. Absent otherwise; never null.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_doctor_summary_status",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub status: ::core::option::Option<i64>,
+    /// Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
+    pub partial: i64,
+    /// Always `{"id": "parley-vous.doctor.summary", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// One violation of the specification, found by \`parley-vous doctor\` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; \`problem\` is the doctor's sentence and is not part of the comparison with an earlier doctor.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorViolation {
+    /// Always `"doctor.violation"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The doctor's own execution, not the run the capture is about (spec §2.1).
+    pub run: ::alloc::string::String,
+    /// The rule, such as \`R7.no_end\`.
+    pub rule: ::alloc::string::String,
+    /// The section of the specification the rule is in, such as \`§3.3\`.
+    pub section: ::alloc::string::String,
+    /// The stream the line is on.
+    pub stream: DoctorViolationStream,
+    /// The line's 1-based number; \`0\` for a finding about the whole stream.
+    pub line: i64,
+    /// What is wrong, in one sentence.
+    pub problem: ::alloc::string::String,
+    /// Always `{"id": "parley-vous.doctor.violation", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -267,6 +370,8 @@ pub struct End {
     /// Always `{"id": "parley-vous.end", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -323,6 +428,8 @@ pub struct Error {
     /// Always `{"id": "parley-vous.error", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -416,6 +523,8 @@ pub struct HistoryTransform {
     /// Always `{"id": "parley-vous.history.transform", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -509,6 +618,8 @@ pub struct Lens {
     /// Always `{"id": "parley-vous.lens", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -602,6 +713,8 @@ pub struct MessageSchema {
     /// Always `{"id": "parley-vous.schema", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema_2: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -675,9 +788,35 @@ pub struct Page {
     /// Always `{"id": "parley-vous.page", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Producer {
+    /// The program that emitted this line (spec §1.3).
+    pub tool: ::alloc::string::String,
+    /// That program's own version (spec §1.3).
+    pub v: ::alloc::string::String,
+    /// Host, container, or pod hostname where the process ran (spec §1.3).
+    pub hostname: ::alloc::string::String,
+    /// OS process ID when running in a host process; absent in browser/worker/WASM runtimes.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_producer_pid",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pid: ::core::option::Option<i64>,
+    /// Optional logical instance or worker ID when one process hosts multiple independent workers.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_producer_instance",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub instance: ::core::option::Option<::alloc::string::String>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct QueryAsker {
@@ -783,6 +922,8 @@ pub struct ReadQuery {
     /// Always `{"id": "parley-vous.query", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -851,6 +992,8 @@ pub struct ReceiptHead {
     /// Always `{"id": "parley-vous.receipt.head", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Present and non-empty whenever a declared secret was supplied to the run; absent otherwise (spec §5.3). Lists where the head carries a replaced value, and which credential sources were present.
     #[serde(
         default,
@@ -906,6 +1049,8 @@ pub struct ReceiptInputs {
     /// Always `{"id": "parley-vous.receipt.inputs", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -932,6 +1077,8 @@ pub struct ReceiptOutputs {
     /// Always `{"id": "parley-vous.receipt.outputs", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -968,6 +1115,8 @@ pub struct ReceiptStep {
     /// Always `{"id": "parley-vous.receipt.step", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1029,6 +1178,8 @@ pub struct Redaction {
     /// Always `{"id": "parley-vous.redaction", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1082,6 +1233,8 @@ pub struct RunBootstrap {
     /// Always `{"id": "parley-vous.run.bootstrap", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false.
     #[serde(
         default,
@@ -1221,6 +1374,8 @@ pub struct Sidecar {
     /// Always `{"id": "parley-vous.sidecar", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1256,6 +1411,8 @@ pub struct StartupFailed {
     /// Always `{"id": "parley-vous.startup.failed", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1306,6 +1463,8 @@ pub struct Warning {
     /// Always `{"id": "parley-vous.warning", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1319,6 +1478,18 @@ impl CacheHit {
 impl Command {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.command";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
+impl DoctorSummary {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.doctor.summary";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
+impl DoctorViolation {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.doctor.violation";
     /// The schema version this type carries in `_schema.version`.
     pub const SCHEMA_VERSION: &'static str = "1.0.0";
 }
@@ -1451,6 +1622,16 @@ where
             )
         }
     }
+}
+fn deserialize_doctor_summary_capture<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "capture")
+}
+fn deserialize_doctor_summary_status<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "status")
 }
 fn deserialize_error_remedy<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1619,6 +1800,16 @@ fn deserialize_page_cursor<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "cursor")
+}
+fn deserialize_producer_instance<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "instance")
+}
+fn deserialize_producer_pid<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "pid")
 }
 fn deserialize_query_asker_cwd<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

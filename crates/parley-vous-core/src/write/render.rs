@@ -54,6 +54,7 @@ pub(crate) struct LineParts<'a> {
     pub(crate) t: u64,
     pub(crate) seq: u64,
     pub(crate) run: &'a str,
+    pub(crate) producer: &'a crate::messages::Producer,
     /// Body members to write first, in this order; the others follow in the map's order.
     pub(crate) order: &'a [&'static str],
     pub(crate) nested_order: &'a super::MemberOrder,
@@ -76,6 +77,7 @@ pub(crate) fn render_line(
         t,
         seq,
         run,
+        producer,
         order,
         nested_order,
         source_member_order,
@@ -91,6 +93,20 @@ pub(crate) fn render_line(
     renderer.string(event);
     let _ = write!(renderer.out, ",\"t\":{t},\"seq\":{seq},\"run\":");
     renderer.string(run);
+    renderer.out.push_str(",\"producer\":{\"tool\":");
+    renderer.string(&producer.tool);
+    renderer.out.push_str(",\"v\":");
+    renderer.string(&producer.v);
+    renderer.out.push_str(",\"hostname\":");
+    renderer.string(&producer.hostname);
+    if let Some(pid) = producer.pid {
+        let _ = write!(renderer.out, ",\"pid\":{pid}");
+    }
+    if let Some(instance) = &producer.instance {
+        renderer.out.push_str(",\"instance\":");
+        renderer.string(instance);
+    }
+    renderer.out.push('}');
     // The members a record asked to have first, in that order, then the rest as the map holds them.
     let first = order.iter().filter_map(|name| body.get_key_value(*name));
     let rest = renderer

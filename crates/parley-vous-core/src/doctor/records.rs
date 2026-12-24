@@ -1,0 +1,83 @@
+//! The records `parley-vous doctor` emits: one `parley-vous.doctor.violation` per finding, then
+//! one `parley-vous.doctor.summary`. Each is the payload the writer completes with `t`, `seq` and
+//! `run` (flyingrobots/parley-vous#436). The capture's run is `capture`, because the line's own
+//! `run` is the doctor's execution (spec §2.1). An absent capture or status is left out, never
+//! written as null.
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value, json};
+
+use super::{Finding, Report, Summary};
+
+/// The records for `report`, violations first and the summary last.
+///
+/// `None` when a count or a line number is past the largest integer a line may state
+/// (spec §1.5), so the caller writes nothing it cannot hold.
+pub fn records(report: &Report) -> Option<Vec<Map<String, Value>>> {
+    let mut out = Vec::with_capacity(report.findings.len().saturating_add(1));
+    for finding in &report.findings {
+        out.push(violation(finding)?);
+    }
+    out.push(summary(&report.summary)?);
+    Some(out)
+}
+
+fn violation(finding: &Finding) -> Option<Map<String, Value>> {
+    let line = i64::try_from(finding.line).ok()?;
+    if line > crate::read::MAX_INTEGER {
+        return None;
+    }
+    let mut record = Map::new();
+    record.insert("event".to_owned(), json!("doctor.violation"));
+    record.insert(
+        "_schema".to_owned(),
+        json!({"id": "parley-vous.doctor.violation", "version": "1.0.0"}),
+    );
+    record.insert("rule".to_owned(), json!(finding.rule));
+    record.insert("section".to_owned(), json!(finding.section));
+    record.insert("stream".to_owned(), json!(finding.source.as_str()));
+    record.insert("line".to_owned(), json!(line));
+    record.insert("problem".to_owned(), json!(finding.problem));
+    Some(record)
+}
+
+fn summary(summary: &Summary) -> Option<Map<String, Value>> {
+    let mut record = Map::new();
+    record.insert("event".to_owned(), json!("doctor.summary"));
+    record.insert(
+        "_schema".to_owned(),
+        json!({"id": "parley-vous.doctor.summary", "version": "1.0.0"}),
+    );
+    record.insert("passed".to_owned(), json!(summary.passed));
+    record.insert("violations".to_owned(), json!(count(summary.violations)?));
+    record.insert(
+        "lines".to_owned(),
+        json!({
+            "stdout": count(summary.lines.stdout)?,
+            "stderr": count(summary.lines.stderr)?,
+            "receipt": count(summary.lines.receipt)?,
+        }),
+    );
+    if let Some(capture) = &summary.run
+        && !capture.is_empty()
+    {
+        record.insert("capture".to_owned(), json!(capture));
+    }
+    if let Some(status) = &summary.status
+        && status
+            .as_i64()
+            .is_some_and(|v| (-2_147_483_648..=crate::read::MAX_INTEGER).contains(&v))
+    {
+        record.insert("status".to_owned(), Value::Number(status.clone()));
+    }
+    record.insert("partial".to_owned(), json!(count(summary.partial)?));
+    Some(record)
+}
+
+fn count(n: usize) -> Option<i64> {
+    let n = i64::try_from(n).ok()?;
+    (n <= crate::read::MAX_INTEGER).then_some(n)
+}

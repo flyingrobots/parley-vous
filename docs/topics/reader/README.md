@@ -188,6 +188,7 @@ A query, asking what failed in the last day:
  "budget":{"records":20},
  "window":{"from":1795240100000,"to":1795326500000},
  "note":"resuming after a crash; which run broke the audit path",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
@@ -205,6 +206,7 @@ The lens of the result that answers it, naming the failed run of this specificat
           "argv":["theme-book","count","--format","css","--token","[redacted]"],"outcome":"failed"}],
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4,"event":"error","t":1795326412380,"code":"contrast.unsatisfiable"},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9,"event":"end","t":1795326412401}],
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
@@ -222,6 +224,7 @@ of ids asked, and `budget.bytes`, when stated, bounds the records that open: the
  "window":{"from":1795240100000,"to":1795326500000},
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9}],
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 

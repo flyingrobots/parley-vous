@@ -31,9 +31,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
-    CacheHit, Command, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery,
-    ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar,
-    StartupFailed, Warning, from_line,
+    CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens,
+    MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep,
+    Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -75,7 +75,7 @@ const DOCTOR_FILES: [(&str, &str); 5] = [
         include_str!("../../../scripts/fixtures/doctor/startup-failed/stderr.jsonl"),
     ),
 ];
-const DOCUMENTS: [(&str, &str); 4] = [
+const DOCUMENTS: [(&str, &str); 5] = [
     ("spec", include_str!("../../../spec/parley-vous-v0.3.md")),
     (
         "reader page",
@@ -84,6 +84,10 @@ const DOCUMENTS: [(&str, &str); 4] = [
     (
         "writer page",
         include_str!("../../../docs/topics/parley-emit/README.md"),
+    ),
+    (
+        "doctor page",
+        include_str!("../../../docs/topics/parley-read/core-doctor.md"),
     ),
     (
         "package README",
@@ -117,6 +121,8 @@ fn registry() -> BTreeMap<&'static str, Reader> {
     types!(
         CacheHit,
         Command,
+        DoctorSummary,
+        DoctorViolation,
         End,
         Error,
         HistoryTransform,
@@ -454,7 +460,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 52;
+const DOCUMENT_TYPED: usize = 55;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).
@@ -462,7 +468,7 @@ fn with_unknown_everywhere(value: &mut J) {
     match value {
         J::Obj(map) => {
             for (key, inner) in map.iter_mut() {
-                if key != "_schema" {
+                if key != "_schema" && key != "producer" {
                     with_unknown_everywhere(inner);
                 }
             }
@@ -622,7 +628,7 @@ fn calibration_the_oracle_does_not_read_a_line_the_types_read_differently() {
 
 fn error_line(extra: &str) -> String {
     format!(
-        r#"{{"event":"error","t":1,"seq":3,"run":"r","code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+        r#"{{"event":"error","t":1,"seq":3,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
     )
 }
 
@@ -682,7 +688,7 @@ fn a_null_in_an_optional_free_value_is_kept_and_an_absent_one_stays_absent() {
 
 #[test]
 fn a_schema_document_a_message_carries_keeps_its_numbers() {
-    let line = r#"{"event":"schema","t":1,"seq":3,"run":"r","id":"count.result","version":"1.0.0","schema":{"type":"object","maximum":18446744073709551615,"multipleOf":0.10000000000000001},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}"#;
+    let line = r#"{"event":"schema","t":1,"seq":3,"run":"r","producer":{"tool":"t","v":"0.1.0","hostname":"localhost"},"id":"count.result","version":"1.0.0","schema":{"type":"object","maximum":18446744073709551615,"multipleOf":0.10000000000000001},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}"#;
     let parsed: MessageSchema = from_line(line).expect("parses");
     let text = serde_json::to_string(&parsed).expect("serialises");
     assert!(

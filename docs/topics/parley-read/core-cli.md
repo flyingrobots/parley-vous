@@ -1,6 +1,6 @@
-# The `parley-vous` command: query and open
+# The `parley-vous` command: query, open and doctor
 
-The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest and `open` opens the records a digest names. It is a thin front over the core: every canonical line it prints is a line the core wrote, and it builds none of its own; `--human` (or `--humanize`) post-composes human-readable prose onto those lines at the stream boundary while keeping every receipt canonical JSON Lines (spec §1.2, §1.6). This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138; the `doctor` command (flyingrobots/parley-vous#436, whose rules are in the core: [core-doctor.md](core-doctor.md)) is not built yet.
+The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest, `open` opens the records a digest names, and `doctor` checks a captured run. It is a thin front over the core: every canonical line it prints is a line the core wrote, and it builds none of its own; `--human` (or `--humanize`) post-composes human-readable prose onto those lines at the stream boundary while keeping every receipt canonical JSON Lines (spec §1.2, §1.6). This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138 and flyingrobots/parley-vous#436.
 
 ## Running it
 
@@ -10,6 +10,7 @@ The command is built with the workspace and is not published (flyingrobots/parle
 cargo build -p parley-vous --bin parley-vous
 target/debug/parley-vous query --asker my-agent --view what-failed
 target/debug/parley-vous open 01M93B0VGTTSNVHEGMATDQ9V12:1 --asker my-agent --view what-failed
+target/debug/parley-vous doctor --stdout stdout.jsonl --stderr stderr.jsonl --receipt receipt.jsonl
 target/debug/parley-vous --schema
 ```
 
@@ -17,7 +18,7 @@ The first line `query` prints is its bootstrap line, which names the read's own 
 
 ## Flags
 
-Both commands take the question as flags, each given once and each followed by its value. Table 1 lists them.
+`query` and `open` take the question as flags, and `doctor` takes the capture files as flags. Each flag is given once and followed by its value. Table 1 lists them.
 
 | Flag | Command | Becomes | Default |
 | --- | --- | --- | --- |
@@ -31,8 +32,11 @@ Both commands take the question as flags, each given once and each followed by i
 | `--note TEXT` | both | `note` | None |
 | `--human`, `--humanize` | both | Human prose stream rendering (spec §1.2, §1.6); the receipt stays canonical JSON Lines | Off: JSON Lines |
 | `RUN:SEQ ...` | `open` | `records`, in the order given, split at the last colon | None: the core refuses a drill-down with no ids |
+| `--stdout FILE` | `doctor` | the captured stdout | None: the stream was not kept |
+| `--stderr FILE` | `doctor` | the captured stderr | None: the stream was not kept |
+| `--receipt FILE` | `doctor` | the receipt; a path that is not there is a finding (spec §3.1) | None: only the streams are checked |
 
-_Table 1. The flags._ The working directory is the asker's `cwd`, as the core infers it.
+_Table 1. The flags._ The working directory is the asker's `cwd`, as the core infers it. `doctor` needs at least one of its three files.
 
 The command checks only the shape of its arguments: a flag it does not know, a flag with no value, a flag given twice, a positional argument to `query`, or an id with no colon. Whether a value is acceptable is the core's decision (`read::plan_query`, `read::plan_open`, [core-query.md](core-query.md), Table 1): a number or a boolean is passed to the core as JSON when the text reads as one, and as text otherwise, so `--records many` is the core's `query.budget_invalid`.
 
@@ -44,6 +48,7 @@ The command prints what the core writes, and nothing else. `query` and `open` ar
 | --- | --- | --- |
 | `query` | `run` (bootstrap), `query`, `lens`, `end` ([core-query.md](core-query.md), step 3; [core-digest.md](core-digest.md), step 8) | A `warning` `read.beyond_reader_limit` when the load held lines back, `read.source_unreadable` when it could not read a source, or `receipt.relocated` when the read's receipt went to the state directory; an `error` on a decline, on receipts that cannot be located, or on a failed sink |
 | `open` | `run` (bootstrap), `query` naming the ids, `end` ([core-drilldown.md](core-drilldown.md), step 3) | A `warning` `receipt.relocated` when the read's receipt went to the state directory; an `error`, as for `query` |
+| `doctor` | `run` (bootstrap), one `doctor.violation` per finding, one `doctor.summary`, `end` ([core-doctor.md](core-doctor.md)) | A `warning` `receipt.relocated` when the doctor's own receipt went to the state directory |
 | `--schema`, `--help`, `<command> --help` | `run`, a `command` line for each command described, a `schema` line for each type, `end` | None |
 | A refusal | None | One `startup.failed` |
 
@@ -58,7 +63,7 @@ Under `--human` / `--humanize`, `query` renders the core's `lens` digest (view, 
 The command checks its arguments before the bootstrap line, so a usage error is a startup failure: one `startup.failed` line on stderr, nothing on stdout, no receipt, and status 3 (spec §3.2). The line is the core's, written by `write::reserve_run` with the failure as `StartConfig::early_failure`. A question the core refuses writes nothing, so the command reports it the same way, naming the core's code and the flag that stated the refused member:
 
 ```json
-{"event":"startup.failed","t":1796482297362,"seq":0,"run":"01M93B0VGJM8SYA129G1ZW2A76","tool":"parley-vous","v":"0.0.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: the read refused them as query.view_unknown: see --view","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
+{"event":"startup.failed","t":1796482297362,"seq":0,"run":"01M93B0VGJM8SYA129G1ZW2A76","producer":{"tool":"parley-vous","v":"0.0.0","hostname":"mac-desk"},"tool":"parley-vous","v":"0.0.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: the read refused them as query.view_unknown: see --view","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
 ```
 
 Table 3 gives every status.
@@ -66,6 +71,8 @@ Table 3 gives every status.
 | Case | Line | Status |
 | --- | --- | --- |
 | The read answered | The read's own | `0`, or `4` when a sink failed |
+| The capture conforms | The doctor's own | `0`, or `4` when a sink failed |
+| The capture has a violation | The doctor's own | `1`, or `4` when a sink failed |
 | The read declined on its budget, or could not locate the receipts | The read's own, with its `error` | `2`, or `4` when a sink failed |
 | `--schema` or `--help` | The core's discovery | `0`, or `4` when a sink failed |
 | No command named | The core's `startup.unknown_command` | `3`, or `4` when stderr refused the line (spec §3.4) |
@@ -78,4 +85,4 @@ _Table 3. Exit statuses._ The status of a read that ran is the read's own, as th
 
 ## What is not done
 
-The `doctor` command is not built: its rules are in the core ([core-doctor.md](core-doctor.md)), and its output lines wait for a decision (flyingrobots/parley-vous#436). `open` cannot print the records it opened as JSON Lines until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision); `--human` renders the bridge's opened records as prose. The host authority-context check for `local-user` ([host-context.md](host-context.md), flyingrobots/parley-vous#580) exists in `parley_vous::host_context`, and wiring it into read refusal before acquisition is flyingrobots/parley-vous#581.
+`doctor --history` is not built ([core-doctor.md](core-doctor.md)). `open` cannot print the records it opened as JSON Lines until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision); `--human` renders the bridge's opened records as prose. The host authority-context check for `local-user` ([host-context.md](host-context.md), flyingrobots/parley-vous#580) exists in `parley_vous::host_context`, and wiring it into read refusal before acquisition is flyingrobots/parley-vous#581.

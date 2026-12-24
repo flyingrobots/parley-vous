@@ -44,9 +44,11 @@ function scratch() {
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 const repoReceipts = (cwd: string) => join(cwd, ".parley-vous", "receipts");
 
+const PRODUCER = { tool: "t", v: "0.0.1", hostname: "localhost" };
+
 function head(run: string) {
   return {
-    event: "receipt.head", t: T0, seq: 1, run, tool: "t", v: "0.0.1",
+    event: "receipt.head", t: T0, seq: 1, run, producer: PRODUCER, tool: "t", v: "0.0.1",
     argv: ["t", "count"], resolved: { command: "count" }, inputs: [],
     _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
   };
@@ -54,17 +56,17 @@ function head(run: string) {
 
 function step(run: string, seq: number, decision = "read a.txt as UTF-8") {
   return {
-    event: "receipt.step", t: T0 + seq, seq, run, decision, because: "no BOM and no @charset",
+    event: "receipt.step", t: T0 + seq, seq, run, producer: PRODUCER, decision, because: "no BOM and no @charset",
     _schema: { id: "parley-vous.receipt.step", version: "1.0.0" },
   };
 }
 
 function end(run: string, seq: number, receipt: string, status = 0) {
-  return { event: "end", t: T0 + 100, seq, run, status, receipt, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
+  return { event: "end", t: T0 + 100, seq, run, producer: PRODUCER, status, receipt, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
 }
 
 function toolResult(run: string, seq: number, over: Record<string, unknown> = {}) {
-  return { event: "result", t: T0 + 50, seq, run, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
+  return { event: "result", t: T0 + 50, seq, run, producer: PRODUCER, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
 }
 
 function writeReceipt(dir: string, run: string, lines: object[]): string {

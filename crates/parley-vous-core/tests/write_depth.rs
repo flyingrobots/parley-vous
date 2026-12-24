@@ -58,7 +58,7 @@ fn a_record_at_the_limit_is_written_and_scrubbed_with_or_without_secrets() {
 
 // --- the other two constructors ---
 
-use parley_vous_core::messages::{Error, SchemaRef};
+use parley_vous_core::messages::{Error, Producer, SchemaRef};
 
 /// Drops a value without recursing.
 fn dismantle(value: Option<Value>) {
@@ -93,6 +93,13 @@ fn message_nested(levels: usize) -> Error {
         schema: SchemaRef {
             id: "parley-vous.error".into(),
             version: "1.0.0".into(),
+        },
+        producer: Producer {
+            tool: "test".into(),
+            v: "0.0.0".into(),
+            hostname: "localhost".into(),
+            pid: None,
+            instance: None,
         },
         extra: Map::new(),
     }

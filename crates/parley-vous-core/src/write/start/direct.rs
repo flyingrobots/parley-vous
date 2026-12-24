@@ -12,6 +12,9 @@ use serde_json::{Map, Value};
 pub(crate) struct DirectBootstrap {
     pub tool: String,
     pub version: String,
+    pub hostname: String,
+    pub pid: Option<i64>,
+    pub instance: Option<String>,
     pub session: Option<String>,
     pub dry_run: bool,
 }
@@ -44,6 +47,7 @@ impl DirectBootstrap {
                 id: RunBootstrap::SCHEMA_ID.into(),
                 version: RunBootstrap::SCHEMA_VERSION.into(),
             },
+            producer: crate::write::placeholder_producer(),
             dry_run: self.dry_run.then_some(true),
             extra: Map::new(),
         };
@@ -92,6 +96,13 @@ impl Started {
             handle: None,
         };
         let mut writer = LineWriter::new(id, secrets);
+        writer.set_producer(crate::messages::Producer {
+            tool: metadata.tool.clone(),
+            v: metadata.version.clone(),
+            hostname: metadata.hostname.clone(),
+            pid: metadata.pid,
+            instance: metadata.instance.clone(),
+        });
         let bootstrap = metadata.record(&place, &history, None).and_then(|record| {
             writer.line(
                 &mut PlaceholderClock,

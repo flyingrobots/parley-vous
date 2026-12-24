@@ -44,6 +44,7 @@ pub(crate) fn warning_with_remedy(
             id: String::from(Warning::SCHEMA_ID),
             version: String::from(Warning::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: serde_json::Map::new(),
     };
     Record::from_message(&message)
@@ -151,7 +152,7 @@ impl Record {
             }
             _ => return Err(Refusal::NoSchema),
         };
-        for owned in ["t", "seq", "run"] {
+        for owned in ["t", "seq", "run", "producer"] {
             if members.contains_key(owned) {
                 return Err(Refusal::OwnedMember { name: owned.into() });
             }
@@ -193,7 +194,7 @@ impl Record {
             .map_err(|_| Refusal::Unreadable(String::from("the message does not serialise")))?;
         // Through the one entry point, so a repeated name is refused and not silently merged.
         let mut members: Map<String, Value> = from_ordered_line(&text).map_err(unreadable)?;
-        for owned in ["t", "seq", "run"] {
+        for owned in ["t", "seq", "run", "producer"] {
             members.shift_remove(owned);
         }
         Self::from_map_with_order(members, source_member_order)

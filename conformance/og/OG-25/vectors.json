@@ -1,0 +1,184 @@
+{
+  "case": "OG-25",
+  "owner": "T15a",
+  "issue": "flyingrobots/parley-vous#561",
+  "kind": "identity.vectors",
+  "about": "Manifest order across languages, astral Unicode, missing versus unknown, duplicate and conflicting entries, source membership, and sidecar defect rules.",
+  "author": "Written by hand from RFC 0001 C2, C9, OG-25, and docs/rfc/0001-contracts.md canonical manifest rules 1-6, Table 8, Table 9, Table 10, Table 3, and Table 3d row 3 for flyingrobots/parley-vous#561 before any oracle.",
+  "manifest_vectors": [
+    {
+      "name": "v3-m1-round2",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts Table 8, Table 9 (round 2), and Table 10 (V3 rebuilt)." },
+        "evidence_set_1_hex": { "equals": "52bb8503ce954b40c96fd01b8669fe5aff683cc920785d784ac46a51ef718aaf", "because": "Contracts Table 7 and rules 1-5 over rebuilt M1." }
+      }
+    },
+    {
+      "name": "v4-m2-round2",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts Table 8 and Table 10 (V4 rebuilt): inventory unknown." },
+        "evidence_set_1_hex": {
+          "equals": "8e20633959521014359040ffdcb3d4d92e2797bf4e7dea1fcdea2dc4caa87220",
+          "differs_from": "52bb8503ce954b40c96fd01b8669fe5aff683cc920785d784ac46a51ef718aaf",
+          "because": "Contracts Table 8: established versus unknown inventory produces distinct manifests."
+        }
+      }
+    },
+    {
+      "name": "v5-m3-astral-order-round2",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts rule 5 and Table 10 (V5 rebuilt): UTF-8 byte order puts U+FF5E before U+10000." },
+        "evidence_set_1_hex": { "equals": "25e3d5a1d0a538bfd452075a4a28fc6d9f078a995b686c56ba86262899e8a9ac", "because": "Contracts rule 5: unsigned UTF-8 byte comparison, not UTF-16 or locale order." }
+      }
+    },
+    {
+      "name": "string-control-chars",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts rule 4: control characters below U+0020 escape canonically." },
+        "evidence_set_1_hex": { "equals": "0ceb4607dfad44121ba940285396462639c9fc5142105ebefcff2fcbe3d9f56a", "because": "Contracts rule 4: short escapes for \\b,\\t,\\n,\\f,\\r and lowercase \\u00xx for others." }
+      }
+    },
+    {
+      "name": "string-quote-and-backslash",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts rule 4: quotes and backslashes escape as \\\" and \\\\." },
+        "evidence_set_1_hex": { "equals": "a361b71d535079cf21cd3a1398c33013006082d6f7b2ed11b16202600c9ead2c", "because": "Contracts rule 4 over unit name containing quote and backslash." }
+      }
+    },
+    {
+      "name": "string-unpaired-surrogate",
+      "expected": {
+        "built": { "equals": false, "reason": "unpaired_surrogate", "because": "Contracts rule 4: a string holding an unpaired surrogate cannot be encoded and no manifest is built." }
+      }
+    },
+    {
+      "name": "membership-duplicate-entry",
+      "expected": {
+        "built": { "equals": false, "reason": "duplicate_entry_bytes", "because": "Contracts rule 6: two entries with identical encoded bytes refuse manifest construction." }
+      }
+    },
+    {
+      "name": "membership-equal-bytes-two-sources",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules and OG-25: equal bytes in two sources produce two distinct entries." },
+        "evidence_set_1_hex": { "equals": "b085e60856eb3f4efb582123f19d187ed8e954ca1c33868db45af33fbb3c12db", "because": "Contracts rule 5: both sources and entries sorted by encoded UTF-8 bytes." }
+      }
+    },
+    {
+      "name": "membership-swapped-sources-a",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules and OG-25: receipts bound to their source keys." },
+        "evidence_set_1_hex": {
+          "equals": "94399c57158c0003a6d5e7c4d6e359eae9b8aa179483cf10a32bf34c2be6dbe7",
+          "differs_from": "6b4c03867488738522309b0c2c7f7141967734827caea9aa56af95ae2df28056",
+          "because": "Contracts OG-25: swapping receipts between sources changes the manifest identity."
+        }
+      }
+    },
+    {
+      "name": "membership-swapped-sources-b",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules and OG-25: swapped source placement." },
+        "evidence_set_1_hex": {
+          "equals": "6b4c03867488738522309b0c2c7f7141967734827caea9aa56af95ae2df28056",
+          "differs_from": "94399c57158c0003a6d5e7c4d6e359eae9b8aa179483cf10a32bf34c2be6dbe7",
+          "because": "Contracts OG-25: swapped placement yields a different evidence-set/1 digest."
+        }
+      }
+    },
+    {
+      "name": "membership-same-relative-name-two-sources",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules: one relative name in two sources is two distinct (source, unit) entries." },
+        "evidence_set_1_hex": { "equals": "19193413ca93cbd0ebb255d4dd188288eea5d3f9b5201814a7fe0d1df37c1646", "because": "Contracts Table 9 and rule 5." }
+      }
+    },
+    {
+      "name": "membership-conflicting-entries-one-unit",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts rule 6: two differing observations without receipt_unit for one (source, unit) are both kept." },
+        "evidence_set_1_hex": { "equals": "409d3926f5a417f67e225cbbc66953b2c010268ab6ea52ba953a68464cb9d7ad", "because": "Contracts rule 5 and rule 6: conflicting observations both enter sorted by encoded bytes." }
+      }
+    },
+    {
+      "name": "membership-unit-not-utf8",
+      "expected": {
+        "built": { "equals": false, "reason": "unit_not_utf8", "because": "Contracts membership rules: non-UTF-8 unit name cannot be encoded; no manifest is built." }
+      }
+    },
+    {
+      "name": "membership-inventory-unit-unopened",
+      "expected": {
+        "built": { "equals": false, "reason": "inventory_unit_unopened", "because": "Contracts membership rules: a manifest is never built over part of its inventory." }
+      }
+    },
+    {
+      "name": "sidecar-single-failed",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules and Table 9: failed sidecar enters with receipt_unit beside receipt entry." },
+        "evidence_set_1_hex": { "equals": "426071e934bb400bb6843f01c3081bff53c3c1173a0f57715a99207aecc5e513", "because": "Contracts Table 9 member order: kind, source, receipt_unit, unit, code." }
+      }
+    },
+    {
+      "name": "sidecar-two-failed-one-receipt",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules: two distinct failed sidecars of one receipt yield two defect entries." },
+        "evidence_set_1_hex": { "equals": "490dc69e789d7fcee42689e516dbbeb1bd87e960001494a49ca335f0707536f2", "because": "Contracts Table 9 and rule 5." }
+      }
+    },
+    {
+      "name": "sidecar-two-receipts-same-missing-path",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts amended rule 6 (2026-12-09): two receipts naming the same missing sidecar path yield two entries differing in receipt_unit." },
+        "evidence_set_1_hex": { "equals": "05731b4b95de13f79f79e3f05a467df15a372ceba8ec90697e0047d50b5e0ddc", "because": "Contracts Table 9 and amended rule 6." }
+      }
+    },
+    {
+      "name": "sidecar-one-receipt-same-missing-path-twice",
+      "expected": {
+        "built": { "equals": true, "because": "Contracts membership rules (2026-12-09): repeated identical missing path in one receipt deduplicates per (source, receipt_unit, unit, code)." },
+        "evidence_set_1_hex": { "equals": "426071e934bb400bb6843f01c3081bff53c3c1173a0f57715a99207aecc5e513", "because": "Deduplicated manifest equals sidecar-single-failed byte for byte." }
+      }
+    },
+    {
+      "name": "sidecar-inventory-entry-with-receipt-unit-refused",
+      "expected": {
+        "built": { "equals": false, "reason": "inventory_entry_forbids_receipt_unit", "because": "Contracts Table 9: receipt_unit is forbidden on every inventory entry." }
+      }
+    },
+    {
+      "name": "sidecar-receipt-entry-with-receipt-unit-refused",
+      "expected": {
+        "built": { "equals": false, "reason": "inventory_entry_forbids_receipt_unit", "because": "Contracts Table 9 caption: a receipt or artifact entry never carries receipt_unit." }
+      }
+    },
+    {
+      "name": "sidecar-path-escapes-directory",
+      "expected": {
+        "built": { "equals": false, "reason": "sidecar_path_escapes", "because": "Contracts membership rules: a sidecar path leaving the directory cannot enter; no manifest is built, loss.by keeps Table 3 entry except withheld run (Table 3d row 3), receipt keeps receipt-bytes/1." },
+        "receipt_bytes_1": { "equals": "137e60d26cbea63525bb7ed2eef268b29ac58827cb47646d2051c73c1584883d", "because": "Contracts membership rules: sidecar failure never invalidates the receipt's framing identity." }
+      }
+    },
+    {
+      "name": "sidecar-path-missing",
+      "expected": {
+        "built": { "equals": false, "reason": "sidecar_path_missing", "because": "Contracts membership rules (ruled 2026-12-09): missing sidecar path builds no manifest, fabricates no coordinate, preserves Table 3 loss.by (except Table 3d row 3 withheld run), and preserves receipt-bytes/1." },
+        "receipt_bytes_1": { "equals": "c3a2db04f123d6923016b398200d9bf46630447bc284b376713343a9ab8bd260", "because": "Ruled 2026-12-09: receipt keeps its receipt-bytes/1 identity." }
+      }
+    },
+    {
+      "name": "sidecar-path-empty",
+      "expected": {
+        "built": { "equals": false, "reason": "sidecar_path_empty", "because": "Contracts membership rules (ruled 2026-12-09): empty sidecar path builds no manifest, fabricates no coordinate, preserves Table 3 loss.by (except Table 3d row 3 withheld run), and preserves receipt-bytes/1." },
+        "receipt_bytes_1": { "equals": "a63a88ee39fd3a541c7d7b365874c8894606598fa54a0b0493a44139d47ef3bf", "because": "Ruled 2026-12-09: receipt keeps its receipt-bytes/1 identity." }
+      }
+    },
+    {
+      "name": "sidecar-path-not-string",
+      "expected": {
+        "built": { "equals": false, "reason": "sidecar_path_not_string", "because": "Contracts membership rules (ruled 2026-12-09): non-string sidecar path builds no manifest, fabricates no coordinate, preserves Table 3 loss.by (except Table 3d row 3 withheld run), and preserves receipt-bytes/1." },
+        "receipt_bytes_1": { "equals": "38b4293721b615ba33ae404fb5cdf3e1f79b010aa30f9fda5d0a107316208091", "because": "Ruled 2026-12-09: receipt keeps its receipt-bytes/1 identity." }
+      }
+    }
+  ]
+}

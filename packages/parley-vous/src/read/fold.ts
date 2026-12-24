@@ -18,7 +18,7 @@
 //   them, and the head's `resolved` (flyingrobots/parley#90);
 // - **every result record** (flyingrobots/parley#133): the tool's own records, each `page`,
 //   each `sidecar`'s `bytes` and `sha256` and a read's own `lens`, in `seq` order, compared as canonical JSON without the
-//   envelope's `t`, `seq` and `run`, and a read's own `lens` also without its `session` and the
+//   envelope's `t`, `seq` and `run` (and with `producer` normalized to `{tool, v}`), and a read's own `lens` also without its `session` and the
 //   `query` it names. `session` is identity on the protocol lines whose schemas define it (§2.1),
 //   and `parley-vous.lens` is the only one of those the fold compares. On a record of the tool's own,
 //   a `page` or a decision record, no schema of the protocol defines a top-level `session`

@@ -423,7 +423,9 @@ fn rendered_empty(w: &World, out: &QueryDeclined) -> u64 {
     let d = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
     assert!(!d.fits);
     assert_eq!(d.records.len(), 0);
-    u64::try_from(d.bytes).unwrap()
+    let mut lens = d.lens;
+    lens.producer = serde_json::from_value(step.value["producer"].clone()).unwrap();
+    u64::try_from(parley_vous_core::read::lens_line(&lens).unwrap().len()).unwrap()
 }
 
 #[test]

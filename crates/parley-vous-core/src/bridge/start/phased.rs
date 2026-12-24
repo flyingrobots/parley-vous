@@ -10,10 +10,14 @@ use crate::bridge::payload::{START_CONFIGURATION, TOOL_DECLARATION};
 use crate::bridge::{Bridge, Host, StartConfiguration, StartOutcome, ToolDeclaration};
 use crate::bridge::{outcome, payload};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{Identified, Reserved, identify_run};
+use crate::write::{Identified, Reserved, identify_run_with_producer};
 use crate::write::{OutputMode, Run, StartError, ToolSpec, human_requested};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Identified is only held briefly before reservation"
+)]
 enum Stage {
     Identified(Identified),
     Reserved(Box<Reserved>),
@@ -99,12 +103,13 @@ impl Bridge {
         } else {
             OutputMode::default()
         };
-        match identify_run(
+        match identify_run_with_producer(
             host.clock,
             host.randomness,
             host.streams,
             &asked.config(),
             output,
+            Some(asked.producer()),
         ) {
             Err(e) => self.finish_start_outcome(Begun::Over(Box::new(not_started(e, human))), None),
             Ok(identity) => {

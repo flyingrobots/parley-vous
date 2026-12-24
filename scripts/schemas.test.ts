@@ -63,9 +63,9 @@ describe("schemas/", () => {
       expect(sch.properties.version.const).toBe(`${m![2]}.${m![3]}.${m![4]}`);
     });
 
-    test(`${f}: open everywhere except _schema (§4.5)`, () => {
+    test(`${f}: open everywhere except _schema and producer (§4.5)`, () => {
       walk(s, "", (n, p) => {
-        if (n.additionalProperties === false) expect(p).toBe("/properties/_schema");
+        if (n.additionalProperties === false) expect(["/properties/_schema", "/properties/producer"]).toContain(p);
       });
     });
 
@@ -106,9 +106,10 @@ describe("schemas/", () => {
     const error = validate("parley-vous.error.schema.json");
     const head = validate("parley-vous.receipt.head.schema.json");
     const boot = validate("parley-vous.run.bootstrap.schema.json");
-    const okError = { event: "error", t: 1, seq: 4, run: "r", code: "a.b", problem: "p", _schema: { id: "parley-vous.error", version: "1.0.0" } };
-    const okHead = { event: "receipt.head", t: 1, seq: 1, run: "r", tool: "x", v: "1", inv: "i", argv: [], resolved: {}, inputs: [], _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } };
-    const okBoot = { event: "run", t: 1, seq: 0, run: "r", tool: "x", v: "1", inv: "i", paths: { receipt: "/p/r.jsonl" }, _schema: { id: "parley-vous.run.bootstrap", version: "1.0.0" } };
+    const producer = { tool: "x", v: "1", hostname: "h" };
+    const okError = { event: "error", t: 1, seq: 4, run: "r", producer, code: "a.b", problem: "p", _schema: { id: "parley-vous.error", version: "1.0.0" } };
+    const okHead = { event: "receipt.head", t: 1, seq: 1, run: "r", producer, tool: "x", v: "1", inv: "i", argv: [], resolved: {}, inputs: [], _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } };
+    const okBoot = { event: "run", t: 1, seq: 0, run: "r", producer, tool: "x", v: "1", inv: "i", paths: { receipt: "/p/r.jsonl" }, _schema: { id: "parley-vous.run.bootstrap", version: "1.0.0" } };
 
     test("baselines validate", () => {
       expect(error(okError)).toBe(true);
@@ -150,21 +151,21 @@ describe("schemas/", () => {
     });
     test("each new schema's own constraints reject what the spec forbids", () => {
       const end = validate("parley-vous.end.schema.json"), side = validate("parley-vous.sidecar.schema.json"), start = validate("parley-vous.startup.failed.schema.json"), warn = validate("parley-vous.warning.schema.json"), red = validate("parley-vous.redaction.schema.json");
-      const okEnd = { event: "end", t: 1, seq: 9, run: "r", status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
+      const okEnd = { event: "end", t: 1, seq: 9, run: "r", producer, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
       expect(end(okEnd)).toBe(true);
       for (const status of [-1, 256, 3, "0"]) expect(end({ ...okEnd, status })).toBe(false);
       const { redacted: _r, ...noRedacted } = okEnd; expect(end(noRedacted)).toBe(false);
       const { receipt: _p, ...noReceipt } = okEnd; expect(end(noReceipt)).toBe(false);
-      const okSide = { event: "sidecar", t: 1, seq: 8, run: "r", source: 7, path: "r/7.json", bytes: 10, sha256: "a".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } };
+      const okSide = { event: "sidecar", t: 1, seq: 8, run: "r", producer, source: 7, path: "r/7.json", bytes: 10, sha256: "a".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } };
       expect(side(okSide)).toBe(true);
       expect(side({ ...okSide, source: 0 })).toBe(false);
       expect(side({ ...okSide, bytes: -1 })).toBe(false);
-      const okStart = { event: "startup.failed", t: 1, seq: 0, run: "r", tool: "x", v: "1", code: "startup.receipt_unwritable", problem: "p", _schema: { id: "parley-vous.startup.failed", version: "1.0.0" } };
+      const okStart = { event: "startup.failed", t: 1, seq: 0, run: "r", producer, tool: "x", v: "1", code: "startup.receipt_unwritable", problem: "p", _schema: { id: "parley-vous.startup.failed", version: "1.0.0" } };
       expect(start(okStart)).toBe(true);
-      const okWarn = { event: "warning", t: 1, seq: 3, run: "r", code: "a.b", problem: "p", _schema: { id: "parley-vous.warning", version: "1.0.0" } };
+      const okWarn = { event: "warning", t: 1, seq: 3, run: "r", producer, code: "a.b", problem: "p", _schema: { id: "parley-vous.warning", version: "1.0.0" } };
       expect(warn(okWarn)).toBe(true);
       expect(warn({ ...okWarn, problem: "" })).toBe(false);
-      const okRed = { event: "redaction", t: 1, seq: 6, run: "r", in: 4, at: "/detail/url", _schema: { id: "parley-vous.redaction", version: "1.0.0" } };
+      const okRed = { event: "redaction", t: 1, seq: 6, run: "r", producer, in: 4, at: "/detail/url", _schema: { id: "parley-vous.redaction", version: "1.0.0" } };
       expect(red(okRed)).toBe(true);
       expect(red({ ...okRed, in: 0 })).toBe(false);
       expect(red({ ...okRed, at: "token" })).toBe(false);
@@ -175,14 +176,14 @@ describe("schemas/", () => {
       expect(head({ ...okHead, inputs: [{ path: "x", sha256: "a".repeat(64), error: "input.unreadable" }] })).toBe(false);
       expect(head({ ...okHead, redacted: { sources: [""] } })).toBe(false);
       const inputs = validate("parley-vous.receipt.inputs.schema.json");
-      const okInputs = { event: "receipt.inputs", t: 1, seq: 5, run: "r", inputs: [{ path: "x", sha256: "a".repeat(64) }], _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } };
+      const okInputs = { event: "receipt.inputs", t: 1, seq: 5, run: "r", producer, inputs: [{ path: "x", sha256: "a".repeat(64) }], _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } };
       expect(inputs(okInputs)).toBe(true);
       expect(inputs({ ...okInputs, inputs: [{ path: "x", sha256: "a".repeat(64), error: "input.unreadable" }] })).toBe(false);
     });
     test("the query record carries asker, view and budget, and the view is a closed set (§9)", () => {
       const query = validate("parley-vous.query.schema.json");
       const okQuery = {
-        event: "query", t: 1, seq: 1, run: "r",
+        event: "query", t: 1, seq: 1, run: "r", producer,
         asker: { tool: "claude-code", cwd: "/w", task: "owner/repo#1" },
         view: "what-failed",
         budget: { records: 20 },
@@ -215,7 +216,7 @@ describe("schemas/", () => {
       // registering its $id a second time.
       const query = ajv.getSchema(String(load("parley-vous.query.schema.json").$id)) ?? validate("parley-vous.query.schema.json");
       const okOpen = {
-        event: "query", t: 1, seq: 1, run: "r",
+        event: "query", t: 1, seq: 1, run: "r", producer,
         asker: { tool: "claude-code" },
         view: "what-failed",
         budget: { records: 2 },
@@ -234,7 +235,7 @@ describe("schemas/", () => {
     test("a lens names its query, its budget, its loss bound and its records (§9)", () => {
       const lens = validate("parley-vous.lens.schema.json");
       const okLens = {
-        event: "lens", t: 1, seq: 2, run: "r",
+        event: "lens", t: 1, seq: 2, run: "r", producer,
         query: { run: "r", seq: 1 },
         asker: { tool: "claude-code" },
         view: "what-failed",
@@ -313,7 +314,7 @@ describe("schemas/", () => {
     });
     test("a page with has_more needs a cursor; the last page does not (§7.2)", () => {
       const page = validate("parley-vous.page.schema.json");
-      const okPage = { event: "page", t: 1, seq: 7, run: "r", has_more: false, _schema: { id: "parley-vous.page", version: "1.0.0" } };
+      const okPage = { event: "page", t: 1, seq: 7, run: "r", producer, has_more: false, _schema: { id: "parley-vous.page", version: "1.0.0" } };
       expect(page(okPage)).toBe(true);
       expect(page({ ...okPage, has_more: true })).toBe(false);
       expect(page({ ...okPage, has_more: true, cursor: "abc" })).toBe(true);
@@ -519,7 +520,7 @@ describe("schemas/", () => {
     );
     // Every file under the protocol's prefix, every top-level file among them, needs one.
     const protocol = files.filter((f) => idOf(f).startsWith("parley-vous."));
-    expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(18);
+    expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(20);
     for (const f of protocol) expect([f, ok.has(idOf(f))]).toEqual([f, true]);
   });
 });

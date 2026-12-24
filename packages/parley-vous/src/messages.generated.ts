@@ -18,6 +18,11 @@ export interface CommandEffects {
     /** Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3). */
     bookkeeping: Bookkeeping[];
 }
+export interface DoctorLineCounts {
+    stdout: number;
+    stderr: number;
+    receipt: number;
+}
 export interface EmittedType {
     id: string;
     version: string;
@@ -95,6 +100,18 @@ export interface OutputDescriptor {
     bytes?: number;
     /** Present when no digest is given. Closed. unknown: the effect was attempted and its result is not established. withheld: the content was observed and its digest and size are not disclosed, because a digest of short or guessable bytes confirms a guess. */
     state?: OutputState;
+}
+export interface Producer {
+    /** The program that emitted this line (spec §1.3). */
+    tool: string;
+    /** That program's own version (spec §1.3). */
+    v: string;
+    /** Host, container, or pod hostname where the process ran (spec §1.3). */
+    hostname: string;
+    /** OS process ID when running in a host process; absent in browser/worker/WASM runtimes. */
+    pid?: number;
+    /** Optional logical instance or worker ID when one process hosts multiple independent workers. */
+    instance?: string;
 }
 export interface QueryAsker {
     /** The calling program, named as in spec §2.1. Established from the caller's own identity or supplied as one argument; never invented, so a read that cannot establish it is refused. */
@@ -198,6 +215,8 @@ export interface CacheHit {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * A command's description: name, intent, declared effects, declared secrets and the message types it can emit (spec §4.1 to §4.3). Emitted by --schema and --help.
@@ -225,6 +244,72 @@ export interface Command {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
+}
+/**
+ * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+ *
+ * Message `parley-vous.doctor.summary`, schema version `1.0.0`.
+ */
+export interface DoctorSummary {
+    event: "doctor.summary";
+    /** POSIX time in milliseconds (spec §1.3). */
+    t: number;
+    /** The run's single counter (spec §1.3). */
+    seq: number;
+    /** The doctor's own execution (spec §2.1). */
+    run: string;
+    /** Whether no violation was found. */
+    passed: boolean;
+    /** How many violations were found, and how many `doctor.violation` lines precede this one. */
+    violations: number;
+    /** How many newline-terminated lines each captured stream held. */
+    lines: DoctorLineCounts;
+    /** The run the capture is about, when one is named. Absent when none is; never null. */
+    capture?: string;
+    /** The status the capture's `end` gave, when it has one that is an integer. Absent otherwise; never null. */
+    status?: number;
+    /** Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6). */
+    partial: number;
+    _schema: {
+        id: "parley-vous.doctor.summary";
+        /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
+        version: "1.0.0";
+    };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
+}
+/**
+ * One violation of the specification, found by `parley-vous doctor` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; `problem` is the doctor's sentence and is not part of the comparison with an earlier doctor.
+ *
+ * Message `parley-vous.doctor.violation`, schema version `1.0.0`.
+ */
+export interface DoctorViolation {
+    event: "doctor.violation";
+    /** POSIX time in milliseconds (spec §1.3). */
+    t: number;
+    /** The run's single counter (spec §1.3). */
+    seq: number;
+    /** The doctor's own execution, not the run the capture is about (spec §2.1). */
+    run: string;
+    /** The rule, such as `R7.no_end`. */
+    rule: string;
+    /** The section of the specification the rule is in, such as `§3.3`. */
+    section: string;
+    /** The stream the line is on. */
+    stream: "stdout" | "stderr" | "receipt";
+    /** The line's 1-based number; `0` for a finding about the whole stream. */
+    line: number;
+    /** What is wrong, in one sentence. */
+    problem: string;
+    _schema: {
+        id: "parley-vous.doctor.violation";
+        /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
+        version: "1.0.0";
+    };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
@@ -250,6 +335,8 @@ export interface End {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * Errors are data. measured, limit and remedy are what make an error actionable in one step rather than several.
@@ -282,6 +369,8 @@ export interface Error {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.
@@ -305,6 +394,8 @@ export interface HistoryTransform {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.
@@ -344,6 +435,8 @@ export interface Lens {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * One message schema, carried by --schema and --help (spec §4.1, §4.2).
@@ -367,6 +460,8 @@ export interface MessageSchema {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * One page of unbounded output; cursor required when has_more is true (spec §7.2).
@@ -389,6 +484,8 @@ export interface Page {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * A read against the history, recorded as an event: the asker it is for, the view it wants, the budget it will accept and the window it covers (spec §9, informative; the representation is decided in flyingrobots/parley#46 and read against the observer-geometry treatment in docs/topics/related-work/observer-geometry.md). The envelope's run is the read's own run; asker is who the read is for. A drill-down, which opens records a lens named, is the same message with records stating which.
@@ -424,6 +521,8 @@ export interface ReadQuery {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * First line of a receipt file. Carries what the bootstrap line deliberately omitted, so stdout stays small while the record stays complete.
@@ -463,6 +562,8 @@ export interface ReceiptHead {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
     /** Present and non-empty whenever a declared secret was supplied to the run; absent otherwise (spec §5.3). Lists where the head carries a replaced value, and which credential sources were present. */
     redacted?: HeadRedacted;
     /** True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false. */
@@ -494,6 +595,8 @@ export interface ReceiptInputs {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The output-footprint record: observed output entries and, when the run makes a claim, its write-footprint completeness statement.
@@ -516,6 +619,8 @@ export interface ReceiptOutputs {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * One decision the program made while working, with its reason; receipt only (spec §5).
@@ -538,6 +643,8 @@ export interface ReceiptStep {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3).
@@ -561,6 +668,8 @@ export interface Redaction {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * First line of stdout, emitted before work begins so a crashed run still names its receipt.
@@ -593,6 +702,8 @@ export interface RunBootstrap {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
     /** True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false. */
     dry_run?: boolean;
 }
@@ -622,6 +733,8 @@ export interface Sidecar {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The single line a run emits, on stderr, when it cannot reach the bootstrap line; exit status 3 (spec §3.2).
@@ -646,6 +759,8 @@ export interface StartupFailed {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * A recovered condition: the same shape as an error, on stderr and in the receipt, never changing the exit status (spec §6.1).
@@ -677,6 +792,8 @@ export interface Warning {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /** Any Parley-vous message, told apart by `event`. */
-export type Line = CacheHit | Command | End | Error | HistoryTransform | Lens | MessageSchema | Page | ReadQuery | ReceiptHead | ReceiptInputs | ReceiptOutputs | ReceiptStep | Redaction | RunBootstrap | Sidecar | StartupFailed | Warning;
+export type Line = CacheHit | Command | DoctorSummary | DoctorViolation | End | Error | HistoryTransform | Lens | MessageSchema | Page | ReadQuery | ReceiptHead | ReceiptInputs | ReceiptOutputs | ReceiptStep | Redaction | RunBootstrap | Sidecar | StartupFailed | Warning;

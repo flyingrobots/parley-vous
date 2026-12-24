@@ -116,7 +116,7 @@ describe("PE-35 a bigint is written as exact unquoted digits (flyingrobots/parle
   test("the envelope the writer sets stays plain numbers beside a bigint", async () => {
     const r = await go((run) => { run.result({ event: "result", value: BIG }, P.count); });
     const [line] = of(r.out, "result");
-    expect(line).toMatch(/^\{"event":"result","t":\d{1,16},"seq":\d{1,6},"run":"[0-9A-Z]{26}","value":9007199254740993,"_schema":\{"id":"t\.count","version":"1\.0\.0"\}\}$/);
+    expect(line).toMatch(/^\{"event":"result","t":\d{1,16},"seq":\d{1,6},"run":"[0-9A-Z]{26}","producer":\{[^}]+\},"value":9007199254740993,"_schema":\{"id":"t\.count","version":"1\.0\.0"\}\}$/);
     expect(of(r.out, "end")[0]).toMatch(/"status":0,/);
   });
 
@@ -1692,9 +1692,9 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
     expect(of(first.stream, "result")[0]).toContain('"1":"x"');
     expect(first.stream.every(line => !line.includes('x","event'))).toBe(true);
     const adjacent = await go((run) => { run.result({event:"result",note:"n"}, P.note); }, {
-      argv: ["count", "--token", '","1":"x'], transform: onResult(rec => ({...rec, 1:"x"})),
+      argv: ["count", "--token", '},"1":"x'], transform: onResult(rec => ({...rec, 1:"x"})),
     });
-    withheld(adjacent, "result", '","1":"x');
+    withheld(adjacent, "result", '},"1":"x');
   });
 
   test("every occurrence of a declared value is judged: one inside a number the transform left alone excuses no other (Baker Street case 2026-11-27-parley-pr199-r2, checker C-F-2)", async () => {

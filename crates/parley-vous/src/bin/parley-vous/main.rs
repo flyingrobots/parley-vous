@@ -9,6 +9,7 @@
 
 mod arguments;
 mod declaration;
+mod doctor;
 mod human;
 mod refusal;
 
@@ -49,18 +50,19 @@ fn status() -> u8 {
             human,
             dry_run,
             rest,
-        }) => command(&mut adapter, &name, &rest, (human, dry_run)),
+        }) => command(&mut adapter, &name, &rest, (human, dry_run), argv),
         // Discovery, or no command named: the core starts the run and writes what it says.
         _ => discover(&mut adapter, argv),
     }
 }
 
-/// `query` or `open`: the bridge's read, under this program's name.
+/// `query`, `open` or `doctor`. `rest` is the command's own arguments; `process_argv` is the whole invocation, which the doctor's own run records.
 fn command(
     adapter: &mut Adapter,
     name: &str,
-    args: &[String],
+    rest: &[String],
     (human, dry_run): (bool, bool),
+    process_argv: Vec<String>,
 ) -> u8 {
     if dry_run {
         return refuse(
@@ -71,10 +73,13 @@ fn command(
             ),
         );
     }
+    if name == "doctor" {
+        return doctor::run(adapter, human, rest, process_argv);
+    }
     let Some(read) = Read::named(name) else {
         return refuse(adapter, human, StartupFailure::unknown_command(&COMMANDS));
     };
-    let query = match query_record(read, name, args) {
+    let query = match query_record(read, name, rest) {
         Ok(query) => query,
         Err(message) => {
             return refuse(adapter, human, StartupFailure::arguments_invalid(&message));
@@ -143,6 +148,9 @@ fn discover(adapter: &mut Adapter, argv: Vec<String>) -> u8 {
         inputs: None,
         session: None,
         inv: None,
+        hostname: None,
+        pid: Some(i64::from(std::process::id())),
+        instance: None,
     };
     let Ok(started) = adapter.start(&declaration(), &config) else {
         return SINK_FAILED;

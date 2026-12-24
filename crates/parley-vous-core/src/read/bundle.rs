@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 use super::bounds::{MAX_INTEGER, shipped};
 use super::defect::{Defect, DefectCode};
-use super::file::{FileRead, PairStatus, Record, Violation};
+use super::file::{FileRead, LineOutcome, PairStatus, Record, Violation, scan_stored};
 use super::identity::is_protocol_record;
 use super::locate::Where;
 use super::path::normalise;
@@ -267,9 +267,21 @@ struct Held {
     violations: Vec<Violation>,
     pair: PairStatus,
     only_openers: bool,
+    /// The file and line of the copy that supplied each retained field.
+    field_at: BTreeMap<String, (String, usize)>,
 }
 
-const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+fn field_sources(
+    obj: &Map<String, Value>,
+    file: &str,
+    line: usize,
+) -> BTreeMap<String, (String, usize)> {
+    obj.keys()
+        .map(|key| (key.clone(), (file.to_owned(), line)))
+        .collect()
+}
+
+const ENVELOPE: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 fn str_of<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str)
@@ -373,6 +385,7 @@ fn fold(
                 violations: copy.violations.to_vec(),
                 pair: copy.pair,
                 only_openers: copy.opener,
+                field_at: field_sources(copy.obj, copy.file, copy.line),
             },
         );
         return;
@@ -386,9 +399,17 @@ fn fold(
         match seen.base.get(key) {
             None => {
                 seen.base.insert(key.clone(), value.clone());
+                seen.field_at
+                    .insert(key.clone(), (copy.file.to_owned(), copy.line));
             }
             Some(have) if values_equal(have, value) => {}
             Some(have) => {
+                let (stood_file, stood_line) = seen
+                    .field_at
+                    .get(key)
+                    .map_or((seen.file.as_str(), seen.line), |(file, line)| {
+                        (file.as_str(), *line)
+                    });
                 let mut d = defect(
                     DefectCode::CopiesDisagree,
                     "§1.3",
@@ -397,8 +418,8 @@ fn fold(
                     run,
                     format!(
                         "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
-                        seen.line,
-                        seen.file,
+                        stood_line,
+                        stood_file,
                         quote(have),
                         copy.line,
                         quote(value)
@@ -501,6 +522,7 @@ fn fold_projections(
                     violations: r.record.violations.clone(),
                     pair: r.record.pair,
                     only_openers: is_opener(r, t),
+                    field_at: field_sources(r.obj, r.file, r.line),
                 },
             );
             continue;
@@ -521,6 +543,7 @@ fn fold_projections(
             {
                 note.superseded.push(r.seq);
             }
+            add_violations(&mut seen.violations, &r.record.violations);
             continue;
         }
         if !seen.projected_by.contains(&t.name) {
@@ -530,6 +553,8 @@ fn fold_projections(
             match seen.base.get(key) {
                 None => {
                     seen.base.insert(key.clone(), value.clone());
+                    seen.field_at
+                        .insert(key.clone(), (r.file.to_owned(), r.line));
                 }
                 Some(have) if values_equal(have, value) => {}
                 Some(_) if ENVELOPE.contains(&key.as_str()) => {
@@ -545,6 +570,7 @@ fn fold_projections(
                 )),
             }
         }
+        add_violations(&mut seen.violations, &r.record.violations);
     }
     notes
 }
@@ -650,6 +676,35 @@ fn is_the_record(stored: &Map<String, Value>, run: &str, source: u64) -> bool {
         && !is_protocol_record(stored, "sidecar")
 }
 
+/// A stored sidecar record and the integer violations its bytes carry.
+type StoredRecord = (Map<String, Value>, Vec<Violation>);
+
+/// The record a sidecar's stored bytes hold, when the receipt reader would accept them as a line.
+///
+/// A stored object with no usable `run` and `seq` is still returned: whether it is the record the
+/// event expects is `WrongRecord`, not a failure to read the bytes.
+fn stored_record(
+    file: &str,
+    stored: &[u8],
+    numbers: super::NumberProfile<'_>,
+) -> Result<StoredRecord, SidecarState> {
+    match scan_stored(file, stored, numbers) {
+        LineOutcome::Record(record) => match record.value {
+            Value::Object(map) => Ok((map, record.violations)),
+            _ => Err(SidecarState::Unparseable),
+        },
+        LineOutcome::Defect(defect) if defect.code == DefectCode::NumberUnrepresentable => {
+            Err(SidecarState::NumberUnrepresentable)
+        }
+        LineOutcome::Defect(defect) if defect.code == DefectCode::NoEnvelope => {
+            parse_stored(stored)
+                .map(|map| (map, Vec::new()))
+                .ok_or(SidecarState::Unparseable)
+        }
+        LineOutcome::Defect(_) => Err(SidecarState::Unparseable),
+    }
+}
+
 /// Resolves one `sidecar` event against the bytes beside the receipt (§5).
 ///
 /// The bytes are beside the receipt: an event only a history segment carries is not resolved
@@ -662,7 +717,7 @@ fn resolve_sidecar(
     run: &str,
     event: &SidecarEvent,
     (read, numbers): (bool, super::NumberProfile<'_>),
-) -> (SidecarResolution, Option<Map<String, Value>>) {
+) -> (SidecarResolution, Option<StoredRecord>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
     let path = str_of(obj, "path")
@@ -725,41 +780,39 @@ fn resolve_sidecar(
             None,
         );
     }
-    match parse_stored(&stored) {
-        Some(_)
-            if numbers.javascript()
-                && core::str::from_utf8(&stored)
-                    .is_ok_and(|s| crate::number::unrepresentable_tokens(s).next().is_some()) =>
-        {
-            (
-                at(
-                    SidecarState::NumberUnrepresentable,
-                    Some(canonical),
-                    Some(actual),
-                ),
-                None,
-            )
-        }
-        Some(map) if is_the_record(&map, run, source) => {
-            numbers.capture_order(
-                &event.file,
-                event.line,
-                core::str::from_utf8(&stored).unwrap_or_default(),
-                &map,
-            );
-            (
-                at(SidecarState::Intact, Some(canonical), Some(actual)),
-                Some(map),
-            )
-        }
-        Some(_) => (
+    let (map, violations) = match stored_record(&canonical, &stored, numbers) {
+        Ok(found) => found,
+        Err(state) => return (at(state, Some(canonical), Some(actual)), None),
+    };
+    if numbers.javascript()
+        && core::str::from_utf8(&stored)
+            .is_ok_and(|s| crate::number::unrepresentable_tokens(s).next().is_some())
+    {
+        return (
+            at(
+                SidecarState::NumberUnrepresentable,
+                Some(canonical),
+                Some(actual),
+            ),
+            None,
+        );
+    }
+    if is_the_record(&map, run, source) {
+        numbers.capture_order(
+            &event.file,
+            event.line,
+            core::str::from_utf8(&stored).unwrap_or_default(),
+            &map,
+        );
+        (
+            at(SidecarState::Intact, Some(canonical), Some(actual)),
+            Some((map, violations)),
+        )
+    } else {
+        (
             at(SidecarState::WrongRecord, Some(canonical), Some(actual)),
             None,
-        ),
-        None => (
-            at(SidecarState::Unparseable, Some(canonical), Some(actual)),
-            None,
-        ),
+        )
     }
 }
 
@@ -966,7 +1019,7 @@ fn restore_sidecars(
             defects.push(d);
             continue;
         }
-        if let (Some(stored), Some(source)) = (stored, source) {
+        if let (Some((stored, violations)), Some(source)) = (stored, source) {
             let copy = Incoming {
                 obj: &stored,
                 kind: event.kind,
@@ -976,7 +1029,7 @@ fn restore_sidecars(
                 restored_by: Some(event.seq),
                 projected_by: &[],
                 opener: false,
-                violations: &[],
+                violations: &violations,
                 pair: pair_of_value(&stored),
             };
             let before = defects.len();

@@ -23,7 +23,7 @@ import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 export type SchemaRef = Readonly<GeneratedSchemaRef>;
 
 /** The fields §1.3 puts on every line. */
-export const ENVELOPE = ["event", "t", "seq", "run", "_schema"] as const;
+export const ENVELOPE = ["event", "t", "seq", "run", "producer", "_schema"] as const;
 /** A `_schema.id` outside this prefix belongs to a tool, not to the protocol (§4.6). */
 export const PROTOCOL_PREFIX = "parley-vous.";
 
@@ -85,6 +85,29 @@ export function envelopeGaps(record: Record<string, unknown>): string[] {
   if ("t" in record && !count(record.t)) missing.push("t");
   if ("seq" in record && !count(record.seq)) missing.push("seq");
   if ("run" in record && !(typeof record.run === "string" && record.run.length > 0)) missing.push("run");
+  if ("producer" in record) {
+    const p = record.producer;
+    const obj = p !== null && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+    const pidOk =
+      obj !== null &&
+      (!("pid" in obj) ||
+        (typeof obj.pid === "bigint"
+          ? obj.pid >= 0n && obj.pid <= MAX_INTEGER
+          : Number.isSafeInteger(obj.pid) && (obj.pid as number) >= 0));
+    const instanceOk =
+      obj !== null && (!("instance" in obj) || (typeof obj.instance === "string" && obj.instance.length > 0));
+    const ok =
+      obj !== null &&
+      typeof obj.tool === "string" &&
+      obj.tool.length > 0 &&
+      typeof obj.v === "string" &&
+      obj.v.length > 0 &&
+      typeof obj.hostname === "string" &&
+      obj.hostname.length > 0 &&
+      pidOk &&
+      instanceOk;
+    if (!ok) missing.push("producer");
+  }
   if ("event" in record && typeof record.event !== "string") missing.push("event");
   const stamp = record._schema as Record<string, unknown> | undefined;
   if (stamp !== undefined && !(typeof stamp.id === "string" && typeof stamp.version === "string")) missing.push("_schema");

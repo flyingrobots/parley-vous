@@ -12,6 +12,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
+- Reader tests load runner receipts placed in an explicit project directory, including `parley_runner.*` records, and report missing history, truncated history lines and conflicting `(run, seq)` copies without changing native `.parley-vous/` placement. A truncated line and conflicting copies still leave `loss.bound` at `none` when the budget cuts nothing; that coverage claim is recorded for the Phase 0 ruling (flyingrobots/parley-vous#630).
+
 - Added a Node-API binding for the Rust adapter’s held-directory filesystem operations (`darwin-arm64` and `linux-x64` prebuilt binaries) and installation checks for Node and Bun (flyingrobots/parley-vous#619). On other platforms, or when the binary is absent or fails its pinned SHA-256 check, the host falls back to path-based trust checks (`createsAnchored: false`).
 
 - The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node and Bun hosts use the native directory binding for all held-directory operations (receipt placement, retention, and shared history) when available (flyingrobots/parley-vous#243).
@@ -27,6 +29,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   rendering. The option defaults to `false`, and no existing tool's output changes.
 
 ### Changed
+
+- `src/schemas.ts` is re-synced from the repository drafts: the package now ships nineteen, adding `parley-vous.doctor.violation` 1.0.0 and `parley-vous.doctor.summary` 1.0.0 (flyingrobots/parley-vous#436). Both are drafts under Unreleased.
 
 - The minimum supported Bun version (`engines.bun`) is now `>=1.2.5`. Earlier 1.2.x releases hit upstream runtime regressions when running the package: Linux x64 JSC WebAssembly out-of-bounds traps in 1.2.0–1.2.2 (`oven-sh/bun#17146`), a `Buffer.prototype.indexOf(number, byteOffset)` regression in 1.2.3 (`oven-sh/bun#17555`), and a JSC RegExp alternation regression in 1.2.4 (`oven-sh/bun#17766`) (flyingrobots/parley-vous#243).
 
@@ -82,6 +86,10 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   the writer's uncaught-failure remedy name `parley-vous`.
 
 ### Fixed
+
+- **Strict inspection no longer keeps a path past this reader's depth limit** (flyingrobots/parley-vous#462). `inspect` copied the path of every loose number and built a pointer for every repeated name, including on a line nested far past the 127 levels this reader reads. Those copies grow with the square of the depth, before any depth check. It still walks the whole line and still reports the depth. It keeps a path or a pointer only while that path is within the limit. The live reader walks the line in the core. When a caller supplies a validator, that walk kept every non-integer spelling and copied the path to it, with the same square growth. It now copies a path only within the limit. A deeper custom spelling stays in a prefix tree. The reader asks the callback about those deeper places in batches, and rebuilds one deep path only for the call that asks about it. A call is handed at most `127 * 127` path segments, unless one path is itself longer, in which case that path is asked alone. A custom integer fraction nested past the limit is still quarantined. On a local build of this repair, a 2,000-level nest with a fraction at every level handed the widest live `integerPlaces` call 16,123 path segments, and a path of 2,001 segments still reached the callback. An 8,000-level validate read of the same shape returned `line.quarantined` and did not throw. A line at the limit is still one record, and a repeated name nested past the limit is still quarantined. A shallow line with no deep candidate uses the same batch limit. One line keeps the first three diagnostic pointers the validator names, and later batches are still asked so a deep path still reaches the callback. Once the validator has failed, the reader stops preparing later batches; the file read still returns that failure. The prefix tree finds a child by its segment rather than by scanning earlier siblings.
+
+- **The number warning names only the runs whose lines hold a number this reader cannot represent** (flyingrobots/parley-vous#466). It counted those lines and then named every run the load held back, so a run held back only because a line was beyond the reader limit was named as if it held the number. The warning still counts the number lines, and `runs` and `runs_total` now name only the runs of those lines. The `read.beyond_reader_limit` warning likewise names only the runs of the lines beyond the reader limit.
 
 - **A read whose load could not read a source no longer says nothing was lost** (flyingrobots/parley-vous#532). With an unreadable receipt or history segment in `load.defects`, a query wrote `loss: {"bound": "none", "excluded": 0}`, gave no warning and exited 0, because the loss was counted only from the records that loaded. Such a source has no readable `t`, so its records may be in any window. The lens now says `count-only` whenever `load.defects` is not empty, and `excluded` still counts only the records the reader saw. The read writes one `warning` on its own run, code `read.source_unreadable`, with `detail` `{sources, codes, runs, runs_total}`. The status stays 0. `digestFor` and `sufficientBytes` take a trailing `unread` argument, false by default. No schema moves: the spec defines no value for "evidence may be missing", and `count-only` is the closest existing value that does not claim completeness.
 

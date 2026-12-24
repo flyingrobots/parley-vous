@@ -89,6 +89,7 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
                 id: String::from(ReceiptStep::SCHEMA_ID),
                 version: String::from(ReceiptStep::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let record = Record::from_message(&step).map_err(QueryError::Write)?;
@@ -453,6 +454,7 @@ pub(super) fn query_message(accepted: &AcceptedQuery, session: Option<&str>) -> 
             id: String::from(ReadQuery::SCHEMA_ID),
             version: String::from(ReadQuery::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     }
 }

@@ -181,6 +181,48 @@ fn rd_6c_a_copy_may_carry_a_field_another_omits_and_a_disagreement_is_a_defect()
 }
 
 #[test]
+fn a_field_first_supplied_by_a_later_copy_keeps_that_copy_as_its_source() {
+    // Spec §1.3: a later copy adds the fields it alone carries, and a disagreement names
+    // what each copy stated and which copy stands. The standing value of a field the first
+    // copy omitted came from the copy that supplied it, not from the first copy's line.
+    let (mut fs, env) = world_with_home();
+    let path = format!("{RECEIPTS}/{RUN}.jsonl");
+    put(
+        &mut fs,
+        &path,
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            rec(RUN, 1, 1, ",\"body\":\"kept-from-second\""),
+            rec(RUN, 1, 1, ",\"body\":\"later-conflict\""),
+        ]),
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.records[0].value["body"], "kept-from-second");
+    assert_eq!(
+        b.records[0].line, 1,
+        "the record keeps the first copy's line"
+    );
+    let [d] = b.defects.as_slice() else {
+        panic!("{:?}", b.defects)
+    };
+    assert_eq!(
+        (d.code, d.section, d.run.as_deref()),
+        (DefectCode::CopiesDisagree, "§1.3", Some(RUN))
+    );
+    let stood = format!("the copy at line 2 of {path} stands and states \"kept-from-second\"");
+    let ignored = "the copy at line 3 states \"later-conflict\"";
+    assert!(d.problem.contains(&stood), "{}", d.problem);
+    assert!(d.problem.contains(ignored), "{}", d.problem);
+    assert!(
+        !d.problem.contains("line 1 of")
+            || !d.problem.contains("stands and states \"kept-from-second\""),
+        "the first copy did not state the retained body: {}",
+        d.problem
+    );
+}
+
+#[test]
 fn copies_agree_when_they_state_one_value_however_it_is_written() {
     let (mut fs, env) = world_with_home();
     put(
@@ -434,7 +476,7 @@ fn a_quarantined_line_that_names_another_run_refuses_that_runs_fold_not_its_file
 
 fn sidecar_event(run: &str, seq: u32, source: u32, path: &str, stored: &[u8]) -> String {
     format!(
-        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"source\":{source},\"path\":\"{path}\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":{source},\"path\":\"{path}\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
         stored.len(),
         sha256_hex(stored)
     )
@@ -1479,6 +1521,107 @@ fn a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_b
     assert_eq!(l.defects.len(), 1, "it is still a defect of the load too");
 }
 
+#[test]
+fn a_receipt_the_locator_cannot_inspect_is_in_its_run_when_another_source_names_that_run() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN, 2, 1, "")]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/zz.jsonl"),
+        &lines(&[rec(RUN, 3, 1, "")]),
+    );
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!((seqs(b), b.foldable()), (vec![3], false));
+    assert_eq!(codes(b), vec![DefectCode::ReceiptUnreadable]);
+    assert_eq!(
+        l.defects
+            .iter()
+            .map(|d| (d.code, d.run.clone()))
+            .collect::<Vec<_>>(),
+        vec![(DefectCode::ReceiptUnreadable, Some(RUN.to_owned()))],
+        "the location failure stays a defect of the load too"
+    );
+}
+
+#[test]
+fn a_receipt_the_locator_cannot_inspect_and_no_other_source_names_builds_no_bundle() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, "")]),
+    );
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    assert!(
+        l.bundles.iter().all(|b| b.run != RUN),
+        "no readable source names the run, so the load builds no bundle for it"
+    );
+    assert_eq!(
+        l.defects
+            .iter()
+            .map(|d| (d.code, d.run.clone()))
+            .collect::<Vec<_>>(),
+        vec![(DefectCode::ReceiptUnreadable, Some(RUN.to_owned()))]
+    );
+}
+
+#[test]
+fn a_location_that_cannot_be_listed_stays_a_load_defect_and_names_no_run() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all(RECEIPTS, Access::Default).unwrap();
+    let state = "/home/u/.local/state/parley-vous/0c9a453fad615c83/receipts";
+    put(
+        &mut fs,
+        &format!("{state}/{RUN2}.jsonl"),
+        &lines(&[rec(RUN2, 1, 1, "")]),
+    );
+    fs.inject(
+        Op::ListDir,
+        Paths::Exactly(RECEIPTS),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let unnamed: Vec<_> = l
+        .defects
+        .iter()
+        .filter(|d| d.code == DefectCode::LocationUnreadable)
+        .collect();
+    assert_eq!(unnamed.len(), 1, "{:?}", l.defects);
+    assert_eq!(unnamed[0].run, None);
+    let b = bundle(&l, RUN2);
+    assert!(b.foldable());
+    assert!(
+        b.defects
+            .iter()
+            .all(|d| d.code != DefectCode::LocationUnreadable),
+        "an unresolved location is not assigned to a run"
+    );
+}
+
 // ---- review of PR 261: which copy is the record --------------------------------------------------------
 
 #[test]
@@ -1714,4 +1857,124 @@ fn a_non_regular_sidecar_is_unreadable_without_calling_fs_read() {
     assert_eq!(b.sidecars.len(), 1);
     assert_eq!(b.sidecars[0].state, SidecarState::Unreadable);
     assert_eq!(codes(b), vec![DefectCode::SidecarUnreadable]);
+}
+
+fn line_with_t(run: &str, seq: u32, t: &str) -> String {
+    format!(
+        "{{\"event\":\"x\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+fn has_t_violation(record: &parley_vous_core::read::LoadedRecord) -> bool {
+    record.violations.iter().any(|v| v.pointer == "/t")
+}
+
+#[test]
+fn a_receipt_record_with_a_negative_t_reports_the_bound_violation() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[line_with_t(RUN, 1, "-1")]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("record");
+    assert!(has_t_violation(record));
+}
+
+#[test]
+fn a_restored_sidecar_keeps_the_same_integer_violation_as_the_receipt_line() {
+    let stored = format!("{}\n", line_with_t(RUN, 2, "-1"));
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", stored.as_bytes()),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), stored.as_bytes());
+    let b = load(&fs, &env).bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("restored");
+    assert!(record.from_sidecar);
+    assert!(
+        has_t_violation(record),
+        "a restored record with t -1 must report /t, as the receipt reader does"
+    );
+}
+
+#[test]
+fn a_sidecar_whose_t_is_written_as_a_fraction_is_not_restored_as_a_record() {
+    let stored = format!("{}\n", line_with_t(RUN, 2, "1.0"));
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[line_with_t(RUN, 2, "1.0")]),
+    );
+    let receipt = load(&fs, &env);
+    assert!(
+        receipt
+            .quarantined
+            .iter()
+            .any(|d| d.code == DefectCode::Quarantined),
+        "the receipt reader refuses t written as 1.0"
+    );
+    assert!(
+        receipt
+            .bundles
+            .iter()
+            .all(|b| b.records.iter().all(|r| r.seq != 2)),
+        "the receipt reader does not return t written as 1.0 as a record"
+    );
+
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", stored.as_bytes()),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), stored.as_bytes());
+    let b = load(&fs, &env).bundles.remove(0);
+    assert!(
+        b.records.iter().all(|r| r.seq != 2),
+        "a sidecar must not restore a record the receipt reader refuses"
+    );
+}
+
+#[test]
+fn a_projected_record_keeps_its_integer_violation() {
+    let projection = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        line_with_t(RUN, 1, "-1"),
+    ];
+    let (fs, env, opts) = with_history(&[], &[("a.jsonl", projection)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("projected");
+    assert!(record.projected);
+    assert!(
+        has_t_violation(record),
+        "a projected record with t -1 must report /t"
+    );
+}
+
+#[test]
+fn a_later_projection_keeps_its_integer_violation_when_the_receipt_copy_stands() {
+    let receipt = vec![line_with_t(RUN, 1, "1")];
+    let projection = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        line_with_t(RUN, 1, "-1"),
+    ];
+    let (fs, env, opts) = with_history(&receipt, &[("a.jsonl", projection)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("record");
+    assert_eq!(record.value["t"], 1);
+    assert!(
+        has_t_violation(record),
+        "the projection's /t violation must stay with the folded record"
+    );
 }
