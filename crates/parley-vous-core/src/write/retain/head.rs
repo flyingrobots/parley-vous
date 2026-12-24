@@ -295,6 +295,10 @@ fn leading_scalars(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
                 Some(end) => end,
                 None => return Some(found),
             },
+            Some(b'{') if key == "producer" => match object_end(bytes, at) {
+                Some(end) => end,
+                None => return Some(found),
+            },
             Some(b'{' | b'[') | None => return Some(found),
             Some(_) => {
                 // A number or literal that runs to the window's end may go on past it.
@@ -339,6 +343,29 @@ fn skip_space(bytes: &[u8], mut at: usize) -> usize {
         at = at.saturating_add(1);
     }
     at
+}
+
+/// The index just past the object that opens at `at` (a `{`), or `None` when it does not close.
+fn object_end(bytes: &[u8], at: usize) -> Option<usize> {
+    let mut i = at;
+    let mut depth: usize = 0;
+    loop {
+        match bytes.get(i)? {
+            b'"' => i = string_end(bytes, i)?,
+            b'{' => {
+                depth = depth.saturating_add(1);
+                i = i.saturating_add(1);
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                i = i.saturating_add(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => i = i.saturating_add(1),
+        }
+    }
 }
 
 /// The index just past the string that opens at `at` (a `"`), or `None` when it does not close.

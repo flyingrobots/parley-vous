@@ -253,6 +253,7 @@ impl Relocation {
                 id: String::from(Warning::SCHEMA_ID),
                 version: String::from(Warning::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: serde_json::Map::new(),
         };
         Record::from_message(&message)

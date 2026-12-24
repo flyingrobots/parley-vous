@@ -52,9 +52,11 @@ function scratch() {
 
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 
+const PRODUCER = { tool: "t", v: "0.0.1", hostname: "localhost" };
+
 function head(run: string, over: Record<string, unknown> = {}) {
   return {
-    event: "receipt.head", t: 1795326412346, seq: 1, run, tool: "t", v: "0.0.1",
+    event: "receipt.head", t: 1795326412346, seq: 1, run, producer: PRODUCER, tool: "t", v: "0.0.1",
     argv: ["t", "count"], resolved: { command: "count" }, inputs: [],
     ...over, _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
   };
@@ -62,7 +64,7 @@ function head(run: string, over: Record<string, unknown> = {}) {
 
 function step(run: string, seq: number, over: Record<string, unknown> = {}) {
   return {
-    event: "receipt.step", t: 1795326412352, seq, run,
+    event: "receipt.step", t: 1795326412352, seq, run, producer: PRODUCER,
     decision: "read a.txt as UTF-8", because: "no BOM and no @charset",
     ...over, _schema: { id: "parley-vous.receipt.step", version: "1.0.0" },
   };
@@ -70,18 +72,18 @@ function step(run: string, seq: number, over: Record<string, unknown> = {}) {
 
 function end(run: string, seq: number, receipt: string, over: Record<string, unknown> = {}) {
   return {
-    event: "end", t: 1795326412400, seq, run, status: 0, receipt, redacted: false,
+    event: "end", t: 1795326412400, seq, run, producer: PRODUCER, status: 0, receipt, redacted: false,
     ...over, _schema: { id: "parley-vous.end", version: "1.0.0" },
   };
 }
 
 function toolResult(run: string, seq: number, over: Record<string, unknown> = {}) {
-  return { event: "result", t: 1795326412360, seq, run, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
+  return { event: "result", t: 1795326412360, seq, run, producer: PRODUCER, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
 }
 
 function sidecar(run: string, seq: number, source: number, path: string, bytes: number, digest: string) {
   return {
-    event: "sidecar", t: 1795326412390, seq, run, source, path, bytes, sha256: digest,
+    event: "sidecar", t: 1795326412390, seq, run, producer: PRODUCER, source, path, bytes, sha256: digest,
     _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
   };
 }
@@ -1806,7 +1808,7 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(excluded).toEqual([0, 78, 888]);
     // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
     // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
-    expect(sizes).toEqual([1531, 1921, 1922]);
+    expect(sizes).toEqual([1598, 1988, 1989]);
     // Every line is inside the stated byte bound: the line does not grow with history.
     expect(sizes.every((b) => b <= BYTES)).toBe(true);
   }, 120_000);
@@ -1891,7 +1893,7 @@ const WHAT_RAN = sha("what-ran");
 /** The opening line of a projected copy: stream only, at a `seq` of its own (§8). */
 function transformLine(run: string, seq: number, name: string, digest: string) {
   return {
-    event: "history.transform", t: 1795326412344, seq, run, name, sha256: digest,
+    event: "history.transform", t: 1795326412344, seq, run, producer: PRODUCER, name, sha256: digest,
     _schema: { id: "parley-vous.history.transform", version: "1.0.0" },
   };
 }

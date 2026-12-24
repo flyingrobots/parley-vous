@@ -1,4 +1,5 @@
 import { closeSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
 import { basename } from "node:path";
 import type { DirectRunRequest, StartOutcome } from "../bridge.generated.ts";
 import { exactNoHooks, exactText, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
@@ -38,11 +39,23 @@ function resolvedText(resolved: RunInit["resolved"]): string | undefined {
   return exactText(snapshot);
 }
 
+function safeHostname(explicit?: string): string {
+  if (explicit) return explicit;
+  try {
+    return hostname() || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 function requestFor(init: RunInit): DirectRunRequest {
   const resolvedJson = resolvedText(init.resolved);
   return {
     tool: init.tool,
     version: init.v,
+    hostname: safeHostname(init.hostname),
+    pid: init.pid ?? process.pid,
+    ...(init.instance === undefined ? {} : { instance: init.instance }),
     runId: init.id,
     ...(init.session === undefined ? {} : { session: init.session }),
     dryRun: init.dryRun,

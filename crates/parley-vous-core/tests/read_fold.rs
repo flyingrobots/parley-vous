@@ -47,7 +47,7 @@ fn line(run: &str, seq: u32, t: u32, event: &str, tool: bool, extra: &str) -> St
         format!("parley-vous.{event}")
     };
     format!(
-        "{{\"event\":\"{event}\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\"{extra},\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"{event}\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"count\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}}{extra},\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
     )
 }
 
@@ -1593,7 +1593,7 @@ fn two_runs_whose_bootstrap_receipt_paths_differ_still_fold() {
     // the run's receipt, which differs from run to run and is no part of what the run did.
     let bootstrap = |run: &str, path: &str| {
         format!(
-            "{{\"event\":\"run\",\"t\":99,\"seq\":0,\"run\":\"{run}\",\"tool\":\"count\",\"v\":\"0.1.0\",\"paths\":{{\"receipt\":\"{path}\"}},\"_schema\":{{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}}}"
+            "{{\"event\":\"run\",\"t\":99,\"seq\":0,\"run\":\"{run}\",\"producer\":{{\"tool\":\"count\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"tool\":\"count\",\"v\":\"0.1.0\",\"paths\":{{\"receipt\":\"{path}\"}},\"_schema\":{{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}}}"
         )
     };
     let (a, b) = (run_id(1), run_id(2));

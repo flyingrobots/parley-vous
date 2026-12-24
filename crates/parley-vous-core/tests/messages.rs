@@ -468,7 +468,7 @@ fn with_unknown_everywhere(value: &mut J) {
     match value {
         J::Obj(map) => {
             for (key, inner) in map.iter_mut() {
-                if key != "_schema" {
+                if key != "_schema" && key != "producer" {
                     with_unknown_everywhere(inner);
                 }
             }
@@ -628,7 +628,7 @@ fn calibration_the_oracle_does_not_read_a_line_the_types_read_differently() {
 
 fn error_line(extra: &str) -> String {
     format!(
-        r#"{{"event":"error","t":1,"seq":3,"run":"r","code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+        r#"{{"event":"error","t":1,"seq":3,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
     )
 }
 
@@ -688,7 +688,7 @@ fn a_null_in_an_optional_free_value_is_kept_and_an_absent_one_stays_absent() {
 
 #[test]
 fn a_schema_document_a_message_carries_keeps_its_numbers() {
-    let line = r#"{"event":"schema","t":1,"seq":3,"run":"r","id":"count.result","version":"1.0.0","schema":{"type":"object","maximum":18446744073709551615,"multipleOf":0.10000000000000001},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}"#;
+    let line = r#"{"event":"schema","t":1,"seq":3,"run":"r","producer":{"tool":"t","v":"0.1.0","hostname":"localhost"},"id":"count.result","version":"1.0.0","schema":{"type":"object","maximum":18446744073709551615,"multipleOf":0.10000000000000001},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}"#;
     let parsed: MessageSchema = from_line(line).expect("parses");
     let text = serde_json::to_string(&parsed).expect("serialises");
     assert!(

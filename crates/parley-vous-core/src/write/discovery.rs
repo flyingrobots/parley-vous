@@ -985,6 +985,11 @@ fn check_own_schema(validator: &Validator, record: &Record) -> Result<(), Discov
         "run".to_owned(),
         Value::String("00000000000000000000000000".to_owned()),
     );
+    let mut producer = Map::new();
+    producer.insert("tool".to_owned(), Value::String("unknown".to_owned()));
+    producer.insert("v".to_owned(), Value::String("0.0.0".to_owned()));
+    producer.insert("hostname".to_owned(), Value::String("unknown".to_owned()));
+    line.insert("producer".to_owned(), Value::Object(producer));
     for (key, value) in record.body() {
         line.insert(key.clone(), value.clone());
     }

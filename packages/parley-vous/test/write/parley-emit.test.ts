@@ -87,6 +87,7 @@ function expectShortSecretWarning(run: {
     problem: "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text",
     remedy: "supply a longer secret",
     t: expect.any(Number), seq: expect.any(Number), run: expect.any(String),
+    producer: expect.any(Object),
     _schema: { id: "parley-vous.warning", version: "1.0.0" },
   });
   expect(run.stderr.objs.filter((line) => line.code === "secret.short")).toEqual([warning]);

@@ -35,6 +35,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         inputs: None,
         session: None,
         inv: None,
+        hostname: None,
+        pid: Some(i64::from(std::process::id())),
+        instance: None,
     };
     let result: EmitRequest = from_line(
         r#"{"record":{"event":"result","value":9007199254740993,"_schema":{"id":"sample.result","version":"1.0.0"}},"route":"stdout"}"#,

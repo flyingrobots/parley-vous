@@ -9,7 +9,7 @@ The rules are the TypeScript doctor's, R1 to R10, applied in the same order, so 
 | Rule | What it checks | Spec | Module |
 | --- | --- | --- | --- |
 | R1 | What is not a line or not a protocol line: an unterminated fragment, a blank line, a line that is not a JSON object, a line whose text §1.5 makes invalid | §1, §1.1, §1.4, §1.5, §5.4 | `doctor/lines.rs` |
-| R2 | The envelope: `event`, `t`, `seq`, `run` and `_schema` on every line; `t` and `seq` integers from 0 to 2^53-1; `_schema` a pair of strings | §1.3, §1.5 | `doctor/envelope.rs` |
+| R2 | The envelope: `event`, `t`, `seq`, `run`, `producer` and `_schema` on every line; `t` and `seq` integers from 0 to 2^53-1; `producer` shape; `_schema` a pair of strings | §1.3, §1.5 | `doctor/envelope.rs` |
 | R3 | A repository pair validated against the schema for exactly that pair, by the core reader's `Validator`; a pair the core ships no schema for is reported, never validated | §4.5, §4.6, §4.7 | `doctor/envelope.rs` |
 | R4 | The bootstrap line first on stdout at `seq` 0, never in the receipt; or a startup failure alone, at `seq` 0 | §3.1, §3.2 | `doctor/start.rs` |
 | R5 | The receipt exists, and its head is first and names the bootstrap's run, tool and version | §3.1, §5 | `doctor/start.rs` |
@@ -47,17 +47,17 @@ The owner chose option A on flyingrobots/parley-vous#554: the command's findings
 A clean capture prints the summary and no violation:
 
 ```json
-{"event":"doctor.summary","t":1797662466546,"seq":2,"run":"01MA6GGRFFMRVN1CX8ZJXCKFCY","passed":true,"violations":0,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+{"event":"doctor.summary","t":1797662466546,"seq":2,"run":"01MA6GGRFFMRVN1CX8ZJXCKFCY","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":true,"violations":0,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
 ```
 
 A capture with several violations prints each one, then a summary whose `violations` is that count:
 
 ```json
-{"event":"doctor.violation","t":1797662466558,"seq":2,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","rule":"R2.envelope","section":"§1.3","stream":"receipt","line":4,"problem":"missing run","_schema":{"id":"parley-vous.doctor.violation","version":"1.0.0"}}
+{"event":"doctor.violation","t":1797662466558,"seq":2,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"rule":"R2.envelope","section":"§1.3","stream":"receipt","line":4,"problem":"missing run","_schema":{"id":"parley-vous.doctor.violation","version":"1.0.0"}}
 ```
 
 ```json
-{"event":"doctor.summary","t":1797662466561,"seq":5,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","passed":false,"violations":3,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+{"event":"doctor.summary","t":1797662466561,"seq":5,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":false,"violations":3,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
 ```
 
 The command exits 0 when the summary passed and 1 when it did not. A usage error is the core's `startup.failed` with status 3 (spec §3.2), which is not the TypeScript doctor's exit 2. The flags and the statuses are in [the command's reference](core-cli.md).

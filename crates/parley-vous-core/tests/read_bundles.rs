@@ -476,7 +476,7 @@ fn a_quarantined_line_that_names_another_run_refuses_that_runs_fold_not_its_file
 
 fn sidecar_event(run: &str, seq: u32, source: u32, path: &str, stored: &[u8]) -> String {
     format!(
-        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"source\":{source},\"path\":\"{path}\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":{source},\"path\":\"{path}\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
         stored.len(),
         sha256_hex(stored)
     )

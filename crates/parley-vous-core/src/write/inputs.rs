@@ -592,6 +592,7 @@ impl Settled {
                 id: String::from(ReceiptInputs::SCHEMA_ID),
                 version: String::from(ReceiptInputs::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         // The descriptors' `path` and `role` were scrubbed once, at settlement, and `inv` was

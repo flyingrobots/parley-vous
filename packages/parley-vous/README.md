@@ -119,18 +119,18 @@ Captured from `bun run examples/count.ts files` in a directory holding exactly t
 files, with the streams redirected to files outside it, on 2026-11-22. stdout, three lines:
 
 ```jsonl
-{"event":"run","t":1795352899887,"seq":0,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
-{"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"run","t":1795352899887,"seq":0,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl"},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 The receipt the bootstrap line names:
 
 ```jsonl
-{"event":"receipt.head","t":1795352899887,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
-{"event":"receipt.step","t":1795352899890,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["b.txt","a.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
-{"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"receipt.head","t":1795352899887,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"}]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.step","t":1795352899890,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["b.txt","a.txt"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 stderr was empty. The exit status was 0. The repository doctor reports the three streams
@@ -320,7 +320,7 @@ Captured from that program run as `upcase file input.txt` on 2026-11-24, in a di
 and the receipt's `receipt.inputs` line was:
 
 ```jsonl
-{"event":"receipt.inputs","t":1795528119743,"seq":3,"run":"01M86X1NDVF3YERXCQC6RS4TZZ","inputs":[{"path":"input.txt","sha256":"6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb"}],"inv":"14084fa18df646f47e9511399468cb1d043d792a4f943c46b2a37f233d8fed4e","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
+{"event":"receipt.inputs","t":1795528119743,"seq":3,"run":"01M86X1NDVF3YERXCQC6RS4TZZ","inputs":[{"path":"input.txt","sha256":"6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb"}],"inv":"14084fa18df646f47e9511399468cb1d043d792a4f943c46b2a37f233d8fed4e","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
 ```
 
 `6db7d803…` is the SHA-256 of `before`, the bytes read. The SHA-256 of `BEFORE`, the bytes left on
@@ -402,7 +402,7 @@ Captured from a tool that declares `secrets: ["--token"]` and an integer `value`
 `end` with status 4, stderr this one line, and the process exited 4:
 
 ```json
-{"event":"error","t":1795548544442,"seq":2,"run":"01M87GGZDKRYAZM8SN8SR2BXB1","code":"redaction.schema_conflict","problem":"the result record was not published: replacing a declared secret at /value left it invalid under t.count@1.0.0 at /value","remedy":"keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"at":["/value"],"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795548544442,"seq":2,"run":"01M87GGZDKRYAZM8SN8SR2BXB1","code":"redaction.schema_conflict","problem":"the result record was not published: replacing a declared secret at /value left it invalid under t.count@1.0.0 at /value","remedy":"keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"at":["/value"],"redacted":["/value"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 To avoid it, keep a declared secret out of typed fields: leave the field out, or declare it as a
@@ -413,7 +413,7 @@ which the checker does not evaluate. Captured from a run with `--token 42`; stdo
 bootstrap line and `end` with status 4, stderr this one line, and the process exited 4:
 
 ```json
-{"event":"error","t":1795557571231,"seq":2,"run":"01M87S4EMT1EWW5E0TFAQ39MB2","code":"redaction.schema_unchecked","problem":"the result record was not published because it could not be checked: a declared secret was replaced at /value, and this writer cannot evaluate the schema document it holds for t.count@1.0.0, so the redacted record was not validated against it","remedy":"keep the type's declared schema within the keywords this writer's checker evaluates (its README lists them), or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795557571231,"seq":2,"run":"01M87S4EMT1EWW5E0TFAQ39MB2","code":"redaction.schema_unchecked","problem":"the result record was not published because it could not be checked: a declared secret was replaced at /value, and this writer cannot evaluate the schema document it holds for t.count@1.0.0, so the redacted record was not validated against it","remedy":"keep the type's declared schema within the keywords this writer's checker evaluates (its README lists them), or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"redacted":["/value"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 `redaction.schema_unchecked` means **not checked**. It does not mean the record was invalid, and
@@ -453,7 +453,7 @@ run.result({ event: "row", id: 9007199254740993n, amount: 0.1 }, { id: "ledger.r
 Captured from that call, the stdout line; the receipt's line is the same bytes:
 
 ```jsonl
-{"event":"row","t":1795576112342,"seq":2,"run":"01M88AT96EYT1522W75SDBMSPX","id":9007199254740993,"amount":0.1,"_schema":{"id":"ledger.row","version":"1.0.0"}}
+{"event":"row","t":1795576112342,"seq":2,"run":"01M88AT96EYT1522W75SDBMSPX","id":9007199254740993,"amount":0.1,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"ledger.row","version":"1.0.0"}}
 ```
 
 Before 0.5.0 the call threw `TypeError: JSON.stringify cannot serialize BigInt.` and the run ended
@@ -616,8 +616,8 @@ repository under `PARLEY_VOUS_SESSION=ses_agent_one` and `greet` 0.3.1 in anothe
 runs conforming. Their two `receipt.head` lines, as the segment holds them:
 
 ```jsonl
-{"event":"receipt.head","t":1795386946090,"seq":1,"run":"01M82PDCH4QHRWVEWYJK07T512","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","session":"ses_agent_one","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
-{"event":"receipt.head","t":1795386946127,"seq":1,"run":"01M82PDCJ8A47H44PWS0XHGA6Q","tool":"greet","v":"0.3.1","inv":"af313858639aa04f3d587b63ac15db6066c7377a70e4539650a45ae4b8e12337","session":"ses_agent_two","argv":["greet","hello"],"resolved":{"command":"hello","args":[]},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795386946090,"seq":1,"run":"01M82PDCH4QHRWVEWYJK07T512","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","session":"ses_agent_one","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795386946127,"seq":1,"run":"01M82PDCJ8A47H44PWS0XHGA6Q","tool":"greet","v":"0.3.1","inv":"af313858639aa04f3d587b63ac15db6066c7377a70e4539650a45ae4b8e12337","session":"ses_agent_two","argv":["greet","hello"],"resolved":{"command":"hello","args":[]},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 ```
 
 The whole segment, eight lines, sorted by `t` and `seq` and abridged to the fields a timeline
@@ -741,7 +741,7 @@ or a changed envelope on the shared timeline:
 renders it. Captured from the `count` example above with `dropNames` configured, on 2026-11-22:
 
 ```jsonl
-{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 The digest is honestly what it says: a digest of **source text as the runtime renders it**, not of
@@ -753,8 +753,8 @@ receipt accounts for the gap rather than leaving it unexplained — the same run
 step at `seq 4` still carries the names the stream copy dropped:
 
 ```jsonl
-{"event":"receipt.step","t":1795390370294,"seq":3,"run":"01M82SNWFCYTA4NZ7K43TESPAT","decision":"the shared stream's copy of this run is a projection by drop-step-detail","because":"a history transform is configured, so the stream copy is narrowed and says so: seq 1 is its parley-vous.history.transform line, which reaches the stream alone and is why this receipt has no line at that seq. The transform's source digests to 3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3. The receipt is never projected (§8, informative)","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
-{"event":"receipt.step","t":1795390370294,"seq":4,"run":"01M82SNWFCYTA4NZ7K43TESPAT","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["b.txt","a.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795390370294,"seq":3,"run":"01M82SNWFCYTA4NZ7K43TESPAT","decision":"the shared stream's copy of this run is a projection by drop-step-detail","because":"a history transform is configured, so the stream copy is narrowed and says so: seq 1 is its parley-vous.history.transform line, which reaches the stream alone and is why this receipt has no line at that seq. The transform's source digests to 3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3. The receipt is never projected (§8, informative)","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795390370294,"seq":4,"run":"01M82SNWFCYTA4NZ7K43TESPAT","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["b.txt","a.txt"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 Withholding leaves a `seq` gap on the stream and nowhere else. `bun run doctor --history
@@ -838,11 +838,11 @@ directory holding `readme.txt` and `db-prod-7-backup.txt`, on 2026-11-22. The re
 both files; the stream copy's does not, and the value is absent from the stream end to end:
 
 ```jsonl
-{"event":"receipt.step","t":1795391463645,"seq":4,"run":"01M82TQ85WMZ7X3AA0R2DW3M7G","decision":"counted 2 regular file(s)","because":"a declared hostname in one of the names is fine in the receipt and wrong on the shared timeline","detail":{"names":["db-prod-7-backup.txt","readme.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795391463645,"seq":4,"run":"01M82TQ85WMZ7X3AA0R2DW3M7G","decision":"counted 2 regular file(s)","because":"a declared hostname in one of the names is fine in the receipt and wrong on the shared timeline","detail":{"names":["db-prod-7-backup.txt","readme.txt"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 ```jsonl
-{"event":"receipt.step","t":1795391463645,"seq":4,"run":"01M82TQ85WMZ7X3AA0R2DW3M7G","decision":"counted 2 regular file(s)","because":"a declared hostname in one of the names is fine in the receipt and wrong on the shared timeline","detail":{"names":["[redacted]-backup.txt","readme.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795391463645,"seq":4,"run":"01M82TQ85WMZ7X3AA0R2DW3M7G","decision":"counted 2 regular file(s)","because":"a declared hostname in one of the names is fine in the receipt and wrong on the shared timeline","detail":{"names":["[redacted]-backup.txt","readme.txt"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 #### Refusing a line that looks like it carries a credential
@@ -896,7 +896,7 @@ receipt carries the line, value and all, because the receipt is the record and n
 declared:
 
 ```jsonl
-{"event":"receipt.step","t":1795392220912,"seq":4,"run":"01M82VEBQ5BGHTP5KTFMPKN8MQ","decision":"read the release token from the environment","because":"the token is not in the command's secrets list, which is the hole this refuses to widen","detail":{"token":"ghp_0123456789abcdefghij0123456789abcdef","repo":"flyingrobots/parley"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795392220912,"seq":4,"run":"01M82VEBQ5BGHTP5KTFMPKN8MQ","decision":"read the release token from the environment","because":"the token is not in the command's secrets list, which is the hole this refuses to widen","detail":{"token":"ghp_0123456789abcdefghij0123456789abcdef","repo":"flyingrobots/parley"},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 The stream does not. stderr and the receipt carry one warning instead, naming the withheld `seq`,
@@ -904,7 +904,7 @@ the shape and the JSON Pointer — and never the matched text, which would put t
 and back on the stream through the warning's own copy:
 
 ```jsonl
-{"event":"warning","t":1795392220912,"seq":5,"run":"01M82VEBQ5BGHTP5KTFMPKN8MQ","code":"history.suspected_secret","problem":"the body of seq 4 matches the github.token shape at /detail/token, so that line is not on the shared stream; the receipt is unaffected and still carries the value","remedy":"declare the value as a secret in the command's secrets list (spec §5.3) so it is replaced in the receipt too, or keep it out of the record; an unlisted shape passes, and a legitimate value that matches costs this one stream line","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}
+{"event":"warning","t":1795392220912,"seq":5,"run":"01M82VEBQ5BGHTP5KTFMPKN8MQ","code":"history.suspected_secret","problem":"the body of seq 4 matches the github.token shape at /detail/token, so that line is not on the shared stream; the receipt is unaffected and still carries the value","remedy":"declare the value as a secret in the command's secrets list (spec §5.3) so it is replaced in the receipt too, or keep it out of the record; an unlisted shape passes, and a legitimate value that matches costs this one stream line","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.warning","version":"1.0.0"}}
 ```
 
 The run's exit status is 0: a withheld line is a warning and warnings never change it (§6.1). The
@@ -1152,11 +1152,11 @@ Two runs of the writer's own `count` example in one directory, then one `loadRec
 2026-11-22. The first run's receipt, five lines:
 
 ```jsonl
-{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
-{"event":"receipt.step","t":1795387199030,"seq":2,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"n":1},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
-{"event":"result","t":1795387199030,"seq":3,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"receipt.inputs","t":1795387199030,"seq":4,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","inputs":[{"path":"a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],"inv":"e6b8b0500dd5cf505567fdb26762bfad915e9dd5ac097d5c994814a6ebff4301","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
-{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"}]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.step","t":1795387199030,"seq":2,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"n":1},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"result","t":1795387199030,"seq":3,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","files":2,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"receipt.inputs","t":1795387199030,"seq":4,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","inputs":[{"path":"a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],"inv":"e6b8b0500dd5cf505567fdb26762bfad915e9dd5ac097d5c994814a6ebff4301","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
+{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 What the load returned. These blocks are fragments of a JavaScript value, not protocol messages,
@@ -1211,15 +1211,15 @@ not what the run looked at. The segment it appended to is named for the UTC day,
 `2026-11-23.jsonl`. The receipt is untouched, and the stream copy opens by saying what it is:
 
 ```jsonl
-{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 That line's `seq: 1` is the stream's alone, which is why this run's receipt starts at `seq: 2`. The
 step at `seq: 4` is where the two copies part — the receipt's first, then the stream's:
 
 ```jsonl
-{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
-{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"names":["a.txt","b.txt"]},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 One `loadReceipts` over the working directory, handed that segment, returns the receipt's bodies
@@ -1399,7 +1399,7 @@ asking what ran in the last day, on 2026-11-22. The read's own receipt holds fiv
 the `query` event it recorded at `seq: 2`, as the receipt holds it:
 
 ```jsonl
-{"event":"query","t":1795388936981,"seq":2,"run":"01M82RA4RCSBF4F4P9NHM8650K","asker":{"tool":"claude-code","cwd":"/tmp/parley-query-readme.4xkfaK/work","task":"flyingrobots/parley#48"},"view":"what-ran","budget":{"records":20},"window":{"from":1795302536970,"to":1795388936970},"note":"what has run in this directory today","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"query","t":1795388936981,"seq":2,"run":"01M82RA4RCSBF4F4P9NHM8650K","asker":{"tool":"claude-code","cwd":"/tmp/parley-query-readme.4xkfaK/work","task":"flyingrobots/parley#48"},"view":"what-ran","budget":{"records":20},"window":{"from":1795302536970,"to":1795388936970},"note":"what has run in this directory today","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 What the read returned, whole. It is a fragment of a JavaScript value and not a protocol message,
@@ -1449,7 +1449,7 @@ read with `view: "what-changed"` — a purpose that implies a change — over th
 `query` event the read recorded, as its receipt holds it:
 
 ```jsonl
-{"event":"query","t":1795390386268,"seq":2,"run":"01M82SPC2NKT5APEFXTY9TM1TN","asker":{"tool":"claude-code","cwd":"/tmp/parley-rank-readme.mHfg3V/work","task":"flyingrobots/parley#49"},"view":"what-changed","budget":{"records":20},"window":{"from":1795303986259,"to":1795390386259},"note":"about to change the counter; what has it done here","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"query","t":1795390386268,"seq":2,"run":"01M82SPC2NKT5APEFXTY9TM1TN","asker":{"tool":"claude-code","cwd":"/tmp/parley-rank-readme.mHfg3V/work","task":"flyingrobots/parley#49"},"view":"what-changed","budget":{"records":20},"window":{"from":1795303986259,"to":1795390386259},"note":"about to change the counter; what has it done here","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 What came back, projected to the key each record was placed by. The ranks, runs, events,
@@ -1503,11 +1503,11 @@ run's. These are the two lines that read's own receipt holds, captured byte for 
 validates both against the shipped schemas:
 
 ```jsonl
-{"event":"query","t":1795528464056,"seq":2,"run":"01M86XC5NMR9X2V680WDVN2SMY","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"about to change the counter; what has it done here","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
-{"event":"lens","t":1795528464084,"seq":6,"run":"01M86XC5NMR9X2V680WDVN2SMY","query":{"run":"01M86XC5NMR9X2V680WDVN2SMY","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"loss":{"bound":"count-only","excluded":7,"folded":4},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded","folded":{"others":1,"records":4,"stands_for":["01M86XC5FZQZY4F1EW9HNJKD7M"]}}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":1,"event":"receipt.head","t":1795528463962}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
+{"event":"query","t":1795528464056,"seq":2,"run":"01M86XC5NMR9X2V680WDVN2SMY","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"about to change the counter; what has it done here","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"lens","t":1795528464084,"seq":6,"run":"01M86XC5NMR9X2V680WDVN2SMY","query":{"run":"01M86XC5NMR9X2V680WDVN2SMY","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"loss":{"bound":"count-only","excluded":7,"folded":4},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded","folded":{"others":1,"records":4,"stands_for":["01M86XC5FZQZY4F1EW9HNJKD7M"]}}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":1,"event":"receipt.head","t":1795528463962}],"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
-That line is 1,380 bytes. Eight things in it are the whole feature:
+That line is 1,449 bytes. Eight things in it are the whole feature:
 
 - **It names the four best-ranked records of what it may name**, and nothing else: the failing
   run's `error` and status-2 `end` first, then the successful run's `count.result`, then the
@@ -1548,8 +1548,8 @@ field and the lens echoes it; `loss.folded` is 0, all three runs have a section 
 `folded`, and the four records the budget allows now include both successful runs' results:
 
 ```jsonl
-{"event":"query","t":1795528464085,"seq":2,"run":"01M86XC5PN3Y97HR6XMT944C41","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"the same read with the fold off","fold":false,"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
-{"event":"lens","t":1795528464104,"seq":6,"run":"01M86XC5PN3Y97HR6XMT944C41","query":{"run":"01M86XC5PN3Y97HR6XMT944C41","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"fold":false,"loss":{"bound":"count-only","excluded":7,"folded":0},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","seq":3,"event":"result","t":1795528463876},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
+{"event":"query","t":1795528464085,"seq":2,"run":"01M86XC5PN3Y97HR6XMT944C41","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"the same read with the fold off","fold":false,"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"lens","t":1795528464104,"seq":6,"run":"01M86XC5PN3Y97HR6XMT944C41","query":{"run":"01M86XC5PN3Y97HR6XMT944C41","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"fold":false,"loss":{"bound":"count-only","excluded":7,"folded":0},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","seq":3,"event":"result","t":1795528463876},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049}],"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
 ### Opening what a digest names

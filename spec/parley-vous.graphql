@@ -93,6 +93,19 @@ type SchemaRef @parley_vous_closed {
   version: String!
 }
 
+type Producer @parley_vous_closed {
+  "The program that emitted this line (spec §1.3)."
+  tool: String! @parley_vous_minLength(value: 1)
+  "That program's own version (spec §1.3)."
+  v: String! @parley_vous_minLength(value: 1)
+  "Host, container, or pod hostname where the process ran (spec §1.3)."
+  hostname: String! @parley_vous_minLength(value: 1)
+  "OS process ID when running in a host process; absent in browser/worker/WASM runtimes."
+  pid: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  "Optional logical instance or worker ID when one process hosts multiple independent workers."
+  instance: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}
+
 type OccurrenceRef @parley_vous_open {
   run: String! @parley_vous_minLength(value: 1)
   "The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production."
@@ -171,6 +184,8 @@ type RunBootstrap @parley_vous_message(id: "parley-vous.run.bootstrap", version:
   "Files this run writes."
   paths: ReceiptPaths!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
   "True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false."
   dry_run: Boolean @parley_vous_optional
 }
@@ -229,6 +244,8 @@ type ReceiptHead @parley_vous_message(id: "parley-vous.receipt.head", version: "
   "The run's claim about its read footprint. Closed: claimed_complete, known_partial, unknown. Absent means unstated, which a reader treats as unknown."
   inputs_complete: FootprintComplete @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
   "Present and non-empty whenever a declared secret was supplied to the run; absent otherwise (spec §5.3). Lists where the head carries a replaced value, and which credential sources were present."
   redacted: HeadRedacted @parley_vous_optional @parley_vous_minProperties(value: 1)
   "True when the run performed no subject-matter writes, no mutating remote action and no retention deletion (spec §4.3). Absent means false."
@@ -262,6 +279,8 @@ type Error @parley_vous_message(id: "parley-vous.error", version: "1.0.0", title
   remedy_target: String @parley_vous_optional
   retryable: Boolean @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "A recovered condition: the same shape as an error, on stderr and in the receipt, never changing the exit status (spec §6.1)."
@@ -286,6 +305,8 @@ type Warning @parley_vous_message(id: "parley-vous.warning", version: "1.0.0", t
   "What the remedy applies to."
   remedy_target: String @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "The single line a run emits, on stderr, when it cannot reach the bootstrap line; exit status 3 (spec §3.2)."
@@ -303,6 +324,8 @@ type StartupFailed @parley_vous_message(id: "parley-vous.startup.failed", versio
   remedy: String @parley_vous_optional
   remedy_target: String @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -325,6 +348,8 @@ type End @parley_vous_message(id: "parley-vous.end", version: "1.0.0", title: "p
   "True when a head carrying redacted or any redaction event reached the receipt, or its append may have written receipt bytes (spec §3.3). Fails closed and is sticky for the run; it says nothing about delivery, durability or completeness."
   redacted: Boolean!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -349,6 +374,8 @@ type Sidecar @parley_vous_message(id: "parley-vous.sidecar", version: "1.0.0", t
   "SHA-256 of the stored bytes; not the semantic digest of §7.1."
   sha256: String! @parley_vous_format(name: "parley-vous-sha256")
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3)."
@@ -365,6 +392,8 @@ type Redaction @parley_vous_message(id: "parley-vous.redaction", version: "1.0.0
   "JSON Pointer (RFC 6901) within that record."
   at: String! @parley_vous_format(name: "json-pointer") @parley_vous_minLength(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "One decision the program made while working, with its reason; receipt only (spec §5)."
@@ -380,6 +409,8 @@ type ReceiptStep @parley_vous_message(id: "parley-vous.receipt.step", version: "
   because: String! @parley_vous_minLength(value: 1)
   detail: JSONObject @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "The metadata-finalisation record: late input digests and, when known, inv; emitted once inputs are settled and before end (spec §2.2)."
@@ -400,6 +431,8 @@ type ReceiptInputs @parley_vous_message(id: "parley-vous.receipt.inputs", versio
   "The run's claim about its read footprint, stated once on this finalisation record. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim."
   complete: FootprintComplete @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "The output-footprint record: observed output entries and, when the run makes a claim, its write-footprint completeness statement."
@@ -415,6 +448,8 @@ type ReceiptOutputs @parley_vous_message(id: "parley-vous.receipt.outputs", vers
   "The run's claim about its write footprint so far, present only when the run makes one. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim."
   complete: FootprintComplete @parley_vous_optional
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -436,6 +471,8 @@ type CacheHit @parley_vous_message(id: "parley-vous.cache.hit", version: "1.0.0"
   "That receipt's path."
   receipt: String! @parley_vous_minLength(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "One page of unbounded output; cursor required when has_more is true (spec §7.2)."
@@ -452,6 +489,8 @@ type Page @parley_vous_message(id: "parley-vous.page", version: "1.0.0", title: 
   cursor: String @parley_vous_optional @parley_vous_minLength(value: 1)
   has_more: Boolean!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -498,6 +537,8 @@ type Command @parley_vous_message(id: "parley-vous.command", version: "1.0.0", t
   "Message types this command can emit, by exact (id, version)."
   emits: [EmittedType!]!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "One message schema, carried by --schema and --help (spec §4.1, §4.2)."
@@ -514,6 +555,8 @@ type MessageSchema @parley_vous_message(id: "parley-vous.schema", version: "1.0.
   "The JSON Schema document for that exact (id, version)."
   schema: JSONObject!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -577,6 +620,8 @@ type ReadQuery @parley_vous_message(id: "parley-vous.query", version: "1.0.0", t
   "Present only on a drill-down: the records the read asks for by (run, seq), the identity a parley-vous.lens names them by, in the order asked (flyingrobots/parley#51). A drill-down answers with exactly these records in full, a sidecar's stored record included, and an outcome per id; the view and window are recorded and select nothing, budget.records is the number of ids asked, and budget.bytes, when stated, bounds the records opened: whole records in the order asked while their summed size stays within it, and an over_budget outcome with no contents for each id past it (flyingrobots/parley#78). Absent on a read that answers with a digest."
   records: [RecordId!] @parley_vous_optional @parley_vous_minItems(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -696,6 +741,8 @@ type Lens @parley_vous_message(id: "parley-vous.lens", version: "1.0.0", title: 
   "The records this result was built from, by (run, seq), never more than budget.records of them. Stored rather than recomputed: projecting down to a result is cheap and expanding back up may be impossible within a budget, so the way back has to be written here. A result is built from records, never from another result. Each entry may also carry a fixed summary of the record it names — event, t and, on an error or warning, its code — so a reader can choose what to open without opening it (flyingrobots/parley#77, flyingrobots/parley#83). What is true of the entry's whole run, its identity and outcome, is stated once in runs. The summary is read off the record when the lens is built and is part of the line budget.bytes bounds."
   records: [RecordRef!]!
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -716,6 +763,8 @@ type HistoryTransform @parley_vous_message(id: "parley-vous.history.transform", 
   "SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it."
   sha256: String! @parley_vous_format(name: "parley-vous-sha256")
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -742,6 +791,8 @@ type DoctorViolation @parley_vous_message(id: "parley-vous.doctor.violation", ve
   "What is wrong, in one sentence."
   problem: String! @parley_vous_minLength(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset."
@@ -766,6 +817,8 @@ type DoctorSummary @parley_vous_message(id: "parley-vous.doctor.summary", versio
   "Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6)."
   partial: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 type DoctorLineCounts @parley_vous_open {

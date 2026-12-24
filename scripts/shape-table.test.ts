@@ -21,6 +21,7 @@ test("every message schema has a row, and the derivation finds the fields the sp
     { at: "/t", min: 0, max: 9007199254740991 },
     { at: "/seq", min: 1, max: 9007199254740991 },
     { at: "/status", min: 0, max: 255 },
+    { at: "/producer/pid", min: 0, max: 9007199254740991 },
   ]);
   expect(end.neverNull).toContain("/receipt");
   expect(end.types).toContainEqual({ at: "/redacted", kind: "boolean" });

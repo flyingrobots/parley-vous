@@ -27,7 +27,7 @@ export type Verdict = Violation | Summary;
 export type SegmentVerdict = Violation | Projection | Gap | SegmentSummary;
 
 interface Line { stream: Source; n: number; raw: string; obj?: Record<string, unknown>; }
-const ENVELOPE = ["event", "t", "seq", "run", "_schema"] as const;
+const ENVELOPE = ["event", "t", "seq", "run", "producer", "_schema"] as const;
 
 export function splitLines(stream: Source, text: string): { lines: Line[]; unterminated: Line | null } {
   // §1.4 and §5.4: a line is newline-terminated; a trailing fragment is not a line.

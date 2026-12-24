@@ -43,7 +43,7 @@ use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
     Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head_with_order,
-    human_requested, identify_run,
+    human_requested, identify_run_with_producer,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -227,18 +227,25 @@ where
     } else {
         OutputMode::default()
     };
-    let started = identify_run(host.clock, host.randomness, host.streams, &config, output)
-        .and_then(|identified| {
-            identified.with_history(hooks.history_sink).reserve(
-                host.fs,
-                &env,
-                host.clock,
-                host.randomness,
-                host.streams,
-                &config,
-            )
-        })
-        .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
+    let started = identify_run_with_producer(
+        host.clock,
+        host.randomness,
+        host.streams,
+        &config,
+        output,
+        Some(asked.producer()),
+    )
+    .and_then(|identified| {
+        identified.with_history(hooks.history_sink).reserve(
+            host.fs,
+            &env,
+            host.clock,
+            host.randomness,
+            host.streams,
+            &config,
+        )
+    })
+    .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
     let run = match started {
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),

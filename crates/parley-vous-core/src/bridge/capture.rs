@@ -76,6 +76,7 @@ pub(super) fn record(request: &CaptureRequest) -> Result<Record, Refusal> {
             id: String::from(ReceiptStep::SCHEMA_ID),
             version: String::from(ReceiptStep::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&step)

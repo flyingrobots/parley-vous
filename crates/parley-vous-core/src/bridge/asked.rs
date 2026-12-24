@@ -109,6 +109,9 @@ pub(super) struct Asked {
     pub(super) tool: String,
     pub(super) version: String,
     pub(super) session: Option<String>,
+    pub(super) hostname: Option<String>,
+    pub(super) pid: Option<i64>,
+    pub(super) instance: Option<String>,
     /// The tool's name, then the arguments: the head's `argv`.
     pub(super) argv: Vec<String>,
     /// The writer's flags and the command; `None` when no command could be chosen.
@@ -162,6 +165,11 @@ impl Asked {
             tool: declaration.tool.clone(),
             version: declaration.version.clone(),
             session: configuration.session.clone(),
+            hostname: configuration.hostname.clone(),
+            pid: configuration
+                .pid
+                .filter(|&p| (0..=crate::read::MAX_INTEGER).contains(&p)),
+            instance: configuration.instance.clone(),
             resolved: invocation.as_ref().map_or_else(Map::new, |invocation| {
                 if invocation.discovery.is_some() {
                     resolved_of(invocation)
@@ -405,6 +413,22 @@ impl Asked {
             dry_run: self.invocation.as_ref().is_some_and(|i| i.dry_run),
             secrets: self.known.clone(),
             early_failure: self.early.clone(),
+        }
+    }
+
+    /// Producer metadata for this run's §1.3 envelope.
+    pub(super) fn producer(&self) -> crate::messages::Producer {
+        crate::messages::Producer {
+            tool: self.tool.clone(),
+            v: self.version.clone(),
+            hostname: String::from(
+                self.hostname
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("unknown"),
+            ),
+            pid: self.pid,
+            instance: self.instance.clone(),
         }
     }
 }

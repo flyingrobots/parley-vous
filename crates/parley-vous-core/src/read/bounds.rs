@@ -54,18 +54,19 @@ macro_rules! place {
 const M: i64 = MAX_INTEGER;
 const T: Place = place!(0, M; "t");
 const SEQ: Place = place!(1, M; "seq");
+const PID: Place = place!(0, M; "producer", "pid");
 
 /// The shipped pairs, each with the integer fields its schema declares.
 const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.cache.hit",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.command",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.doctor.summary",
@@ -73,6 +74,7 @@ const SHIPPED: &[Shipped] = &[
         places: &[
             T,
             SEQ,
+            PID,
             place!(0, M; "violations"),
             place!(0, M; "lines", "stdout"),
             place!(0, M; "lines", "stderr"),
@@ -84,22 +86,22 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.doctor.violation",
         version: V1,
-        places: &[T, SEQ, place!(0, M; "line")],
+        places: &[T, SEQ, PID, place!(0, M; "line")],
     },
     Shipped {
         id: "parley-vous.end",
         version: V1,
-        places: &[T, SEQ, place!(0, 255; "status")],
+        places: &[T, SEQ, PID, place!(0, 255; "status")],
     },
     Shipped {
         id: "parley-vous.error",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.history.transform",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.lens",
@@ -107,6 +109,7 @@ const SHIPPED: &[Shipped] = &[
         places: &[
             T,
             SEQ,
+            PID,
             place!(1, M; "query", "seq"),
             place!(1, M; "budget", "records"),
             place!(1, M; "budget", "bytes"),
@@ -124,7 +127,7 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.page",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.query",
@@ -132,6 +135,7 @@ const SHIPPED: &[Shipped] = &[
         places: &[
             T,
             SEQ,
+            PID,
             place!(1, M; "budget", "records"),
             place!(1, M; "budget", "bytes"),
             place!(1, M; "budget", "ms"),
@@ -146,6 +150,7 @@ const SHIPPED: &[Shipped] = &[
         places: &[
             T,
             SEQ,
+            PID,
             place!(0, M; "redacted", "argv", *),
             place!(0, M; "redacted", "inputs", *),
             place!(0, M; "triggered_by", "seq"),
@@ -155,47 +160,47 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.receipt.inputs",
         version: V1,
-        places: &[T, SEQ, place!(1, M; "inputs", *, "from", "seq")],
+        places: &[T, SEQ, PID, place!(1, M; "inputs", *, "from", "seq")],
     },
     Shipped {
         id: "parley-vous.receipt.outputs",
         version: V1,
-        places: &[T, SEQ, place!(0, M; "outputs", *, "bytes")],
+        places: &[T, SEQ, PID, place!(0, M; "outputs", *, "bytes")],
     },
     Shipped {
         id: "parley-vous.receipt.step",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.redaction",
         version: V1,
-        places: &[T, SEQ, place!(1, M; "in")],
+        places: &[T, SEQ, PID, place!(1, M; "in")],
     },
     Shipped {
         id: "parley-vous.run.bootstrap",
         version: V1,
-        places: &[T, place!(0, M; "triggered_by", "seq")],
+        places: &[T, PID, place!(0, M; "triggered_by", "seq")],
     },
     Shipped {
         id: "parley-vous.schema",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.sidecar",
         version: V1,
-        places: &[T, SEQ, place!(1, M; "source"), place!(0, M; "bytes")],
+        places: &[T, SEQ, PID, place!(1, M; "source"), place!(0, M; "bytes")],
     },
     Shipped {
         id: "parley-vous.startup.failed",
         version: V1,
-        places: &[T],
+        places: &[T, PID],
     },
     Shipped {
         id: "parley-vous.warning",
         version: V1,
-        places: &[T, SEQ],
+        places: &[T, SEQ, PID],
     },
 ];
 

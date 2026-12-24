@@ -269,6 +269,7 @@ fn head_message(
             id: String::from(ReceiptHead::SCHEMA_ID),
             version: String::from(ReceiptHead::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         redacted,
         dry_run: input.dry_run.then_some(true),
         extra: Map::new(),

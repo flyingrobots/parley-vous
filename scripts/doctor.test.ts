@@ -118,7 +118,7 @@ describe("parley doctor", () => {
   const receiptAlone: [string, (r: string) => string, string[]][] = [
     ["no end", (r) => edit(r, 6, () => null), ["R7.receipt_no_end"]],
     ["head not first", (r) => edit(r, 0, () => null), ["R5.head_first"]],
-    ["an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
+    ["an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","producer":{"tool":"t","v":"0.1.0","hostname":"h"},"decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
     ["end.redacted disagrees", (r) => edit(r, 6, (o) => ({ ...o, redacted: false })), ["R8.redacted_aggregate"]],
     // Fail closed (spec §3.3, flyingrobots/parley-vous#329): `true` with neither the head's
@@ -164,7 +164,7 @@ describe("parley doctor", () => {
     ["R6: a seq repeated in the receipt", (r) => edit(r, 3, (o) => ({ ...o, seq: 5 })), ["R6.copies_disagree"]],
     ["R6: a line written twice to the receipt", (r) => { const ls = lines(r); ls.splice(4, 0, ls[3] ?? ""); return ls.join("\n") + "\n"; }, ["R6.duplicate"]],
     ["R7: no end in the receipt", (r) => edit(r, 6, () => null), ["R7.receipt_no_end"]],
-    ["R7: an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
+    ["R7: an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","producer":{"tool":"t","v":"0.1.0","hostname":"h"},"decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["R7: status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
     // §3.3: no replacement end and no line after end. The first end carries the final seq and the
     // receipt's last line is an end, so only the order of the lines shows the second one.
@@ -201,7 +201,7 @@ describe("parley doctor", () => {
     // overflows its stack at 50,000), so R6 must key a run that is not a string without serializing it.
     const c = conforming(); const depth = 100_000;
     const deep = '{"a":'.repeat(depth) + "1" + "}".repeat(depth);
-    const note = `{"event":"x.note","t":1795326412400,"seq":8,"run":${deep},"_schema":{"id":"x.note","version":"1.0.0"}}\n`;
+    const note = `{"event":"x.note","t":1795326412400,"seq":8,"run":${deep},"producer":{"tool":"t","v":"0.1.0","hostname":"h"},"_schema":{"id":"x.note","version":"1.0.0"}}\n`;
     const vs = doctor({ ...c, stdout: "", receipt: runless(c.receipt) + note });
     expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]);
     expect(summary(vs).event).toBe("doctor.summary");
@@ -211,7 +211,7 @@ describe("parley doctor", () => {
   // recursion, so a deeply nested value is judged without overflowing the stack.
   const nest = (depth: number, leaf: string) => '{"a":'.repeat(depth) + leaf + "}".repeat(depth);
   const nestArray = (depth: number) => "[".repeat(depth) + "]".repeat(depth);
-  const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run}${extra},"_schema":{"id":"x.note","version":"1.0.0"}}`;
+  const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run}${extra},"producer":{"tool":"t","v":"0.1.0","hostname":"h"},"_schema":{"id":"x.note","version":"1.0.0"}}`;
   const replaceLine = (r: string, i: number, ...with_: string[]) => { const ls = lines(r); ls.splice(i, 1, ...with_); return ls.join("\n") + "\n"; };
   test("with an empty stdout capture and a head with no run, two lines at one seq whose runs are not strings are not copies", () => {
     const c = conforming();
@@ -254,7 +254,7 @@ describe("parley doctor", () => {
   });
   test("with an empty stdout capture, an error of another run neither moves the final seq nor answers status 2", () => {
     const c = conforming();
-    const error = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}\n`;
+    const error = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"producer":{"tool":"t","v":"0.1.0","hostname":"h"},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}\n`;
     const vs = doctor({ ...c, stdout: "", stderr: error, receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) });
     expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.status2_no_error"]);
   });
@@ -288,7 +288,7 @@ describe("parley doctor", () => {
   });
   test("with an empty stdout capture, lines of another run through a valid receipt are R6.run each and nothing else", () => {
     const c = conforming(); const rs = lines(c.receipt);
-    const theirError = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+    const theirError = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"producer":{"tool":"t","v":"0.1.0","hostname":"h"},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
     const theirEnd = edit(rs[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), status: 2, redacted: false })).trimEnd();
     const theirRedaction = edit(rs[5]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
     const receipt = [rs[0], rs[1], note(2, foreign), rs[2], theirError, rs[3], theirEnd, rs[4], theirRedaction, rs[5], rs[6]].join("\n") + "\n";
@@ -339,7 +339,7 @@ describe("parley doctor", () => {
   // names) and in a receipt alone (the run its head names). A line of another run is R6.run and is
   // never the named run's R7, R8 or R9 evidence; the physical last line of stdout and of the receipt
   // must still be an `end` of the named run (§3.3, §5, §5.4).
-  const theirError = (seq: number) => `{"event":"error","t":1795326412400,"seq":${seq},"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+  const theirError = (seq: number) => `{"event":"error","t":1795326412400,"seq":${seq},"run":${foreign},"producer":{"tool":"t","v":"0.1.0","hostname":"h"},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
   const theirEnd = (r: string, extra: Record<string, unknown> = {}) => edit(lines(r)[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), ...extra })).trimEnd();
   const status2 = (o: Record<string, unknown>) => ({ ...o, status: 2 });
   test("with the streams, an error of another run neither moves the final seq nor answers status 2", () => {
@@ -406,7 +406,7 @@ describe("parley doctor", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
     const c = conforming(); const rs = lines(c.receipt); const n = 1_000_000;
-    const notes = Array.from({ length: n }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+    const notes = Array.from({ length: n }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","producer":{"tool":"t","v":"0.1.0","hostname":"h"},"_schema":{"id":"x.note","version":"1.0.0"}}`);
     const end = edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + n }));
     const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), ...notes].join("\n") + "\n" + end });
     expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
@@ -415,7 +415,7 @@ describe("parley doctor", () => {
   // flyingrobots/parley-vous#346: the same million events on the other paths. Each mode finds a
   // run's extreme seq without spreading one argument per line.
   const million = 1_000_000;
-  const millionNotes = () => Array.from({ length: million }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+  const millionNotes = () => Array.from({ length: million }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","producer":{"tool":"t","v":"0.1.0","hostname":"h"},"_schema":{"id":"x.note","version":"1.0.0"}}`);
   const millionReceipt = (r: string) => { const rs = lines(r); return [...rs.slice(0, 6), ...millionNotes()].join("\n") + "\n" + edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + million })); };
   test("with the streams, a receipt of a million events is judged without overflowing", () => {
     const c = conforming();
@@ -535,7 +535,7 @@ describe("parley doctor", () => {
     ["result not retained in the receipt", (c) => ({ receipt: edit(c.receipt, 1, () => null) }), ["R9.not_retained"]],
     ["end.redacted disagrees with the receipt", (c) => ({ stdout: edit(c.stdout, 2, (o) => ({ ...o, redacted: false })), receipt: edit(c.receipt, 6, (o) => ({ ...o, redacted: false })) }), ["R8.redacted_aggregate"]],
     ["status 2 with no error", (c) => ({ stdout: edit(c.stdout, 2, (o) => ({ ...o, status: 2 })), receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) }), ["R7.status2_no_error"]],
-    ["an event after end", (c) => ({ receipt: c.receipt + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n' }), ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
+    ["an event after end", (c) => ({ receipt: c.receipt + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","producer":{"tool":"t","v":"0.1.0","hostname":"h"},"decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n' }), ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["unknown exact pair is reported, never validated", (c) => ({ stderr: edit(c.stderr, 0, (o) => ({ ...o, _schema: { id: "parley-vous.warning", version: "1.4.0" } })), receipt: edit(c.receipt, 2, (o) => ({ ...o, _schema: { id: "parley-vous.warning", version: "1.4.0" } })) }), ["R3.unknown_pair", "R3.unknown_pair"]],
     ["a line that fails its exact schema", (c) => ({ stderr: edit(c.stderr, 0, (o) => ({ ...o, problem: "" })), receipt: edit(c.receipt, 2, (o) => ({ ...o, problem: "" })) }), ["R3.invalid", "R3.invalid"]],
     ["missing envelope field", (c) => ({ receipt: edit(c.receipt, 3, (o) => { const { run, ...rest } = o; return rest; }) }), ["R2.envelope", "R3.invalid", "R6.run"]],

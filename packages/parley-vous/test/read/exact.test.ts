@@ -31,11 +31,11 @@ function scratch() {
 }
 
 const headLine = (run: string, at: number, resolved = `{"command":"count"}`) =>
-  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
+  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
 const resultLine = (run: string, at: number, valueText: string, seq: number | string = 2) =>
-  `{"event":"result","t":${at},"seq":${seq},"run":"${run}","value":${valueText},"_schema":{"id":"t.count","version":"1.0.0"}}`;
+  `{"event":"result","t":${at},"seq":${seq},"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"value":${valueText},"_schema":{"id":"t.count","version":"1.0.0"}}`;
 const endLine = (run: string, at: number, path: string, seq = 3, status = "0") =>
-  `{"event":"end","t":${at},"seq":${seq},"run":"${run}","status":${status},"receipt":${JSON.stringify(path)},"redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+  `{"event":"end","t":${at},"seq":${seq},"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"status":${status},"receipt":${JSON.stringify(path)},"redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
 
 function writeLines(receipts: string, run: string, lines: readonly string[]): string {
   mkdirSync(receipts, { recursive: true });
@@ -421,7 +421,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
   });
 
   test("an unrelated integer beyond the range never erases an ordinary failure beside it", () => {
-    const line = (run: string, path: string, body: string) => `{"event":"end","t":${T0 + 3},"seq":3,"run":"${run}",${body}"redacted":false,${SIDE},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`.replace("PATH", JSON.stringify(path));
+    const line = (run: string, path: string, body: string) => `{"event":"end","t":${T0 + 3},"seq":3,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},${body}"redacted":false,${SIDE},"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`.replace("PATH", JSON.stringify(path));
     // An ordinary status over the maximum.
     expect(errors(ended((r, p) => line(r, p, `"status":256,"receipt":PATH,`)).end)).toBe("/status must be <= 255");
     // A missing required member.
@@ -959,7 +959,7 @@ describe("RD-124 the shared numeric corpus through the reader (conformance/numbe
       writeFileSync(join(receipts, run, "3.json"), stored);
       writeLines(receipts, run, [
         headLine(run, T0), resultLine(run, T0 + 2, c.text),
-        `{"event":"sidecar","t":${T0 + 2},"seq":4,"run":"${run}","source":3,"path":"${run}/3.json","bytes":${Buffer.byteLength(stored)},"sha256":"${sha(stored)}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
+        `{"event":"sidecar","t":${T0 + 2},"seq":4,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"source":3,"path":"${run}/3.json","bytes":${Buffer.byteLength(stored)},"sha256":"${sha(stored)}","_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}`,
         endLine(run, T0 + 3, path, 5),
       ]);
       const bundle = only(dir, env);

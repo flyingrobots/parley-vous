@@ -148,6 +148,9 @@ fn discover(adapter: &mut Adapter, argv: Vec<String>) -> u8 {
         inputs: None,
         session: None,
         inv: None,
+        hostname: None,
+        pid: Some(i64::from(std::process::id())),
+        instance: None,
     };
     let Ok(started) = adapter.start(&declaration(), &config) else {
         return SINK_FAILED;

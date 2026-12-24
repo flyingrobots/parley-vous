@@ -159,6 +159,7 @@ Every emitted line **MUST** carry:
 | `t` | POSIX time in **integer milliseconds**, never negative. No timezone, sortable as an integer |
 | `seq` | Position in the run's single sequence, from `0`. See below |
 | `run` | The execution this line belongs to (§2.1) |
+| `producer` | Process attribution (`{ "tool": …, "v": …, "hostname": … }`, with optional `pid` and `instance`), scrubbed of declared secrets (§5.3) |
 | `_schema` | `{ "id": …, "version": … }` identifying the schema this line validates against |
 
 Every line **MUST** stand alone. A consumer should not need to keep state from earlier lines to
@@ -343,6 +344,7 @@ are settled and before `end`:
  "inputs":[{"path":"src/tokens.css","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
            {"path":"-","role":"stdin","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
            {"path":"vendor/","role":"tree","error":"input.unreadable"}],
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
 ```
 
@@ -380,6 +382,7 @@ examples show:
 {"event":"cache.hit","t":1795326412350,"seq":2,"run":"01JD3KS9T4U8V1W5X2Y7Z3A6B9",
  "inv":"inv_7f3a9c1e","served_run":"01JD3KP5W2X8Y4Z1A7B3C9D6E2",
  "receipt":"/work/site/.parley-vous/receipts/01JD3KP5W2X8Y4Z1A7B3C9D6E2.jsonl",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.cache.hit","version":"1.0.0"}}
 ```
 Short-circuiting **SHOULD NOT** be the default, because inputs can be identical while the world is
@@ -535,6 +538,7 @@ and the command's output, in that order.
  "tool":"theme-book","v":"0.2.1",
  "run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","session":"ses_9c4f",
  "paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KQ8Z6V9X2M4N7P1R3T5W8.jsonl"},
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 ```
 
@@ -562,6 +566,7 @@ exits `3` (§3.4):
  "tool":"theme-book","v":"0.2.1","code":"startup.receipt_unwritable",
  "problem":"No writable receipt location: .parley-vous is read-only and ~/.local/state is not writable",
  "remedy":"make .parley-vous writable or set XDG_STATE_HOME to a writable absolute path",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
 ```
 
@@ -593,6 +598,7 @@ is the run's final sequence number; there is no separate field for it.
 ```json
 {"event":"end","t":1795326412401,"seq":9,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
  "status":2,"receipt":"/work/site/.parley-vous/receipts/01JD3KQ8Z6V9X2M4N7P1R3T5W8.jsonl","redacted":true,
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
@@ -677,6 +683,7 @@ types.
            "$id":"https://flyingrobots.dev/theme-book/schemas/theme-book.count/1.0.0",
            "type":"object","required":["event","t","seq","run","value","_schema"],
            "properties":{"event":{"const":"result"},"value":{"type":"integer","minimum":0,"maximum":9007199254740991}}},
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.schema","version":"1.0.0"}}
 ```
 
@@ -694,6 +701,7 @@ A command's description, its `command` line (§4.1), **MUST** declare its effect
                            {"op":"create","scope":"$XDG_STATE_HOME/parley-vous/"}]},
  "secrets":["--token","THEME_BOOK_TOKEN","netrc"],
  "emits":[{"id":"theme-book.count","version":"1.0.0"},{"id":"parley-vous.error","version":"1.0.0"}],
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.command","version":"1.0.0"}}
 ```
 
@@ -1018,6 +1026,7 @@ digests that arrive later ride `receipt.inputs`).
            {"path":"-","role":"stdin"},{"path":"vendor/","role":"tree"}],
  "effects":{"reads":["src/**/*.css"],"writes":[],"network":false,"idempotent":true,
             "bookkeeping":[{"op":"create","scope":"/work/site/.parley-vous/receipts/"}]},
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 ```
 
@@ -1038,6 +1047,7 @@ what was chosen **and why**; that is what makes a receipt worth keeping:
  "decision":"read src/tokens.css as UTF-8",
  "because":"no BOM and no @charset; the declared default for this project is UTF-8",
  "detail":{"bytes":18422},
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
@@ -1055,6 +1065,7 @@ receipt then carries a `sidecar` event in the record's place:
 {"event":"sidecar","t":1795326412400,"seq":8,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
  "source":7,"path":"01JD3KQ8Z6V9X2M4N7P1R3T5W8/7.json","bytes":2097152,
  "sha256":"3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855b",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}}
 ```
 
@@ -1200,6 +1211,7 @@ receipt naming where, after the record it names:
 ```json
 {"event":"redaction","t":1795326412398,"seq":6,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
  "in":4,"at":"/detail/url",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}
 ```
 
@@ -1268,6 +1280,7 @@ sentence and never empty:
  "problem":"No opaque sRGB foreground reaches the required contrast on this background",
  "measured":5.3783,"limit":7,"remedy":"adjust the background",
  "remedy_target":"--destructive",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
@@ -1291,6 +1304,7 @@ never change the exit status (§3.4). A condition that was not recovered from is
 {"event":"warning","t":1795326412370,"seq":3,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
  "code":"input.encoding_guessed","problem":"src/tokens.css has no BOM or charset; read as UTF-8",
  "remedy":"declare the file's encoding","remedy_target":"src/tokens.css",
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.warning","version":"1.0.0"}}
 ```
 
@@ -1315,6 +1329,7 @@ Unbounded output **MUST** paginate explicitly with a cursor:
 ```json
 {"event":"page","t":1795326412399,"seq":7,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
  "cursor":"eyJhZnRlciI6NTB9","has_more":true,
+ "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.page","version":"1.0.0"}}
 ```
 
