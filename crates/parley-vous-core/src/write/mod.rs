@@ -290,7 +290,7 @@ pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
-pub(crate) use start::{DirectBootstrap, Identified, identify_run};
+pub(crate) use start::{DirectBootstrap, Identified, identify_run_with_producer};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,

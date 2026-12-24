@@ -159,6 +159,7 @@ Every emitted line **MUST** carry:
 | `t` | POSIX time in **integer milliseconds**, never negative. No timezone, sortable as an integer |
 | `seq` | Position in the run's single sequence, from `0`. See below |
 | `run` | The execution this line belongs to (§2.1) |
+| `producer` | Process attribution (`{ "tool": …, "v": …, "hostname": … }`, with optional `pid` and `instance`), scrubbed of declared secrets (§5.3) |
 | `_schema` | `{ "id": …, "version": … }` identifying the schema this line validates against |
 
 Every line **MUST** stand alone. A consumer should not need to keep state from earlier lines to

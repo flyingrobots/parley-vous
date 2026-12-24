@@ -225,7 +225,19 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
     randomness: &mut R,
     streams: &mut S,
     config: &StartConfig<'_>,
+    output: super::OutputMode,
+) -> Result<Identified, StartError> {
+    identify_run_with_producer(clock, randomness, streams, config, output, None)
+}
+
+/// Chooses an identity with caller-supplied producer metadata.
+pub(crate) fn identify_run_with_producer<C: Clock, R: Randomness, S: Streams>(
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    config: &StartConfig<'_>,
     mut output: super::OutputMode,
+    producer: Option<crate::messages::Producer>,
 ) -> Result<Identified, StartError> {
     // Nothing is created, and no id is spent, for a clock no line can carry.
     line_time(clock.wall()).map_err(|refusal| StartError::Refused {
@@ -248,13 +260,13 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
         // the one line that may (spec §3.2).
         writer = LineWriter::for_secret_placeholder(config.secrets.clone());
     }
-    writer.set_producer(crate::messages::Producer {
+    writer.set_producer(producer.unwrap_or_else(|| crate::messages::Producer {
         tool: String::from(config.tool),
         v: String::from(config.version),
         hostname: String::from("unknown"),
         pid: None,
         instance: None,
-    });
+    }));
     let routing = config.early_failure.as_ref().filter(|f| {
         matches!(
             f.code,

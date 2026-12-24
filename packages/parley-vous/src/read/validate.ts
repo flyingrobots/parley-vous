@@ -85,6 +85,20 @@ export function envelopeGaps(record: Record<string, unknown>): string[] {
   if ("t" in record && !count(record.t)) missing.push("t");
   if ("seq" in record && !count(record.seq)) missing.push("seq");
   if ("run" in record && !(typeof record.run === "string" && record.run.length > 0)) missing.push("run");
+  if ("producer" in record) {
+    const p = record.producer;
+    const ok =
+      p !== null &&
+      typeof p === "object" &&
+      !Array.isArray(p) &&
+      typeof (p as Record<string, unknown>).tool === "string" &&
+      ((p as Record<string, unknown>).tool as string).length > 0 &&
+      typeof (p as Record<string, unknown>).v === "string" &&
+      ((p as Record<string, unknown>).v as string).length > 0 &&
+      typeof (p as Record<string, unknown>).hostname === "string" &&
+      ((p as Record<string, unknown>).hostname as string).length > 0;
+    if (!ok) missing.push("producer");
+  }
   if ("event" in record && typeof record.event !== "string") missing.push("event");
   const stamp = record._schema as Record<string, unknown> | undefined;
   if (stamp !== undefined && !(typeof stamp.id === "string" && typeof stamp.version === "string")) missing.push("_schema");

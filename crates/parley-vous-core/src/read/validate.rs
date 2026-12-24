@@ -113,6 +113,23 @@ fn envelope_gaps(record: &Value) -> Vec<String> {
     {
         missing.push("run".to_owned());
     }
+    if map.get("producer").is_some_and(|p| {
+        p.as_object().is_none_or(|obj| {
+            obj.get("tool")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+                || obj
+                    .get("v")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                || obj
+                    .get("hostname")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+        })
+    }) {
+        missing.push("producer".to_owned());
+    }
     if map.get("event").is_some_and(|e| !e.is_string()) {
         missing.push("event".to_owned());
     }

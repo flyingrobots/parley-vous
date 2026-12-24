@@ -192,7 +192,7 @@ export interface Loss extends Readonly<LensLoss> {
  * receipt's own JSON object, typed `unknown` below its top-level keys, so a caller that narrows a
  * nested value can still change it, and the receipt's record with it.
  */
-export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
+export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "producer" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
   /** The recorded query this digest answers, by `(run, seq)`. */
   readonly query: RecordRef;
   readonly asker: Asker;
@@ -213,6 +213,7 @@ export interface LineEnvelope {
   readonly run: string;
   readonly seq: number;
   readonly t: number;
+  readonly producer?: Lens["producer"];
 }
 
 export interface Digested {
@@ -331,6 +332,7 @@ export function digestLine(digest: Digest, envelope: LineEnvelope): string {
     t: envelope.t,
     seq: envelope.seq,
     run: envelope.run,
+    producer: envelope.producer ?? { tool: "parley-vous", v: "0.4.0", hostname: "localhost" },
     ...rest,
     _schema: { id: LENS_SCHEMA.id, version: LENS_SCHEMA.version },
   }) + "\n";
@@ -351,7 +353,6 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
   const excluded = total - kept.length;
   return {
     event: "lens",
-    producer: { tool: "parley-vous", v: "0.4.0", hostname: "localhost" },
     query: answers,
     asker: query.asker,
     view: query.view,

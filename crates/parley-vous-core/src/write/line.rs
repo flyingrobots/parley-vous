@@ -269,14 +269,18 @@ impl LineWriter {
     }
 
     /// Set the producer metadata carried on every emitted line's §1.3 envelope.
-    pub fn set_producer(&mut self, producer: crate::messages::Producer) {
+    pub fn set_producer(&mut self, mut producer: crate::messages::Producer) {
+        producer.tool = self.scrubbed(&producer.tool);
+        producer.v = self.scrubbed(&producer.v);
+        producer.hostname = self.scrubbed(&producer.hostname);
+        producer.instance = producer.instance.as_deref().map(|s| self.scrubbed(s));
         self.producer = producer;
     }
 
     /// Return this writer with its `producer` metadata set.
     #[must_use]
     pub fn with_producer(mut self, producer: crate::messages::Producer) -> Self {
-        self.producer = producer;
+        self.set_producer(producer);
         self
     }
 
