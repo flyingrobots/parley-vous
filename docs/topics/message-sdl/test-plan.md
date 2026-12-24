@@ -23,7 +23,7 @@ below; the second column says where.
 
 | ID | Case | Oracle | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| SDL-1a | The `@parley_vous_message` ids in `spec/parley-vous.graphql` against the files the manifest records | the two sets are equal (17 each) | `message-sdl.test.ts` `SDL-1a` | implemented |
+| SDL-1a | The `@parley_vous_message` ids in `spec/parley-vous.graphql` against the files the manifest records | the two sets are equal (19 each) | `message-sdl.test.ts` `SDL-1a` | implemented |
 | SDL-2a | The files the image writes against the committed files | byte for byte equal; a difference names the file | `generate.test.ts` `what the image writes equals the committed files`, and in CI the real image through `bun run generate:check` | implemented |
 | SDL-2b | The 17 hand-written schemas the generated ones replaced | each equal as a JSON value by rule (A), numbers by the value their text states | compared once, at the change that wired generation (pull request flyingrobots/parley-vous#254, which carries the method and the result), with `scripts/json-value.ts`; 16 files differ in bytes: `§` is written itself where the hand-written files wrote `\u00a7`, and the members of 12 objects across 7 files are in another order. Neither is part of a JSON value | recorded |
 | SDL-2c | Every top-level schema | reads as one exact value (no number a double rounds, no repeated member) | `generate.test.ts` `every top-level schema states one exact value`; the number rules are `scripts/schemas.test.ts` and `conformance/numbers` | implemented |

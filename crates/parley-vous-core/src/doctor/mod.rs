@@ -11,8 +11,11 @@ mod alone;
 mod copies;
 mod envelope;
 mod lines;
+mod records;
 mod start;
 mod terminal;
+
+pub use records::records;
 
 use alloc::string::String;
 use alloc::vec::Vec;

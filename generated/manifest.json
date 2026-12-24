@@ -1,7 +1,7 @@
 {
   "sdl": {
     "path": "spec/parley-vous.graphql",
-    "sha256": "4d0bea6cba22c48682db030653a618394d32c2fac973ba5ebe0c95ae793ca58c"
+    "sha256": "2fdc68abed7e3902e89963b2a27c8c6c2c9b68e180c002ca16494724bd8f8131"
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
@@ -16,6 +16,8 @@
   "schemas": {
     "schemas/parley-vous.cache.hit.schema.json": "ccc5526a45ce711c407690606d0a78035b07f89f66227792427e0a909ba1c8eb",
     "schemas/parley-vous.command.schema.json": "8fcec4dc2a098f23fa2e8318669499472dd02668cbc3eb1ca11c97cfeb9b856d",
+    "schemas/parley-vous.doctor.summary.schema.json": "7d4d785437484538ffe43406141218f0f2ee8c0fd954441924e4be6a690db47c",
+    "schemas/parley-vous.doctor.violation.schema.json": "0ed60e5ecaff9b031a8be0981c7fe6c8ccd9a0ef0d64b157ca6f629a97ba0c55",
     "schemas/parley-vous.end.schema.json": "9bbab6fd15f620a1bac6ad63d7fcb9b220ac6f2acc326c6b06ad6cb57ae0831e",
     "schemas/parley-vous.error.schema.json": "7a1eec7b7b22aaafe6eb1e2ba36f4ab6630f989f677947b23a562482d9d40eaa",
     "schemas/parley-vous.history.transform.schema.json": "ff09ce1b0bcbcaed8b5c7077cbf023d9782b1eb62b0782c17e25baea873ac233",
@@ -35,20 +37,20 @@
   },
   "bundle": {
     "path": "generated/parley-vous.schema.json",
-    "sha256": "f25b8892afe4f664f2c066cfe5cd542e5191053955ec86fc4177ace7d9087735",
-    "schemaSetDigest": "e16d3c7635e1bc6afc8db4f3de1f38adff06c751ee1dbac67ec3ceb794f71820"
+    "sha256": "7dd772006e2d80b237e08f5204235c710d0937f832579e0ae4b3e1db2e0342ff",
+    "schemaSetDigest": "9ba6fd3cec8aaf6cb690e0396e953f8842d8195426da921fab0539d08129b583"
   },
   "messages": {
     "path": "crates/parley-vous-core/src/messages/generated.rs",
-    "sha256": "dcc9844a53f1accdcaf07e3da550ed42e747f546e4772b2416743aa5c7ae1aae"
+    "sha256": "c1724e52456dc420181c7a97aff5192997a62075f4265ecb488be3e9e30c91ed"
   },
   "typescript": {
     "path": "packages/parley-vous/src/messages.generated.ts",
-    "sha256": "cccbdf15841698bd1acd690175014813c95cb1e1be4c0fcc7071b9adf1a5bcf6"
+    "sha256": "995079a770f30251282899678c449087d26facdada943a93a8bd912d43ed32fa"
   },
   "python": {
     "path": "packages/parley-emit-py/parley_vous_messages.py",
-    "sha256": "7834874a5037ce8ef97afe90ade0c47e0d2409e3a09c906dacec039bd09fc67f"
+    "sha256": "4b5c6840ecb2d36d7ee0ab5fa27e33bb6ca9c7647bedd228bcb76ab968c5bbf4"
   },
   "bridge": {
     "sdl": {
