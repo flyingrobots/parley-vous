@@ -1,4 +1,4 @@
-# Parley-vous's 18 messages in Wesley SDL.
+# Parley-vous's 20 messages in Wesley SDL.
 #
 # THE SOURCE of every message shape (spec section 4.4); the JSON Schemas in schemas/
 # (schemas/<id>.schema.json) are generated from it, by `bun run generate` in the hermetic image
@@ -716,4 +716,60 @@ type HistoryTransform @parley_vous_message(id: "parley-vous.history.transform", 
   "SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it."
   sha256: String! @parley_vous_format(name: "parley-vous-sha256")
   _schema: SchemaRef! @parley_vous_message_ref
+}
+
+# ---------------------------------------------------------------------------------------------
+# parley-vous.doctor.violation, parley-vous.doctor.summary
+# ---------------------------------------------------------------------------------------------
+
+"One violation of the specification, found by `parley-vous doctor` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; `problem` is the doctor's sentence and is not part of the comparison with an earlier doctor."
+type DoctorViolation @parley_vous_message(id: "parley-vous.doctor.violation", version: "1.0.0", title: "parley-vous doctor violation") @parley_vous_open {
+  event: String! @parley_vous_const(string: "doctor.violation")
+  "POSIX time in milliseconds (spec §1.3)."
+  t: Int64! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  "The run's single counter (spec §1.3)."
+  seq: Int! @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
+  "The doctor's own execution, not the run the capture is about (spec §2.1)."
+  run: String! @parley_vous_minLength(value: 1)
+  "The rule, such as `R7.no_end`."
+  rule: String! @parley_vous_minLength(value: 1)
+  "The section of the specification the rule is in, such as `§3.3`."
+  section: String! @parley_vous_minLength(value: 1)
+  "The stream the line is on."
+  stream: String! @parley_vous_enum(values: ["stdout", "stderr", "receipt"])
+  "The line's 1-based number; `0` for a finding about the whole stream."
+  line: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  "What is wrong, in one sentence."
+  problem: String! @parley_vous_minLength(value: 1)
+  _schema: SchemaRef! @parley_vous_message_ref
+}
+
+"What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset."
+type DoctorSummary @parley_vous_message(id: "parley-vous.doctor.summary", version: "1.0.0", title: "parley-vous doctor summary") @parley_vous_open {
+  event: String! @parley_vous_const(string: "doctor.summary")
+  "POSIX time in milliseconds (spec §1.3)."
+  t: Int64! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  "The run's single counter (spec §1.3)."
+  seq: Int! @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
+  "The doctor's own execution (spec §2.1)."
+  run: String! @parley_vous_minLength(value: 1)
+  "Whether no violation was found."
+  passed: Boolean!
+  "How many violations were found, and how many `doctor.violation` lines precede this one."
+  violations: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  "How many newline-terminated lines each captured stream held."
+  lines: DoctorLineCounts!
+  "The run the capture is about, when one is named. Absent when none is; never null."
+  capture: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The status the capture's `end` gave, when it has one that is an integer. Absent otherwise; never null."
+  status: Int @parley_vous_optional @parley_vous_minimum(value: -2147483648) @parley_vous_maximum(value: 9007199254740991)
+  "Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6)."
+  partial: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  _schema: SchemaRef! @parley_vous_message_ref
+}
+
+type DoctorLineCounts @parley_vous_open {
+  stdout: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  stderr: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  receipt: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
 }

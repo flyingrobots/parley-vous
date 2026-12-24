@@ -130,7 +130,7 @@ fn check_kind(file: &str, pair: (&str, &str), place: &Place) -> usize {
 #[test]
 fn every_schema_is_held_to_its_integer_fields_and_its_non_null_members() {
     let all = schemas();
-    assert_eq!(all.len(), 18);
+    assert_eq!(all.len(), 20);
     let mut integers = 0;
     let mut nulls = 0;
     let mut typed = 0;

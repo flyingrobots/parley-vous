@@ -1,6 +1,6 @@
 # The core's doctor: checking a captured run
 
-The Rust core checks a captured run against the specification in `parley_vous_core::doctor`: given the bytes a program wrote to stdout and stderr and its receipt, or the receipt alone, `doctor::check` returns each violation by rule, section, stream and line, and a summary. It is the migration of `scripts/doctor.ts` (flyingrobots/parley-vous#436), with that script's verdicts as the oracle, except where the specification says the script is wrong. The `parley-vous doctor` command that prints these findings is not built yet: see [What is not done](#what-is-not-done).
+The Rust core checks a captured run against the specification in `parley_vous_core::doctor`: given the bytes a program wrote to stdout and stderr and its receipt, or the receipt alone, `doctor::check` returns each violation by rule, section, stream and line, and a summary. It is the migration of `scripts/doctor.ts` (flyingrobots/parley-vous#436), with that script's verdicts as the oracle, except where the specification says the script is wrong. The `parley-vous doctor` command prints one `parley-vous.doctor.violation` line per finding and one `parley-vous.doctor.summary` line, built by [`doctor::records`](../../../crates/parley-vous-core/src/doctor/records.rs).
 
 ## The rules
 
@@ -40,16 +40,35 @@ _Table 2. Where the core is not the TypeScript doctor. Each is the core reader's
 
 The wording of a finding's `problem` is the core's and is not held to the TypeScript doctor's: the oracle compares rules, sections, streams, lines and the summary.
 
-## What is not done
+## The lines the command prints
 
-The rules are in the core; three things are not, and one of them needs the owner. Table 3 lists them.
+The owner chose option A on flyingrobots/parley-vous#554: the command's findings are repository messages, declared in the SDL and generated with the others. Each line is a record `doctor::records` builds, and the writer adds `t`, `seq`, `run` and the rest of the envelope. The line's `run` is the doctor's own execution. The run the capture is about is `capture`, absent when the capture names none. `status` is the capture's end status when that status is an integer, and absent otherwise. Neither is written as null.
+
+A clean capture prints the summary and no violation:
+
+```json
+{"event":"doctor.summary","t":1797662466546,"seq":2,"run":"01MA6GGRFFMRVN1CX8ZJXCKFCY","passed":true,"violations":0,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+```
+
+A capture with several violations prints each one, then a summary whose `violations` is that count:
+
+```json
+{"event":"doctor.violation","t":1797662466558,"seq":2,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","rule":"R2.envelope","section":"§1.3","stream":"receipt","line":4,"problem":"missing run","_schema":{"id":"parley-vous.doctor.violation","version":"1.0.0"}}
+```
+
+```json
+{"event":"doctor.summary","t":1797662466561,"seq":5,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","passed":false,"violations":3,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+```
+
+The command exits 0 when the summary passed and 1 when it did not. A usage error is the core's `startup.failed` with status 3 (spec §3.2), which is not the TypeScript doctor's exit 2. The flags and the statuses are in [the command's reference](core-cli.md).
+
+## What is not done
 
 | Piece | Why not yet |
 | --- | --- |
-| The `parley-vous doctor` command and its output lines | Every line the command prints must be built by the core and valid against a published schema. The TypeScript doctor's `parley-vous.tooling.doctor` lines cannot be: the core treats every `parley-vous.` id as the repository's own, so it neither holds nor publishes a tool's document for one (`bridge/start.rs`, `bridge/asked.rs`), and the core reader would report the doctor's own lines as an unknown repository pair. The output needs a decision: a new message in the SDL, a tool-owned id outside the `parley-vous.` prefix, or the existing `warning` and `error` lines |
 | `--history SEGMENT` | The segment inspection (`inspectSegment`: projections, gaps, torn lines) is not ported |
 | `--human` | Prose rendering waits for the core's `--human` decision |
 
-_Table 3. The doctor's remaining work under flyingrobots/parley-vous#436._
+_Table 3. The doctor's remaining work. `--history` is outside flyingrobots/parley-vous#436, and `--human` is flyingrobots/parley-vous#138._
 
-Until the command lands, `scripts/doctor.ts` remains the doctor a release runs (flyingrobots/parley-vous#224).
+`scripts/doctor.ts` remains the doctor a release runs until a release ships the command (flyingrobots/parley-vous#224). Both new schema versions are drafts under `Unreleased` until that release freezes them.
