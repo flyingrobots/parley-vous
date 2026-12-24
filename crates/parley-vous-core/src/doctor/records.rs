@@ -61,7 +61,9 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
             "receipt": count(summary.lines.receipt)?,
         }),
     );
-    if let Some(capture) = &summary.run {
+    if let Some(capture) = &summary.run
+        && !capture.is_empty()
+    {
         record.insert("capture".to_owned(), json!(capture));
     }
     if let Some(status) = &summary.status
