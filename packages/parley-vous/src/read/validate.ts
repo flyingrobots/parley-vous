@@ -87,16 +87,25 @@ export function envelopeGaps(record: Record<string, unknown>): string[] {
   if ("run" in record && !(typeof record.run === "string" && record.run.length > 0)) missing.push("run");
   if ("producer" in record) {
     const p = record.producer;
+    const obj = p !== null && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+    const pidOk =
+      obj !== null &&
+      (!("pid" in obj) ||
+        (typeof obj.pid === "bigint"
+          ? obj.pid >= 0n && obj.pid <= MAX_INTEGER
+          : Number.isInteger(obj.pid) && (obj.pid as number) >= 0));
+    const instanceOk =
+      obj !== null && (!("instance" in obj) || (typeof obj.instance === "string" && obj.instance.length > 0));
     const ok =
-      p !== null &&
-      typeof p === "object" &&
-      !Array.isArray(p) &&
-      typeof (p as Record<string, unknown>).tool === "string" &&
-      ((p as Record<string, unknown>).tool as string).length > 0 &&
-      typeof (p as Record<string, unknown>).v === "string" &&
-      ((p as Record<string, unknown>).v as string).length > 0 &&
-      typeof (p as Record<string, unknown>).hostname === "string" &&
-      ((p as Record<string, unknown>).hostname as string).length > 0;
+      obj !== null &&
+      typeof obj.tool === "string" &&
+      obj.tool.length > 0 &&
+      typeof obj.v === "string" &&
+      obj.v.length > 0 &&
+      typeof obj.hostname === "string" &&
+      obj.hostname.length > 0 &&
+      pidOk &&
+      instanceOk;
     if (!ok) missing.push("producer");
   }
   if ("event" in record && typeof record.event !== "string") missing.push("event");

@@ -284,6 +284,13 @@ impl LineWriter {
         self
     }
 
+    /// Replace `producer` without re-scrubbing (for retries preserving an already-scrubbed value).
+    #[must_use]
+    pub(crate) fn with_producer_prescrubbed(mut self, producer: crate::messages::Producer) -> Self {
+        self.producer = producer;
+        self
+    }
+
     /// The `run` its lines carry: the run id's text, or the placeholder.
     pub fn id(&self) -> &str {
         self.named.text()

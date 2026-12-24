@@ -205,7 +205,7 @@ _DoctorSummarySchemaRefRequired = TypedDict('_DoctorSummarySchemaRefRequired', {
 
 class DoctorSummarySchemaRef(_DoctorSummarySchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef})
+_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef, 'producer': Producer})
 _DoctorSummaryOptional = TypedDict('_DoctorSummaryOptional', {'capture': str, 'status': int}, total=False)
 
 class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
@@ -222,12 +222,13 @@ class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
     capture: The run the capture is about, when one is named. Absent when none is; never null.
     status: The status the capture's `end` gave, when it has one that is an integer. Absent otherwise; never null.
     partial: Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
+    producer: The process that emitted this line (spec §1.3).
     """
 _DoctorViolationSchemaRefRequired = TypedDict('_DoctorViolationSchemaRefRequired', {'id': Literal['parley-vous.doctor.violation'], 'version': Literal['1.0.0']})
 
 class DoctorViolationSchemaRef(_DoctorViolationSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_DoctorViolationRequired = TypedDict('_DoctorViolationRequired', {'event': Literal['doctor.violation'], 't': int, 'seq': int, 'run': str, 'rule': str, 'section': str, 'stream': Literal['stdout', 'stderr', 'receipt'], 'line': int, 'problem': str, '_schema': DoctorViolationSchemaRef})
+_DoctorViolationRequired = TypedDict('_DoctorViolationRequired', {'event': Literal['doctor.violation'], 't': int, 'seq': int, 'run': str, 'rule': str, 'section': str, 'stream': Literal['stdout', 'stderr', 'receipt'], 'line': int, 'problem': str, '_schema': DoctorViolationSchemaRef, 'producer': Producer})
 
 class DoctorViolation(_DoctorViolationRequired):
     """One violation of the specification, found by `parley-vous doctor` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; `problem` is the doctor's sentence and is not part of the comparison with an earlier doctor.
@@ -242,6 +243,7 @@ class DoctorViolation(_DoctorViolationRequired):
     stream: The stream the line is on.
     line: The line's 1-based number; `0` for a finding about the whole stream.
     problem: What is wrong, in one sentence.
+    producer: The process that emitted this line (spec §1.3).
     """
 _EndSchemaRefRequired = TypedDict('_EndSchemaRefRequired', {'id': Literal['parley-vous.end'], 'version': Literal['1.0.0']})
 

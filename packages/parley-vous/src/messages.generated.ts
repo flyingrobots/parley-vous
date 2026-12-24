@@ -277,6 +277,8 @@ export interface DoctorSummary {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * One violation of the specification, found by `parley-vous doctor` in a captured run (flyingrobots/parley-vous#436, owner's ruling of 2026-12-16 on flyingrobots/parley-vous#554, option A). One line per finding, on the doctor's own stdout, in the order the rules found them. The rule, the section, the stream and the line are the verdict; `problem` is the doctor's sentence and is not part of the comparison with an earlier doctor.
@@ -306,6 +308,8 @@ export interface DoctorViolation {
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
         version: "1.0.0";
     };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
 }
 /**
  * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).

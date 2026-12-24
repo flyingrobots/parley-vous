@@ -332,7 +332,7 @@ export function digestLine(digest: Digest, envelope: LineEnvelope): string {
     t: envelope.t,
     seq: envelope.seq,
     run: envelope.run,
-    producer: envelope.producer ?? { tool: "parley-vous", v: "0.4.0", hostname: "localhost" },
+    producer: envelope.producer ?? { tool: "unknown", v: "0.0.0", hostname: "unknown" },
     ...rest,
     _schema: { id: LENS_SCHEMA.id, version: LENS_SCHEMA.version },
   }) + "\n";

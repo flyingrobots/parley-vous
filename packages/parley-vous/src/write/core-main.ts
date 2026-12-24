@@ -1,4 +1,5 @@
 // The package boundary for one CLI invocation, including any terminal-owned streams.
+import { hostname } from "node:os";
 import { resolve } from "node:path";
 import type { InteractiveStartupFailure } from "../bridge.generated.ts";
 import { fdSink } from "../core/fd-sink.ts";
@@ -47,7 +48,7 @@ export async function mainWithCoreRouting(
       }
       return { captureDirectories: (routing.bookkeeping ?? []).map(entry => entry.scope) };
     });
-    return await conductCoreWriter(spec, { argv: argv.slice(1), ...(session ? { session } : {}) },
+    return await conductCoreWriter(spec, { argv: argv.slice(1), ...(session ? { session } : {}), hostname: hostname(), pid: process.pid },
       host, handler, undefined, initialize, capture);
   } finally {
     capture.release();

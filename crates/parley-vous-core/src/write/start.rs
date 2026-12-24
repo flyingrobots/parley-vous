@@ -483,7 +483,8 @@ where
             }
             candidate = drawn;
             let existing = writer.producer().clone();
-            *writer = LineWriter::new(candidate.clone(), secrets.clone()).with_producer(existing);
+            *writer = LineWriter::new(candidate.clone(), secrets.clone())
+                .with_producer_prescrubbed(existing);
         }
         tried.push(candidate.clone());
         match place_new(fs, env, &candidate, secrets, skip_repo.as_deref()) {
@@ -549,9 +550,11 @@ where
     let failure = exhausted(retired.as_ref(), collision.as_ref(), unusable);
     let existing = writer.producer().clone();
     *writer = match failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets) {
-        Some(named) => LineWriter::new(named, secrets.clone()).with_producer(existing),
+        Some(named) => LineWriter::new(named, secrets.clone()).with_producer_prescrubbed(existing),
         // Every id the search allows carries a secret: §3.2's one case for the placeholder.
-        None => LineWriter::for_secret_placeholder(secrets.clone()).with_producer(existing),
+        None => {
+            LineWriter::for_secret_placeholder(secrets.clone()).with_producer_prescrubbed(existing)
+        }
     };
     Err((failure, left_behind))
 }

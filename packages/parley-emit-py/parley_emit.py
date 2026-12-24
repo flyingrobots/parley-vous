@@ -2288,8 +2288,15 @@ def main(tool: Tool, argv: Sequence[str], handler: Callable[[Run, List[str]], An
                 except OSError:
                     pass
                 _unlink_safe(location.receipt_path)
-            prod = _producer(tool.name or "unknown", tool.version or "unknown", state.get("secrets", ()))
-            line = {"event": "startup.failed", "t": max(0, int(clock())), "seq": 0, "run": ulid(), "producer": prod, "tool": tool.name or "unknown", "v": tool.version or "unknown",
+            secrets = state.get("secrets", ())
+            s = set(secrets)
+            prod = _producer(tool.name or "unknown", tool.version or "unknown", s)
+            rid = ulid()
+            if s and carries_secret(rid, s):
+                rid = PLACEHOLDER_RUN_ID
+            t_name = replace_secrets(tool.name or "unknown", s) if s else (tool.name or "unknown")
+            t_ver = replace_secrets(tool.version or "unknown", s) if s else (tool.version or "unknown")
+            line = {"event": "startup.failed", "t": max(0, int(clock())), "seq": 0, "run": rid, "producer": prod, "tool": t_name, "v": t_ver,
                     "code": "startup.writer_failed", "problem": f"the writer failed before the bootstrap line: {type(e).__name__}", "remedy": "this is a defect in parley_emit or in the tool's declaration; report it", "_schema": SCHEMA_IDS["startup_failed"]}
             err_sink.write(_dumps(line) + "\n")
             return 3
@@ -2352,6 +2359,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
     # The declared secrets of every command: a value passed to the wrong command is still a secret.
     all_names = classify_secrets(s for n in names for s in tool.commands[n].get("secrets", []))
     secret_values = collect_secret_values(argv, all_names, env)
+    state["secrets"] = secret_values
     own_names = classify_secrets(command.get("secrets", []) if command else [])
 
     run_id = ulid(now())

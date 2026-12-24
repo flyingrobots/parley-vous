@@ -74,6 +74,7 @@ const SHIPPED: &[Shipped] = &[
         places: &[
             T,
             SEQ,
+            PID,
             place!(0, M; "violations"),
             place!(0, M; "lines", "stdout"),
             place!(0, M; "lines", "stderr"),
@@ -85,7 +86,7 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.doctor.violation",
         version: V1,
-        places: &[T, SEQ, place!(0, M; "line")],
+        places: &[T, SEQ, PID, place!(0, M; "line")],
     },
     Shipped {
         id: "parley-vous.end",

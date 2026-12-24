@@ -306,6 +306,8 @@ pub struct DoctorSummary {
     /// Always `{"id": "parley-vous.doctor.summary", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -334,6 +336,8 @@ pub struct DoctorViolation {
     /// Always `{"id": "parley-vous.doctor.violation", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,

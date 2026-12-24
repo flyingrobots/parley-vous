@@ -126,6 +126,18 @@ fn envelope_gaps(record: &Value) -> Vec<String> {
                     .get("hostname")
                     .and_then(Value::as_str)
                     .is_none_or(str::is_empty)
+                || obj.get("pid").is_some_and(|pid| {
+                    pid.as_number().is_none_or(|n| {
+                        let t = n.to_string();
+                        is_integer(&t) != Some(true)
+                            || compare(&t, "0").is_none_or(|o| o == core::cmp::Ordering::Less)
+                            || compare(&t, "9007199254740991")
+                                .is_none_or(|o| o == core::cmp::Ordering::Greater)
+                    })
+                })
+                || obj
+                    .get("instance")
+                    .is_some_and(|i| i.as_str().is_none_or(str::is_empty))
         })
     }) {
         missing.push("producer".to_owned());

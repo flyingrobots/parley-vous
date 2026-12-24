@@ -791,6 +791,8 @@ type DoctorViolation @parley_vous_message(id: "parley-vous.doctor.violation", ve
   "What is wrong, in one sentence."
   problem: String! @parley_vous_minLength(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 "What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset."
@@ -815,6 +817,8 @@ type DoctorSummary @parley_vous_message(id: "parley-vous.doctor.summary", versio
   "Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6)."
   partial: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
   _schema: SchemaRef! @parley_vous_message_ref
+  "The process that emitted this line (spec §1.3)."
+  producer: Producer!
 }
 
 type DoctorLineCounts @parley_vous_open {
