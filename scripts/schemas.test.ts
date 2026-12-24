@@ -520,7 +520,7 @@ describe("schemas/", () => {
     );
     // Every file under the protocol's prefix, every top-level file among them, needs one.
     const protocol = files.filter((f) => idOf(f).startsWith("parley-vous."));
-    expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(18);
+    expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(20);
     for (const f of protocol) expect([f, ok.has(idOf(f))]).toEqual([f, true]);
   });
 });

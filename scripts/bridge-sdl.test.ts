@@ -55,9 +55,9 @@ describe("the bridge SDL is apart from the protocol", () => {
       expect(JSON.parse(text).title, p).toBe(p);
     }
   });
-  test("no payload is in the bundle, which holds the 18 messages", () => {
+  test("no payload is in the bundle, which holds the 20 messages", () => {
     const defs = Object.keys(JSON.parse(readFileSync(BUNDLE, "utf8")).$defs);
-    expect(defs).toHaveLength(18);
+    expect(defs).toHaveLength(20);
     for (const p of payloads) expect(defs).not.toContain(p);
   });
   test("the manifest pins the payload schemas by bridgeSetDigest, apart from schemaSetDigest", () => {

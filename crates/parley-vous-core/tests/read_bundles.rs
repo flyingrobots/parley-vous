@@ -1858,3 +1858,123 @@ fn a_non_regular_sidecar_is_unreadable_without_calling_fs_read() {
     assert_eq!(b.sidecars[0].state, SidecarState::Unreadable);
     assert_eq!(codes(b), vec![DefectCode::SidecarUnreadable]);
 }
+
+fn line_with_t(run: &str, seq: u32, t: &str) -> String {
+    format!(
+        "{{\"event\":\"x\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\",\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+fn has_t_violation(record: &parley_vous_core::read::LoadedRecord) -> bool {
+    record.violations.iter().any(|v| v.pointer == "/t")
+}
+
+#[test]
+fn a_receipt_record_with_a_negative_t_reports_the_bound_violation() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[line_with_t(RUN, 1, "-1")]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("record");
+    assert!(has_t_violation(record));
+}
+
+#[test]
+fn a_restored_sidecar_keeps_the_same_integer_violation_as_the_receipt_line() {
+    let stored = format!("{}\n", line_with_t(RUN, 2, "-1"));
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", stored.as_bytes()),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), stored.as_bytes());
+    let b = load(&fs, &env).bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("restored");
+    assert!(record.from_sidecar);
+    assert!(
+        has_t_violation(record),
+        "a restored record with t -1 must report /t, as the receipt reader does"
+    );
+}
+
+#[test]
+fn a_sidecar_whose_t_is_written_as_a_fraction_is_not_restored_as_a_record() {
+    let stored = format!("{}\n", line_with_t(RUN, 2, "1.0"));
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[line_with_t(RUN, 2, "1.0")]),
+    );
+    let receipt = load(&fs, &env);
+    assert!(
+        receipt
+            .quarantined
+            .iter()
+            .any(|d| d.code == DefectCode::Quarantined),
+        "the receipt reader refuses t written as 1.0"
+    );
+    assert!(
+        receipt
+            .bundles
+            .iter()
+            .all(|b| b.records.iter().all(|r| r.seq != 2)),
+        "the receipt reader does not return t written as 1.0 as a record"
+    );
+
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", stored.as_bytes()),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), stored.as_bytes());
+    let b = load(&fs, &env).bundles.remove(0);
+    assert!(
+        b.records.iter().all(|r| r.seq != 2),
+        "a sidecar must not restore a record the receipt reader refuses"
+    );
+}
+
+#[test]
+fn a_projected_record_keeps_its_integer_violation() {
+    let projection = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        line_with_t(RUN, 1, "-1"),
+    ];
+    let (fs, env, opts) = with_history(&[], &[("a.jsonl", projection)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("projected");
+    assert!(record.projected);
+    assert!(
+        has_t_violation(record),
+        "a projected record with t -1 must report /t"
+    );
+}
+
+#[test]
+fn a_later_projection_keeps_its_integer_violation_when_the_receipt_copy_stands() {
+    let receipt = vec![line_with_t(RUN, 1, "1")];
+    let projection = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        line_with_t(RUN, 1, "-1"),
+    ];
+    let (fs, env, opts) = with_history(&receipt, &[("a.jsonl", projection)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 1).expect("record");
+    assert_eq!(record.value["t"], 1);
+    assert!(
+        has_t_violation(record),
+        "the projection's /t violation must stay with the folded record"
+    );
+}

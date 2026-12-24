@@ -69,6 +69,25 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ, PID],
     },
     Shipped {
+        id: "parley-vous.doctor.summary",
+        version: V1,
+        places: &[
+            T,
+            SEQ,
+            place!(0, M; "violations"),
+            place!(0, M; "lines", "stdout"),
+            place!(0, M; "lines", "stderr"),
+            place!(0, M; "lines", "receipt"),
+            place!(-2_147_483_648, M; "status"),
+            place!(0, M; "partial"),
+        ],
+    },
+    Shipped {
+        id: "parley-vous.doctor.violation",
+        version: V1,
+        places: &[T, SEQ, place!(0, M; "line")],
+    },
+    Shipped {
         id: "parley-vous.end",
         version: V1,
         places: &[T, SEQ, PID, place!(0, 255; "status")],

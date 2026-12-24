@@ -17,6 +17,11 @@ Exit status is `0` when the run conforms, `1` when it does not, `2` when the che
 Capture stdout and stderr separately and pass the receipt the bootstrap line announced; a
 `--receipt` path that does not exist is itself a violation.
 
+The crate's `parley-vous doctor` applies the same rules through the core and prints
+`parley-vous.doctor.violation` and `parley-vous.doctor.summary` ([the core's doctor](../parley-read/core-doctor.md)).
+A usage error there is status `3`, not `2`. `scripts/doctor.ts` remains the doctor a release runs
+until a release ships the command.
+
 | Rule | Section | What it checks |
 | --- | --- | --- |
 | R1 | §1, §1.4, §5.4 | Every line is a JSON object. A stray line on stdout is the writer's contract failure; on stderr it is quarantined and reported; an unterminated final line is ignored and reported. |

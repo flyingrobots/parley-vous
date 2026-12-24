@@ -14,7 +14,7 @@ test("crates/parley-vous-core/src/write/shape_table.rs is what the schemas deriv
 
 test("every message schema has a row, and the derivation finds the fields the spec names", () => {
   const all = shapes();
-  expect(all.length).toBe(18);
+  expect(all.length).toBe(20);
   const end = all.find((s) => s.id === "parley-vous.end")!;
   expect(end.version).toBe("1.0.0");
   expect(end.integers).toEqual([

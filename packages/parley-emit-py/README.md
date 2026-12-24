@@ -39,7 +39,7 @@ python3 path/to/your-tool/parley_emit.py --vendor-info
 re-run it after an upgrade, and in your own tests if you want a changed copy to fail them. Add
 `--human` for one line of prose. The file carries no other command-line surface.
 
-The seventeen `parley-vous.*` schemas at `1.0.0`, drafts until the next spec release (spec §4.5,
+The nineteen `parley-vous.*` schemas at `1.0.0`, drafts until the next spec release (spec §4.5,
 flyingrobots/parley-vous#212), are embedded in the file, byte for byte, pinned by commit and digest (spec §4.5). `SCHEMA_SOURCE` holds the
 pins; `schema_text_digests()` recomputes them from the embedded text, so a copy can check itself.
 

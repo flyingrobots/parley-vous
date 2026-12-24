@@ -235,7 +235,7 @@ integer field at 2^53-1. The reader cannot date the record either way, and `Load
 
 ### How deep a line may nest: this reader's limit
 
-How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or `record.invalid`, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`.
+How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit that is otherwise one this reader could read is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`. Depth alone does not make a line invalid. A line that is invalid by its text is still `line.quarantined`, however deeply it nests: a repeated name nested past the limit is quarantined, not held back.
 
 ### What the scan costs
 
@@ -444,7 +444,7 @@ top-level file of each message, and every released snapshot under `schemas/relea
 the top-level file does not hold. A test fails when that copy goes stale. Nothing is fetched, and
 no other version's schema is ever run over a line and called validation.
 
-That is seventeen schemas today: every message at its draft `1.0.0` (spec v0.3,
+That is nineteen schemas today: every message at its draft `1.0.0` (spec v0.3,
 flyingrobots/parley-vous#212). `schemas/released/` does not exist until the first Parley-vous
 release; from then on a released version the top-level file still holds is shipped once, as the
 top-level file, which states its snapshot's JSON value (§4.5, rule (A)), and each released snapshot

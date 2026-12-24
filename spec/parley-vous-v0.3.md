@@ -404,6 +404,118 @@ mandatory when a declared secret was supplied, or, when the declaration names no
 from its declaration together with its `argv` and environment, and **MUST NOT** serve when it
 holds neither.
 
+### 2.4 Evidence identities: receipt, artifact and evidence-set
+
+A commitment over stored evidence hashes a domain prefix, a NUL byte (`0x00`), and the exact bytes under one of three domains ([RFC 0001](../docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md#c9-receipt-identities-are-external-commitments-over-complete-bytes), C9, ratified by [ADR 0010](../docs/adr/0010-observer-geometry-compatibility.md)):
+
+```text
+hex = lowercase_hex( SHA-256( ASCII("parley-vous:" + over) || 0x00 || bytes ) )
+```
+
+| `over` | `bytes` | Exists when |
+| --- | --- | --- |
+| `receipt-bytes/1` | The receipt file, every byte, first to last | The file passes the framing grammar below |
+| `artifact-bytes/1` | The file, every byte | Always: an incomplete receipt, a history segment as acquired, a projected copy, or any other file |
+| `evidence-set/1` | The canonical manifest of §2.5 | The reader built one |
+
+_Table 2.1. The three identity domains ([contracts Table 7](../docs/rfc/0001-contracts.md#receipt-artifact-and-evidence-set)). The same file has distinct digests under raw SHA-256, `receipt-bytes/1`, and `artifact-bytes/1`._
+
+**The framing grammar of `receipt-bytes/1`.** The framing test reads the file's bytes and nothing else: no schema, no schema catalog, and no configuration of the reader enters it, so two readers that hold different schemas **MUST** agree on framing eligibility and on the `receipt-bytes/1` digest for any file. The test reads every line of the file. A file passes when all five conditions hold:
+
+1. The file is not empty and its last byte is LF (`0x0A`). Its lines are the runs of bytes ended by each LF byte, and there are at least two lines.
+2. Every line is a JSON object (as defined at the level of bytes below) with a top-level member `run` whose value is a string, and that string is equal on every line.
+3. The first line has a top-level member `_schema` whose value is an object with a member `id` equal to the string `"parley-vous.receipt.head"` and a member `version` whose value is a string.
+4. The last line has a top-level member `_schema` whose value is an object with a member `id` equal to the string `"parley-vous.end"` and a member `version` whose value is a string.
+5. No line before the last has a top-level `_schema` object whose `id` is the string `"parley-vous.end"`.
+
+**Grammar-read members and repeated names.** The grammar reads exactly four member names: `run` and `_schema` in each line's top-level object, and `id` and `version` in that line's top-level `_schema` object. A repeat of any of those four names where the grammar reads it **MUST** fail step 2 on every line, whether or not a later step needs the value: a line whose top-level object repeats `run` or `_schema` fails, and a line whose top-level `_schema` object repeats `id` or `version` fails. An implementation **MUST** detect the repeat in the text of the line rather than in a structure a JSON parser has already reduced to a first or last value. Thus an interior line `{"run":"r","_schema":{"id":"tool.step","version":"a","version":"b"}}` fails step 2 even though step 5 reads only its `id`. A member named `_schema` anywhere deeper inside a line is not read by the grammar, and a repeated name inside it is a validation failure (§1.5), not a framing failure. The `version` member **MAY** be any string: the grammar never asks whether a schema for it exists. Any future version of `parley-vous.receipt.head` or `parley-vous.end` that cannot satisfy this grammar takes a new domain, `receipt-bytes/2`; `receipt-bytes/1` is never altered.
+
+**What "a JSON object" means in step 2.** The grammar is fixed at the level of bytes so that no parser's private limits change whether a file is framed:
+
+- A line is a JSON object when its bytes are valid UTF-8 and match, whole, the `object` production of [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) with optional `ws` (`0x20`, `0x09`, `0x0A`, `0x0D`) before and after it. No numeric range, nesting depth, or line length limit enters the grammar: a member `"x":1e400` and a value nested 200 deep are JSON objects here.
+- Bytes that are not valid UTF-8 (for example a raw byte `0xFF`) are not a JSON object and **MUST NOT** be replaced with U+FFFD before the test. A leading UTF-8 byte-order mark (`EF BB BF`) is not RFC 8259 whitespace and fails step 2. An escape sequence that names an unpaired surrogate (`\ud800`) is grammatical RFC 8259 JSON, and the line is a JSON object.
+- The four grammar-read member names, and the values of `run`, are compared as sequences of code points after JSON string escapes are decoded: a surrogate pair decodes to one Unicode scalar value, and an unpaired surrogate escape stays itself. Thus `"run":"A"` and `"run":"\u0041"` are equal.
+- An implementation that cannot decide a line within its own resource limits (§1.5 permits reader limits such as nesting depth or numeric representation) **MUST** assign the file no `receipt-bytes/1` identity and report that it did not decide (`undecided`). It never reports the file as not framed. Two conforming implementations therefore never disagree on framing for one file, though one may decline to decide.
+
+| The file | `receipt-bytes/1` | `artifact-bytes/1` |
+| --- | --- | --- |
+| Correctly framed and structurally valid | Yes | Yes |
+| Correctly framed, holding a record that fails its own schema | Yes | Yes |
+| Correctly framed, with a gap or a repeat in `seq` | Yes | Yes |
+| Correctly framed, its head or `end` at a version the reader holds no schema for | Yes | Yes |
+| A blank line, or a line that is not a JSON object | No (step 2) | Yes |
+| A record of another run | No (step 2) | Yes |
+| A second protocol `end` | No (step 5) | Yes |
+| No final LF | No (step 1) | Yes |
+| A byte-order mark | No (step 2) | Yes |
+| A line that repeats `run` or `_schema` in its own object, or `id` or `version` in its `_schema` object | No (step 2) | Yes |
+| A tool's own record named `end` as the last line | No (step 4) | Yes |
+
+_Table 2.2. Framing eligibility by file ([contracts Table 7a](../docs/rfc/0001-contracts.md#receipt-artifact-and-evidence-set)). A file that fails any step has no `receipt-bytes/1` identity and keeps its `artifact-bytes/1` identity._
+
+**Framing, validation, and reuse eligibility are separate.** Identity eligibility and the `receipt-bytes/1` digest are pure functions of the file's bytes. Structural validity and reuse eligibility (§2.3) are a reader's assessments. For a file that passes all five steps, a gap or repeat in `seq`, a record that fails its own schema (including an `end` whose `status` fails its schema), a line breaking a §1.5 rule outside the four grammar-read members, and a head or `end` at a version the reader holds no schema for are validation findings: the file keeps its `receipt-bytes/1` identity, is ineligible wherever full validation is required, and two readers with different schema catalogs **MAY** assess its validity and reuse eligibility differently while agreeing on framing and digest. Retention's bounded tail check (§5.1) decides whether a receipt may be deleted and is distinct from this framing grammar, which has no line-length limit.
+
+**Byte semantics and domain boundaries.**
+
+- **A commitment names bytes, not a copy.** A verbatim copy of a receipt in another directory, store, or capsule has the same `receipt-bytes/1` identity; copies are distinguished by where they are held (a manifest `source` or retention custody), never by the digest.
+- **Only LF ends a line** (§1.4). A CR (`0x0D`) before LF is RFC 8259 whitespace inside the line and is hashed as stored; nothing is normalised.
+- **Nothing follows `end`** (§3.3, §5.1), and a final line without LF is ignored (§5.4), so a file with trailing records after `end` or without a terminating LF fails framing and has no `receipt-bytes/1` identity.
+- **Sidecars are outside the receipt bytes.** A receipt commits to each sidecar through its `sidecar` record (`bytes`, `sha256`); a claim depending on a sidecar verifies the sidecar file against that record.
+- **Raw `sha256` fields stay raw.** `InputDescriptor.sha256`, `sidecar.sha256`, and `history.transform.sha256` are unprefixed SHA-256 digests over their bytes. The same file therefore yields distinct digests under raw SHA-256, `receipt-bytes/1`, and `artifact-bytes/1`, so one cannot be passed off as another:
+
+```sh
+{ printf 'parley-vous:receipt-bytes/1\0'; cat receipt.jsonl; } | shasum -a 256
+```
+
+### 2.5 The canonical manifest
+
+An `evidence-set/1` identity hashes the canonical UTF-8 bytes of an evidence manifest under the formula of §2.4. The manifest uses a closed canonical JSON subset with no numbers, booleans, or `null` values; any future manifest carrying additional or different members takes a new domain, `evidence-set/2`, rather than extending `evidence-set/1` (§4.5's open-object rule applies to protocol messages, not to this canonical format).
+
+**Membership rules.**
+
+- **The inventory** is every unit that listing the authorized sources showed, fixed by that listing before any window or filter is applied and before anything is loaded.
+- **The entries** are the acquisition evidence for that inventory, and nothing else. Each unit of the inventory has the entry of Table 2.4 for what acquiring it found.
+- **Failed sidecars.** A sidecar named by a loaded receipt that failed to resolve adds one `defect` entry; it is evidence found while loading and does not join the inventory. Its `source` is the receipt's `source`, its `receipt_unit` is that receipt's own `unit` within that source, its `unit` is the `path` stated by the `sidecar` record (relative to the receipt's directory, §5), and its `code` is `"unavailable"` or `"invalid"`. `receipt_unit` is **REQUIRED** on a sidecar's defect entry and **MUST NOT** appear on any other entry (an inventory defect, a `receipt` entry, or an `artifact` entry); its presence distinguishes a failed sidecar from an unacquired inventory unit. Two receipts of one source naming the same missing sidecar path produce two entries differing in `receipt_unit`. One receipt naming one missing sidecar path more than once with the same `code` produces one entry per distinct `(source, receipt_unit, unit, code)`. Sidecar failure and receipt identity are separate: the receipt keeps its own `receipt` entry and `receipt-bytes/1` identity.
+- **Unusable sidecar paths.** Where a `sidecar` record states a `path` that is absolute or leaves the receipt's directory (`sidecar.escapes_bundle`), or states no `path`, an empty `path`, or a `path` that is not a string, there is no safe relative unit coordinate and a reader **MUST NOT** fabricate one: no manifest is built. In each such case the defect keeps its `loss.by` entry under [contracts Table 3](../docs/rfc/0001-contracts.md#parley-vouslens) (except where the sidecar belongs to a withheld run, which has no loss entry of its own under [contracts Table 3d, row 3](../docs/rfc/0001-contracts.md#parley-vouslens)), the lens reports `identity: unidentified` under a policy that discloses identity (or `withheld` under one that withholds it), and the receipt itself keeps its `receipt-bytes/1` identity.
+- **Complete inventory required.** A manifest **MUST NOT** be built over part of its inventory. If any unit of the inventory was never attempted (such as on a drill-down that opens only named receipts or a read halted by budget), no manifest is built, and the lens reports `unidentified` (`withheld` under a withholding policy).
+- **Relative coordinates only; valid UTF-8 required.** Each entry names its logical `source` key and relative `unit` name; an absolute path, host name, or other locator **MUST NOT** enter the manifest. A unit name whose bytes are not valid UTF-8 cannot be encoded: no manifest is built, and the lens reports `unidentified` (`withheld` under a withholding policy).
+
+**Canonical encoding rules.**
+
+1. The manifest is one JSON object in UTF-8, with no byte-order mark, no whitespace outside strings, and no trailing newline.
+2. The only values permitted are objects, arrays, and strings; no number, boolean, or `null` appears. Any quantity encoded in a string **MUST** match `0|[1-9][0-9]*`.
+3. Every object's members appear in the exact order listed in Table 2.3 and Table 2.4. An optional member with nothing to state is omitted. `unknown` is always written explicitly, never omitted.
+4. Every string escapes `"` as `\"`, `\` as `\\`, U+0008 as `\b`, U+0009 as `\t`, U+000A as `\n`, U+000C as `\f`, U+000D as `\r`, and every other code point below U+0020 as `\u00` followed by two lowercase hexadecimal digits. Every other Unicode scalar value is written directly as UTF-8 with no Unicode normalisation. A string containing an unpaired surrogate cannot be encoded as UTF-8, and the manifest is not built.
+5. `sources` and `entries` are each sorted ascending by comparing each element's encoded UTF-8 bytes as unsigned bytes, a proper prefix first. Implementations **MUST NOT** use native UTF-16 or locale string sorting (for example, `U+FF5E` encodes as `EF BD 9E` and sorts before `U+10000`, `F0 90 80 80`, whereas UTF-16 orders them opposite).
+6. Two entries with identical encoded bytes cannot arise from a single listing; if they arise, the manifest is not built and the lens reports `unidentified` (`withheld` under a withholding policy). Two differing observations of one inventory unit — two entries without `receipt_unit` sharing `(source, unit)` — are conflicting evidence and **MUST** both be kept, sorted by rule 5. Two sidecar defect entries sharing `(source, unit)` and differing in `receipt_unit` are two distinct receipts naming the same relative path and are not a conflict.
+
+```text
+{"manifest":"evidence-set/1","sources":[…],"inventory":…,"stable":…,"entries":[…]}
+```
+
+| Member | Value |
+| --- | --- |
+| `manifest` | The fixed string `"evidence-set/1"` |
+| `sources` | Non-empty array of `{"key":…,"kind":…,"location":…}` objects, sorted as rule 5; keys match the lens's `evidence.sources` |
+| `inventory` | `"established"` or `"unknown"`, matching `coverage.inventory` |
+| `stable` | `"stable"`, `"unstable"`, or `"unknown"`, matching `evidence.stable` |
+| `entries` | Array of entries given by the membership rules and rule 6, each in a form of Table 2.4, sorted as rule 5 |
+
+_Table 2.3. Top-level members of the canonical manifest, in order ([contracts Table 8](../docs/rfc/0001-contracts.md#the-canonical-manifest))._
+
+| Entry kind | Members, in order |
+| --- | --- |
+| A complete receipt | `{"kind":"receipt","source":…,"unit":…,"id":{"over":"receipt-bytes/1","alg":"sha256","hex":…}}` |
+| Another file acquired | `{"kind":"artifact","source":…,"unit":…,"copy":…,"id":{"over":"artifact-bytes/1","alg":"sha256","hex":…}}`, with `copy` one of `"incomplete"`, `"segment"`, `"projected"` |
+| An inventory unit that could not be acquired | `{"kind":"defect","source":…,"unit":…,"code":…}`, with `code` `"unavailable"` or `"invalid"` and no `receipt_unit` |
+| A sidecar that failed to resolve | `{"kind":"defect","source":…,"receipt_unit":…,"unit":…,"code":…}`, with `receipt_unit` the naming receipt's `unit` and `code` `"unavailable"` or `"invalid"` |
+
+_Table 2.4. Legal manifest entry forms and exact member order ([contracts Table 9](../docs/rfc/0001-contracts.md#the-canonical-manifest)). A `receipt` or `artifact` entry never carries `receipt_unit`._
+
+**Exclusions and scope.** A resolved sidecar (already committed by its receipt's `sidecar` record), a schema document, any absolute path or locator, and the read's own receipt **MUST NOT** enter the manifest. The manifest binds what evidence was held, not the query, policy, reader version, budget, or fold. A basic reader need not build a manifest and then writes `unidentified` (or `withheld` under a withholding policy).
+
+**Conformance vectors.** [`conformance/identity/`](../conformance/identity/README.md) holds the hand-written normative test vectors for §2.4 and §2.5 — covering every domain, every row of Table 2.2, repeated grammar-read members, byte-level JSON inputs, schema-catalog independence, manifest string escaping, astral UTF-8 sorting, source membership, and failed or unusable sidecar records — verified by three independent test oracles (`oracle.sh`, `oracle.ts`, `oracle.py`).
+
 ---
 
 ## 3. The run: bootstrap, startup failure, end
