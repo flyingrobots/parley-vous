@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/runner/schemas/parley_runner.started/1.0.0",
+  "title": "parley_runner.started",
+  "description": "Tool-owned record emitted by the Parley-vous command runner after child spawn, capturing the safely represented request, resolved executable, working directory, local project identity, optional Git probes, effective capture policy, and sourced invocation links.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "request",
+    "cwd",
+    "project",
+    "capture_policy",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "type": "string",
+      "const": "runner.started"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "exit_code": {
+      "description": "Forbidden on started records: parley_runner.started is post-spawn only and never carries child termination.",
+      "not": {}
+    },
+    "request": {
+      "type": "object",
+      "required": ["executable", "args"],
+      "properties": {
+        "executable": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["state", "value"],
+              "properties": {
+                "state": { "type": "string", "const": "literal" },
+                "value": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["state", "value", "reason"],
+              "properties": {
+                "state": { "type": "string", "const": "redacted" },
+                "value": { "type": "string", "minLength": 1 },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["state", "lossy", "byte_len", "redacted"],
+              "properties": {
+                "state": { "type": "string", "const": "non_utf8" },
+                "lossy": { "type": "string" },
+                "byte_len": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "redacted": { "type": "boolean" },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["state", "reason"],
+              "properties": {
+                "state": { "type": "string", "const": "withheld" },
+                "reason": { "type": "string", "minLength": 1 },
+                "value": { "not": {} },
+                "lossy": { "not": {} }
+              }
+            }
+          ]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["state", "value"],
+                "properties": {
+                  "state": { "type": "string", "const": "literal" },
+                  "value": { "type": "string" }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["state", "value", "reason"],
+                "properties": {
+                  "state": { "type": "string", "const": "redacted" },
+                  "value": { "type": "string", "minLength": 1 },
+                  "reason": { "type": "string", "minLength": 1 }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["state", "lossy", "byte_len", "redacted"],
+                "properties": {
+                  "state": { "type": "string", "const": "non_utf8" },
+                  "lossy": { "type": "string" },
+                  "byte_len": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                  "redacted": { "type": "boolean" },
+                  "reason": { "type": "string", "minLength": 1 }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["state", "reason"],
+                "properties": {
+                  "state": { "type": "string", "const": "withheld" },
+                  "reason": { "type": "string", "minLength": 1 },
+                  "value": { "not": {} },
+                  "lossy": { "not": {} }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "resolved": {
+      "type": "object",
+      "required": ["method"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "format": "parley-vous-absolute-path"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["explicit_path", "path_lookup", "unresolved"]
+        },
+        "redacted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "cwd": {
+      "type": "string",
+      "format": "parley-vous-absolute-path"
+    },
+    "project": {
+      "type": "object",
+      "required": ["key", "scope"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "format": "parley-vous-sha256"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["git_common_dir", "cwd_fallback", "explicit", "reduced"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "worktree": {
+          "type": "string",
+          "format": "parley-vous-absolute-path"
+        },
+        "common_dir": {
+          "type": "string",
+          "format": "parley-vous-absolute-path"
+        }
+      }
+    },
+    "git": {
+      "type": "object",
+      "required": ["probe_method"],
+      "properties": {
+        "probe_method": {
+          "type": "string",
+          "enum": ["git_cli", "git_dir_files", "unavailable"]
+        },
+        "head_oid": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 64
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detached": {
+          "type": "boolean"
+        },
+        "dirty": {
+          "type": "boolean"
+        }
+      }
+    },
+    "capture_policy": {
+      "type": "object",
+      "required": ["mode", "stdout", "stderr", "max_bytes", "heuristics"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["pipes", "inherit", "pty"]
+        },
+        "stdout": {
+          "type": "string",
+          "enum": ["on_failure", "always", "disabled"]
+        },
+        "stderr": {
+          "type": "string",
+          "enum": ["on_failure", "always", "disabled"]
+        },
+        "pty": {
+          "type": "string",
+          "enum": ["on_failure", "always", "disabled"]
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "head_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tail_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "heuristics": {
+          "type": "string",
+          "enum": ["enabled", "disabled_by_operator"]
+        },
+        "declared_redactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "strict_receipt": {
+          "type": "boolean"
+        }
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by"],
+            "properties": {
+              "relation": { "type": "string", "const": "triggered_by" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by"],
+            "properties": {
+              "relation": { "type": "string", "const": "inherited_env_ancestor" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["relation", "target_run", "declared_by", "basis"],
+            "properties": {
+              "relation": { "type": "string", "const": "correlated_with" },
+              "target_run": { "type": "string", "minLength": 1 },
+              "source_seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "declared_by": { "type": "string", "minLength": 1 },
+              "basis": { "type": "string", "minLength": 1 }
+            }
+          }
+        ]
+      }
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "const": "parley_runner.started" },
+        "version": { "type": "string", "const": "1.0.0" }
+      }
+    }
+  }
+}

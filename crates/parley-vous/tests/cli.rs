@@ -309,7 +309,7 @@ fn schema_declares_every_line_query_and_open_print() {
         .iter()
         .map(|c| c["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["query", "open"]);
+    assert_eq!(names, ["query", "open", "doctor"]);
     let described: BTreeSet<(String, String)> = schema
         .stdout
         .iter()
@@ -360,7 +360,7 @@ fn help_describes_each_command_through_the_cores_discovery() {
         .filter(|line| line["event"] == "command")
         .map(|line| line["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["query", "open"]);
+    assert_eq!(names, ["query", "open", "doctor"]);
     let one = scene.cli(&["open", "--help"]);
     assert_eq!(one.status, Some(0), "{one:?}");
     let names: Vec<&str> = one
@@ -579,4 +579,217 @@ fn a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it() 
     for dir in ["work", "state"] {
         std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
+}
+
+/// The core doctor's captured runs, the migration oracle of flyingrobots/parley-vous#436.
+fn doctor_cases() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../parley-vous-core/tests/fixtures/doctor")
+}
+
+fn doctor_case(name: &str) -> PathBuf {
+    doctor_cases().join(name)
+}
+
+/// Arguments that name every capture file the case holds. A `receipt.absent` marker names a
+/// receipt path that is not there, which the doctor reports rather than refusing to run.
+fn doctor_args(dir: &Path) -> Vec<String> {
+    let mut args = vec!["doctor".to_owned()];
+    for (flag, file) in [
+        ("--stdout", "stdout.jsonl"),
+        ("--stderr", "stderr.jsonl"),
+        ("--receipt", "receipt.jsonl"),
+    ] {
+        let path = dir.join(file);
+        if path.exists() || (file == "receipt.jsonl" && dir.join("receipt.absent").exists()) {
+            args.push(flag.to_owned());
+            args.push(path.to_string_lossy().into_owned());
+        }
+    }
+    args
+}
+
+fn doctor_cli(scene: &Scene, dir: &Path) -> Printed {
+    let args = doctor_args(dir);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    scene.cli(&refs)
+}
+
+fn json_file(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The verdict a doctor run printed: each violation's place, and the summary.
+fn printed_verdict(printed: &Printed) -> Value {
+    let findings: Vec<Value> = printed
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "doctor.violation")
+        .map(|line| {
+            json!({
+                "rule": line["rule"],
+                "section": line["section"],
+                "stream": line["stream"],
+                "line": line["line"],
+            })
+        })
+        .collect();
+    let summary = printed
+        .stdout
+        .iter()
+        .find(|line| line["event"] == "doctor.summary")
+        .unwrap_or_else(|| panic!("no doctor.summary: {printed:?}"));
+    json!({
+        "findings": findings,
+        "summary": {
+            "passed": summary["passed"],
+            "violations": summary["violations"],
+            "lines": summary["lines"],
+            "run": summary.get("capture").cloned().unwrap_or(Value::Null),
+            "status": summary["status"],
+            "partial": summary["partial"],
+        },
+    })
+}
+
+#[test]
+fn doctor_on_a_clean_capture_prints_a_summary_with_zero_violations() {
+    let scene = Scene::new();
+    let printed = doctor_cli(&scene, &doctor_case("conforming"));
+    assert_eq!(printed.status, Some(0), "{printed:?}");
+    let summary = printed
+        .stdout
+        .iter()
+        .find(|line| line["event"] == "doctor.summary")
+        .unwrap_or_else(|| panic!("no doctor.summary: {printed:?}"));
+    assert_eq!(summary["passed"], true, "{summary}");
+    assert_eq!(summary["violations"], 0, "{summary}");
+    assert!(
+        printed
+            .stdout
+            .iter()
+            .all(|line| line["event"] != "doctor.violation"),
+        "{printed:?}"
+    );
+    assert_every_line_validates(printed.all());
+}
+
+#[test]
+fn doctor_on_a_capture_with_several_violations_prints_each_and_a_matching_summary() {
+    let scene = Scene::new();
+    let dir = doctor_case("envelope-missing");
+    let printed = doctor_cli(&scene, &dir);
+    assert_eq!(printed.status, Some(1), "{printed:?}");
+    let oracle = json_file(&dir.join("oracle.json"));
+    let verdict = printed_verdict(&printed);
+    assert_eq!(verdict, oracle, "{printed:?}");
+    assert_eq!(
+        verdict["findings"].as_array().unwrap().len(),
+        usize::try_from(verdict["summary"]["violations"].as_u64().unwrap()).unwrap()
+    );
+    assert_every_line_validates(printed.all());
+}
+
+#[test]
+fn discovery_declares_doctor_and_both_message_identities() {
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let doctor = schema
+        .stdout
+        .iter()
+        .find(|line| line["event"] == "command" && line["name"] == "doctor")
+        .unwrap_or_else(|| panic!("discovery has no doctor command: {schema:?}"));
+    let emits: BTreeSet<(String, String)> = doctor["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| {
+            (
+                pair["id"].as_str().unwrap().to_owned(),
+                pair["version"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+        assert!(
+            emits.contains(&(id.to_owned(), "1.0.0".to_owned())),
+            "doctor emits {emits:?}, missing {id}"
+        );
+    }
+    let described: BTreeSet<(String, String)> = schema
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "schema")
+        .map(|line| {
+            (
+                line["id"].as_str().unwrap().to_owned(),
+                line["version"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+        assert!(
+            described.contains(&(id.to_owned(), "1.0.0".to_owned())),
+            "discovery schemas {described:?}, missing {id}"
+        );
+    }
+}
+
+#[test]
+fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
+    let scene = Scene::new();
+    let mut names: Vec<PathBuf> = std::fs::read_dir(doctor_cases())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    names.sort();
+    assert!(names.len() > 40, "the cases are missing");
+    let mut wrong = Vec::new();
+    for dir in &names {
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let printed = doctor_cli(&scene, dir);
+        let oracle = json_file(&dir.join("oracle.json"));
+        let divergence = dir.join("divergence.json");
+        let expected = if divergence.exists() {
+            json_file(&divergence)["expected"].clone()
+        } else {
+            oracle
+        };
+        let want_status = i32::from(expected["summary"]["passed"] != true);
+        if printed.status != Some(want_status) {
+            wrong.push(format!(
+                "{name}: status {:?}, want {want_status}: {printed:?}",
+                printed.status
+            ));
+            continue;
+        }
+        if printed
+            .stdout
+            .iter()
+            .all(|line| line["event"] != "doctor.summary")
+        {
+            wrong.push(format!("{name}: no doctor.summary: {printed:?}"));
+            continue;
+        }
+        let got = printed_verdict(&printed);
+        if got != expected {
+            wrong.push(format!("{name}\n  want {expected}\n  got  {got}"));
+        }
+        let validator_failed = printed.all().any(|line| {
+            !matches!(
+                Validator::shipped().validate(line),
+                Validation::Validated { .. }
+            )
+        });
+        if validator_failed {
+            wrong.push(format!("{name}: a printed line does not validate"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} case(s) differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

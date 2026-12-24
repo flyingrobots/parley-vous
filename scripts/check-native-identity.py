@@ -17,8 +17,12 @@ class NativeIdentity(unittest.TestCase):
             workspace.mkdir()
             for file in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
                 shutil.copy2(ROOT / file, workspace / file)
-            for directory in ("crates", "generated", "schemas"):
-                shutil.copytree(ROOT / directory, workspace / directory)
+            # The root manifest names crates/* and examples/hello/rust. Cargo refuses
+            # to load the workspace when a named member is missing from this copy.
+            for directory in ("crates", "generated", "schemas", "examples/hello/rust"):
+                destination = workspace / directory
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(ROOT / directory, destination)
             example = workspace / "crates/parley-vous/examples/native_tool.rs"
             source = example.read_text(encoding="utf-8")
             constructor = "Adapter::new()"

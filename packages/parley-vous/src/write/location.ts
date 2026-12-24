@@ -43,13 +43,15 @@ function stateReceiptDir(cwd: string, env: Record<string, string | undefined>, h
 /** The bookkeeping a run may perform, declared ahead of time in the command line (§4.3). */
 export function bookkeepingFor(cwd: string, env: Record<string, string | undefined>, home?: string): Bookkeeping[] {
   const repo = join(resolve(cwd), ".parley-vous");
+  const repoReceipts = `${join(repo, "receipts")}/`;
   const state = stateReceiptDir(cwd, env, home);
   return [
-    { op: "create", scope: `${join(repo, "receipts")}/` },
+    { op: "create", scope: repoReceipts },
     { op: "create", scope: join(repo, ".gitignore") },
-    { op: "delete", scope: `${join(repo, "receipts")}/` },
+    { op: "delete", scope: repoReceipts },
     { op: "create", scope: `${state}/` },
     { op: "delete", scope: `${state}/` },
+    { op: "append", scope: repoReceipts },
   ];
 }
 

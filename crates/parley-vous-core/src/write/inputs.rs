@@ -181,6 +181,8 @@ fn base(declared: &DeclaredInput) -> InputDescriptor {
         role: declared.role.clone(),
         sha256: None,
         error: None,
+        from: None,
+        origin: None,
         extra: Map::new(),
     }
 }
@@ -584,10 +586,13 @@ impl Settled {
             run: String::new(),
             inputs: self.inputs.clone(),
             inv: self.inv.clone(),
+            inv_derivation: None,
+            complete: None,
             schema: SchemaRef {
                 id: String::from(ReceiptInputs::SCHEMA_ID),
                 version: String::from(ReceiptInputs::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         // The descriptors' `path` and `role` were scrubbed once, at settlement, and `inv` was

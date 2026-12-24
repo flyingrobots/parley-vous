@@ -12,7 +12,7 @@
 )]
 
 use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
-use parley_vous_core::messages::{End, Error, SchemaRef};
+use parley_vous_core::messages::{End, Error, Producer, SchemaRef};
 use parley_vous_core::port::{MonotonicNanos, UnixMillis};
 use parley_vous_core::write::{
     IntegerFault, LineWriter, Record, Refusal, RunId, Scrub, SecretSet, Violation, check_line,
@@ -60,6 +60,13 @@ fn end(status: i64) -> End {
             id: "parley-vous.end".into(),
             version: "1.0.0".into(),
         },
+        producer: Producer {
+            tool: "test".into(),
+            v: "0.0.0".into(),
+            hostname: "localhost".into(),
+            pid: None,
+            instance: None,
+        },
         extra: serde_json::Map::new(),
     }
 }
@@ -80,6 +87,13 @@ fn error() -> Error {
         schema: SchemaRef {
             id: "parley-vous.error".into(),
             version: "1.0.0".into(),
+        },
+        producer: Producer {
+            tool: "test".into(),
+            v: "0.0.0".into(),
+            hostname: "localhost".into(),
+            pid: None,
+            instance: None,
         },
         extra: serde_json::Map::new(),
     }
@@ -165,7 +179,7 @@ fn a_line_opens_with_its_event_and_envelope_and_ends_with_its_schema() {
     assert_eq!(
         line.text(),
         format!(
-            r#"{{"event":"result","t":1796181228333,"seq":0,"run":"{run}","files":4,"_schema":{{"id":"count.result","version":"1.0.0"}}}}"#
+            r#"{{"event":"result","t":1796181228333,"seq":0,"run":"{run}","producer":{{"tool":"unknown","v":"0.0.0","hostname":"unknown"}},"files":4,"_schema":{{"id":"count.result","version":"1.0.0"}}}}"#
         )
     );
     assert_eq!((line.seq(), line.t()), (0, 1_796_181_228_333));
@@ -638,6 +652,13 @@ fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
         )
         .expect("written");
     let read: End = parley_vous_core::messages::from_line(line.text()).expect("an end");
+    sent.producer = Producer {
+        tool: "unknown".into(),
+        v: "0.0.0".into(),
+        hostname: "unknown".into(),
+        pid: None,
+        instance: None,
+    };
     assert_eq!(
         read,
         End {

@@ -155,6 +155,11 @@ pub enum Refusal {
     /// The text of a record is not JSON this core reads: not JSON, a lone surrogate, nesting
     /// beyond what it reads, or a key the core's number representation reserves.
     Unreadable(String),
+    /// A slot was bound twice in this run (ruling A3, OG-50). The slot's text is not named: it
+    /// may be a declared secret. Nothing is written and no `seq` is taken.
+    SlotBound,
+    /// An output slot or path was empty. Nothing is written and no `seq` is taken.
+    EmptyOutputField,
 }
 
 impl fmt::Display for IntegerFault {
@@ -233,6 +238,8 @@ impl fmt::Display for Refusal {
             ),
             Self::TooDeep => f.write_str("the record nests deeper than the core writes"),
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),
+            Self::SlotBound => f.write_str("a slot is bound at most once in a run"),
+            Self::EmptyOutputField => f.write_str("an output slot and path must be non-empty"),
         }
     }
 }

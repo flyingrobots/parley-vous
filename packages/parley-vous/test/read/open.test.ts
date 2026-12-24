@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   loadReceipts,
+  openOne,
   openRecords,
+  planOpen,
+  planQuery,
   queryReceipts,
   validator,
   type LoadedRecord,
@@ -41,9 +44,11 @@ function scratch() {
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 const repoReceipts = (cwd: string) => join(cwd, ".parley-vous", "receipts");
 
+const PRODUCER = { tool: "t", v: "0.0.1", hostname: "localhost" };
+
 function head(run: string) {
   return {
-    event: "receipt.head", t: T0, seq: 1, run, tool: "t", v: "0.0.1",
+    event: "receipt.head", t: T0, seq: 1, run, producer: PRODUCER, tool: "t", v: "0.0.1",
     argv: ["t", "count"], resolved: { command: "count" }, inputs: [],
     _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
   };
@@ -51,17 +56,17 @@ function head(run: string) {
 
 function step(run: string, seq: number, decision = "read a.txt as UTF-8") {
   return {
-    event: "receipt.step", t: T0 + seq, seq, run, decision, because: "no BOM and no @charset",
+    event: "receipt.step", t: T0 + seq, seq, run, producer: PRODUCER, decision, because: "no BOM and no @charset",
     _schema: { id: "parley-vous.receipt.step", version: "1.0.0" },
   };
 }
 
 function end(run: string, seq: number, receipt: string, status = 0) {
-  return { event: "end", t: T0 + 100, seq, run, status, receipt, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
+  return { event: "end", t: T0 + 100, seq, run, producer: PRODUCER, status, receipt, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
 }
 
 function toolResult(run: string, seq: number, over: Record<string, unknown> = {}) {
-  return { event: "result", t: T0 + 50, seq, run, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
+  return { event: "result", t: T0 + 50, seq, run, producer: PRODUCER, value: 1, ...over, _schema: { id: "t.count", version: "1.0.0" } };
 }
 
 function writeReceipt(dir: string, run: string, lines: object[]): string {
@@ -591,5 +596,230 @@ describe("RD-74 the drill-down applies the same deadline", () => {
     expect(onTime.status).toBe(0);
     expect(kinds(onTime)).toEqual(["opened", "opened"]);
     expect(onTime.budget).toEqual({ records: 2, ms: 40 });
+  });
+});
+
+describe("planner strict JS validation, reader clock sanitization, and openOne defect fidelity", () => {
+  test("planQuery and planOpen refuse boxed primitives, bigint, toJSON objects, bad note/cwd, and non-array records", () => {
+    const queryCases: unknown[] = [
+      { asker: { tool: new String("t"), task: "task" }, view: "everything", window: WIDE },
+      { asker: { tool: "t", task: { toJSON: () => "task" } }, view: "everything", window: WIDE },
+      { asker: { tool: "t", task: "task", cwd: 42 }, view: "everything", window: WIDE },
+      { asker: ASKER, view: new String("everything"), window: WIDE },
+      { asker: ASKER, view: "everything", window: { from: new Number(0), to: T0 } },
+      { asker: ASKER, view: "everything", window: { from: 0n, to: BigInt(T0) } },
+      { asker: ASKER, view: "everything", window: WIDE, budget: { records: new Number(10) } },
+      { asker: ASKER, view: "everything", window: WIDE, fold: new Boolean(true) },
+      { asker: ASKER, view: "everything", window: WIDE, note: 123 },
+    ];
+    for (const bad of queryCases) {
+      const plan = planQuery(bad as never);
+      expect(plan.refused).toBe(true);
+    }
+
+    const openCases: unknown[] = [
+      { asker: ASKER, view: "everything", window: WIDE, records: "not-an-array" },
+      { asker: { tool: new String("t"), task: "task" }, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }] },
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }], budget: { bytes: 100n } },
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1 }], note: { toJSON: () => "n" } },
+    ];
+    for (const bad of openCases) {
+      const plan = planOpen(bad as never);
+      expect(plan.refused).toBe(true);
+    }
+  });
+
+  test("queryReceipts and openRecords handle fractional and NaN opts.now without crashing", async () => {
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir));
+    const q = await queryReceipts({ asker: ASKER, view: "everything", window: WIDE }, { cwd: dir, env, now: () => 1795326412346.75 });
+    expect(q.refused).toBe(false);
+    const o = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] }, { cwd: dir, env, now: () => Number.NaN });
+    expect(o.refused).toBe(false);
+  });
+
+  test("openOne distinguishes line.beyond_reader_limit from line.number_unrepresentable", () => {
+    const deep: Record<string, unknown> = {};
+    let cur = deep;
+    for (let i = 0; i < 140; i++) {
+      const next: Record<string, unknown> = {};
+      cur.a = next;
+      cur = next;
+    }
+    const { dir, env } = scratch();
+    const receiptPath = join(repoReceipts(dir), `${RUN_A}.jsonl`);
+    mkdirSync(repoReceipts(dir), { recursive: true });
+    writeFileSync(
+      receiptPath,
+      [
+        JSON.stringify(head(RUN_A)),
+        JSON.stringify({ event: "result", t: T0 + 1, seq: 2, run: RUN_A, deep, _schema: { id: "t.deep", version: "1.0.0" } }),
+        JSON.stringify(end(RUN_A, 3, receiptPath)),
+      ].join("\n") + "\n",
+    );
+    const load = loadReceipts({ cwd: dir, env });
+    const out = openOne({ run: RUN_A, seq: 2 }, new Map(load.bundles.map((b) => [b.run, b])));
+    expect(out.outcome).toBe("seq_not_found");
+    if (out.outcome !== "seq_not_found") throw new Error("expected seq_not_found");
+    expect(out.problem).toContain("that this reader cannot read");
+    expect(out.problem).not.toContain("holds a number");
+    expect(out.remedy).toContain("line.beyond_reader_limit");
+    expect(out.remedy).not.toContain("line.number_unrepresentable");
+  });
+
+  test("openOne matches openRecords on intact sidecar disagreement and missing-then-intact sidecar recovery", async () => {
+    // Case A: inline record disagrees with an intact sidecar for the same source seq.
+    {
+      const { dir, env } = scratch();
+      const receipts = repoReceipts(dir);
+      const stored = JSON.stringify(toolResult(RUN_A, 2, { value: 999 }));
+      const rel = `${RUN_A}/2.json`;
+      const storedPath = resolve(receipts, rel);
+      mkdirSync(dirname(storedPath), { recursive: true });
+      writeFileSync(storedPath, stored);
+      const receiptPath = join(receipts, `${RUN_A}.jsonl`);
+      writeReceipt(receipts, RUN_A, [
+        head(RUN_A),
+        toolResult(RUN_A, 2, { value: 1 }),
+        { event: "sidecar", t: T0 + 51, seq: 3, run: RUN_A, source: 2, path: rel, bytes: Buffer.byteLength(stored), sha256: sha(stored), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_A, 4, receiptPath),
+      ]);
+      const load = loadReceipts({ cwd: dir, env });
+      const bundle = load.bundles.find((b) => b.run === RUN_A)!;
+      // Private bridge metadata must never leak onto the public SidecarResolution.
+      expect(Object.hasOwn(bundle.sidecars[0]!, "matchesRecord")).toBe(false);
+      expect(Object.hasOwn(bundle.sidecars[0]!, "disagrees")).toBe(false);
+
+      const standalone = openOne({ run: RUN_A, seq: 3 }, new Map(load.bundles.map((b) => [b.run, b])));
+      const recorded = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 3 }] }, { cwd: dir, env });
+      expect(recorded.refused || recorded.declined).toBe(false);
+      if (recorded.refused || recorded.declined) throw new Error("expected open answer");
+      const fromCore = recorded.opened[0]!;
+      expect(standalone.outcome).toBe("opened");
+      expect(standalone.held).toBeUndefined();
+      expect(fromCore.held).toBeUndefined();
+      expect(standalone.problem).toBe(fromCore.problem);
+      expect(standalone.remedy).toBe(fromCore.remedy);
+    }
+
+    // Case B: first sidecar for source is missing, second sidecar is intact and restores seq 2.
+    {
+      const { dir, env } = scratch();
+      const receipts = repoReceipts(dir);
+      const stored = JSON.stringify(toolResult(RUN_B, 2, { value: 42 }));
+      const relGood = `${RUN_B}/2-good.json`;
+      const storedPath = resolve(receipts, relGood);
+      mkdirSync(dirname(storedPath), { recursive: true });
+      writeFileSync(storedPath, stored);
+      const receiptPath = join(receipts, `${RUN_B}.jsonl`);
+      writeReceipt(receipts, RUN_B, [
+        head(RUN_B),
+        { event: "sidecar", t: T0 + 51, seq: 3, run: RUN_B, source: 2, path: `${RUN_B}/2-missing.json`, bytes: 10, sha256: "0".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        { event: "sidecar", t: T0 + 52, seq: 4, run: RUN_B, source: 2, path: relGood, bytes: Buffer.byteLength(stored), sha256: sha(stored), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_B, 5, receiptPath),
+      ]);
+      const load = loadReceipts({ cwd: dir, env });
+      const standalone = openOne({ run: RUN_B, seq: 2 }, new Map(load.bundles.map((b) => [b.run, b])));
+      const recorded = await openRecords({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_B, seq: 2 }] }, { cwd: dir, env });
+      expect(recorded.refused || recorded.declined).toBe(false);
+      if (recorded.refused || recorded.declined) throw new Error("expected open answer");
+      const fromCore = recorded.opened[0]!;
+      expect(standalone.outcome).toBe("opened");
+      expect(fromCore.outcome).toBe("opened");
+      expect(standalone.record?.record).toEqual(fromCore.record?.record);
+      expect(standalone.sidecar?.seq).toBe(4);
+      expect(fromCore.sidecar?.seq).toBe(4);
+    }
+  });
+
+  test("openOne treats a projected tool-owned record with event sidecar as a normal record, matching openRecords", async () => {
+    // Oracle: spec §4.6 / §8 and Rust core `LoadedRecord::is_protocol("sidecar")`.
+    const { dir, env } = scratch();
+    const historyDir = mkdtempSync(join(tmpdir(), "parley-open-history-"));
+    const historyPath = join(historyDir, "history.jsonl");
+    const transform = (run: string) => ({
+      event: "history.transform", t: T0 + 1, seq: 2, run, name: "strip", sha256: sha("strip"),
+      _schema: { id: "parley-vous.history.transform", version: "1.0.0" },
+    });
+    writeFileSync(
+      historyPath,
+      [
+        // RUN_A: projected tool-owned record whose event happens to be "sidecar" and has `source: 3`.
+        head(RUN_A),
+        transform(RUN_A),
+        { event: "sidecar", t: T0 + 2, seq: 4, run: RUN_A, source: 3, value: "tool-owned", _schema: { id: "t.sidecar", version: "1.0.0" } },
+        end(RUN_A, 5, historyPath),
+        // RUN_B: genuine projected protocol sidecar pointer (unresolved because no receipt dir exists).
+        head(RUN_B),
+        transform(RUN_B),
+        { event: "sidecar", t: T0 + 2, seq: 4, run: RUN_B, source: 3, path: `${RUN_B}/3.json`, bytes: 10, sha256: "0".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } },
+        end(RUN_B, 5, historyPath),
+      ].map((line) => JSON.stringify(line)).join("\n") + "\n",
+    );
+
+    const load = loadReceipts({ cwd: dir, env, history: [historyPath] });
+    const bundles = new Map(load.bundles.map((b) => [b.run, b]));
+    expect(bundles.get(RUN_A)!.records.find((r) => r.seq === 4)?.projected).toBe(true);
+    expect(bundles.get(RUN_B)!.records.find((r) => r.seq === 4)?.projected).toBe(true);
+
+    const ids = [
+      { run: RUN_A, seq: 4 },
+      { run: RUN_A, seq: 3 },
+      { run: RUN_B, seq: 4 },
+      { run: RUN_B, seq: 3 },
+    ];
+    const standalone = ids.map((id) => openOne(id, bundles));
+    const recorded = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: ids },
+      { cwd: dir, env, history: [historyPath] },
+    ));
+
+    expect(recorded.opened.map((o) => o.outcome)).toEqual(["opened", "seq_not_found", "sidecar_unavailable", "sidecar_unavailable"]);
+    expect(standalone.map((o) => o.outcome)).toEqual(recorded.opened.map((o) => o.outcome));
+    expect(standalone[0]!.record?.record).toEqual(recorded.opened[0]!.record?.record);
+  });
+
+  test("queryReceipts and openRecords inherit PARLEY_VOUS_SESSION from env unless opts.session overrides it", async () => {
+    // Oracle: spec §2.1 and writer `PARLEY_VOUS_SESSION` precedence (`opts.session ?? env.PARLEY_VOUS_SESSION`).
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir));
+    const envWithSession = { ...env, PARLEY_VOUS_SESSION: "ses_from_env" };
+
+    const qInherited = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: envWithSession },
+    ));
+    expect((qInherited.lines[0] as { session?: string }).session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, qInherited.run, 1).record.session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, qInherited.run, 2).record.session).toBe("ses_from_env");
+
+    const oInherited = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] },
+      { cwd: dir, env: envWithSession },
+    ));
+    expect((oInherited.lines[0] as { session?: string }).session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, oInherited.run, 1).record.session).toBe("ses_from_env");
+    expect(loadedAt(dir, env, oInherited.run, 2).record.session).toBe("ses_from_env");
+
+    const qExplicit = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: envWithSession, session: "ses_explicit" },
+    ));
+    expect((qExplicit.lines[0] as { session?: string }).session).toBe("ses_explicit");
+    expect(loadedAt(dir, env, qExplicit.run, 1).record.session).toBe("ses_explicit");
+
+    const oSuppressed = opened(await openRecords(
+      { asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 2 }] },
+      { cwd: dir, env: envWithSession, session: "" },
+    ));
+    expect(oSuppressed.lines[0]).not.toHaveProperty("session");
+    expect(loadedAt(dir, env, oSuppressed.run, 1).record).not.toHaveProperty("session");
+
+    const qEmptyEnv = answered(await queryReceipts(
+      { asker: ASKER, view: "everything", window: WIDE },
+      { cwd: dir, env: { ...env, PARLEY_VOUS_SESSION: "" } },
+    ));
+    expect(qEmptyEnv.lines[0]).not.toHaveProperty("session");
+    expect(loadedAt(dir, env, qEmptyEnv.run, 1).record).not.toHaveProperty("session");
   });
 });

@@ -2,8 +2,10 @@
 
 use crate::arguments::flag_of;
 use crate::declaration::{TOOL, VERSION};
+use crate::human::HumanStreams;
 use parley_vous::Adapter;
 use parley_vous::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer};
+use parley_vous::port::Streams;
 use parley_vous::read::OVER_BUDGET;
 use parley_vous_core::write::{
     STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartFailed, StartupFailure,
@@ -16,7 +18,7 @@ pub(crate) const SINK_FAILED: u8 = 4;
 /// Writes the core's one `startup.failed` line for `failure` and returns its status, 3: the
 /// run is given up before its bootstrap line, with no receipt (spec §3.2,
 /// `write::StartConfig::early_failure`).
-pub(crate) fn refuse(adapter: &mut Adapter, failure: StartupFailure) -> u8 {
+pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure) -> u8 {
     let (_, host) = adapter.wire();
     let config = StartConfig {
         tool: TOOL,
@@ -27,22 +29,46 @@ pub(crate) fn refuse(adapter: &mut Adapter, failure: StartupFailure) -> u8 {
         secrets: SecretSet::default(),
         early_failure: Some(failure.clone()),
     };
-    match reserve_run(
-        host.fs,
-        host.env,
-        host.clock,
-        host.randomness,
-        host.streams,
-        &config,
-    ) {
+    if human {
+        let mut streams = HumanStreams::new(host.streams);
+        refuse_to(
+            host.fs,
+            host.env,
+            host.clock,
+            host.randomness,
+            &mut streams,
+            &config,
+            failure,
+        )
+    } else {
+        refuse_to(
+            host.fs,
+            host.env,
+            host.clock,
+            host.randomness,
+            host.streams,
+            &config,
+            failure,
+        )
+    }
+}
+
+fn refuse_to<S: Streams>(
+    fs: &mut parley_vous::NativeFilesystem,
+    env: &parley_vous::NativeEnvironment,
+    clock: &mut parley_vous::NativeClock,
+    randomness: &mut parley_vous::NativeRandomness,
+    streams: &mut S,
+    config: &StartConfig<'_>,
+    failure: StartupFailure,
+) -> u8 {
+    match reserve_run(fs, env, clock, randomness, streams, config) {
         Err(StartError::Failed(failed)) => said(&failed),
         // The clock gave a time no line can hold: nothing could be written.
         Err(StartError::Refused { .. }) => SINK_FAILED,
         // An early failure is always reported before a receipt exists; were one reserved, it is
         // given back by the same rule.
-        Ok(reserved) => {
-            said(&reserved.abandon(host.fs, host.clock, host.streams, &config, failure))
-        }
+        Ok(reserved) => said(&reserved.abandon(fs, clock, streams, config, failure)),
     }
 }
 
@@ -85,9 +111,9 @@ fn refused(outcome: &Outcome) -> Option<String> {
 /// refused is a usage error found before the bootstrap line, and becomes the core's startup
 /// failure. A read whose own run could not start has had its `startup.failed` line written by
 /// the core. Any other read without a status wrote no `end` (spec §3.4: 4).
-pub(crate) fn finish(adapter: &mut Adapter, answer: &ReadAnswer) -> u8 {
+pub(crate) fn finish(adapter: &mut Adapter, answer: &ReadAnswer, human: bool) -> u8 {
     if let Some(message) = refused(&answer.outcome) {
-        return refuse(adapter, StartupFailure::arguments_invalid(&message));
+        return refuse(adapter, human, StartupFailure::arguments_invalid(&message));
     }
     match answer.status {
         Some(status) => u8::try_from(status).unwrap_or(SINK_FAILED),

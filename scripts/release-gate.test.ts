@@ -302,6 +302,44 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(built.passed).toBe(false);
   }, SLOW);
 
+  test("a package shipping native/directories.mjs must carry matching darwin-arm64 and linux-x64 bindings", () => {
+    const dir = fixture("released");
+    const manifestPath = "packages/parley-vous/package.json";
+    const manifest = JSON.parse(get(dir, manifestPath));
+    const files = Array.isArray(manifest.files) ? [...manifest.files, "native"] : ["src", "native"];
+    put(dir, manifestPath, text({ ...manifest, files }));
+    put(dir, "packages/parley-vous/native/directories.mjs", "export function directories() { return undefined; }\n");
+    const darwin = Buffer.from("fake-darwin-arm64-binding");
+    const linux = Buffer.from("fake-linux-x64-binding");
+    const darwinSha = createHash("sha256").update(darwin).digest("hex");
+    const linuxSha = createHash("sha256").update(linux).digest("hex");
+
+    // Only one target present -> refused.
+    put(dir, "packages/parley-vous/native/darwin-arm64.node", darwin.toString());
+    put(dir, "packages/parley-vous/native/darwin-arm64.node.sha256", `${darwinSha}\n`);
+    commit(dir, "add partial native bindings");
+    acceptOnMain(dir);
+    const partial = gate({ package: "parley-vous", repo: dir });
+    expect(refused(partial)).toContain("gate.artifact_mismatch");
+    expect(partial.passed).toBe(false);
+
+    // Both targets present, mismatched sha256 -> refused.
+    put(dir, "packages/parley-vous/native/linux-x64.node", linux.toString());
+    put(dir, "packages/parley-vous/native/linux-x64.node.sha256", `${"0".repeat(64)}\n`);
+    commit(dir, "add mismatched linux native sha256");
+    acceptOnMain(dir);
+    const mismatched = gate({ package: "parley-vous", repo: dir });
+    expect(refused(mismatched)).toContain("gate.artifact_mismatch");
+    expect(mismatched.passed).toBe(false);
+
+    // Both targets present with matching sha256 -> passes.
+    put(dir, "packages/parley-vous/native/linux-x64.node.sha256", `${linuxSha}\n`);
+    commit(dir, "fix linux native sha256");
+    acceptOnMain(dir);
+    const valid = gate({ package: "parley-vous", repo: dir });
+    expect(valid.passed).toBe(true);
+  }, 2 * SLOW);
+
   test("GATE-11: --consumer runs the clean consumer on the packed tarball once the artifact is otherwise releasable, records the writer in the report, and refuses when it refuses", () => {
     const dir = fixture("released");
     const asked: Parameters<typeof checkConsumer>[0][] = [];
@@ -474,6 +512,8 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     for (const at of [reader, writer]) {
       mkdirSync(at, { recursive: true });
       cpSync(join(PACKAGE, "src"), join(at, "src"), { recursive: true });
+      cpSync(join(PACKAGE, "core"), join(at, "core"), { recursive: true });
+      cpSync(join(PACKAGE, "native"), join(at, "native"), { recursive: true });
     }
     cpSync(join(PACKAGE, "package.json"), join(writer, "package.json"));
     writeFileSync(join(reader, "package.json"), text({ name: READ, version: "0.2.0", type: "module", main: "./src/read/index.ts", exports: { ".": "./src/read/index.ts" }, dependencies: { [WRITER]: `^${writerVersion()}` } }));

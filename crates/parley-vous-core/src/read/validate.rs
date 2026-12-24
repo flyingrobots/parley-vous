@@ -84,7 +84,7 @@ impl Default for Validator {
 }
 
 /// The fields §1.3 puts on every line.
-const ENVELOPE_KEYS: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+const ENVELOPE_KEYS: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 fn envelope_gaps(record: &Value) -> Vec<String> {
     let Some(map) = record.as_object() else {
@@ -112,6 +112,35 @@ fn envelope_gaps(record: &Value) -> Vec<String> {
         .is_some_and(|r| r.as_str().is_none_or(str::is_empty))
     {
         missing.push("run".to_owned());
+    }
+    if map.get("producer").is_some_and(|p| {
+        p.as_object().is_none_or(|obj| {
+            obj.get("tool")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+                || obj
+                    .get("v")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                || obj
+                    .get("hostname")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                || obj.get("pid").is_some_and(|pid| {
+                    pid.as_number().is_none_or(|n| {
+                        let t = n.to_string();
+                        is_integer(&t) != Some(true)
+                            || compare(&t, "0").is_none_or(|o| o == core::cmp::Ordering::Less)
+                            || compare(&t, "9007199254740991")
+                                .is_none_or(|o| o == core::cmp::Ordering::Greater)
+                    })
+                })
+                || obj
+                    .get("instance")
+                    .is_some_and(|i| i.as_str().is_none_or(str::is_empty))
+        })
+    }) {
+        missing.push("producer".to_owned());
     }
     if map.get("event").is_some_and(|e| !e.is_string()) {
         missing.push("event".to_owned());
@@ -164,6 +193,14 @@ impl Validator {
             })
             .collect();
         Self { schemas }
+    }
+
+    /// Loads one embedded schema by its exact pair, without parsing the other documents.
+    pub(crate) fn load_document(id: &str, version: &str) -> Option<Value> {
+        let (_, text) = SHIPPED.iter().find(|(name, _)| *name == id)?;
+        let schema: Value = serde_json::from_str(text).ok()?;
+        let (found_id, found_version) = pair_of_id(&schema)?;
+        (found_id == id && found_version == version).then_some(schema)
     }
 
     /// The `(id, version)` of each schema shipped.

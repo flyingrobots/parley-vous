@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Greeting result emitted by hello-typescript",
+  "description": "A single greeting result emitted by the hello-typescript example tool.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["event", "t", "seq", "run", "greeting", "target", "_schema"],
+  "properties": {
+    "event": { "const": "result" },
+    "t": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "run": { "type": "string", "minLength": 1 },
+    "greeting": { "type": "string", "minLength": 1 },
+    "target": { "type": "string", "minLength": 1 },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "const": "hello.greeting" },
+        "version": { "const": "1.0.0" }
+      }
+    }
+  }
+}

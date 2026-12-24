@@ -21,15 +21,23 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count one value","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"sample.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#,
     )?;
     let config = StartConfiguration {
+        source_member_order: None,
+        argument_failure: None,
         present_sources: None,
         captured: None,
+        capture_directories: None,
+        interactive_failure: None,
         human_renderer: None,
+        history_sink: None,
         history_projection: None,
         argv,
         resolved: None,
         inputs: None,
         session: None,
         inv: None,
+        hostname: None,
+        pid: Some(i64::from(std::process::id())),
+        instance: None,
     };
     let result: EmitRequest = from_line(
         r#"{"record":{"event":"result","value":9007199254740993,"_schema":{"id":"sample.result","version":"1.0.0"}},"route":"stdout"}"#,

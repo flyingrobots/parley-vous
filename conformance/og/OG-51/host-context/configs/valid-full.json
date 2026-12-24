@@ -1,0 +1,13 @@
+{
+  "format": "parley-vous.host-config/1",
+  "local_user": {
+    "enabled": true,
+    "sources": [
+      "/var/log/parley-vous/receipts"
+    ],
+    "allow_env_vars": [
+      "PARLEY_VOUS_RECEIPTS"
+    ],
+    "allow_builtin_discovery": true
+  }
+}

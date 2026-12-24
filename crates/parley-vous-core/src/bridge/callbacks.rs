@@ -9,13 +9,13 @@ use core::fmt;
 use serde_json::Value;
 
 use super::generated::{
-    HistoryProjection, HistoryProjectionKind, HookAction, HookContract, HookReply, HookRequest,
-    StartConfiguration,
+    HistoryProjection, HistoryProjectionKind, HistorySinkKind, HistorySinkSelection, HookAction,
+    HookContract, HookReply, HookRequest, HumanRenderer, StartConfiguration,
 };
 use super::{outcome, payload};
 use crate::write::{
-    ContextualTransform, DeclaredProjection, HistoryTransform, OutputMode, ProjectionError,
-    RenderFailed, SuspectedSecrets, TransformIdentity,
+    ContextualTransform, DeclaredProjection, ExternalHistory, HistorySelection, HistoryTransform,
+    OutputMode, ProjectionError, RenderFailed, SuspectedSecrets, TransformIdentity,
 };
 
 type Dispatch = dyn Fn(u32, &[u8]) -> Vec<u8> + Send + Sync;
@@ -32,6 +32,10 @@ impl fmt::Debug for Dispatcher {
 impl Dispatcher {
     pub(super) fn new(dispatch: impl Fn(u32, &[u8]) -> Vec<u8> + Send + Sync + 'static) -> Self {
         Self(Arc::new(dispatch))
+    }
+
+    pub(super) fn invoke(&self, slot: u32, request: &[u8]) -> Vec<u8> {
+        (self.0)(slot, request)
     }
 
     fn call(&self, slot: u32, contract: HookContract, record: &Value) -> Option<HookReply> {
@@ -68,6 +72,8 @@ impl Dispatcher {
         match (reply.action, reply.record, reply.diagnostic) {
             (HookAction::Project, Some(record), None) => Ok(Some(Value::Object(record))),
             (HookAction::Withhold, None, None) => Ok(None),
+            (HookAction::NonfiniteNumber, None, None) => Err(ProjectionError::NonfiniteNumber),
+            (HookAction::OversizedInteger, None, None) => Err(ProjectionError::OversizedInteger),
             (HookAction::Refuse, None, Some(diag)) => Err(ProjectionError::refuse(
                 &diag.code,
                 &diag.problem,
@@ -78,9 +84,100 @@ impl Dispatcher {
     }
 }
 
-type Projector = (TransformIdentity, Box<dyn HistoryTransform>);
+#[derive(Debug)]
+struct CallbackSink {
+    slot: u32,
+    dispatch: Dispatcher,
+}
+
+impl CallbackSink {
+    fn deliver(
+        &self,
+        contract: HookContract,
+        record: &Value,
+    ) -> Result<(), crate::port::FsErrorKind> {
+        self.dispatch
+            .call(self.slot, contract, record)
+            .filter(|reply| {
+                reply.action == HookAction::Accepted
+                    && reply.text.is_none()
+                    && reply.record.is_none()
+                    && reply.diagnostic.is_none()
+            })
+            .map(|_| ())
+            .ok_or(crate::port::FsErrorKind::Other)
+    }
+}
+
+impl ExternalHistory for CallbackSink {
+    fn append(
+        &mut self,
+        line: &str,
+        segment: Option<(&str, bool)>,
+    ) -> Result<(), crate::port::FsErrorKind> {
+        let record = match segment {
+            Some((path, create)) => {
+                serde_json::json!({"line": line, "path": path, "create": create})
+            }
+            None => serde_json::json!({"line": line}),
+        };
+        self.deliver(HookContract::HistoryAppendV1, &record)
+    }
+    fn close(&mut self) {
+        let _ = self.deliver(HookContract::HistoryCloseV1, &serde_json::json!({}));
+    }
+}
+
+fn history_sink(
+    selection: Option<&HistorySinkSelection>,
+    dispatch: Option<&Dispatcher>,
+) -> Result<HistorySelection, Box<outcome::Outcome>> {
+    let Some(selection) = selection else {
+        return Ok(HistorySelection::Environment);
+    };
+    let host = selection.kind == HistorySinkKind::Host;
+    // A slot without paths delegates byte delivery while keeping environment placement in the core.
+    let fixed = host && (selection.dir.is_some() || selection.path.is_some());
+    let mut errors = Vec::new();
+    for (field, required, present) in [
+        ("dir", fixed, selection.dir.is_some()),
+        ("path", fixed, selection.path.is_some()),
+        ("slot", host, selection.slot.is_some()),
+    ] {
+        if required != present {
+            errors.push(alloc::format!("/historySink/{field}"));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(Box::new(outcome::pointing(
+            outcome::PAYLOAD_INVALID,
+            errors,
+        )));
+    }
+    match (&selection.dir, &selection.path, selection.slot) {
+        (Some(dir), Some(path), Some(id)) => {
+            let (slot, dispatch) = slot(id, "/historySink/slot", dispatch)?;
+            Ok(HistorySelection::Host {
+                dir: dir.clone(),
+                path: path.clone(),
+                sink: Box::new(CallbackSink { slot, dispatch }),
+            })
+        }
+        (None, None, Some(id)) => {
+            let (slot, dispatch) = slot(id, "/historySink/slot", dispatch)?;
+            Ok(HistorySelection::ManagedHost(Box::new(CallbackSink {
+                slot,
+                dispatch,
+            })))
+        }
+        _ => Ok(HistorySelection::Off),
+    }
+}
+
+pub(super) type Projector = (TransformIdentity, Box<dyn HistoryTransform>);
 
 pub(super) struct Hooks {
+    pub(super) history_sink: HistorySelection,
     pub(super) human: Option<OutputMode>,
     pub(super) projection: Option<Projector>,
 }
@@ -109,7 +206,21 @@ impl Hooks {
         config: &StartConfiguration,
         dispatch: Option<&Dispatcher>,
     ) -> Result<Self, Box<outcome::Outcome>> {
-        let human = if let Some(renderer) = &config.human_renderer {
+        Self::from_parts(
+            config.human_renderer.as_ref(),
+            config.history_projection.as_ref(),
+            config.history_sink.as_ref(),
+            dispatch,
+        )
+    }
+
+    pub(super) fn from_parts(
+        human_renderer: Option<&HumanRenderer>,
+        history_projection: Option<&HistoryProjection>,
+        selection: Option<&HistorySinkSelection>,
+        dispatch: Option<&Dispatcher>,
+    ) -> Result<Self, Box<outcome::Outcome>> {
+        let human = if let Some(renderer) = human_renderer {
             let (id, dispatch) = slot(renderer.slot, "/humanRenderer/slot", dispatch)?;
             Some(OutputMode::human(
                 renderer.verbatim.unwrap_or(false),
@@ -118,11 +229,15 @@ impl Hooks {
         } else {
             None
         };
-        let projection = match &config.history_projection {
+        let projection = match history_projection {
             Some(spec) => projector(spec, dispatch)?,
             None => None,
         };
-        Ok(Self { human, projection })
+        Ok(Self {
+            human,
+            projection,
+            history_sink: history_sink(selection, dispatch)?,
+        })
     }
 }
 

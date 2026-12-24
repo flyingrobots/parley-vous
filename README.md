@@ -12,7 +12,7 @@ Parley-vous is a portable protocol for the evidence and history of programs that
 
 _Table 1. Speak, record, remember. Each layer is useful without the next: a tool that only speaks and records needs nothing else installed._
 
-> **Status on 2026-12-04.** Nothing is released under the Parley-vous name yet. The [specification](spec/parley-vous-v0.3.md) is at `0.3.0` and its seventeen `parley-vous.*` message schemas are drafts at `1.0.0`, both under Unreleased in the [changelog](CHANGELOG.md); §8 and §9, the history layer, stay informative. Most protocol rules are now in a Rust core. Of the language packages, only the Rust crate [`parley-vous`](crates/parley-vous) (not on crates.io) calls it, linking it directly; the TypeScript package [`parley-vous`](packages/parley-vous/README.md) (not on npm) and the Python writer [`parley_emit.py`](packages/parley-emit-py/README.md) still run engines of their own. The last releases are under the former names: `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0 on npm, and `parley_emit.py` 0.3.0 on GitHub. [What exists](#what-exists-today) lists each capability's state, and the [roadmap](docs/ROADMAP.md) gives the order of the remaining work.
+> **Status on 2026-12-04.** Nothing is released under the Parley-vous name yet. The [specification](spec/parley-vous-v0.3.md) is at `0.3.0` and its nineteen `parley-vous.*` message schemas are drafts at `1.0.0`, both under Unreleased in the [changelog](CHANGELOG.md); §8 and §9, the history layer, stay informative. Most protocol rules are now in a Rust core. Of the language packages, only the Rust crate [`parley-vous`](crates/parley-vous) (not on crates.io) calls it, linking it directly; the TypeScript package [`parley-vous`](packages/parley-vous/README.md) (not on npm) and the Python writer [`parley_emit.py`](packages/parley-emit-py/README.md) still run engines of their own. The last releases are under the former names: `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0 on npm, and `parley_emit.py` 0.3.0 on GitHub. [What exists](#what-exists-today) lists each capability's state, and the [roadmap](docs/ROADMAP.md) gives the order of the remaining work.
 
 Parley-vous is a protocol first and libraries second: the specification defines it, and every library here is an implementation that conforms to it.
 
@@ -261,9 +261,9 @@ This order matters. A tool that conforms is fully useful with no daemon, no data
 A run announces itself, answers and closes, as Listing 1 shows.
 
 ```jsonl
-{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
-{"event":"result","t":1795326412380,"seq":2,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","value":5,"_schema":{"id":"theme-book.count","version":"1.0.0"}}
-{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"run","t":1795326412345,"seq":0,"producer":{"tool":"theme-book","v":"0.2.1","hostname":"mac-desk"},"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"result","t":1795326412380,"seq":2,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","producer":{"tool":"theme-book","v":"0.2.1","hostname":"mac-desk"},"value":5,"_schema":{"id":"theme-book.count","version":"1.0.0"}}
+{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","producer":{"tool":"theme-book","v":"0.2.1","hostname":"mac-desk"},"status":0,"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 _Listing 1. The stdout of a run that answers one number. The bootstrap and `end` lines are validated against their schemas by `bun run check`; the result is the tool's own record._

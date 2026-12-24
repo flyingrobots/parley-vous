@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReaderValidationReply",
+  "description": "The registered reader validator's synchronous reply to one core invocation.",
+  "type": "object",
+  "required": [
+    "contract"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "integer_places_v1",
+        "validate_v1"
+      ],
+      "description": "The versioned operation being answered."
+    },
+    "places": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "member": {
+                  "type": "string",
+                  "description": "Object member name, including a numeric-looking name. Exactly one of member and index is set."
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Array index."
+                }
+              }
+            },
+            "description": "Steps from the outer record, retaining the distinction between member names and array indices."
+          }
+        }
+      },
+      "description": "For integer_places_v1, paths the caller identified as integer fields, in caller order."
+    },
+    "validation": {
+      "type": "object",
+      "description": "For validate_v1, the validator's state, schema and applicable errors, missing fields or reason."
+    },
+    "captured": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "contract",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "enum": [
+              "console_v1",
+              "stdout_v1",
+              "stderr_v1"
+            ],
+            "description": "The capture source selects the fixed receipt.step wording and detail keys."
+          },
+          "method": {
+            "type": "string",
+            "description": "The captured JavaScript console method. Required only for console_v1."
+          },
+          "text": {
+            "type": "string",
+            "description": "The captured text, scrubbed with the run’s declared secrets."
+          }
+        }
+      },
+      "description": "Console output captured while invoking this callback. The read records it on its own run."
+    },
+    "problem": {
+      "type": "string",
+      "description": "A callback exception. The read reports the error and settles its own receipt."
+    },
+    "stack": {
+      "type": "string",
+      "description": "Optional receipt-only stack for a callback exception."
+    }
+  }
+}

@@ -234,7 +234,21 @@ fn payload(record: &LoadedRecord, out: &mut String) {
             let identity = lens && matches!(k.as_str(), "query" | "session");
             !(envelope || identity)
         })
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .map(|(k, v)| {
+            if k == "producer"
+                && let Some(obj) = v.as_object()
+            {
+                let mut normalized = serde_json::Map::new();
+                if let Some(tool) = obj.get("tool") {
+                    normalized.insert(String::from("tool"), tool.clone());
+                }
+                if let Some(ver) = obj.get("v") {
+                    normalized.insert(String::from("v"), ver.clone());
+                }
+                return (k.clone(), Value::Object(normalized));
+            }
+            (k.clone(), v.clone())
+        })
         .collect();
     canonical(&Value::Object(kept), out);
 }

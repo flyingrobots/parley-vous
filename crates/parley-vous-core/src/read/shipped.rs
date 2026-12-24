@@ -12,6 +12,14 @@ pub(super) const SHIPPED: &[(&str, &str)] = &[
         include_str!("../../schema-data/schemas/parley-vous.command.schema.json"),
     ),
     (
+        "parley-vous.doctor.summary",
+        include_str!("../../schema-data/schemas/parley-vous.doctor.summary.schema.json"),
+    ),
+    (
+        "parley-vous.doctor.violation",
+        include_str!("../../schema-data/schemas/parley-vous.doctor.violation.schema.json"),
+    ),
+    (
         "parley-vous.end",
         include_str!("../../schema-data/schemas/parley-vous.end.schema.json"),
     ),
@@ -42,6 +50,10 @@ pub(super) const SHIPPED: &[(&str, &str)] = &[
     (
         "parley-vous.receipt.inputs",
         include_str!("../../schema-data/schemas/parley-vous.receipt.inputs.schema.json"),
+    ),
+    (
+        "parley-vous.receipt.outputs",
+        include_str!("../../schema-data/schemas/parley-vous.receipt.outputs.schema.json"),
     ),
     (
         "parley-vous.receipt.step",

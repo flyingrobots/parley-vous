@@ -72,7 +72,8 @@ function every(results: readonly (boolean | null)[]): boolean | null {
 
 /** A value as text that two values share exactly when they are equal as JSON values, whatever their key order. */
 function canonical(v: unknown): string {
-  if (typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) return BigInt(v).toString();
+  // `String` asks no method of `BigInt.prototype` (flyingrobots/parley#192).
+  if (typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) return String(BigInt(v));
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
   if (isObject(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
   return exactText(v);

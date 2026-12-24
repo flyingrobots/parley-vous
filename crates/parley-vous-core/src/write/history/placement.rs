@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 
 use super::day::Day;
 use super::warning::{HistoryUnavailable, NoStream};
-use super::{History, Stream, TransformIdentity, append_line};
+use super::{History, HostSink, Stream, TransformIdentity, append_line};
 use crate::location::join;
 use crate::port::{Access, Filesystem};
 use crate::write::retain::Declared;
@@ -40,7 +40,7 @@ impl History {
     pub(crate) fn hold(&mut self) {
         if let Self::Open(stream) = self
             && !stream.failed
-            && (stream.handle.is_some() || stream.create_after_head)
+            && (stream.host.is_some() || stream.handle.is_some() || stream.create_after_head)
         {
             stream.held = Some(Vec::new());
         }
@@ -98,7 +98,9 @@ impl History {
         let Self::Open(stream) = self else {
             return None;
         };
-        if stream.failed || stream.handle.is_none() {
+        if stream.failed
+            || (stream.handle.is_none() && !matches!(stream.host, Some(HostSink::Daily(_))))
+        {
             return None;
         }
         let cause = stream.reassess(t).err()?;
@@ -110,7 +112,9 @@ impl History {
 impl Stream {
     /// Creates the missing directory owner-only and holds it open, now that the head declares it.
     fn create_declared<F: Filesystem>(&mut self, fs: &mut F) -> Result<(), NoStream> {
-        if !core::mem::take(&mut self.create_after_head) {
+        if matches!(self.host, Some(HostSink::Daily(_)))
+            || !core::mem::take(&mut self.create_after_head)
+        {
             return Ok(());
         }
         fs.create_dir_all(&self.dir, Access::OwnerOnly)
@@ -123,6 +127,40 @@ impl Stream {
     /// Appends one whole line written at `t` to the segment of `t`'s UTC day. A line that cannot
     /// be placed, or an append that fails, ends the stream for the run.
     pub(super) fn append<F: Filesystem>(&mut self, fs: &mut F, t: u64, bytes: &[u8]) {
+        if self.failed {
+            return;
+        }
+        let segment = if matches!(self.host, Some(HostSink::Daily(_))) {
+            if let Err(cause) = self.reassess(t) {
+                self.failed = true;
+                self.ended = Some(cause);
+                return;
+            }
+            Some(join(&self.dir, &self.name))
+        } else {
+            None
+        };
+        if let Some(HostSink::Fixed(sink) | HostSink::Daily(sink)) = self.host.as_mut() {
+            let result = core::str::from_utf8(bytes)
+                .map_err(|_| crate::port::FsErrorKind::Other)
+                .and_then(|line| {
+                    sink.append(
+                        line,
+                        segment
+                            .as_deref()
+                            .map(|path| (path, self.create_after_head)),
+                    )
+                });
+            self.create_after_head = false;
+            if let Err(kind) = result {
+                self.failed = true;
+                self.unreported = Some(kind);
+                if let Some(sink) = self.host.take() {
+                    sink.close();
+                }
+            }
+            return;
+        }
         let Some(dir) = self.handle.filter(|_| !self.failed) else {
             return;
         };

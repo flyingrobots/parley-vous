@@ -142,7 +142,7 @@ fn rd_10a_the_shipped_schemas_are_the_repositorys() {
     on_disk.sort();
     let mut shipped = Validator::shipped().pairs();
     shipped.sort();
-    assert_eq!(shipped.len(), 17);
+    assert_eq!(shipped.len(), 20);
     assert_eq!(shipped, on_disk);
 }
 
@@ -257,10 +257,10 @@ fn rd_12a_the_lines_a_writer_leaves_behind_validate() {
 fn rd_12b_a_record_restored_from_a_sidecar_is_validated_as_its_own_pair() {
     use parley_vous_core::digest::sha256_hex;
     let stored = format!(
-        "{{\"event\":\"error\",\"t\":2,\"seq\":2,\"run\":\"{RUN}\",\"code\":\"x.y\",\"problem\":\"p\",\"_schema\":{{\"id\":\"parley-vous.error\",\"version\":\"1.0.0\"}}}}"
+        "{{\"event\":\"error\",\"t\":2,\"seq\":2,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"x\",\"v\":\"1\",\"hostname\":\"h\"}},\"code\":\"x.y\",\"problem\":\"p\",\"_schema\":{{\"id\":\"parley-vous.error\",\"version\":\"1.0.0\"}}}}"
     );
     let event = format!(
-        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":3,\"run\":\"{RUN}\",\"source\":2,\"path\":\"r/2.json\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":3,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"x\",\"v\":\"1\",\"hostname\":\"h\"}},\"source\":2,\"path\":\"r/2.json\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
         stored.len(),
         sha256_hex(stored.as_bytes())
     );
@@ -337,7 +337,7 @@ fn rd_121b_an_unrelated_integer_beyond_the_range_never_erases_an_ordinary_failur
 fn rd_121c_t_beyond_the_range_or_below_zero_is_invalid_on_every_pair() {
     let head = |t: &str| {
         format!(
-            "{{\"event\":\"receipt.head\",\"t\":{t},\"seq\":1,\"run\":\"{RUN}\",\"tool\":\"x\",\"v\":\"1\",\"argv\":[],\"resolved\":{{}},\"inputs\":[],\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}"
+            "{{\"event\":\"receipt.head\",\"t\":{t},\"seq\":1,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"x\",\"v\":\"1\",\"hostname\":\"h\"}},\"tool\":\"x\",\"v\":\"1\",\"argv\":[],\"resolved\":{{}},\"inputs\":[],\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}"
         )
     };
     assert_eq!(

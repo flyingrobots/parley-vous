@@ -235,7 +235,7 @@ integer field at 2^53-1. The reader cannot date the record either way, and `Load
 
 ### How deep a line may nest: this reader's limit
 
-How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or `record.invalid`, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`.
+How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it. It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and arrays, counting the line's own object as the first, which is above the 64 the spec asks of every reader. It finds the depth by walking the line's text without recursion, so no depth can take it down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line beyond the limit that is otherwise one this reader could read is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is unreadable by this reader, kept verbatim, never a record, and its run is named, from the text when the line cannot be walked, so the run is never folded into another and reuse is unavailable for it. A query warns `read.beyond_reader_limit`. Depth alone does not make a line invalid. A line that is invalid by its text is still `line.quarantined`, however deeply it nests: a repeated name nested past the limit is quarantined, not held back.
 
 ### What the scan costs
 
@@ -300,7 +300,7 @@ cannot close a run.
 fault, and it is evidence of one thing more: its run has a record the reader could not return. So
 a read never folds that run into another, or another into it; it counts such lines in
 `counts.unrepresentable`; and it reports one `warning` on its own run, code
-`read.number_unrepresentable`, naming how many lines and which runs (the first twenty), because
+`read.number_unrepresentable`, naming how many such lines and which runs hold them (the first twenty), not a run held back only for another reason, because
 `parley-vous.lens` has no field that could say so. The drill-down answers that line's id
 `seq_not_found`, saying that the line is there and where its bytes are.
 
@@ -444,7 +444,7 @@ top-level file of each message, and every released snapshot under `schemas/relea
 the top-level file does not hold. A test fails when that copy goes stale. Nothing is fetched, and
 no other version's schema is ever run over a line and called validation.
 
-That is seventeen schemas today: every message at its draft `1.0.0` (spec v0.3,
+That is nineteen schemas today: every message at its draft `1.0.0` (spec v0.3,
 flyingrobots/parley-vous#212). `schemas/released/` does not exist until the first Parley-vous
 release; from then on a released version the top-level file still holds is shipped once, as the
 top-level file, which states its snapshot's JSON value (§4.5, rule (A)), and each released snapshot
@@ -782,11 +782,11 @@ as they were captured (flyingrobots/parley-vous#212). Two `query.over_budget` li
 that put the end of the load 3 ms after the call.
 
 ```json
-{"event":"error","t":1795397872014,"seq":6,"run":"01M830TTA8KG15SEFX58PEJ69S","code":"query.over_budget","problem":"budget.bytes of 256 cannot hold even a digest naming no records, whose line is 521 bytes","remedy":"state budget.bytes of 521 or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named","measured":521,"limit":256,"retryable":true,"detail":{"bound":"bytes","phase":"digest","given":{"records":20,"bytes":256},"measured":{"bytes":521},"sufficient":{"bytes":521},"at_least":{}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795397872014,"seq":6,"run":"01M830TTA8KG15SEFX58PEJ69S","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"mac-desk"},"code":"query.over_budget","problem":"budget.bytes of 256 cannot hold even a digest naming no records, whose line is 521 bytes","remedy":"state budget.bytes of 521 or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named","measured":521,"limit":256,"retryable":true,"detail":{"bound":"bytes","phase":"digest","given":{"records":20,"bytes":256},"measured":{"bytes":521},"sufficient":{"bytes":521},"at_least":{}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 ```json
-{"event":"error","t":1795397872047,"seq":5,"run":"01M830TTCFS93Y0479RRGEPEF7","code":"query.over_budget","problem":"the read passed its 1 ms deadline: 3 ms had elapsed by the end of the load","remedy":"state budget.ms above 3: the read stopped with work still to do, so it needs more than that; the load reads every receipt in both locations whatever the window, so a narrower window does not shorten it","measured":3,"limit":1,"retryable":true,"detail":{"bound":"ms","phase":"load","given":{"records":20,"ms":1},"measured":{"ms":3},"sufficient":{},"at_least":{"ms":3}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795397872047,"seq":5,"run":"01M830TTCFS93Y0479RRGEPEF7","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"mac-desk"},"code":"query.over_budget","problem":"the read passed its 1 ms deadline: 3 ms had elapsed by the end of the load","remedy":"state budget.ms above 3: the read stopped with work still to do, so it needs more than that; the load reads every receipt in both locations whatever the window, so a narrower window does not shorten it","measured":3,"limit":1,"retryable":true,"detail":{"bound":"ms","phase":"load","given":{"records":20,"ms":1},"measured":{"ms":3},"sufficient":{},"at_least":{"ms":3}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 ### A digest never reads as complete

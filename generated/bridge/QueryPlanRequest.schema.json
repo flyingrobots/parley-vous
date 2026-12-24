@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QueryPlanRequest",
+  "description": "A ranked read's unvalidated public question. Planning does not open a run.",
+  "type": "object",
+  "required": [
+    "request"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "request": {
+      "type": "object",
+      "description": "The caller's asker, view, window, optional budget, fold and note before validation."
+    }
+  }
+}
