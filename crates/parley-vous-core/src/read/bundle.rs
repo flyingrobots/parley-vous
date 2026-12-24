@@ -693,7 +693,7 @@ fn stored_record(
             Value::Object(map) => Ok((map, record.violations)),
             _ => Err(SidecarState::Unparseable),
         },
-        LineOutcome::Defect(defect) if defect.code == DefectCode::BeyondReaderLimit => {
+        LineOutcome::Defect(defect) if defect.code == DefectCode::NumberUnrepresentable => {
             Err(SidecarState::NumberUnrepresentable)
         }
         LineOutcome::Defect(defect) if defect.code == DefectCode::NoEnvelope => {
