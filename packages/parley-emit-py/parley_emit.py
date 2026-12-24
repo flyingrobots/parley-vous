@@ -1605,15 +1605,16 @@ class _Capture:
 # ---- one run (spec section 3) ----------------------------------------------------------------
 
 
-def _producer(tool_name: str, tool_version: str) -> Record:
+def _producer(tool_name: str, tool_version: str, secrets: Iterable[str] = ()) -> Record:
     try:
         hostname = (os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME")) or "unknown"
     except Exception:
         hostname = "unknown"
+    s = set(secrets)
     p: Record = {
-        "tool": tool_name or "unknown",
-        "v": tool_version or "unknown",
-        "hostname": hostname,
+        "tool": replace_secrets(tool_name or "unknown", s) if s else (tool_name or "unknown"),
+        "v": replace_secrets(tool_version or "unknown", s) if s else (tool_version or "unknown"),
+        "hostname": replace_secrets(hostname, s) if s else hostname,
     }
     try:
         pid = os.getpid()
@@ -1642,8 +1643,10 @@ class Run:
         # closes with 4 (spec sections 3.4, 5.3).
         self._output_refused = False
         self.id, self.tool, self.v, self.session = id, tool, v, session
+        self.dry_run, self.receipt_path, self.receipt_dir, self.cwd = dry_run, receipt_path, receipt_dir, cwd
+        self._stdout, self._stderr, self._fd = stdout, stderr, receipt_fd
         self._secrets, self._now, self._command, self._resolved, self._inputs = secret_values, now, command, resolved, inputs
-        self._producer, _ = _scrub(_producer(tool, v), self._secrets)
+        self._producer = _producer(tool, v, self._secrets)
         self._human = human
         # A string the renderer returns is written as it is: no newline added, "" writes nothing.
         self._human_verbatim = human_verbatim
@@ -2285,7 +2288,7 @@ def main(tool: Tool, argv: Sequence[str], handler: Callable[[Run, List[str]], An
                 except OSError:
                     pass
                 _unlink_safe(location.receipt_path)
-            prod, _ = _scrub(_producer(tool.name or "unknown", tool.version or "unknown"), state.get("secrets", set()))
+            prod = _producer(tool.name or "unknown", tool.version or "unknown", state.get("secrets", ()))
             line = {"event": "startup.failed", "t": max(0, int(clock())), "seq": 0, "run": ulid(), "producer": prod, "tool": tool.name or "unknown", "v": tool.version or "unknown",
                     "code": "startup.writer_failed", "problem": f"the writer failed before the bootstrap line: {type(e).__name__}", "remedy": "this is a defect in parley_emit or in the tool's declaration; report it", "_schema": SCHEMA_IDS["startup_failed"]}
             err_sink.write(_dumps(line) + "\n")
@@ -2362,7 +2365,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
     unfree = carries_secret(run_id, secret_values)
 
     def startup_failed(code: str, problem: str, remedy: str) -> int:
-        prod, _ = _scrub(_producer(tool.name, tool.version), secret_values)
+        prod = _producer(tool.name, tool.version, secret_values)
         line = {"event": "startup.failed", "t": max(0, int(now())), "seq": 0, "run": PLACEHOLDER_RUN_ID if unfree else run_id, "producer": prod, "tool": tool.name, "v": tool.version,
                 "code": code, "problem": replace_secrets(problem, secret_values), "remedy": remedy, "_schema": SCHEMA_IDS["startup_failed"]}
         try:
