@@ -9,7 +9,7 @@ The rules are the TypeScript doctor's, R1 to R10, applied in the same order, so 
 | Rule | What it checks | Spec | Module |
 | --- | --- | --- | --- |
 | R1 | What is not a line or not a protocol line: an unterminated fragment, a blank line, a line that is not a JSON object, a line whose text §1.5 makes invalid | §1, §1.1, §1.4, §1.5, §5.4 | `doctor/lines.rs` |
-| R2 | The envelope: `event`, `t`, `seq`, `run` and `_schema` on every line; `t` and `seq` integers from 0 to 2^53-1; `_schema` a pair of strings | §1.3, §1.5 | `doctor/envelope.rs` |
+| R2 | The envelope: `event`, `t`, `seq`, `run`, `producer` and `_schema` on every line; `t` and `seq` integers from 0 to 2^53-1; `producer` shape; `_schema` a pair of strings | §1.3, §1.5 | `doctor/envelope.rs` |
 | R3 | A repository pair validated against the schema for exactly that pair, by the core reader's `Validator`; a pair the core ships no schema for is reported, never validated | §4.5, §4.6, §4.7 | `doctor/envelope.rs` |
 | R4 | The bootstrap line first on stdout at `seq` 0, never in the receipt; or a startup failure alone, at `seq` 0 | §3.1, §3.2 | `doctor/start.rs` |
 | R5 | The receipt exists, and its head is first and names the bootstrap's run, tool and version | §3.1, §5 | `doctor/start.rs` |

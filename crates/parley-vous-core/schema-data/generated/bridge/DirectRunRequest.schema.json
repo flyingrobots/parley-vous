@@ -31,7 +31,8 @@
     },
     "pid": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "instance": {
       "type": "string",

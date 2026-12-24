@@ -93,7 +93,7 @@ export function envelopeGaps(record: Record<string, unknown>): string[] {
       (!("pid" in obj) ||
         (typeof obj.pid === "bigint"
           ? obj.pid >= 0n && obj.pid <= MAX_INTEGER
-          : Number.isInteger(obj.pid) && (obj.pid as number) >= 0));
+          : Number.isSafeInteger(obj.pid) && (obj.pid as number) >= 0));
     const instanceOk =
       obj !== null && (!("instance" in obj) || (typeof obj.instance === "string" && obj.instance.length > 0));
     const ok =

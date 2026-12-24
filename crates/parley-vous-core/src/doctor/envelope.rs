@@ -53,7 +53,7 @@ pub(super) fn envelope(all: &[&Line], out: &mut Findings) {
                 ("R2.producer_shape", "§1.3"),
                 line.source,
                 line.n,
-                "producer needs nonempty string tool, v, and hostname",
+                "producer needs nonempty string tool, v, and hostname, optional integer pid in 0..=9007199254740991, and optional nonempty string instance",
             );
         }
     }

@@ -159,7 +159,7 @@ export interface DirectRunRequest {
     tool: string;
     version: string;
     hostname?: string;
-    pid?: number | bigint;
+    pid?: number;
     instance?: string;
     runId: string;
     session?: string;
@@ -650,7 +650,7 @@ export interface StartConfiguration {
     /** Host, container, or pod hostname where the process ran (spec §1.3). */
     hostname?: string;
     /** OS process ID when running in a host process. */
-    pid?: number | bigint;
+    pid?: number;
     /** Optional logical instance or worker ID. */
     instance?: string;
 }

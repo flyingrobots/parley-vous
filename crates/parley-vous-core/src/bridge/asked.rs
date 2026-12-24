@@ -166,7 +166,9 @@ impl Asked {
             version: declaration.version.clone(),
             session: configuration.session.clone(),
             hostname: configuration.hostname.clone(),
-            pid: configuration.pid.filter(|&p| p >= 0),
+            pid: configuration
+                .pid
+                .filter(|&p| (0..=crate::read::MAX_INTEGER).contains(&p)),
             instance: configuration.instance.clone(),
             resolved: invocation.as_ref().map_or_else(Map::new, |invocation| {
                 if invocation.discovery.is_some() {

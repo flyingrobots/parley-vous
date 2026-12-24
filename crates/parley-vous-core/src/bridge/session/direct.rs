@@ -104,8 +104,11 @@ impl Bridge {
             version: request.version,
             hostname: request
                 .hostname
+                .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| alloc::string::String::from("unknown")),
-            pid: request.pid,
+            pid: request
+                .pid
+                .filter(|&p| (0..=crate::read::MAX_INTEGER).contains(&p)),
             instance: request.instance,
             session: request.session,
             dry_run: request.dry_run,
