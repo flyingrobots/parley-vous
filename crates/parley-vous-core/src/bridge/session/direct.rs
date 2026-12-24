@@ -43,7 +43,10 @@ impl Bridge {
         }
     }
 
-    #[allow(clippy::too_many_lines, reason = "direct-run attachment validates and constructs all hooks in one place")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "direct-run attachment validates and constructs all hooks in one place"
+    )]
     fn attach_direct_run<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,

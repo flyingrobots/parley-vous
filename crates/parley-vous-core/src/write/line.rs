@@ -424,10 +424,7 @@ impl LineWriter {
             String::from("run"),
             Value::String(String::from(self.named.text())),
         );
-        head.insert(
-            String::from("producer"),
-            producer_value(&self.producer),
-        );
+        head.insert(String::from("producer"), producer_value(&self.producer));
         head.insert(String::from("_schema"), stamp_of(record));
         head
     }
@@ -448,7 +445,10 @@ impl LineWriter {
     /// # Errors
     ///
     /// Those of [`LineWriter::line_checked`], for either copy.
-    #[allow(clippy::too_many_lines, reason = "keeps receipt and stream line rendering synchronized")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keeps receipt and stream line rendering synchronized"
+    )]
     pub(crate) fn copies_checked<C: Clock + ?Sized>(
         &mut self,
         clock: &mut C,

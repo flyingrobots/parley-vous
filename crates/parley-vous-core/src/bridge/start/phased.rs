@@ -14,7 +14,10 @@ use crate::write::{Identified, Reserved, identify_run};
 use crate::write::{OutputMode, Run, StartError, ToolSpec, human_requested};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 
-#[allow(clippy::large_enum_variant, reason = "Identified is only held briefly before reservation")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Identified is only held briefly before reservation"
+)]
 enum Stage {
     Identified(Identified),
     Reserved(Box<Reserved>),

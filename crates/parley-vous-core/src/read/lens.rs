@@ -551,7 +551,14 @@ pub(crate) fn digest_for_with_producer<'a>(
             .filter(|(from, _, _)| *from <= keep)
             .map(|(_, s, _)| s.clone())
             .collect();
-        build_lens(spec, producer.clone(), lens_budget(query, stated), kept, runs, counts)
+        build_lens(
+            spec,
+            producer.clone(),
+            lens_budget(query, stated),
+            kept,
+            runs,
+            counts,
+        )
     };
     let limit = stated.and_then(|b| usize::try_from(b).ok());
     let mut keep = cap;
