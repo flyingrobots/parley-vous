@@ -64,7 +64,11 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
     if let Some(capture) = &summary.run {
         record.insert("capture".to_owned(), json!(capture));
     }
-    if let Some(status) = &summary.status {
+    if let Some(status) = &summary.status
+        && status
+            .as_i64()
+            .is_some_and(|v| (-2_147_483_648..=crate::read::MAX_INTEGER).contains(&v))
+    {
         record.insert("status".to_owned(), Value::Number(status.clone()));
     }
     record.insert("partial".to_owned(), json!(count(summary.partial)?));

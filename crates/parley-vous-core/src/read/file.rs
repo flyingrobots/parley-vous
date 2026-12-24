@@ -607,26 +607,7 @@ pub(super) fn scan_stored(
     bytes: &[u8],
     numbers: super::NumberProfile<'_>,
 ) -> LineOutcome {
-    scan_for(file, 1, bytes, without_javascript(numbers))
-}
-
-fn without_javascript(numbers: super::NumberProfile<'_>) -> super::NumberProfile<'_> {
-    match numbers {
-        super::NumberProfile::Exact | super::NumberProfile::JavaScript => {
-            super::NumberProfile::Exact
-        }
-        super::NumberProfile::Ordered {
-            validator, order, ..
-        } => super::NumberProfile::Ordered {
-            javascript: false,
-            validator,
-            order,
-        },
-        super::NumberProfile::Custom { validator, .. } => super::NumberProfile::Custom {
-            javascript: false,
-            validator,
-        },
-    }
+    scan_for(file, 1, bytes, numbers)
 }
 
 fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_>) -> LineOutcome {

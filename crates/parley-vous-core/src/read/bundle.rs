@@ -687,16 +687,21 @@ fn stored_record(
     file: &str,
     stored: &[u8],
     numbers: super::NumberProfile<'_>,
-) -> Option<StoredRecord> {
+) -> Result<StoredRecord, SidecarState> {
     match scan_stored(file, stored, numbers) {
         LineOutcome::Record(record) => match record.value {
-            Value::Object(map) => Some((map, record.violations)),
-            _ => None,
+            Value::Object(map) => Ok((map, record.violations)),
+            _ => Err(SidecarState::Unparseable),
         },
-        LineOutcome::Defect(defect) if defect.code == DefectCode::NoEnvelope => {
-            parse_stored(stored).map(|map| (map, Vec::new()))
+        LineOutcome::Defect(defect) if defect.code == DefectCode::BeyondReaderLimit => {
+            Err(SidecarState::NumberUnrepresentable)
         }
-        LineOutcome::Defect(_) => None,
+        LineOutcome::Defect(defect) if defect.code == DefectCode::NoEnvelope => {
+            parse_stored(stored)
+                .map(|map| (map, Vec::new()))
+                .ok_or(SidecarState::Unparseable)
+        }
+        LineOutcome::Defect(_) => Err(SidecarState::Unparseable),
     }
 }
 
@@ -775,11 +780,9 @@ fn resolve_sidecar(
             None,
         );
     }
-    let Some((map, violations)) = stored_record(&canonical, &stored, numbers) else {
-        return (
-            at(SidecarState::Unparseable, Some(canonical), Some(actual)),
-            None,
-        );
+    let (map, violations) = match stored_record(&canonical, &stored, numbers) {
+        Ok(found) => found,
+        Err(state) => return (at(state, Some(canonical), Some(actual)), None),
     };
     if numbers.javascript()
         && core::str::from_utf8(&stored)

@@ -2,7 +2,7 @@
 //! the records the core built. The command builds no line of its own.
 
 use std::fs;
-use std::path::Path;
+use std::io;
 
 use parley_vous::Adapter;
 use parley_vous::bridge::{EmitRequest, Route, StartConfiguration};
@@ -23,6 +23,13 @@ pub(crate) fn run(
     rest: &[String],
     process_argv: Vec<String>,
 ) -> u8 {
+    if human {
+        return refuse(
+            adapter,
+            human,
+            StartupFailure::arguments_invalid("--human is not supported for doctor"),
+        );
+    }
     let files = match read_capture(rest) {
         Ok(files) => files,
         Err(message) => return refuse(adapter, human, StartupFailure::arguments_invalid(&message)),
@@ -157,11 +164,11 @@ fn read_capture(rest: &[String]) -> Result<CaptureFiles, String> {
     let receipt_named = named.receipt.is_some();
     let receipt = match named.receipt.as_deref() {
         None => None,
-        Some(path) if !Path::new(path).exists() => None,
-        Some(path) => Some(
-            fs::read(path)
-                .map_err(|error| format!("--receipt {path} could not be read: {error}"))?,
-        ),
+        Some(path) => match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("--receipt {path} could not be read: {error}")),
+        },
     };
     Ok(CaptureFiles {
         stdout,
