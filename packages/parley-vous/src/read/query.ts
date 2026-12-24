@@ -50,7 +50,7 @@ import { planQueryWithCore } from "../core/reader-plan.ts";
 // verdict about real history, and only a read that ran can give one.
 import { resolve } from "node:path";
 import type { Run, Sink } from "../write/index.ts";
-import type { Digest } from "./digest.ts";
+import type { Digest } from "../core/contracts.ts";
 import type { Load, LoadOptions, LoadedRecord } from "./load.ts";
 import type { Ranking } from "./rank.ts";
 import { SCHEMAS } from "../schemas.ts";

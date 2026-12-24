@@ -12,7 +12,7 @@ import { readSchemaText } from "./json-value.ts";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
+import { PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 
 // Drafts at the top level and released snapshots under released/<id>/<version>.schema.json (spec §4.6).
 const paths = schemaFiles("schemas");

@@ -19,11 +19,11 @@ import { createHash } from "node:crypto";
 import { canonicalNumber, exactNoHooks, plain } from "./exact.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import type { DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
-import { nodePorts } from "../core/node-host.ts";
-import { response } from "../core/opened-run.ts";
-import { loadWriterBridge } from "../core/writer-plan.ts";
-import type { InputDescriptor } from "../messages.generated.ts";
+import type { DigestTreeOutcome, DigestTreeRequest } from "../../packages/parley-vous/src/bridge.generated.ts";
+import { nodePorts } from "../../packages/parley-vous/src/core/node-host.ts";
+import { response } from "../../packages/parley-vous/src/core/opened-run.ts";
+import { loadWriterBridge } from "../../packages/parley-vous/src/core/writer-plan.ts";
+import type { InputDescriptor } from "../../packages/parley-vous/src/messages.generated.ts";
 
 /**
  * The canonical JSON of a value as the serialiser would write it (`plain`): a `Date` is its

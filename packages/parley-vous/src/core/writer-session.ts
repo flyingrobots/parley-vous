@@ -4,7 +4,8 @@ import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, S
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
 import { exactNoHooks, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
-import { isHistorySink, type HistorySink, type HistoryTransform } from "../write/history.ts";
+import { isHistorySink } from "./host-helpers.ts";
+import type { HistorySink, HistoryTransform } from "./contracts.ts";
 import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";

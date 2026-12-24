@@ -2,7 +2,7 @@
 // the core's complete load. The same loaded object is returned for repeated ids and held records.
 import type { CompleteOpenedRecord, OpenedSidecar } from "../bridge.generated.ts";
 import type { Load, LoadedRecord, SidecarResolution } from "../read/load.ts";
-import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan } from "../read/open.ts";
+import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan } from "./contracts.ts";
 import { recordRead } from "./reader-session.ts";
 
 type Accepted = Extract<OpenPlan, { refused: false }>;

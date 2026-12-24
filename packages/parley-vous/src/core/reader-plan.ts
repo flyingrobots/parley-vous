@@ -2,7 +2,7 @@ import type { QueryPlan, QueryRequest } from "../read/query.ts";
 // A preflight has no Git, clock, filesystem or stream effects. Only the bundled artifact is loaded.
 import type { OpenPlanOutcome, OpenPlanRequest, QueryPlanRequest, QueryPlanOutcome } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
-import type { OpenPlan, OpenRequest } from "../read/open.ts";
+import type { OpenPlan, OpenRequest } from "./contracts.ts";
 import { exactText } from "../write/exact.ts";
 import { instantiateBridge, type Bridge } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";

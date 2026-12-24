@@ -8,7 +8,7 @@ import addFormats from "ajv-formats";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
-import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
+import { PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 
 export { sameJsonValue };
 

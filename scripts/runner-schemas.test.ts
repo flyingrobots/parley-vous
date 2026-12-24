@@ -13,7 +13,7 @@ import { describe, expect, test } from "bun:test";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { checkRecord, schemaSubsetGap } from "../packages/parley-vous/src/write/check.ts";
+import { checkRecord, schemaSubsetGap } from "./lib/check.ts";
 import { readSchemaText } from "./json-value.ts";
 import { schemaFiles } from "./check-examples.ts";
 

@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { writeWholeLine } from "../write/history.ts";
+import { writeWholeLine } from "./host-helpers.ts";
 import { readClock } from "../write/ulid.ts";
 import { fdSink } from "./fd-sink.ts";
 import type { Sink } from "../write/run.ts";
