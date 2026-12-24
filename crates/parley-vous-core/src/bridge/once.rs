@@ -12,43 +12,48 @@ use core::cell::{OnceCell, RefCell};
 use crate::port::{EnvError, Environment};
 
 /// The environment, each answer read once.
-pub(super) struct ReadOnce<'e, E> {
-    env: &'e E,
+#[derive(Default)]
+pub(super) struct ReadCache {
     vars: RefCell<BTreeMap<String, Result<Option<String>, EnvError>>>,
     current_dir: OnceCell<Result<String, EnvError>>,
     home_dir: OnceCell<Result<Option<String>, EnvError>>,
 }
 
-impl<'e, E: Environment> ReadOnce<'e, E> {
-    pub(super) fn new(env: &'e E) -> Self {
-        Self {
-            env,
-            vars: RefCell::new(BTreeMap::new()),
-            current_dir: OnceCell::new(),
-            home_dir: OnceCell::new(),
-        }
+pub(super) struct ReadOnce<'e, E> {
+    env: &'e E,
+    cache: &'e ReadCache,
+}
+
+impl ReadCache {
+    pub(super) fn reading<'e, E: Environment>(&'e self, env: &'e E) -> ReadOnce<'e, E> {
+        ReadOnce { env, cache: self }
     }
 }
 
 impl<E: Environment> Environment for ReadOnce<'_, E> {
     fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
-        if let Some(answer) = self.vars.borrow().get(name) {
+        if let Some(answer) = self.cache.vars.borrow().get(name) {
             return answer.clone();
         }
         let answer = self.env.var(name);
-        self.vars
+        self.cache
+            .vars
             .borrow_mut()
             .insert(name.to_owned(), answer.clone());
         answer
     }
 
     fn current_dir(&self) -> Result<String, EnvError> {
-        self.current_dir
+        self.cache
+            .current_dir
             .get_or_init(|| self.env.current_dir())
             .clone()
     }
 
     fn home_dir(&self) -> Result<Option<String>, EnvError> {
-        self.home_dir.get_or_init(|| self.env.home_dir()).clone()
+        self.cache
+            .home_dir
+            .get_or_init(|| self.env.home_dir())
+            .clone()
     }
 }

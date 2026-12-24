@@ -114,10 +114,10 @@ pub use project::{
     ProjectionError, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause,
 };
-pub(crate) use retain::retain_segments;
 pub use retain::{
     HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded,
 };
+pub(crate) use retain::{Window, retain_directory, retain_segments};
 pub(crate) use warning::HistoryWarning;
 pub use warning::{HistoryUnavailable, NoStream};
 
@@ -171,6 +171,7 @@ pub(crate) struct Stream {
     authorized: Option<Box<Declared>>,
     /// An append failed, or a line could not be placed: nothing more is appended.
     failed: bool,
+    host: Option<HostSink>,
     /// The failure not yet told to the run.
     unreported: Option<FsErrorKind>,
     /// Why a line could not be placed, not yet told to the run: the stream ended there.
@@ -185,6 +186,39 @@ pub(crate) struct Stream {
     /// The line being mirrored is a warning about a withheld line: one withheld in turn raises no
     /// warning of its own, so one failure cannot raise another for ever.
     quiet: bool,
+}
+
+#[derive(Debug)]
+enum HostSink {
+    Fixed(Box<dyn ExternalHistory>),
+    Daily(Box<dyn ExternalHistory>),
+}
+
+impl HostSink {
+    fn close(mut self) {
+        match &mut self {
+            Self::Fixed(sink) | Self::Daily(sink) => sink.close(),
+        }
+    }
+}
+
+/// A package-supplied destination receives complete lines after the writer's projection.
+pub(crate) trait ExternalHistory: core::fmt::Debug + Send + Sync {
+    fn append(&mut self, line: &str, segment: Option<(&str, bool)>) -> Result<(), FsErrorKind>;
+    fn close(&mut self);
+}
+
+#[derive(Debug, Default)]
+pub(crate) enum HistorySelection {
+    #[default]
+    Environment,
+    Off,
+    ManagedHost(Box<dyn ExternalHistory>),
+    Host {
+        dir: String,
+        path: String,
+        sink: Box<dyn ExternalHistory>,
+    },
 }
 
 /// Where the environment asks for the stream.
@@ -295,13 +329,53 @@ pub(crate) enum History {
 impl History {
     /// Resolves the stream from the environment and holds its directory open. It reads the clock
     /// only when a stream is asked for, and creates nothing for a run that cannot have one.
-    pub(crate) fn open<F, E, C>(fs: &mut F, env: &E, clock: &mut C, secrets: &SecretSet) -> Self
+    pub(crate) fn open<F, E, C>(
+        fs: &mut F,
+        env: &E,
+        clock: &mut C,
+        secrets: &SecretSet,
+        selection: HistorySelection,
+    ) -> Self
     where
         F: Filesystem,
         E: Environment,
         C: Clock,
     {
         let unavailable = |cause| Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
+        let host = match selection {
+            HistorySelection::Off => return Self::Off,
+            HistorySelection::Host {
+                dir,
+                path,
+                mut sink,
+            } => {
+                if secrets.occurs_in(&dir) || secrets.occurs_in(&path) || secrets.occurs_in(FIELD) {
+                    sink.close();
+                    return unavailable(NoStream::SecretInPath);
+                }
+                return Self::Open(Box::new(Stream {
+                    dir,
+                    path,
+                    name: String::new(),
+                    day: Day::of_millis(0),
+                    days: 0,
+                    handle: None,
+                    create_after_head: false,
+                    held: None,
+                    authorized: None,
+                    failed: false,
+                    host: Some(HostSink::Fixed(sink)),
+                    unreported: None,
+                    ended: None,
+                    projection: None,
+                    withheld: 0,
+                    withheld_unreported: Vec::new(),
+                    quiet: false,
+                }));
+            }
+            HistorySelection::Environment => None,
+            HistorySelection::ManagedHost(sink) => Some(HostSink::Daily(sink)),
+        };
         let (dir, create) = match asked(fs, env) {
             Asked::Off => return Self::Off,
             Asked::Unavailable(cause) => return unavailable(cause),
@@ -320,14 +394,16 @@ impl History {
         if secrets.occurs_in(&path) || secrets.occurs_in(FIELD) {
             return unavailable(NoStream::SecretInPath);
         }
-        if !fs.creates_anchored() {
+        if host.is_none() && !fs.creates_anchored() {
             return unavailable(NoStream::NoHeldDirectory);
         }
         let missing = create
             && !fs
                 .metadata(&dir)
                 .is_ok_and(|m| m.kind() == EntryKind::Directory);
-        let handle = if missing {
+        let handle = if host.is_some() {
+            None
+        } else if missing {
             // Nothing is created beneath a directory the secure-path rule refuses: the nearest
             // that exists is held open, and so checked, first. The directory itself is created
             // only once the head declares it (the `placement` module).
@@ -354,6 +430,7 @@ impl History {
             held: None,
             authorized: None,
             failed: false,
+            host,
             unreported: None,
             ended: None,
             projection: None,
@@ -404,7 +481,9 @@ impl History {
         let Self::Open(stream) = self else {
             return;
         };
-        if stream.failed || (stream.handle.is_none() && stream.held.is_none()) {
+        if stream.failed
+            || (stream.host.is_none() && stream.handle.is_none() && stream.held.is_none())
+        {
             return;
         }
         let projected;
@@ -446,7 +525,12 @@ impl History {
     }
 
     /// Holds a tool's schema document for re-validating a projected line of its pair.
-    pub(crate) fn hold_schema(&mut self, id: &str, version: &str, document: &serde_json::Value) {
+    pub(crate) fn hold_schema(
+        &mut self,
+        id: &str,
+        version: &str,
+        document: &crate::schema::HeldSchema,
+    ) {
         if let Self::Open(stream) = self
             && let Some(projection) = stream.projection.as_mut()
         {
@@ -460,7 +544,9 @@ impl History {
         let Self::Open(stream) = self else {
             return None;
         };
-        if stream.failed || (stream.handle.is_none() && !stream.create_after_head) {
+        if stream.failed
+            || (stream.host.is_none() && stream.handle.is_none() && !stream.create_after_head)
+        {
             return None;
         }
         stream
@@ -521,6 +607,9 @@ impl History {
             // A directory not yet created never is, and a held line is never placed.
             stream.create_after_head = false;
             stream.held = None;
+            if let Some(sink) = stream.host.take() {
+                sink.close();
+            }
             if let Some(dir) = stream.handle.take() {
                 fs.close_dir(dir);
             }
@@ -539,7 +628,11 @@ impl History {
             .into_iter()
             .map(|op| Bookkeeping {
                 op: String::from(op),
-                scope: dir.clone(),
+                scope: if op == "append" && matches!(stream.host, Some(HostSink::Fixed(_))) {
+                    stream.path.clone()
+                } else {
+                    dir.clone()
+                },
             })
             .collect()
     }

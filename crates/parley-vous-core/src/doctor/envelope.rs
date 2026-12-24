@@ -10,7 +10,7 @@ use super::lines::{Findings, Line, count};
 use crate::read::{Validation, Validator};
 
 /// The fields §1.3 puts on every line.
-const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+const ENVELOPE: [&str; 6] = ["event", "t", "seq", "run", "producer", "_schema"];
 
 /// R2: the envelope of every protocol line.
 pub(super) fn envelope(all: &[&Line], out: &mut Findings) {
@@ -46,7 +46,34 @@ pub(super) fn envelope(all: &[&Line], out: &mut Findings) {
                 "_schema needs string id and version",
             );
         }
+        if let Some(producer) = line.get("producer")
+            && !producer_ok(producer)
+        {
+            out.add(
+                ("R2.producer_shape", "§1.3"),
+                line.source,
+                line.n,
+                "producer needs nonempty string tool, v, and hostname, optional integer pid in 0..=9007199254740991, and optional nonempty string instance",
+            );
+        }
     }
+}
+
+/// Whether `producer` has the required §1.3 shape.
+fn producer_ok(producer: &Value) -> bool {
+    let Some(obj) = producer.as_object() else {
+        return false;
+    };
+    let nonempty = |key: &str| {
+        obj.get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
+    let pid_ok = obj.get("pid").is_none_or(|p| count(Some(p)).is_some());
+    let instance_ok = obj
+        .get("instance")
+        .is_none_or(|i| i.as_str().is_some_and(|s| !s.is_empty()));
+    nonempty("tool") && nonempty("v") && nonempty("hostname") && pid_ok && instance_ok
 }
 
 /// The `_schema` pair, when it is a pair of strings.

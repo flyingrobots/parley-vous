@@ -17,6 +17,7 @@ use crate::write::{
 
 /// What a discovery run describes.
 pub(super) struct Described<'a> {
+    pub(super) unreadable_document: bool,
     pub(super) spec: &'a ToolSpec,
     pub(super) discovery: Discovery,
     pub(super) command: Option<&'a str>,
@@ -79,6 +80,11 @@ where
     C: Clock,
     S: Streams,
 {
+    if described.unreadable_document {
+        return Err(String::from(
+            "a tool-owned schema document could not be serialized as JSON",
+        ));
+    }
     let lines = discovery_records(
         described.spec,
         described.discovery,

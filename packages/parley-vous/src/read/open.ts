@@ -31,12 +31,14 @@
 // compared with the stored bytes before the record is restored (§5), and this module reports the
 // loader's resolution rather than reading the file a second time.
 import { resolve } from "node:path";
-import { defineTool, exactText, main, parseExact } from "../write/index.ts";
+import { openWithCore } from "../core/reader-open.ts";
+import { restoredBy, sidecarMatch } from "../core/reader-order.ts";
+import { planWithCore } from "../core/reader-plan.ts";
+import { exactText } from "../write/index.ts";
 import type { RecordRef } from "./digest.ts";
-import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, loadReceipts, type Bundle, type Load, type LoadedRecord, type ReuseEligibility, type SidecarResolution } from "./load.ts";
-import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, type Bundle, type Load, type LoadedRecord, type ReuseEligibility, type SidecarResolution } from "./load.ts";
 import {
-  Deadline, MONOTONIC, NO_RETENTION, QUERY_SCHEMA, READER, Tee, declineOnRun, planQuery, queryRecord, shipped,
+  MONOTONIC,
   type AcceptedQuery, type Asker, type BudgetDecline, type QueryOptions, type QueryRefusal, type QueryRequest, type QueryWindow, type View,
 } from "./query.ts";
 
@@ -163,10 +165,6 @@ export type OpenOutcome = OpenAnswer | OpenDeclined | OpenRefused;
 export type OpenOptions = QueryOptions;
 
 
-const isRef = (r: { readonly run?: unknown; readonly seq?: unknown }): boolean =>
-  r !== null && typeof r === "object" && typeof r.run === "string" && r.run.length > 0
-  && typeof r.seq === "number" && Number.isInteger(r.seq) && r.seq >= 0;
-
 export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery; readonly records: readonly RecordRef[] } | OpenRefused;
 
 /**
@@ -174,37 +172,7 @@ export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery;
  * the window and the note, and two of its own for the ids.
  */
 export function planOpen(request: OpenRequest): OpenPlan {
-  const ids = request.records;
-  // The record bound is the ids: one record per id asked, stated rather than defaulted. A byte
-  // bound is the caller's, and is validated by the query's own rule for a budget.
-  const n = Array.isArray(ids) && ids.length > 0 ? ids.length : 1;
-  const bytes = request.budget?.bytes;
-  const ms = request.budget?.ms;
-  const plan = planQuery({
-    ...(request.asker === undefined ? {} : { asker: request.asker }),
-    ...(request.view === undefined ? {} : { view: request.view }),
-    ...(request.window === undefined ? {} : { window: request.window }),
-    ...(request.note === undefined ? {} : { note: request.note }),
-    budget: { records: n, ...(bytes === undefined ? {} : { bytes }), ...(ms === undefined ? {} : { ms }) },
-  });
-  const refusals: OpenRefusal[] = plan.refused ? [...plan.refusals] : [];
-  if (!Array.isArray(ids) || ids.length === 0) {
-    refusals.push({
-      code: "open.records_missing", field: "records",
-      problem: "the drill-down names no records to open",
-      remedy: "name at least one record by (run, seq), as a parley-vous.lens names them in its records",
-      section: "§9",
-    });
-  } else if (!ids.every(isRef)) {
-    refusals.push({
-      code: "open.records_invalid", field: "records",
-      problem: "a record is not named by a non-empty run and a non-negative integer seq",
-      remedy: "name each record as {run, seq}, exactly as a parley-vous.lens carries it",
-      section: "§1.3",
-    });
-  }
-  if (refusals.length > 0 || plan.refused || !Array.isArray(ids)) return { refused: true, refusals };
-  return { refused: false, query: plan.query, records: ids.map((r) => ({ run: r.run as string, seq: r.seq as number })) };
+  return planWithCore(request);
 }
 
 /**
@@ -258,6 +226,49 @@ function sidecarProblem(s: SidecarResolution): string {
     : `the sidecar at ${s.path} holding seq ${s.source} is ${s.state.replace("_", " ")}, so the record it stands for cannot be opened`;
 }
 
+function sidecarRemedy(state: SidecarResolution["state"]): string {
+  return state === "unchecked"
+    ? "open it again with sidecar resolution on"
+    : state === "number_unrepresentable"
+    ? "read the stored bytes at the sidecar's resolved path with a parser that keeps decimal numbers exactly; they are the bytes the receipt declares"
+    : "the receipt and its sidecars are one bundle (§5): restore the bundle from wherever it was copied whole";
+}
+
+function unresolvedPointer(id: RecordRef, pointer: LoadedRecord, bundleRuling: BundleRuling): Opened {
+  const rec = pointer.record;
+  const source = typeof rec.source === "number" && Number.isSafeInteger(rec.source) && rec.source >= 0 ? rec.source : -1;
+  const path = typeof rec.path === "string" ? rec.path : "";
+  const bytes = typeof rec.bytes === "number" && Number.isSafeInteger(rec.bytes) && rec.bytes >= 0 ? rec.bytes : null;
+  const sha256 = typeof rec.sha256 === "string" ? rec.sha256 : null;
+  const sidecar: SidecarResolution = {
+    source,
+    seq: pointer.seq,
+    path,
+    resolved: null,
+    state: "unchecked",
+    declared: { bytes, sha256 },
+  };
+  return {
+    id,
+    outcome: "sidecar_unavailable",
+    record: pointer,
+    sidecar,
+    bundle: bundleRuling,
+    problem: sidecarProblem(sidecar),
+    remedy: sidecarRemedy(sidecar.state),
+  };
+}
+
+/** Whether a loaded record is a protocol `sidecar` event (matching Rust core's `is_protocol("sidecar")`). */
+function isProtocolSidecar(record: LoadedRecord): boolean {
+  if (record.event !== "sidecar") return false;
+  const schema = record.record._schema;
+  if (schema !== null && typeof schema === "object" && "id" in schema && typeof schema.id === "string") {
+    return schema.id === "parley-vous.sidecar";
+  }
+  return true;
+}
+
 /** Resolve one id against the load. Pure over the load: it reads nothing further. */
 export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Opened {
   const bundle = bundles.get(id.run);
@@ -269,33 +280,101 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
     };
   }
   const bundleRuling = ruling(bundle);
-  const record = bundle.records.find((r) => r.seq === id.seq);
-  // A sidecar involved in this id: the id is the `sidecar` event, or the record it holds.
-  const sidecar = bundle.sidecars.find((s) => s.seq === id.seq) ?? bundle.sidecars.find((s) => s.source === id.seq);
-  if (sidecar && sidecar.state !== "intact") {
-    // The pointer is what there is; the contents are not claimed. When the id was the record the
-    // sidecar holds, the pointer is its stand-in (§5), so it is the record returned.
-    const pointer = bundle.records.find((r) => r.seq === sidecar.seq);
+  const recordAt = (seq: number) => bundle.records.find((r) => r.seq === seq);
+
+  // The id is a `sidecar` event: the pointer's own outcome, whatever other events name its source.
+  const pointer = bundle.sidecars.find((s) => s.seq === id.seq);
+  if (pointer) {
+    const pointerRecord = recordAt(pointer.seq);
+    if (pointer.state !== "intact") {
+      return {
+        id, outcome: "sidecar_unavailable",
+        ...(pointerRecord === undefined ? {} : { record: pointerRecord }),
+        sidecar: pointer, bundle: bundleRuling,
+        problem: sidecarProblem(pointer),
+        remedy: sidecarRemedy(pointer.state),
+      };
+    }
+    if (!pointerRecord) {
+      return {
+        id, outcome: "seq_not_found",
+        sidecar: pointer, bundle: bundleRuling,
+        problem: `the sidecar event at seq ${pointer.seq} is not a record of its run`,
+        remedy: "load the bundle again",
+      };
+    }
+    const { matchesRecord, disagrees } = sidecarMatch(pointer);
+    if (!matchesRecord) {
+      const source = pointer.source;
+      const file = pointer.resolved ?? pointer.path;
+      const why = disagrees
+        ? "another copy of that seq disagrees with it and stands"
+        : "another copy of that seq carries members it does not store";
+      const remedy = disagrees
+        ? `open seq ${source} for the record the reader kept and see the bundle's copies.disagree defect for that seq; the sidecar's verified bytes are at ${file}`
+        : `open seq ${source} for the record the reader kept; the sidecar's verified bytes are at ${file}`;
+      return {
+        id, outcome: "opened", record: pointerRecord, sidecar: pointer, bundle: bundleRuling,
+        problem: `the sidecar at ${pointer.path} is intact, but the run's record at seq ${source} is not the record it stores: ${why}, so that record is not returned as this sidecar's contents`,
+        remedy,
+      };
+    }
+    const held = recordAt(pointer.source);
+    return { id, outcome: "opened", record: pointerRecord, ...(held === undefined ? {} : { held }), sidecar: pointer, bundle: bundleRuling };
+  }
+
+  const resolvedSeqs = new Set(bundle.sidecars.map((s) => s.seq));
+  const record = recordAt(id.seq);
+  // A projected `sidecar` event the loader resolved no file for (§8) is unchecked.
+  if (record?.projected && isProtocolSidecar(record) && !resolvedSeqs.has(record.seq)) {
+    return unresolvedPointer(id, record, bundleRuling);
+  }
+
+  // The record a sidecar restored opens with the intact sidecar that restored it and whose payload
+  // it is, even when another event naming the same source did not resolve.
+  if (record?.fromSidecar) {
+    const restorers = restoredBy(record);
+    const restorer = bundle.sidecars.find((s) =>
+      s.state === "intact"
+      && sidecarMatch(s).matchesRecord
+      && (restorers !== undefined ? restorers.includes(s.seq) : s.source === id.seq)
+    );
+    return { id, outcome: "opened", record, ...(restorer === undefined ? {} : { sidecar: restorer }), bundle: bundleRuling };
+  }
+
+  // No sidecar restored it: one that was to hold it and is not intact is the outcome, and the
+  // pointer is its stand-in (§5), so it is what is returned; the contents are not claimed.
+  const broken = bundle.sidecars.find((s) => s.source === id.seq && s.state !== "intact");
+  if (broken) {
+    const standIn = recordAt(broken.seq);
     return {
       id, outcome: "sidecar_unavailable",
-      ...(pointer === undefined ? {} : { record: pointer }),
-      sidecar, bundle: bundleRuling,
-      problem: sidecarProblem(sidecar),
-      remedy: sidecar.state === "unchecked"
-        ? "open it again with sidecar resolution on"
-        : sidecar.state === "number_unrepresentable"
-        ? "read the stored bytes at the sidecar's resolved path with a parser that keeps decimal numbers exactly; they are the bytes the receipt declares"
-        : "the receipt and its sidecars are one bundle (§5): restore the bundle from wherever it was copied whole",
+      ...(standIn === undefined ? {} : { record: standIn }),
+      sidecar: broken, bundle: bundleRuling,
+      problem: sidecarProblem(broken),
+      remedy: sidecarRemedy(broken.state),
     };
   }
+
   if (!record) {
+    const projectedPointer = bundle.records.find((r) =>
+      r.projected && isProtocolSidecar(r) && !resolvedSeqs.has(r.seq) && r.record.source === id.seq
+    );
+    if (projectedPointer) return unresolvedPointer(id, projectedPointer, bundleRuling);
     // A line at this seq that the loader held back is not a missing record, and the answer says which it is.
     const held = bundle.defects.find((d) => (d.code === NUMBER_UNREPRESENTABLE || d.code === BEYOND_READER_LIMIT) && d.seq === id.seq);
     if (held !== undefined) {
+      if (held.code === NUMBER_UNREPRESENTABLE) {
+        return {
+          id, outcome: "seq_not_found", bundle: bundleRuling,
+          problem: `run ${id.run} has a line at seq ${id.seq} that holds a number this reader cannot represent exactly, so it is not a record and is not opened with the number rounded`,
+          remedy: `read the line verbatim: it is line ${held.line} of ${held.file}, and the load keeps its bytes in the bundle's defects under ${NUMBER_UNREPRESENTABLE}`,
+        };
+      }
       return {
         id, outcome: "seq_not_found", bundle: bundleRuling,
-        problem: `run ${id.run} has a line at seq ${id.seq} that holds a number this reader cannot represent exactly, so it is not a record and is not opened with the number rounded`,
-        remedy: `read the line verbatim: it is line ${held.line} of ${held.file}, and the load keeps its bytes in the bundle's defects under ${NUMBER_UNREPRESENTABLE}`,
+        problem: `run ${id.run} has a line at seq ${id.seq} that this reader cannot read (line ${held.line} of ${held.file}), so it is not a record and is not opened`,
+        remedy: `read the line verbatim: the load keeps its bytes in the defect that holds it back, under ${BEYOND_READER_LIMIT}`,
       };
     }
     return {
@@ -304,11 +383,7 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
       remedy: "name a seq the run's receipt holds; a quarantined line has no seq and cannot be opened (§1.4)",
     };
   }
-  if (sidecar && sidecar.seq === id.seq) {
-    const held = bundle.records.find((r) => r.seq === sidecar.source);
-    return { id, outcome: "opened", record, ...(held === undefined ? {} : { held }), sidecar, bundle: bundleRuling };
-  }
-  return { id, outcome: "opened", record, ...(sidecar === undefined ? {} : { sidecar }), bundle: bundleRuling };
+  return { id, outcome: "opened", record, bundle: bundleRuling };
 }
 
 /**
@@ -324,130 +399,5 @@ export async function openRecords(request: OpenRequest, opts: OpenOptions = {}):
   const cwd = resolve(opts.cwd ?? process.cwd());
   const plan = planOpen({ ...request, asker: { ...request.asker, cwd: request.asker?.cwd ?? cwd } });
   if (plan.refused) return plan;
-  const { query, records: ids } = plan;
-  const deadline = new Deadline(query.budget.ms, clock, started);
-  const budget = { records: ids.length, ...(query.budget.bytes === undefined ? {} : { bytes: query.budget.bytes }), ...(query.budget.ms === undefined ? {} : { ms: query.budget.ms }) };
-
-  const env = opts.env ?? process.env;
-  const stdout = new Tee(opts.stdout);
-  const stderr = new Tee(opts.stderr);
-  const identity = opts.tool ?? READER;
-
-  const spec = defineTool({
-    name: identity.name,
-    version: identity.version,
-    commands: {
-      open: {
-        intent: "Open records by (run, seq) from this working directory's receipt bundles, and record the drill-down",
-        effects: {
-          reads: [`${repoReceiptDir(cwd)}/*`, `${stateReceiptDir({ ...opts, cwd })}/*`],
-          writes: [],
-          network: false,
-          idempotent: true,
-        },
-        secrets: [],
-        emits: [shipped(QUERY_SCHEMA)],
-      },
-    },
-    retention: { count: NO_RETENTION },
-  });
-
-  let answer: Omit<OpenAnswer, "status" | "lines"> | Omit<OpenDeclined, "status" | "lines"> | undefined;
-  const status = await main(spec, [spec.name, "open"], (run) => {
-    const seq = run.result({ ...queryRecord(query), records: ids }, QUERY_SCHEMA);
-    run.step(
-      `recorded the drill-down into ${ids.length} record(s) before opening them`,
-      "spec §9: reading history is an act, so opening records is recorded like any other read, and the next reader can see which records were opened (flyingrobots/parley#51)",
-      { view: query.view, window: query.window, asked: ids.length },
-    );
-
-    const load = loadReceipts({ cwd, env, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }), ...(opts.validate === undefined ? {} : { validate: opts.validate }), ...(opts.history === undefined ? {} : { history: opts.history }) });
-    // A read does not answer itself: its own bundle is not among those an id can resolve to.
-    const recorded = {
-      refused: false as const, declined: true as const,
-      run: run.id, receipt: run.receiptPath, query: { run: run.id, seq },
-      asker: query.asker, view: query.view, window: query.window,
-      ...(query.note === undefined ? {} : { note: query.note }),
-      budget, records: ids, load,
-    };
-    const afterLoad = deadline.check();
-    if (afterLoad.passed) {
-      answer = { ...recorded, decline: declineOnRun(run, budget, "load", false, { elapsed: afterLoad.elapsed }) };
-      return;
-    }
-    const bundles = new Map(load.bundles.filter((b) => b.run !== run.id).map((b) => [b.run, b]));
-    const opened = applyBudget(ids.map((id) => openOne(id, bundles)), query.budget.bytes);
-    const afterOpen = deadline.check();
-    if (afterOpen.passed) {
-      answer = { ...recorded, decline: declineOnRun(run, budget, "open", true, { elapsed: afterOpen.elapsed }) };
-      return;
-    }
-    const count = (k: OpenOutcomeKind) => opened.filter((o) => o.outcome === k).length;
-    const counts = {
-      asked: ids.length,
-      opened: count("opened"),
-      overBudget: count("over_budget"),
-      sidecarUnavailable: count("sidecar_unavailable"),
-      runNotFound: count("run_not_found"),
-      seqNotFound: count("seq_not_found"),
-    };
-
-    run.step(
-      `opened ${counts.opened} of ${counts.asked} record(s)`,
-      "an id that does not resolve, or whose sidecar cannot be established, is that id's outcome rather than a failure of the read: one broken id must not lose the others",
-      {
-        asked: counts.asked, opened: counts.opened, over_budget: counts.overBudget, sidecar_unavailable: counts.sidecarUnavailable,
-        run_not_found: counts.runNotFound, seq_not_found: counts.seqNotFound,
-        reuse_unavailable: opened.filter((o) => o.bundle?.reuse.unavailable === true).length,
-      },
-    );
-
-    answer = {
-      refused: false,
-      declined: false,
-      run: run.id,
-      receipt: run.receiptPath,
-      query: { run: run.id, seq },
-      asker: query.asker,
-      view: query.view,
-      window: query.window,
-      ...(query.note === undefined ? {} : { note: query.note }),
-      budget,
-      records: ids,
-      opened,
-      counts,
-      load,
-    };
-  }, {
-    cwd,
-    env,
-    ...(opts.home === undefined ? {} : { home: opts.home }),
-    ...(opts.session === undefined ? {} : { session: opts.session }),
-    ...(opts.now === undefined ? {} : { now: opts.now }),
-    stdout,
-    stderr,
-    // What enters `inv` is the question (§2.2): the ids, the view and the window, with the asker's
-    // tool and task. `asker.cwd` moves with the process, so it is left out, as a query leaves it.
-    resolved: () => ({
-      command: "open",
-      records: ids,
-      view: query.view,
-      window: query.window,
-      ...(query.budget.bytes === undefined && query.budget.ms === undefined ? {} : {
-        budget: {
-          ...(query.budget.bytes === undefined ? {} : { bytes: query.budget.bytes }),
-          ...(query.budget.ms === undefined ? {} : { ms: query.budget.ms }),
-        },
-      }),
-      asker: { tool: query.asker.tool, ...(query.asker.task === undefined ? {} : { task: query.asker.task }) },
-    }),
-  });
-
-  const lines = stdout.lines
-    // Parsed as the loader parses a receipt line, so a `bigint` the read wrote comes back as one.
-    .map((l) => { try { const parsed = parseExact(l); return parsed.ok ? parsed.value as Record<string, unknown> : null; } catch { return null; } })
-    .filter((l): l is Record<string, unknown> => l !== null);
-
-  if (!answer) throw new Error(`the drill-down did not complete: status ${status}; see the receipt it recorded`);
-  return { ...answer, lines, status };
+  return openWithCore(plan, cwd, started, opts);
 }

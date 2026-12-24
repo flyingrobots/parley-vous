@@ -1,6 +1,7 @@
 // REL-2 to REL-4 (flyingrobots/parley#85): what a release of this repository needs to hold on every
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -341,6 +342,40 @@ describe("REL-8 the release workflows", () => {
     // checks.yml's generate job, and in each release workflow the gate's job and the dry run.
     expect(seen).toBe(1 + 2 * RELEASES.length);
   });
+
+  // flyingrobots/parley-vous#470: the TypeScript sanity job runs `bun test`, and RLC-18b asks
+  // whether each package pin is an ancestor of HEAD. A depth-1 clone does not contain the parent
+  // commit, so that question cannot be answered there. The sanity checkout has to fetch the history.
+  test("the TypeScript release sanity job checks out the history the pin ancestry check needs", () => {
+    const w = workflow("release-parley-vous.yml");
+    const sanity = w.jobs.sanity;
+    expect(sanity, "release-parley-vous.yml: no sanity job").toBeDefined();
+    expect(runs(sanity!).some((r) => r.trim() === "bun test"), "sanity does not run bun test").toBe(true);
+    const checkout = sanity!.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(checkout?.with?.["fetch-depth"], "sanity checks out a clone with no pin history").toBe(0);
+
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-ancestry-"));
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8" });
+    try {
+      const full = join(root, "full");
+      mkdirSync(full);
+      expect(git(full, "init", "-q").status).toBe(0);
+      writeFileSync(join(full, "f"), "one\n");
+      expect(git(full, "add", "f").status).toBe(0);
+      expect(git(full, "commit", "-qm", "one").status).toBe(0);
+      const parent = git(full, "rev-parse", "HEAD").stdout.trim();
+      writeFileSync(join(full, "f"), "two\n");
+      expect(git(full, "commit", "-qam", "two").status).toBe(0);
+      const shallow = join(root, "shallow");
+      const deep = join(root, "deep");
+      expect(git(root, "clone", "-q", "--depth", "1", `file://${full}`, shallow).status).toBe(0);
+      expect(git(root, "clone", "-q", `file://${full}`, deep).status).toBe(0);
+      expect(git(shallow, "merge-base", "--is-ancestor", parent, "HEAD").status, "a depth-1 clone answered the ancestry check").not.toBe(0);
+      expect(git(deep, "merge-base", "--is-ancestor", parent, "HEAD").status, "a full clone did not see the parent as an ancestor").toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   test("the checks workflow's generate job runs the version cases after generate:check, on every pull request", () => {
     const w = workflow("checks.yml");
     const steps = runs(w.jobs.generate!);
@@ -373,10 +408,10 @@ describe("REL-8 the release workflows", () => {
       expect(runs(receive!).some((r) => r.includes("needs.dry-run.outputs.sha256") && r.includes("sha256sum")), `${file}: the receiving job does not compare the digest`).toBe(true);
       // An npm workflow also proves npm takes the tarball by path, as a dry run that stages nothing.
       if (npm) expect(runs(receive!).some((r) => /npm@latest stage publish "\$TARBALL" --dry-run/.test(r)), `${file}: the dry run does not offer npm the tarball`).toBe(true);
-      for (const j of [dry!, receive!]) {
-        for (const r of runs(j)) expect(PUBLIC.test(r), `${file}: a dry-run job makes something public`).toBe(false);
-        expect(j.environment, `${file}: a dry-run job uses a protected environment`).toBeUndefined();
-        expect(Object.values(j.permissions ?? {}).every((v) => v === "read" || v === "none"), `${file}: a dry-run job may write`).toBe(true);
+      for (const [name, j] of Object.entries(w.jobs).filter(([jobName]) => jobName.startsWith("dry-run"))) {
+        for (const r of runs(j)) expect(PUBLIC.test(r), `${file}: ${name} makes something public`).toBe(false);
+        expect(j.environment, `${file}: ${name} uses a protected environment`).toBeUndefined();
+        expect(Object.values(j.permissions ?? {}).every((v) => v === "read" || v === "none"), `${file}: ${name} may write`).toBe(true);
       }
       // Started by hand, nothing but the dry run runs: every other job is the tag's, directly or through what it needs.
       const roots = Object.entries(w.jobs).filter(([name, j]) => !name.startsWith("dry-run") && needs(j).length === 0);
@@ -393,7 +428,17 @@ describe("REL-8 the release workflows", () => {
       }
       const publish = w.jobs.publish!;
       expect(publish.environment, file).toBe("npm");
-      expect([...upstream(w, "publish")].sort(), file).toEqual(["gate", "release", "sanity"]);
+      expect([...upstream(w, "publish")].sort(), file).toEqual(["core-build", "directory-build", "gate", "release", "sanity"]);
+      for (const jobName of ["sanity", "gate", "dry-run"] as const) {
+        const job = w.jobs[jobName]!;
+        const downloads = job.steps.filter((s) => s.uses?.startsWith("actions/download-artifact@"));
+        expect(downloads.some((s) => String(s.with?.name ?? "").includes("core-wasm")), `${file}: ${jobName} downloads the Wasm core`).toBe(true);
+        expect(downloads.some((s) => String(s.with?.pattern ?? "").includes("directories-")), `${file}: ${jobName} downloads the native directory bindings`).toBe(true);
+        expect(
+          runs(job).some((r) => r.includes("darwin-arm64") && r.includes("linux-x64") && r.includes("sha256sum -c -")),
+          `${file}: ${jobName} verifies both native directory bindings and their SHA-256 digests`,
+        ).toBe(true);
+      }
       const stage = runs(publish).filter((r) => /stage publish/.test(r));
       expect(stage, file).toHaveLength(1);
       // A tarball path, not a directory: npm stages the bytes it is given and repacks nothing.

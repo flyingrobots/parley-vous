@@ -2,7 +2,7 @@
 // takes its digests from the release tree and its candidate bytes from the artifact it opened.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Identity } from "../packages/parley-vous/src/bridge.generated.ts";
 import { corePins, loadVerifiedCore, readCoreRecord, type CorePins } from "../packages/parley-vous/src/core-loader.ts";
@@ -57,7 +57,7 @@ export function buildCorePins(repo: string, bytes: Uint8Array): CorePins {
 /** Check a packaged module against the build's recorded byte digest and the release tree's
  * version and schema identities. A coordinated edit to the archive's module and hash cannot
  * supply its own expected digest to this check. */
-function checkCoreMembers(repo: string, sourcePins: string, metadata: Uint8Array, bytes: Uint8Array): void {
+export function checkCoreMembers(repo: string, sourcePins: string, metadata: Uint8Array, bytes: Uint8Array): void {
   const recorded = corePins(readCoreRecord(readFileSync(sourcePins), "bridge.core_digest_mismatch"));
   const packed = corePins(readCoreRecord(metadata, "bridge.core_digest_mismatch"));
   const expected = releaseIdentity(repo);
@@ -68,6 +68,28 @@ function checkCoreMembers(repo: string, sourcePins: string, metadata: Uint8Array
     }
   }
   loadVerifiedCore(bytes, packed, identityOnly);
+}
+
+export const REQUIRED_NATIVE_TARGETS = ["darwin-arm64", "linux-x64"] as const;
+
+/** Verify that a packed npm package declaring native directory bindings ships every required
+ * platform binary alongside a matching `.sha256` file. */
+export function checkNativeDirectoryBindings(packageRoot: string): void {
+  for (const target of REQUIRED_NATIVE_TARGETS) {
+    const nodeFile = join(packageRoot, "native", `${target}.node`);
+    const shaFile = `${nodeFile}.sha256`;
+    if (!existsSync(nodeFile) || !existsSync(shaFile)) {
+      throw new Error(`missing native directory binding native/${target}.node or native/${target}.node.sha256`);
+    }
+    const expected = readFileSync(shaFile, "utf8").trim();
+    if (!/^[0-9a-f]{64}$/.test(expected)) {
+      throw new Error(`native/${target}.node.sha256 must hold one 64-character lowercase SHA-256 hex digest`);
+    }
+    const actual = createHash("sha256").update(readFileSync(nodeFile)).digest("hex");
+    if (actual !== expected) {
+      throw new Error(`native/${target}.node SHA-256 (${actual}) does not match native/${target}.node.sha256 (${expected})`);
+    }
+  }
 }
 
 /** Check the actual distributable; the canonical member name and the independent package pins

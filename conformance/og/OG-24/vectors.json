@@ -1,0 +1,103 @@
+{
+  "case": "OG-24",
+  "owner": "T15a",
+  "issue": "flyingrobots/parley-vous#561",
+  "kind": "identity.vectors",
+  "about": "Original receipt identity, incomplete artifacts, copies, and cross-domain identities: exact bytes and domains distinguished, no trailing bytes accepted, incomplete artifacts not collapsed.",
+  "author": "Written by hand from RFC 0001 C2, C9, OG-24, and docs/rfc/0001-contracts.md Table 7 and Table 10 for flyingrobots/parley-vous#561 before any oracle.",
+  "receipt_vectors": [
+    {
+      "name": "v1-r1",
+      "file": "conformance/identity/files/r1.jsonl",
+      "expected": {
+        "raw_sha256": {
+          "equals": "14fb3b2c547b87e14b7c175703ec3c41b1de639c9d93ef3cccd3e3e494182bb4",
+          "because": "Contracts Table 10 (V1a): raw SHA-256 over R1 has no domain prefix."
+        },
+        "receipt_bytes_1": {
+          "equals": "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+          "because": "Contracts Table 7 and Table 10 (V1b): domain-separated SHA-256 under receipt-bytes/1 differs from V1a and V1c."
+        },
+        "artifact_bytes_1": {
+          "equals": "87f59153711007d265cb6663d9b563ca8ed956511d3336ea8a938dcf7104d96c",
+          "because": "Contracts Table 7 and Table 10 (V1c): domain-separated SHA-256 under artifact-bytes/1 differs from V1a and V1b."
+        }
+      }
+    },
+    {
+      "name": "v2-r1-cut",
+      "file": "conformance/identity/files/r1-cut.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "not_framed",
+          "failed_step": 1,
+          "because": "Contracts Table 7a row 8 and Table 10 (V2a): missing final LF fails step 1, so no receipt-bytes/1 identity exists."
+        },
+        "artifact_bytes_1": {
+          "equals": "130cc1726975df0a8d105369bbe63dbbe67bee31368f7c1d08921c0dbeb46353",
+          "because": "Contracts Table 7 and Table 10 (V2b): an incomplete receipt keeps its artifact-bytes/1 identity."
+        }
+      }
+    },
+    {
+      "name": "og24-r1-crlf",
+      "file": "conformance/identity/files/r1-crlf.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "framed",
+          "because": "Contracts Identity contracts and spec §1.4: CR before LF is RFC 8259 whitespace; only LF ends a line."
+        },
+        "receipt_bytes_1": {
+          "equals": "440548e7c4105e84981fea13be8025aa99f3e4f497df195431ba43d3b2de16e9",
+          "differs_from": "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb",
+          "because": "Contracts Identity contracts: nothing is normalised; CRLF bytes hash as stored and differ from LF-only R1."
+        }
+      }
+    },
+    {
+      "name": "og24-trailing-after-end",
+      "file": "conformance/identity/files/og45-trailing-after-end.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "not_framed",
+          "failed_step": 4,
+          "because": "Contracts Identity contracts and framing step 4: nothing may follow end, so trailing records after end have no receipt-bytes/1 identity."
+        },
+        "artifact_bytes_1": {
+          "equals": "56ce30e8f41b60a5ddc33b1b2554209571dc0759b766bf0dc89cd33e7320c248",
+          "because": "Contracts Table 7: an unframed file still has an artifact-bytes/1 identity over its exact bytes."
+        }
+      }
+    },
+    {
+      "name": "og24-projected-copy",
+      "file": "conformance/identity/files/r1-projected.jsonl",
+      "expected": {
+        "framing": {
+          "equals": "not_framed",
+          "failed_step": 2,
+          "because": "Contracts framing steps 2-3 and OG-24: a projected copy opens with history.transform under the transform's run id rather than parley-vous.receipt.head, failing step 2 on run equality (and step 3 on head), so it has no receipt-bytes/1 identity."
+        },
+        "artifact_bytes_1": {
+          "equals": "d8aaf34c7b8ec73ddf3ac7dd9c05a3e5f0dcc1bf838f3367cc41c93e3455acde",
+          "because": "Contracts Table 7: a projected copy is identified under artifact-bytes/1."
+        }
+      }
+    }
+  ],
+  "manifest_vectors": [
+    {
+      "name": "membership-projected-copy",
+      "expected": {
+        "built": {
+          "equals": true,
+          "because": "Contracts Table 9: a projected copy enters a manifest as an artifact entry with copy: projected."
+        },
+        "evidence_set_1_hex": {
+          "equals": "e5d27092db318645fd91aba749c95cd8466ce305298e1a33e7b083c69df61126",
+          "because": "Contracts Table 8 and Table 9: canonical manifest digest for the projected copy."
+        }
+      }
+    }
+  ]
+}

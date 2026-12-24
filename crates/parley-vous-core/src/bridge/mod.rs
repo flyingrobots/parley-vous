@@ -62,11 +62,14 @@ mod callbacks;
 mod capture;
 mod discover;
 mod identity;
+mod invocation;
 mod once;
 mod outcome;
 mod payload;
 mod read;
 mod session;
+mod standalone_files;
+mod standalone_rank;
 mod start;
 
 pub use generated::*;

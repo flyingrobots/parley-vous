@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReadLoadRequest",
+  "description": "Discover and merge receipts, or read one named file, without recording a reader run.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "One file to read on its own. When omitted, discover and merge receipts for the host working directory."
+    },
+    "where": {
+      "type": "string",
+      "description": "Source of the named file: repo, state, history or other (the default)."
+    },
+    "load": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "validatorSlot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "The synchronous validator to consult before merging and once per merged record."
+        },
+        "javascriptNumbers": {
+          "type": "boolean",
+          "description": "Hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Additional history segments in caller order; paths may be relative to the read's working directory."
+        },
+        "sidecars": {
+          "type": "boolean",
+          "description": "Whether to resolve and verify stored sidecars. Defaults to true."
+        },
+        "validate": {
+          "type": "boolean",
+          "description": "Whether to run the core reader's shipped schema validator. Defaults to true."
+        }
+      },
+      "description": "Sidecar resolution, history paths, exact-number profile and validator for this load."
+    }
+  }
+}

@@ -6,7 +6,8 @@
 //! after its bootstrap line: the sinks, sidecars, `redaction` events, `receiptExtra`, `end` and
 //! the exit status ("A run after its bootstrap line"), redaction against the declared schema
 //! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
-//! the declared inputs and `inv` ("Inputs and `inv`"), retention ("Retention"), and the shared
+//! the declared inputs and `inv` ("Inputs and `inv`"), output slots and `receipt.outputs`
+//! ("Outputs and `complete`"), retention ("Retention"), and the shared
 //! history stream and its transform ("The history stream"). Not built: the built-in history
 //! transforms (#285), the `--human` rendering decision
 //! (#287), validating a tool record the scrub left unchanged against its schema document (#328),
@@ -140,6 +141,28 @@
 //! gives the `receipt.inputs` record and `inv`. [`Question::inv`] is the derivation, documented in
 //! the [`Question`] type's module; with no inputs it is known at the bootstrap line.
 //!
+//! # Outputs and `complete`
+//!
+//! [`Run::record_output`] allocates a new slot for one occurrence and binds it. [`Run::bind_slot`]
+//! binds a caller-named slot. A slot is unique within the run: binding it twice is
+//! [`Refusal::SlotBound`]. Producing the same bytes or the same path again allocates a new slot;
+//! the writer does not identify an output by its digest or its path.
+//!
+//! [`Run::emit_outputs`] writes one `parley-vous.receipt.outputs` record for the occurrences bound
+//! and not yet emitted. `complete` is the caller's statement only: [`CompletenessClaim::ClaimedComplete`],
+//! [`CompletenessClaim::KnownPartial`], [`CompletenessClaim::Unknown`], or `None` when the caller
+//! makes no claim. `None` leaves the member out. The writer supplies no default and never writes
+//! `null`. A missing claim never stops the writer recording an output it knows of: [`Run::end`]
+//! and a handled failure ([`Run::uncaught`]) record pending outputs with no `complete` member.
+//! An explicit `unknown` is distinct from an absent member.
+//!
+//! Where a run emits more than one record, a record's `complete`, where present, speaks for every
+//! output stated in that record and the ones before it, and for none stated after. A later record
+//! without `complete` neither withdraws nor extends an earlier claim. The writer does not treat
+//! `claimed_complete` as verified or as a footprint authority, and it adds no capability to check a
+//! claim against the files on disk. A run that emits no `receipt.outputs` record has stated nothing
+//! about its outputs.
+//!
 //! # Retention
 //!
 //! [`Run::retain`] applies a [`Retention`] policy to the tool's receipts in the run's receipt
@@ -202,6 +225,7 @@ mod inputs;
 mod inv;
 mod line;
 mod measure;
+mod outputs;
 mod place;
 mod record;
 mod refusal;
@@ -222,11 +246,13 @@ pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
+pub(crate) use discovery::discovery_preflight;
 pub(crate) use discovery::human_requested;
 pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
+pub(crate) use head::build_head_with_order;
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,
@@ -236,6 +262,7 @@ pub use history::{
     TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,
 };
+pub(crate) use history::{ExternalHistory, HistorySelection, Window, retain_directory};
 pub use human::{OutputMode, RenderFailed};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
@@ -244,9 +271,14 @@ pub use inputs::{
 };
 pub use inv::Question;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
-pub(crate) use line::{render_record, render_record_unchecked};
+pub(crate) use line::{
+    placeholder_producer, render_record_unchecked_with_producer, render_record_with_producer,
+};
+
 pub(crate) use measure::within;
+pub use outputs::{CompletenessClaim, ObservedOutput, OutputEffect};
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
+pub(crate) use record::MemberOrder;
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
@@ -259,6 +291,7 @@ pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
+pub(crate) use start::{DirectBootstrap, Identified, identify_run_with_producer};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,

@@ -41,3 +41,24 @@ test("a malformed or repeated identity field cannot supply the proof", () => {
       .toThrow(expect.objectContaining({ code: "bridge.schema_set_mismatch" }));
   }
 });
+
+test("repeated reads reuse verified code but instantiate and check a fresh bridge each time", () => {
+  const modules: WebAssembly.Module[] = [];
+  const load = (identity: unknown) => loadVerifiedCore(wasm.slice(), pins, module => {
+    modules.push(module);
+    return response(identity);
+  });
+  const first = load(wanted);
+  expect(load(wanted)).not.toBe(first);
+  expect(modules).toHaveLength(2);
+  expect(modules[1]).toBe(modules[0]);
+  expect(() => load({ ...wanted, core: "wrong" })).toThrow(expect.objectContaining({ code: "bridge.schema_set_mismatch" }));
+  expect(() => loadVerifiedCore(new Uint8Array(wasm.length), pins, () => response(wanted)))
+    .toThrow(expect.objectContaining({ code: "bridge.core_digest_mismatch" }));
+});
+
+test("prototype-inherited pin properties are refused even with four own keys", () => {
+  const inherited = Object.assign(Object.create(pins), { a: 1, b: 2, c: 3, d: 4 });
+  expect(() => loadVerifiedCore(wasm, inherited, () => response(wanted)))
+    .toThrow(expect.objectContaining({ code: "bridge.core_digest_mismatch" }));
+});

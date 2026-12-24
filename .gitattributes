@@ -1,0 +1,2 @@
+# Preserve exact raw bytes (LF, CRLF, BOM, invalid UTF-8, raw NUL) in conformance fixtures.
+conformance/identity/files/** -text

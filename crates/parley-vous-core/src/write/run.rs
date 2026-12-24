@@ -52,6 +52,8 @@
 //!   begun is carried by the exit status alone.
 //! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
 
+mod direct;
+
 use alloc::boxed::Box;
 use alloc::collections::{BTreeSet, VecDeque};
 use alloc::string::String;
@@ -113,6 +115,33 @@ pub(crate) struct CapturedFailure<'a> {
     pub trace: Option<(&'static str, &'a str)>,
 }
 
+/// Which record fields belong solely to the receipt, and who provided them.
+#[derive(Clone, Copy)]
+enum ReceiptMembers<'a> {
+    Shared,
+    Tool(&'a [&'a str]),
+    CapturedTrace,
+    ReceiptWarning,
+}
+
+impl<'a> ReceiptMembers<'a> {
+    fn copies(self, route: Route) -> Wanted {
+        match (route, self) {
+            (Route::Receipt, _) => Wanted::ReceiptAlone,
+            (_, Self::CapturedTrace) => Wanted::WithCapturedTrace,
+            _ => Wanted::StreamAndReceipt,
+        }
+    }
+
+    fn names(self) -> &'a [&'a str] {
+        match self {
+            Self::Tool(names) => names,
+            Self::CapturedTrace => &["detail"],
+            _ => &[],
+        }
+    }
+}
+
 /// The events the writer owns, each with a method of its own.
 const RESERVED_EVENTS: [&str; 6] = [
     "run",
@@ -163,10 +192,18 @@ impl Sink {
     }
 }
 
+/// A terminal writer failure. A redaction refusal remains observable after later sink failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunFailure {
+    Delivery,
+    Redaction,
+}
+
 /// What a run has done so far, to say how it ends.
 #[derive(Debug)]
 pub struct Run {
     started: Started,
+    direct: Option<direct::Direct>,
     /// The schema documents the program holds, by `(id, version)`: a tool's record the scrub
     /// changed is held to its pair's document (spec §5.3).
     documents: Documents,
@@ -181,7 +218,7 @@ pub struct Run {
     /// The `(id, version)` pairs already warned as not checked: one warning per pair per run.
     unchecked: Unchecked,
     /// A sink failed: the run ends with status 4.
-    failed: bool,
+    failure: Option<RunFailure>,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
     reported_error: bool,
     /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
@@ -189,15 +226,17 @@ pub struct Run {
     redacted: bool,
     /// What the head declared that retention needs; empty until the head is written.
     declared: Declared,
+    /// Bound output slots and occurrences not yet written in a `receipt.outputs` record.
+    pub(crate) outputs: crate::write::outputs::OutputLog,
     phase: Phase,
 }
 
 /// The schema documents a run holds. It prints only how many: they are the tool's text.
 #[derive(Default)]
-struct Documents(Vec<(String, String, serde_json::Value)>);
+struct Documents(Vec<(String, String, crate::schema::HeldSchema)>);
 
 impl Documents {
-    fn find(&self, id: &str, version: &str) -> Option<&serde_json::Value> {
+    fn find(&self, id: &str, version: &str) -> Option<&crate::schema::HeldSchema> {
         self.0
             .iter()
             .find(|(i, v, _)| i == id && v == version)
@@ -369,15 +408,21 @@ impl Run {
     pub fn new(started: Started) -> Self {
         Self {
             started,
+            direct: None,
             documents: Documents::default(),
             sidecars: Vec::new(),
             dead: Vec::new(),
             pending: VecDeque::new(),
             unchecked: Unchecked::default(),
-            failed: false,
+            failure: None,
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
+            outputs: crate::write::outputs::OutputLog {
+                bound: BTreeSet::new(),
+                pending: Vec::new(),
+                next_slot: 1,
+            },
             phase: Phase::Started,
         }
     }
@@ -394,6 +439,31 @@ impl Run {
     /// for it. A record of a pair with no document, and a record the scrub did not change, are
     /// written as before.
     pub fn hold_schema(&mut self, id: &str, version: &str, document: serde_json::Value) {
+        self.hold_schema_with_provenance(
+            id,
+            version,
+            crate::schema::HeldSchema {
+                document,
+                inexact_numbers: Vec::new(),
+            },
+        );
+    }
+
+    pub(crate) fn hold_schema_with_provenance(
+        &mut self,
+        id: &str,
+        version: &str,
+        mut document: crate::schema::HeldSchema,
+    ) {
+        if let Some(existing) = self.documents.find(id, version)
+            && existing.document == document.document
+        {
+            document
+                .inexact_numbers
+                .extend_from_slice(&existing.inexact_numbers);
+            document.inexact_numbers.sort();
+            document.inexact_numbers.dedup();
+        }
         self.documents
             .0
             .retain(|(i, v, _)| !(i == id && v == version));
@@ -401,6 +471,18 @@ impl Run {
         self.documents
             .0
             .push((String::from(id), String::from(version), document));
+    }
+
+    /// Hold the authoritative document for a protocol record supplied by the host tool.
+    pub(crate) fn hold_shipped_for_tool(&mut self, record: &Record) {
+        let id = record.schema_id();
+        let version = record.schema_version();
+        if id.starts_with("parley-vous.")
+            && self.documents.find(id, version).is_none()
+            && let Some(document) = crate::read::Validator::load_document(id, version)
+        {
+            self.hold_schema(id, version, document);
+        }
     }
 
     /// Configures the transform that projects the run's copy on the shared history stream (spec
@@ -445,6 +527,16 @@ impl Run {
     /// returning nothing and the warnings about withheld lines included; 0 with no transform.
     pub fn withheld_from_history(&self) -> u64 {
         self.started.history.withheld()
+    }
+
+    /// Whether stdout, stderr, receipt or sidecar delivery has failed.
+    pub fn sink_failed(&self) -> bool {
+        !self.dead.is_empty()
+    }
+
+    /// Whether a requested record has been withheld because redaction prevented publication.
+    pub fn redaction_refused(&self) -> bool {
+        self.failure == Some(RunFailure::Redaction)
     }
 
     /// Gives the run up without ending it: takes back the receipt this run reserved and the
@@ -550,7 +642,7 @@ impl Run {
     /// and the run stays open, so the caller closes it with `end(2)`; after a failure `end` closes
     /// with 4 whatever it is given (but for the reserved statuses it refuses).
     pub fn status_now(&self) -> u8 {
-        if self.failed {
+        if self.failure.is_some() {
             SINK_FAILED_STATUS
         } else if self.reported_error {
             ERROR_STATUS
@@ -732,7 +824,15 @@ impl Run {
         scrub: &Scrub<'_>,
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
-        self.emit_event(fs, clock, streams, route, record, &[], scrub, false)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            route,
+            record,
+            ReceiptMembers::Shared,
+            scrub,
+        )
     }
 
     /// Writes one record as [`Run::emit`] does, with `receipt_extra` the members only the
@@ -780,12 +880,28 @@ impl Run {
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
         if receipt_extra.is_empty() {
-            return self.emit_event(fs, clock, streams, route, record, &[], scrub, false);
+            return self.emit_event(
+                fs,
+                clock,
+                streams,
+                route,
+                record,
+                ReceiptMembers::Shared,
+                scrub,
+            );
         }
         let (whole, own) =
             with_receipt_extra(record, receipt_extra, self.started.writer.secrets())?;
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        self.emit_event(fs, clock, streams, route, &whole, &own, scrub, false)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            route,
+            &whole,
+            ReceiptMembers::Tool(&own),
+            scrub,
+        )
     }
 
     /// Writes a `warning` to the receipt alone, not to standard error: the one case spec §1.2
@@ -808,11 +924,19 @@ impl Run {
         if record.event() != "warning" {
             return Err(Refusal::WrongRoute);
         }
-        self.emit_event(fs, clock, streams, Route::Receipt, record, &[], scrub, true)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            Route::Receipt,
+            record,
+            ReceiptMembers::ReceiptWarning,
+            scrub,
+        )
     }
 
     /// [`Run::emit`] of `record`, whose members named in `receipt_only` are the receipt's alone.
-    /// With `as_named` the route is kept even for a warning (spec §1.2's receipt-only exception,
+    /// For a receipt-only warning the route is kept (spec §1.2's receipt-only exception,
     /// [`Run::emit_receipt_warning`]); otherwise errors and warnings go to standard error.
     #[expect(
         clippy::too_many_arguments,
@@ -825,9 +949,8 @@ impl Run {
         streams: &mut S,
         route: Route,
         record: &Record,
-        receipt_only: &[&str],
+        members: ReceiptMembers<'_>,
         scrub: &Scrub<'_>,
-        as_named: bool,
     ) -> Result<Emitted, Refusal> {
         check_route(record, route)?;
         // A diagnostic that waited for a clock is written ahead of this record, and this record
@@ -836,31 +959,30 @@ impl Run {
             .map_err(|e| self.port_refusal(e))?;
         // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named, except
         // the receipt-only warning §1.2 allows (`emit_receipt_warning`).
-        let route = if as_named {
+        let route = if matches!(members, ReceiptMembers::ReceiptWarning) {
             route
         } else if matches!(record.event(), "error" | "warning") {
             Route::Stderr
         } else {
             route
         };
+        let held = self
+            .documents
+            .find(record.schema_id(), record.schema_version());
         let check = Check {
-            document: self
-                .documents
-                .find(record.schema_id(), record.schema_version()),
-            receipt_only,
+            document: held.map(|schema| &schema.document),
+            receipt_only: members.names(),
         };
         // With no stream copy, the receipt's is the one line; its own members are still scrubbed
         // as a tool's text.
-        let wanted = if route == Route::Receipt {
-            Wanted::ReceiptAlone
-        } else {
-            Wanted::StreamAndReceipt
-        };
-        let copies = match self
-            .started
-            .writer
-            .copies_checked(clock, record, scrub, &check, wanted)
-        {
+        let copies = match self.started.writer.copies_checked(
+            clock,
+            record,
+            scrub,
+            &check,
+            members.copies(route),
+            held.map_or(&[], |schema| schema.inexact_numbers.as_slice()),
+        ) {
             Ok(copies) => copies,
             Err(refusal) => return Err(self.output_refusal(refusal, record)),
         };
@@ -1080,6 +1202,10 @@ impl Run {
     /// # Errors
     ///
     /// The clock's refusal: nothing built, no `seq` taken, a failed port.
+    pub(crate) fn producer(&self) -> &crate::messages::Producer {
+        self.started.writer.producer()
+    }
+
     fn stage_projection<C: Clock>(&mut self, clock: &mut C) -> Result<Announcement, Refusal> {
         let Some(identity) = self.started.history.to_announce() else {
             return Ok(Announcement::None);
@@ -1096,6 +1222,7 @@ impl Run {
                 id: String::from(HistoryTransformLine::SCHEMA_ID),
                 version: String::from(HistoryTransformLine::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let built = Record::from_message(&message).and_then(|record| {
@@ -1125,6 +1252,7 @@ impl Run {
         streams: &mut S,
         problem: &str,
     ) -> Result<Emitted, Refusal> {
+        self.flush_outputs(fs, clock, streams)?;
         self.uncaught_with_context(fs, clock, streams, problem, None, None)
     }
 
@@ -1161,7 +1289,7 @@ impl Run {
     /// retroactively deliver the missing output (§3.4).
     pub(crate) fn note_unreported_failure(&mut self) -> Result<(), Refusal> {
         self.require_lines()?;
-        self.failed = true;
+        self.failure.get_or_insert(RunFailure::Delivery);
         Ok(())
     }
 
@@ -1173,6 +1301,8 @@ impl Run {
         streams: &mut S,
         failure: CapturedFailure<'_>,
     ) -> Result<Emitted, Refusal> {
+        self.require_lines()?;
+        self.flush_outputs(fs, clock, streams)?;
         let CapturedFailure {
             code,
             problem,
@@ -1184,18 +1314,22 @@ impl Run {
         } else {
             problem
         };
-        let record = error_record_with(code, problem, remedy, Map::new())?;
-        let mut extra = Map::new();
-        if let Some((key, text)) = trace {
-            extra.insert(String::from("detail"), serde_json::json!({(key):text}));
-        }
-        self.emit_with_receipt_extra(
+        let mut fields = Map::new();
+        let members = match trace {
+            Some((key, text)) => {
+                fields.insert(String::from("detail"), serde_json::json!({(key):text}));
+                ReceiptMembers::CapturedTrace
+            }
+            None => ReceiptMembers::Shared,
+        };
+        let record = error_record_with(code, problem, remedy, fields)?;
+        self.emit_event(
             fs,
             clock,
             streams,
             Route::Stderr,
             &record,
-            &extra,
+            members,
             &Scrub::Writer { verbatim: &[] },
         )
     }
@@ -1204,15 +1338,15 @@ impl Run {
     pub(crate) fn check_end_status(&self, status: u8) -> Result<(), Refusal> {
         self.require_lines()?;
         // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
-        if status == 3 || (status == 4 && !self.failed) {
+        if status == 3 || (status == 4 && self.failure.is_none()) {
             return Err(Refusal::ReservedStatus);
         }
         // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
         // contradiction then, since it does not decide the status.
-        if status == 0 && self.reported_error && !self.failed {
+        if status == 0 && self.reported_error && self.failure.is_none() {
             return Err(Refusal::StatusContradictsError);
         }
-        if status == 2 && !self.reported_error && !self.failed {
+        if status == 2 && !self.reported_error && self.failure.is_none() {
             return Err(Refusal::ReservedStatus);
         }
         Ok(())
@@ -1246,6 +1380,9 @@ impl Run {
         status: u8,
     ) -> Result<Ended, Refusal> {
         self.check_end_status(status)?;
+        // Known outputs are recorded before `end`, including when the caller made no completeness
+        // claim: a missing claim never stops the writer recording an output it knows of.
+        self.flush_outputs(fs, clock, streams)?;
         // A diagnostic a sink can still take is written before `end`, which fixes the run's
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
         self.drain(fs, clock, streams)
@@ -1253,7 +1390,7 @@ impl Run {
         // A failure first seen while preparing end gets its warning before end. No sink has
         // received the provisional line, and the renderer has been disabled for the retry.
         let (status, line, bytes) = loop {
-            let effective = if self.failed {
+            let effective = if self.failure.is_some() {
                 SINK_FAILED_STATUS
             } else {
                 status
@@ -1337,6 +1474,7 @@ impl Run {
                 id: String::from(End::SCHEMA_ID),
                 version: String::from(End::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let record = Record::from_message(&message)?;
@@ -1350,9 +1488,18 @@ impl Run {
     /// with status 4 even if a retry succeeds, since the caller may have dropped what was refused.
     fn port_refusal(&mut self, refusal: Refusal) -> Refusal {
         if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
         }
         refusal
+    }
+
+    /// The schema diagnostic queued by the latest refused emit. The bridge renders it with
+    /// the same line writer that will publish it when the pending diagnostics drain.
+    pub(crate) fn queued_schema_refusal(&self) -> Option<&Withheld> {
+        match self.pending.back() {
+            Some(Pending::Schema(withheld)) => Some(withheld),
+            _ => None,
+        }
     }
 
     /// What a refusal of a record means for the run. A clock that cannot give a time is a failed
@@ -1365,7 +1512,7 @@ impl Run {
         // A record redaction made invalid under its declared schema: the structured error that
         // stands in for it names the fields and the schema pair, from what the check found.
         if let Refusal::Withheld(withheld) = &refusal {
-            self.failed = true;
+            self.failure = Some(RunFailure::Redaction);
             // The queued copy is the writer's own to scrub as it writes the error, and so to
             // record the replacements; the copy that leaves the run holds no secret in its identity.
             self.pending.push_back(Pending::Schema(withheld.clone()));
@@ -1380,7 +1527,7 @@ impl Run {
                 | Refusal::EventCarriesSecret
                 | Refusal::PointerCarriesSecret
         ) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
             // Every place the line broke its schema, not the first the check found.
             let mut raw_fields = self.started.writer.take_refused_at();
             if raw_fields.is_empty()
@@ -1411,7 +1558,7 @@ impl Run {
     /// (once) for the next valid reading, so the failed run says why.
     fn clock_refusal(&mut self, refusal: Refusal) -> Refusal {
         if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
             let queued = self
                 .pending
                 .iter()
@@ -1424,9 +1571,10 @@ impl Run {
     }
 
     /// Lines and `end` need the head before them and nothing after `end`.
-    fn require_lines(&self) -> Result<(), Refusal> {
+    pub(crate) fn require_lines(&self) -> Result<(), Refusal> {
         match self.phase {
             Phase::HeadWritten => Ok(()),
+            Phase::Started if self.direct.is_some() => Ok(()),
             Phase::Started => Err(Refusal::OutOfOrder),
             Phase::Ended => Err(Refusal::AfterEnd),
         }
@@ -1434,7 +1582,7 @@ impl Run {
 
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
-        self.failed = true;
+        self.failure.get_or_insert(RunFailure::Delivery);
         if !matches!(sink, Sink::Warning | Sink::Clock) {
             if self.dead.contains(&sink) {
                 return None;
@@ -1585,6 +1733,7 @@ impl Run {
                 id: String::from(Sidecar::SCHEMA_ID),
                 version: String::from(Sidecar::SCHEMA_VERSION),
             },
+            producer: crate::write::placeholder_producer(),
             extra: Map::new(),
         };
         let built = Record::from_message(&message).and_then(|record| {
@@ -1760,7 +1909,7 @@ impl Run {
                 // it cannot block the run, and the run keeps the status 4 of a failed output.
                 Err(_) => {
                     self.pending.pop_front();
-                    self.failed = true;
+                    self.failure.get_or_insert(RunFailure::Delivery);
                     continue;
                 }
             };
@@ -1851,7 +2000,7 @@ fn check_route(record: &Record, route: Route) -> Result<(), Refusal> {
 /// writer-built record is never evaluated, so a warning never raises another.
 fn written_verdict(
     scrub: &Scrub<'_>,
-    document: Option<&serde_json::Value>,
+    document: Option<&crate::schema::HeldSchema>,
     published: &[&str],
     secrets: &crate::write::secrets::SecretSet,
 ) -> Option<Verdict> {
@@ -1880,6 +2029,7 @@ fn projection_step(seq: u64, name: &str, sha256: &str) -> Result<Record, Refusal
             id: String::from(ReceiptStep::SCHEMA_ID),
             version: String::from(ReceiptStep::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&message)
@@ -1903,6 +2053,7 @@ fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
             id: String::from(Redaction::SCHEMA_ID),
             version: String::from(Redaction::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&message)
@@ -1984,6 +2135,7 @@ fn error_record_with(
             id: String::from(Error::SCHEMA_ID),
             version: String::from(Error::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra,
     };
     Record::from_message(&message)

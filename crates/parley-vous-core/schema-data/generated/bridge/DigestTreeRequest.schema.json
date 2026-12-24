@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DigestTreeRequest",
+  "description": "Digest an explicit directory through the filesystem port.",
+  "type": "object",
+  "required": [
+    "root",
+    "exclude"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "root": {
+      "type": "string"
+    },
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -63,7 +63,7 @@ use serde_json::{Map, Value};
 
 use super::day::{Day, HISTORY_MARGIN_DAYS};
 use super::quarantine::{Removed, remove_judged};
-use super::{History, Stream};
+use super::{History, HostSink};
 use crate::messages::{ReceiptStep, SchemaRef};
 use crate::port::{
     DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixMillis, UnixNanos,
@@ -164,38 +164,95 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     now: UnixMillis,
 ) -> HistoryRetention {
     let not = HistoryRetention::NotPerformed;
-    let Some((stream, dir)) = history
-        .stream()
-        .and_then(|stream| stream.handle.map(|dir| (stream, dir)))
-    else {
+    let Some(stream) = history.stream() else {
         return not(HistoryNotRetained::NoStream);
     };
+    if stream.handle.is_none() && !matches!(stream.host, Some(HostSink::Daily(_))) {
+        return not(HistoryNotRetained::NoStream);
+    }
     if !declared.in_receipt() {
         return not(HistoryNotRetained::HeadNotInReceipt);
     }
     if !declared.covers(&stream.dir) {
         return not(HistoryNotRetained::Undeclared);
     }
+    let Some(dir) = stream.handle else {
+        return not(if matches!(stream.host, Some(HostSink::Daily(_))) {
+            HistoryNotRetained::Unsupported
+        } else {
+            HistoryNotRetained::NoStream
+        });
+    };
+    retain_held(
+        fs,
+        randomness,
+        dir,
+        Window {
+            now,
+            keep: Some(&stream.name),
+            days: stream.days,
+            dry_run: declared.dry_run(),
+        },
+    )
+}
+
+/// Retention requested by an explicit caller, without a writer run or receipt.
+pub(crate) fn retain_directory(
+    fs: &mut impl Filesystem,
+    randomness: &mut impl Randomness,
+    path: &str,
+    window: Window<'_>,
+) -> HistoryRetention {
+    if window
+        .keep
+        .is_some_and(|name| Day::of_segment(name).is_none())
+    {
+        return HistoryRetention::NotPerformed(HistoryNotRetained::NoOwnSegment);
+    }
+    let Ok(dir) = fs.open_dir(path) else {
+        return HistoryRetention::NotPerformed(HistoryNotRetained::NoStream);
+    };
+    let outcome = retain_held(fs, randomness, dir, window);
+    fs.close_dir(dir);
+    outcome
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Window<'a> {
+    pub(crate) now: UnixMillis,
+    pub(crate) keep: Option<&'a str>,
+    pub(crate) days: u32,
+    pub(crate) dry_run: bool,
+}
+
+fn retain_held(
+    fs: &mut impl Filesystem,
+    randomness: &mut impl Randomness,
+    dir: DirHandle,
+    window: Window<'_>,
+) -> HistoryRetention {
+    let not = HistoryRetention::NotPerformed;
     if !fs.supports_rename_in() {
         return not(HistoryNotRetained::Unsupported);
     }
     // Never clamped to a day that has a name: a reading outside the calendar places no window.
-    let today = Day::of_millis(now.get());
-    if today.segment_name().is_none() {
+    let today = Day::of_millis(window.now.get());
+    let Some(today_name) = today.segment_name() else {
         return not(HistoryNotRetained::ClockUnusable);
-    }
+    };
+    let keep = window.keep.unwrap_or(&today_name);
     // The reference time is the run's own segment's, stamped by the host that holds the others.
-    let own = match fs.metadata_in(dir, &stream.name) {
+    let own = match fs.metadata_in(dir, keep) {
         Ok(found) if !found.is_link() && found.kind() == EntryKind::File => found.modified(),
         _ => return not(HistoryNotRetained::NoOwnSegment),
     };
     let mut pass = Pass {
-        live: !declared.dry_run(),
+        live: !window.dry_run,
         chosen: Vec::new(),
         spared: Vec::new(),
         stranded: Vec::new(),
     };
-    let stopped = pass.run(fs, randomness, dir, (stream, today), own);
+    let stopped = pass.run(fs, randomness, dir, (keep, today, window.days), own);
     let Pass {
         live,
         chosen,
@@ -204,7 +261,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     } = pass;
     if live {
         HistoryRetention::Deleted {
-            days: stream.days,
+            days: window.days,
             deleted: chosen,
             spared,
             stopped,
@@ -212,7 +269,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
         }
     } else {
         HistoryRetention::WouldDelete {
-            days: stream.days,
+            days: window.days,
             segments: chosen,
             spared,
             stopped,
@@ -242,7 +299,7 @@ impl Pass {
         fs: &mut F,
         randomness: &mut R,
         dir: DirHandle,
-        (stream, today): (&Stream, Day),
+        (keep, today, days): (&str, Day, u32),
         own: UnixNanos,
     ) -> Option<HistoryStop> {
         let stop = |at: Option<&str>, kind| {
@@ -253,7 +310,7 @@ impl Pass {
         };
         // The window is the clock's day and the `days - 1` before it, the margin the clock's day
         // and the one before; a start below the calendar leaves nothing older.
-        let from = today.back(stream.days.saturating_sub(1))?;
+        let from = today.back(days.saturating_sub(1))?;
         let margin = today.back(HISTORY_MARGIN_DAYS.saturating_sub(1))?;
         let mut names = match fs.list_dir_in(dir, "") {
             Ok(names) => names,
@@ -265,7 +322,7 @@ impl Pass {
             let Some(day) = Day::of_segment(&name).filter(|day| *day < from) else {
                 continue;
             };
-            if name == stream.name {
+            if name == keep {
                 continue;
             }
             if day >= margin {
@@ -456,6 +513,7 @@ fn step(decision: String, because: String, detail: Map<String, Value>) -> Result
             id: String::from(ReceiptStep::SCHEMA_ID),
             version: String::from(ReceiptStep::SCHEMA_VERSION),
         },
+        producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
     Record::from_message(&message)

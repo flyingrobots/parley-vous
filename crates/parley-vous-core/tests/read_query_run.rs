@@ -384,3 +384,90 @@ fn a_drill_down_without_a_working_directory_emits_startup_failed() {
     .unwrap_err();
     says_it_could_not_start(&w, &error);
 }
+
+struct MidnightClock {
+    calls: u32,
+}
+
+impl Clock for MidnightClock {
+    fn wall(&mut self) -> UnixMillis {
+        self.calls += 1;
+        // First four readings (ULID, history, bootstrap, head) on 2026-12-01 UTC;
+        // later readings (query, lens, end) on 2026-12-02 UTC.
+        if self.calls <= 5 {
+            UnixMillis::new(1_796_169_599_000)
+        } else {
+            UnixMillis::new(1_796_169_601_000)
+        }
+    }
+
+    fn monotonic(&mut self) -> MonotonicNanos {
+        MonotonicNanos::new(0)
+    }
+}
+
+#[test]
+fn the_head_declares_history_create_and_append_without_delete_and_rolls_over_midnight() {
+    let mut w = World::new();
+    w.env.set_var("PARLEY_VOUS_HISTORY", "/history");
+    let mut clock = MidnightClock { calls: 0 };
+    let QueryOutcome::Answered(answer) = w.ask_on(&mut clock, &request("everything", WIDE)) else {
+        panic!("refused");
+    };
+    let effects = head_effects(&w, &answer.run);
+    let bookkeeping = effects["bookkeeping"].as_array().unwrap();
+    assert!(
+        bookkeeping.contains(&entry("create", "/history/")),
+        "{bookkeeping:?}"
+    );
+    assert!(
+        bookkeeping.contains(&entry("append", "/history/")),
+        "{bookkeeping:?}"
+    );
+    assert!(
+        !bookkeeping.contains(&entry("delete", "/history/")),
+        "a read never declares retention deletion: {bookkeeping:?}"
+    );
+    let stderr = w.stream_lines(StreamName::Stderr);
+    assert!(
+        stderr.is_empty(),
+        "expected no history.unavailable warning on stderr, got: {stderr:?}"
+    );
+    let history_files = w.fs.list_dir("/history").unwrap_or_default();
+    assert!(
+        w.exists("/history/2026-12-01.jsonl"),
+        "history files: {history_files:?}"
+    );
+    assert!(
+        w.exists("/history/2026-12-02.jsonl"),
+        "history files: {history_files:?}"
+    );
+}
+
+#[test]
+fn a_read_with_opted_in_state_history_declares_history_bookkeeping_without_warning() {
+    let mut w = World::new();
+    w.fs.create_dir_all("/state/parley-vous/history", Access::OwnerOnly)
+        .unwrap();
+    let answer = w.answer(&request("everything", WIDE));
+    let effects = head_effects(&w, &answer.run);
+    let bookkeeping = effects["bookkeeping"].as_array().unwrap();
+    let history_scope = "/state/parley-vous/history/";
+    assert!(
+        bookkeeping.contains(&entry("create", history_scope)),
+        "{bookkeeping:?}"
+    );
+    assert!(
+        bookkeeping.contains(&entry("append", history_scope)),
+        "{bookkeeping:?}"
+    );
+    assert!(
+        !bookkeeping.contains(&entry("delete", history_scope)),
+        "{bookkeeping:?}"
+    );
+    assert!(
+        w.stream_lines(StreamName::Stderr).is_empty(),
+        "{:?}",
+        w.stream_lines(StreamName::Stderr)
+    );
+}

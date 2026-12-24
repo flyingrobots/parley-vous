@@ -12,13 +12,15 @@
     "contract": {
       "enum": [
         "human_v1",
-        "history_v1"
+        "history_v1",
+        "history_append_v1",
+        "history_close_v1"
       ],
       "description": "The versioned callback contract."
     },
     "record": {
       "type": "object",
-      "description": "The core's record, including exact numbers. The callback receives a copy."
+      "description": "The core's record, including exact numbers. For history_append_v1 the record carries line as a string including its newline; for history_close_v1 it is empty."
     }
   }
 }

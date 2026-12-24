@@ -18,7 +18,7 @@
 //   them, and the head's `resolved` (flyingrobots/parley#90);
 // - **every result record** (flyingrobots/parley#133): the tool's own records, each `page`,
 //   each `sidecar`'s `bytes` and `sha256` and a read's own `lens`, in `seq` order, compared as canonical JSON without the
-//   envelope's `t`, `seq` and `run`, and a read's own `lens` also without its `session` and the
+//   envelope's `t`, `seq` and `run` (and with `producer` normalized to `{tool, v}`), and a read's own `lens` also without its `session` and the
 //   `query` it names. `session` is identity on the protocol lines whose schemas define it (§2.1),
 //   and `parley-vous.lens` is the only one of those the fold compares. On a record of the tool's own,
 //   a `page` or a decision record, no schema of the protocol defines a top-level `session`
@@ -68,11 +68,14 @@
 // **A fold names what it stands for** (flyingrobots/parley#133): `stands_for` lists the other
 // runs' ids, most recent first, so a reader can open their records by `(run, seq)` instead of
 // taking the count on trust.
-import { exactText } from "../write/index.ts";
+import { readerRule } from "../core/reader-rank.ts";
 import type { LoadedRecord } from "./load.ts";
-import type { View } from "./query.ts";
-import { PROTOCOL_EVENTS, onViewSurface, toolOwned, type Outcome } from "./rank.ts";
+import { VIEWS, type View } from "./query.ts";
+import { OUTCOMES, type Outcome } from "./rank.ts";
 import type { RunFolded } from "../messages.generated.ts";
+
+const VALID_VIEWS = new Set<string>(VIEWS);
+const VALID_OUTCOMES = new Set<string>(OUTCOMES);
 
 /**
  * What a representative's run section says it stands for: `parley-vous.lens`'s `runs[].folded`, so
@@ -99,160 +102,112 @@ export interface Folding {
   readonly folded: number;
 }
 
-/** The events whose codes are part of a run's result. */
-const CODED: ReadonlySet<string> = new Set(["error", "warning", "startup.failed"]);
-
-const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-
-/**
- * The envelope fields (§1.3) that differ between any two runs and are no part of what a record
- * says. `session` is not one of them: the writers refuse none of a tool's payload under that
- * name, so on a tool's own record a top-level `session` is content the fold must compare
- * (flyingrobots/parley#146).
- */
-const ENVELOPE_ONLY: ReadonlySet<string> = new Set(["t", "seq", "run"]);
-
-/**
- * What a read's own `lens` carries that is the read's identity and not its result: the `query`
- * it names by that read's `(run, seq)`, and the `session` `parley-vous.lens` defines (§2.1), so two
- * reads made in different working periods can still fold. Of the protocol's messages that define
- * a top-level `session` (`parley-vous.run.bootstrap`, `parley-vous.receipt.head`, `parley-vous.query`,
- * `parley-vous.lens`), the lens is the only one the fold compares.
- */
-const LENS_IDENTITY: ReadonlySet<string> = new Set(["query", "session"]);
-
-/** The decision records: the ones `how-it-decided` is an answer about (`rank.ts`). */
-const DECISIONS = ["receipt.step", "cache.hit"] as const;
-
-/**
- * Whether a record carries a run's result: a record of the tool's own (§7), a `page` of its output
- * (§7.2), a `sidecar` standing in for one (§5), or the `lens` a read answered with (§9), which is
- * what a read produces. A record with no event token, or one the protocol does not define, counts
- * too, whatever pair it advertises, so nothing the reader cannot attribute is left out of the
- * comparison.
- */
-function isResult(record: LoadedRecord): boolean {
-  if (record.event === "page" || record.event === "sidecar" || record.event === "lens") return true;
-  return toolOwned(record) || record.event === null || !PROTOCOL_EVENTS.has(record.event);
-}
-
-/** A record as the fold compares it: its payload with canonical key order and no envelope. */
-function payload(record: LoadedRecord): unknown {
-  // A sidecar's stored bytes are the result; its `path` and `source` are where it was put.
-  if (record.event === "sidecar") return canonical({ event: "sidecar", bytes: record.record.bytes, sha256: record.record.sha256 });
-  // A read's own lens, not a record of the tool's that happens to carry that event name: the
-  // tool's record is compared whole.
-  const lens = record.event === "lens" && !toolOwned(record);
-  const skip = (k: string) => ENVELOPE_ONLY.has(k) || (lens && LENS_IDENTITY.has(k));
-  return canonical(Object.fromEntries(Object.entries(record.record).filter(([k]) => !skip(k))));
+interface WireFolding {
+  readonly indices: readonly number[];
+  readonly folds: Readonly<Record<string, RunFold>>;
+  readonly folded: number;
 }
 
 /**
- * The key two runs must share to fold, or null when the run never folds. It is the run's `inv`
- * (the head's, or else `receipt.inputs`'s, as the run section reads it), what the run section
- * states about its result, every result record, and, when `view` is one whose surface holds the
- * decision records, every decision record. With no `view`, decisions are not compared.
+ * Runs whose records carry a non-empty string `inv` in common with at least one other run.
+ *
+ * The core decides every folding rule (which events supply `inv`, protocol ownership, redaction,
+ * results, decisions, held-back runs and representative order). Because `readerRule` serializes
+ * records without consulting `toJSON` hooks or unboxing wrapper objects, only primitive non-empty
+ * string `inv` values reach the core as strings. Omitting runs that share no `inv` with any other
+ * run keeps standalone callers such as `digestFor` bounded on large unshareable windows without
+ * re-implementing any folding rule in TypeScript.
  */
-function foldKey(own: readonly LoadedRecord[], outcome: Outcome | undefined, view: View | undefined): string | null {
-  if (outcome === undefined) return null;
-  const head = own.find((r) => r.event === "receipt.head");
-  const inputs = own.find((r) => r.event === "receipt.inputs" && nonEmpty(r.record.inv));
-  const inv = nonEmpty(head?.record.inv) ? head.record.inv : inputs?.record.inv;
-  if (!nonEmpty(inv)) return null;
-  const ends = own.filter((r) => r.event === "end");
-  const redacted = (head !== undefined && head.record.redacted !== undefined)
-    || ends.some((r) => r.record.redacted === true)
-    || own.some((r) => r.event === "redaction");
-  if (redacted) return null;
-  // Not redacted only on evidence: the head says so by carrying no `redacted`, or an `end` says
-  // `redacted: false`. A window holding neither cannot tell (§1.2a), so the run does not fold.
-  if (head === undefined && !ends.some((r) => r.record.redacted === false)) return null;
-  // The same rule the run section states its reason by: an undetermined run with an `end` has an
-  // unusable status, one without has no end in the window.
-  const reason = outcome !== "undetermined" ? null : ends.length > 0 ? "end_status_unusable" : "no_end_in_window";
-  const codes = own
-    .filter((r) => r.event !== null && CODED.has(r.event))
-    .sort((a, b) => a.seq - b.seq)
-    .map((r) => [r.event, typeof r.record.code === "string" ? r.record.code : null]);
-  // The head's `resolved` too, since a section states it (flyingrobots/parley#90): §2.2 keeps the
-  // working directory and the like out of `inv`, so one `inv` can carry two interpretations, and
-  // a fold must not state one run's for another. Keys are sorted so key order is not a difference.
-  const inSeq = [...own].sort((a, b) => a.seq - b.seq);
-  // Every result, so "same `inv`, different result" (§2.3) is never one run (flyingrobots/parley#133).
-  const results = inSeq.filter(isResult).map(payload);
-  // The view decides whether decisions are part of what the answer states: a kind of record on
-  // the view's surface is one the reader asked about.
-  const decisions = view === undefined
-    ? []
-    : inSeq.filter((r) => (DECISIONS as readonly string[]).includes(r.event ?? "") && onViewSurface(view, r)).map(payload);
-  // `exactText`, so an integer beyond the safe range is compared by its digits (flyingrobots/parley#159).
-  return exactText([inv, outcome, reason, ends.map((r) => r.record.status ?? null), codes, canonical(head?.record.resolved), results, decisions]);
-}
-
-/** A JSON value with every object's keys sorted, so two equal values serialise alike. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== "object") return value ?? null;
-  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]));
-}
-
-/** The latest dated record's `t`, or -1 when the run has none dated. */
-function latest(own: readonly LoadedRecord[]): number {
-  let t = -1;
-  for (const r of own) if (typeof r.t === "number" && r.t > t) t = r.t;
-  return t;
-}
-
-/**
- * Fold the runs of a ranked window that are one invocation with one result. Pure: it reads,
- * writes and mutates nothing. `ranked` is the whole window in rank order and `outcomes` the
- * ranking's verdict per run over it; without `outcomes` nothing folds. `view` is the view the
- * answer is for: under one whose surface holds the decision records, runs must agree on those
- * too. Without it only results are compared. `heldBack` names runs that never fold: the ones the
- * loader held a line back from (`heldBackRuns`).
- */
-export function foldRuns(ranked: readonly LoadedRecord[], outcomes?: Readonly<Record<string, Outcome>>, view?: View, heldBack?: ReadonlySet<string>): Folding {
-  const none: Folding = { records: ranked, folds: new Map(), folded: 0 };
-  if (outcomes === undefined) return none;
-
-  const byRun = new Map<string, LoadedRecord[]>();
+function sharedInvRuns(ranked: readonly LoadedRecord[]): Set<string> {
+  const firstRunByInv = new Map<string, string>();
+  const shared = new Set<string>();
   for (const record of ranked) {
-    const own = byRun.get(record.run);
-    if (own === undefined) byRun.set(record.run, [record]);
-    else own.push(record);
-  }
-
-  const groups = new Map<string, string[]>();
-  for (const [run, own] of byRun) {
-    if (heldBack?.has(run) === true || own.some((r) => r.runHeldBack === true)) continue;
-    // A run whose records are nested too deep to be compared is not known to be the same as any
-    // other: it stands alone, and the read goes on.
-    let key: string | null;
-    try { key = foldKey(own, outcomes[run], view); } catch (e) { if (!(e instanceof RangeError)) throw e; key = null; }
-    if (key === null) continue;
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [run]);
-    else group.push(run);
-  }
-
-  const away = new Set<string>();
-  const folds = new Map<string, RunFold>();
-  let folded = 0;
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    // Most recent first: the later latest dated record, ties to the greater run id. The first is
-    // the representative and the rest are what it stands for, in that order.
-    const at = new Map(group.map((run) => [run, latest(byRun.get(run)!)]));
-    const order = [...group].sort((a, b) => (at.get(b)! - at.get(a)!) || (a < b ? 1 : a > b ? -1 : 0));
-    const [best, ...rest] = order as [string, ...string[]];
-    let records = 0;
-    for (const run of rest) {
-      away.add(run);
-      records += byRun.get(run)!.length;
+    if (!Object.hasOwn(record.record, "inv")) continue;
+    const inv = record.record.inv;
+    if (typeof inv !== "string" || inv.length === 0) continue;
+    const first = firstRunByInv.get(inv);
+    if (first === undefined) firstRunByInv.set(inv, record.run);
+    else if (first !== record.run) {
+      shared.add(first);
+      shared.add(record.run);
     }
-    folds.set(best, { others: rest.length, records, stands_for: rest });
-    folded += records;
   }
-  if (away.size === 0) return none;
-  return { records: ranked.filter((r) => !away.has(r.run)), folds, folded };
+  return shared;
+}
+
+function inputsValidForPrefilter(
+  outcomes: Readonly<Record<string, Outcome>>,
+  view: View | undefined,
+): boolean {
+  if (view !== undefined && (typeof view !== "string" || !VALID_VIEWS.has(view))) return false;
+  if (outcomes === null || typeof outcomes !== "object" || Array.isArray(outcomes)) return false;
+  for (const value of Object.values(outcomes)) {
+    if (value !== undefined && (typeof value !== "string" || !VALID_OUTCOMES.has(value))) return false;
+  }
+  return true;
+}
+
+/** Fold proven equivalent runs in rank order while retaining the input records themselves. */
+export function foldRuns(
+  ranked: readonly LoadedRecord[],
+  outcomes?: Readonly<Record<string, Outcome>>,
+  view?: View,
+  heldBack?: ReadonlySet<string>,
+): Folding {
+  if (outcomes === undefined) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const canPrefilter = inputsValidForPrefilter(outcomes, view);
+  if (canPrefilter && ranked.length < 2) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const candidates = canPrefilter ? sharedInvRuns(ranked) : null;
+  if (candidates !== null && candidates.size === 0) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  const subset = candidates === null ? ranked : ranked.filter((record) => candidates.has(record.run));
+  let subsetOutcomes: Record<string, Outcome>;
+  if (candidates === null) {
+    subsetOutcomes = outcomes as Record<string, Outcome>;
+  } else {
+    subsetOutcomes = Object.create(null);
+    for (const run of candidates) {
+      if (Object.hasOwn(outcomes, run) && outcomes[run] !== undefined) {
+        subsetOutcomes[run] = outcomes[run];
+      }
+    }
+  }
+  const subsetHeldBack = heldBack === undefined ? undefined
+    : candidates === null ? [...heldBack]
+    : [...heldBack].filter((run) => candidates.has(run));
+  const result = readerRule("fold", subset, {
+    outcomes: subsetOutcomes,
+    view,
+    heldBack: subsetHeldBack,
+  }).folding;
+  if (result === undefined) throw new TypeError("Core returned no fold");
+  const wire = result as unknown as WireFolding;
+  if (wire.folded === 0) {
+    return { records: ranked, folds: new Map(), folded: 0 };
+  }
+  // A fold's public order is the first occurrence of any run in each group, not its representative's
+  // position or the key order of the bridge map.
+  const wireFolds = new Map(Object.entries(wire.folds));
+  const representatives = new Map<string, string>();
+  const away = new Set<string>();
+  for (const [run, fold] of wireFolds) {
+    representatives.set(run, run);
+    for (const member of fold.stands_for) {
+      representatives.set(member, run);
+      away.add(member);
+    }
+  }
+  const folds = new Map<string, RunFold>();
+  for (const record of ranked) {
+    const run = representatives.get(record.run);
+    const fold = run === undefined ? undefined : wireFolds.get(run);
+    if (run !== undefined && fold !== undefined) folds.set(run, fold);
+  }
+  const records = ranked.filter((record) => !away.has(record.run));
+  return { records, folds, folded: wire.folded };
 }

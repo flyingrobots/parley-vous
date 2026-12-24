@@ -109,6 +109,7 @@ impl core::fmt::Debug for Head {
 /// A receipt head, redacted, ready to take its envelope.
 pub struct Head {
     record: Record,
+    direct: bool,
     redacted: Option<HeadRedacted>,
     /// Where the effects held a replaced value, as JSON Pointers into the head.
     effects_redacted: Vec<String>,
@@ -118,9 +119,7 @@ pub struct Head {
     supplied: Supplied,
 }
 
-/// The head's top-level members, in the order the TypeScript and Python writers write them. Only
-/// the top level matches: nested members (`resolved`, `effects`) are in key order, since the core's
-/// maps are sorted.
+/// The head's top-level members, in the order the TypeScript and Python writers write them. The adapter may retain caller order for nested members.
 const ORDER: [&str; 10] = [
     "tool", "v", "inv", "session", "argv", "resolved", "redacted", "inputs", "effects", "dry_run",
 ];
@@ -142,6 +141,15 @@ pub fn build_head(
     input: &HeadInput<'_>,
     declared: &DeclaredSecrets,
     supplied: &Supplied,
+) -> Result<Head, Refusal> {
+    build_head_with_order(input, declared, supplied, false)
+}
+
+pub(crate) fn build_head_with_order(
+    input: &HeadInput<'_>,
+    declared: &DeclaredSecrets,
+    supplied: &Supplied,
+    source_member_order: bool,
 ) -> Result<Head, Refusal> {
     // Before anything clones or walks the caller's JSON: `serde_json` recurses to clone, scrub and
     // drop a value, so one nested far enough would overflow the stack. `resolved` and the
@@ -221,7 +229,27 @@ pub fn build_head(
         || redacted.inputs.is_some()
         || redacted.sources.is_some();
     let redacted = any.then_some(redacted);
-    let message = ReceiptHead {
+    let message = head_message(input, argv, resolved, inputs, effects, redacted.clone());
+    Ok(Head {
+        record: Record::from_message_with_order(&message, source_member_order)?.ordered(&ORDER),
+        direct: false,
+        redacted,
+        effects_redacted: effects_pointers,
+        supplied: supplied.clone(),
+    })
+}
+
+/// The head record after redaction. Provenance and invocation members stay absent: this writer
+/// does not emit them yet.
+fn head_message(
+    input: &HeadInput<'_>,
+    argv: Vec<String>,
+    resolved: Map<String, Value>,
+    inputs: Vec<InputDescriptor>,
+    effects: HeadEffects,
+    redacted: Option<HeadRedacted>,
+) -> ReceiptHead {
+    ReceiptHead {
         event: String::from("receipt.head"),
         t: 0,
         seq: 0,
@@ -229,25 +257,23 @@ pub fn build_head(
         tool: String::from(input.tool),
         v: String::from(input.version),
         inv: input.inv.map(String::from),
+        inv_derivation: None,
+        triggered_by: None,
         session: input.session.map(String::from),
         argv,
         resolved,
         inputs,
         effects: Some(effects),
+        inputs_complete: None,
         schema: SchemaRef {
             id: String::from(ReceiptHead::SCHEMA_ID),
             version: String::from(ReceiptHead::SCHEMA_VERSION),
         },
-        redacted: redacted.clone(),
+        producer: crate::write::placeholder_producer(),
+        redacted,
         dry_run: input.dry_run.then_some(true),
         extra: Map::new(),
-    };
-    Ok(Head {
-        record: Record::from_message(&message)?.ordered(&ORDER),
-        redacted,
-        effects_redacted: effects_pointers,
-        supplied: supplied.clone(),
-    })
+    }
 }
 
 /// The input descriptors as JSON, before they are scrubbed: `path` and `role`, which are the
@@ -435,6 +461,32 @@ fn json_strings(items: &[String]) -> Value {
 }
 
 impl Head {
+    /// A head explicitly supplied by the low-level writer. The supplied resolved value
+    /// and redaction declaration are already prepared by that caller.
+    pub(super) fn from_direct(record: Record, supplied: Supplied) -> Result<Self, Refusal> {
+        let secrets = supplied.values();
+        // The explicit writer accepts prepared redaction metadata and resolved fields.
+        // Everything else, including effects and input paths, still goes through the scrub.
+        let (body, pointers) = scrub_body_pointers(
+            record.body(),
+            secrets,
+            &Scrub::Writer {
+                verbatim: &["redacted", "resolved"],
+            },
+        )?;
+        check_publishable(secrets, &pointers)?;
+        let redacted = body
+            .get("redacted")
+            .and_then(|value| serde_json::from_value(value.clone()).ok());
+        Ok(Self {
+            record: record.with_scrubbed_body(body),
+            direct: true,
+            supplied,
+            redacted,
+            effects_redacted: pointers.into_iter().map(Pointer::into_text).collect(),
+        })
+    }
+
     /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
     /// `inputs`, `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
     /// alone: text that holds a `[redacted]` is scrubbed once, never again).
@@ -497,13 +549,19 @@ impl Head {
         // both impossible by construction; re-scrubbing here instead would damage the markers and
         // lose the pointers.
         self.check_supplied(writer, supplied)?;
-        let line = writer.line(
-            clock,
-            &self.record,
-            &Scrub::Writer {
-                verbatim: &["argv", "effects", "inputs", "redacted", "resolved"],
-            },
-        )?;
+        let direct_members;
+        let verbatim: &[&str] = if self.direct {
+            direct_members = self
+                .record
+                .body()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            &direct_members
+        } else {
+            &["argv", "effects", "inputs", "redacted", "resolved"]
+        };
+        let line = writer.line(clock, &self.record, &Scrub::Writer { verbatim })?;
         Ok(line.with_redacted_at(&self.effects_redacted))
     }
 }

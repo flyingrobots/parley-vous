@@ -43,7 +43,10 @@ pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<(String, bool)>) {
     let mut runs: BTreeSet<(String, bool)> = load
         .bundles
         .iter()
-        .filter(|b| b.held_back().next().is_some())
+        .filter(|b| {
+            b.held_back()
+                .any(|d| d.code == DefectCode::BeyondReaderLimit)
+        })
         .map(|b| (b.run.clone(), false))
         .collect();
     let mut lines = 0;
@@ -119,6 +122,47 @@ pub(super) fn warn_held_back<F: Filesystem, C: Clock, S: Streams>(
         "_schema": {"id": "parley-vous.warning", "version": "1.0.0"},
     })))
     .map_err(QueryError::Write)?;
+    ports.emit(run, Route::Stderr, &record).map(|_| ())
+}
+
+/// Warn when the package's numeric profile could not expose a line without rounding it.
+pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    load: &Load,
+) -> Result<(), QueryError> {
+    let lines = load
+        .quarantined
+        .iter()
+        .filter(|d| d.code == DefectCode::NumberUnrepresentable)
+        .count();
+    if lines == 0 {
+        return Ok(());
+    }
+    // Only the runs of the lines this warning counts. A run held back for another reason, such as
+    // a line beyond the reader limit, is not one of them (flyingrobots/parley-vous#466).
+    let mut runs: BTreeSet<&str> = load
+        .bundles
+        .iter()
+        .filter(|b| {
+            b.held_back()
+                .any(|d| d.code == DefectCode::NumberUnrepresentable)
+        })
+        .map(|b| b.run.as_str())
+        .collect();
+    runs.extend(
+        load.quarantined
+            .iter()
+            .filter(|d| d.code == DefectCode::NumberUnrepresentable)
+            .filter_map(|d| d.run.as_deref()),
+    );
+    let record=Record::from_map(object(json!({
+        "event":"warning","code":"read.number_unrepresentable",
+        "problem":format!("{lines} line(s) of {} run(s) hold a number this reader cannot represent exactly; each is kept verbatim, is not among the records of this answer, and its run is never folded",runs.len()),
+        "remedy":"read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a line.number_unrepresentable defect",
+        "detail":{"lines":lines,"runs":runs.iter().take(NAMED_RUNS).collect::<Vec<_>>(),"runs_total":runs.len()},
+        "_schema":{"id":"parley-vous.warning","version":"1.0.0"}
+    }))).map_err(QueryError::Write)?;
     ports.emit(run, Route::Stderr, &record).map(|_| ())
 }
 
@@ -211,8 +255,18 @@ pub(super) fn emit_lens<F: Filesystem, C: Clock, S: Streams>(
     run: &mut Run,
     lens: &Lens,
     wall: UnixMillis,
+    layout: Option<crate::write::MemberOrder>,
 ) -> Result<(Emitted, usize), QueryError> {
     let record = Record::from_message(lens).map_err(QueryError::Write)?;
+    let record = if let Some(layout) = layout {
+        record
+            .ordered(&[
+                "query", "asker", "view", "budget", "window", "fold", "loss", "runs", "records",
+            ])
+            .with_nested_order(layout)
+    } else {
+        record
+    };
     let mut held = HeldWall {
         clock: &mut *ports.clock,
         wall,

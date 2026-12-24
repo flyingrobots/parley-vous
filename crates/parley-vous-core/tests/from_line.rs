@@ -29,7 +29,7 @@ fn spellings() -> [&'static str; 4] {
 
 fn error_line(extra: &str) -> String {
     format!(
-        r#"{{"event":"error","t":1,"seq":3,"run":"r","code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+        r#"{{"event":"error","t":1,"seq":3,"run":"r","producer":{{"tool":"t","v":"0.1.0","hostname":"localhost"}},"code":"x.y","problem":"p",{extra},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
     )
 }
 

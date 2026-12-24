@@ -44,7 +44,7 @@ export interface SuspectedSecret {
 }
 
 /** The envelope is the writer's and is never scanned (§1.3). */
-const ENVELOPE = new Set(["event", "t", "seq", "run", "_schema"]);
+const ENVELOPE = new Set(["event", "t", "seq", "run", "producer", "_schema"]);
 
 /** RFC 6901: `~` is `~0` and `/` is `~1`, so a pointer is unambiguous about which key it names. */
 const token = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");

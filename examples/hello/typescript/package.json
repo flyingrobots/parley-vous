@@ -1,0 +1,15 @@
+{
+  "name": "parley-hello-typescript",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal hello-world CLI tool built on the migrated parley-vous npm package",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "bun build ./src/index.ts --target=bun --packages=external --outfile=dist/hello.js",
+    "start": "bun run dist/hello.js"
+  },
+  "dependencies": {
+    "parley-vous": "0.1.0"
+  }
+}

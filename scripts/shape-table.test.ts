@@ -14,13 +14,14 @@ test("crates/parley-vous-core/src/write/shape_table.rs is what the schemas deriv
 
 test("every message schema has a row, and the derivation finds the fields the spec names", () => {
   const all = shapes();
-  expect(all.length).toBe(17);
+  expect(all.length).toBe(20);
   const end = all.find((s) => s.id === "parley-vous.end")!;
   expect(end.version).toBe("1.0.0");
   expect(end.integers).toEqual([
     { at: "/t", min: 0, max: 9007199254740991 },
     { at: "/seq", min: 1, max: 9007199254740991 },
     { at: "/status", min: 0, max: 255 },
+    { at: "/producer/pid", min: 0, max: 9007199254740991 },
   ]);
   expect(end.neverNull).toContain("/receipt");
   expect(end.types).toContainEqual({ at: "/redacted", kind: "boolean" });

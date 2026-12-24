@@ -460,7 +460,7 @@ fn a_field_of_the_tools_resolved_is_renamed_when_its_name_is_the_secret_and_the_
 #[test]
 fn a_secret_that_is_the_name_of_an_end_field_leaves_the_writers_end_alone() {
     // PE-32e, the half in a writer-built line: the secret `status` renames nothing of `end`.
-    use parley_vous_core::messages::{End, SchemaRef};
+    use parley_vous_core::messages::{End, Producer, SchemaRef};
     let end = End {
         event: "end".into(),
         t: 0,
@@ -472,6 +472,13 @@ fn a_secret_that_is_the_name_of_an_end_field_leaves_the_writers_end_alone() {
         schema: SchemaRef {
             id: "parley-vous.end".into(),
             version: "1.0.0".into(),
+        },
+        producer: Producer {
+            tool: "test".into(),
+            v: "0.0.0".into(),
+            hostname: "localhost".into(),
+            pid: None,
+            instance: None,
         },
         extra: Map::new(),
     };

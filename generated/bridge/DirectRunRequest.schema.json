@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DirectRunRequest",
+  "description": "Attach the shared core to a caller-owned, already-open receipt. Construction emits nothing.",
+  "type": "object",
+  "required": [
+    "tool",
+    "version",
+    "runId",
+    "dryRun",
+    "cwd",
+    "receiptPath",
+    "receiptDir",
+    "command",
+    "inputs",
+    "secretValues",
+    "headRedacted",
+    "schemas"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "instance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string"
+    },
+    "session": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "boolean"
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "receiptPath": {
+      "type": "string"
+    },
+    "receiptDir": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "resolvedJson": {
+      "type": "string",
+      "description": "Exact JSON of the supplied resolved value, which may be any JSON value; absent when the caller supplied undefined."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The purpose of the input, including tree or stdin."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to a tree that the digester must leave out."
+          },
+          "digestAtEnd": {
+            "type": "boolean",
+            "description": "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+          }
+        }
+      }
+    },
+    "secretValues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "headRedacted": {
+      "type": "boolean"
+    },
+    "schemas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "document"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object",
+            "description": "The schema supplied for this message identity."
+          },
+          "inexactNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "JSON Pointers to integer bounds whose JavaScript host value exceeded the safe integer range."
+          }
+        }
+      }
+    },
+    "humanRenderer": {
+      "type": "object",
+      "required": [
+        "slot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "A positive slot in the adapter's callback registry."
+        },
+        "verbatim": {
+          "type": "boolean",
+          "description": "When true the core preserves whether the rendered text ends in a newline."
+        }
+      }
+    },
+    "historyProjection": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "host",
+            "declared",
+            "suspected"
+          ],
+          "description": "The version-one host projection, declared-value projection or shipped suspected-secret rules."
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host projection only. A positive slot in the adapter's callback registry."
+        },
+        "name": {
+          "type": "string",
+          "description": "Host projection only. The name the history segment declares."
+        },
+        "source": {
+          "type": "string",
+          "description": "Host projection only. Exact source text; the core derives its SHA-256 for the opening line."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Declared projection only. Values to remove from the history copy. An empty list disables that transform."
+        }
+      }
+    },
+    "historySink": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "off",
+            "host"
+          ]
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host callback slot for append and close; absent for off."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Directory named in bookkeeping; present only for host."
+        },
+        "path": {
+          "type": "string",
+          "description": "Stream path named in the bootstrap; present only for host."
+        }
+      }
+    }
+  }
+}

@@ -225,22 +225,22 @@ fn stamp(id: &str) -> Value {
 }
 
 pub fn head(run: &str, seq: u64, t: u64) -> Value {
-    json!({"event": "receipt.head", "t": t, "seq": seq, "run": run, "tool": "count", "v": "0.1.0",
+    json!({"event": "receipt.head", "t": t, "seq": seq, "run": run, "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"}, "tool": "count", "v": "0.1.0",
         "argv": ["count"], "resolved": {}, "inputs": [], "_schema": stamp("parley-vous.receipt.head")})
 }
 
 pub fn step(run: &str, seq: u64, t: u64) -> Value {
-    json!({"event": "receipt.step", "t": t, "seq": seq, "run": run, "decision": "counted the files",
+    json!({"event": "receipt.step", "t": t, "seq": seq, "run": run, "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"}, "decision": "counted the files",
         "because": "it was asked to", "_schema": stamp("parley-vous.receipt.step")})
 }
 
 pub fn end(run: &str, seq: u64, t: u64, status: u64) -> Value {
-    json!({"event": "end", "t": t, "seq": seq, "run": run, "status": status,
+    json!({"event": "end", "t": t, "seq": seq, "run": run, "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"}, "status": status,
         "receipt": receipt_path(run), "redacted": false, "_schema": stamp("parley-vous.end")})
 }
 
 pub fn error(run: &str, seq: u64, t: u64) -> Value {
-    json!({"event": "error", "t": t, "seq": seq, "run": run, "code": "count.unreadable",
+    json!({"event": "error", "t": t, "seq": seq, "run": run, "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"}, "code": "count.unreadable",
         "problem": "it failed", "_schema": stamp("parley-vous.error")})
 }
 

@@ -432,6 +432,18 @@ pub fn discovery_records(
     command: Option<&str>,
     bookkeeping: &[Bookkeeping],
 ) -> Result<Vec<DiscoveryLine>, DiscoveryError> {
+    discovery_preflight(tool, discovery, command, bookkeeping, &[])
+}
+
+/// Check every available document. A host serialization fault is reported by the discovery
+/// run after it opens. An unrelated missing or invalid document still refuses startup.
+pub(crate) fn discovery_preflight(
+    tool: &ToolSpec,
+    discovery: Discovery,
+    command: Option<&str>,
+    bookkeeping: &[Bookkeeping],
+    unreadable: &[(&str, &str)],
+) -> Result<Vec<DiscoveryLine>, DiscoveryError> {
     let which: Vec<&(String, CommandSpec)> = match (discovery, command) {
         (Discovery::Help, Some(name)) => tool.commands.iter().filter(|(n, _)| n == name).collect(),
         _ => tool.commands.iter().collect(),
@@ -478,6 +490,9 @@ pub fn discovery_records(
             None => validator.document(id, version).cloned(),
         };
         if document.is_none() && !id.starts_with(REPOSITORY_PREFIX) {
+            if unreadable.contains(&(id, version)) {
+                continue;
+            }
             return Err(DiscoveryError::MissingDocument {
                 id: String::from(id),
                 version: String::from(version),
@@ -970,6 +985,11 @@ fn check_own_schema(validator: &Validator, record: &Record) -> Result<(), Discov
         "run".to_owned(),
         Value::String("00000000000000000000000000".to_owned()),
     );
+    let mut producer = Map::new();
+    producer.insert("tool".to_owned(), Value::String("unknown".to_owned()));
+    producer.insert("v".to_owned(), Value::String("0.0.0".to_owned()));
+    producer.insert("hostname".to_owned(), Value::String("unknown".to_owned()));
+    line.insert("producer".to_owned(), Value::Object(producer));
     for (key, value) in record.body() {
         line.insert(key.clone(), value.clone());
     }

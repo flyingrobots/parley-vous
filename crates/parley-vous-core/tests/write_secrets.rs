@@ -17,7 +17,7 @@
 )]
 
 use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
-use parley_vous_core::messages::{Error, SchemaRef};
+use parley_vous_core::messages::{Error, Producer, SchemaRef};
 use parley_vous_core::port::{MonotonicNanos, UnixMillis};
 use parley_vous_core::write::{
     IntegerFault, Line, LineWriter, Record, Refusal, RunId, Scrub, SecretSet, Violation, check_line,
@@ -306,6 +306,13 @@ fn step_error(code: &str, problem: &str) -> Error {
         schema: SchemaRef {
             id: "parley-vous.error".into(),
             version: "1.0.0".into(),
+        },
+        producer: Producer {
+            tool: "test".into(),
+            v: "0.0.0".into(),
+            hostname: "localhost".into(),
+            pid: None,
+            instance: None,
         },
         extra: serde_json::Map::new(),
     }

@@ -72,7 +72,7 @@ impl OutputMode {
             return line.to_bytes();
         };
         // LineWriter validated this text before assigning the line a sequence number.
-        let Ok(record) = crate::messages::from_line::<Value>(line.text()) else {
+        let Ok(record) = crate::messages::sorted_value(line.text()) else {
             return line.to_bytes();
         };
         if record.get("event").and_then(Value::as_str) != Some("startup.failed")

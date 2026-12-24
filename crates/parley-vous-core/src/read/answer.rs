@@ -224,6 +224,11 @@ pub enum QueryError {
         /// gone.
         left: Vec<String>,
     },
+    /// A reader validator failed. Its error was reported by the read and its receipt settled.
+    Validator {
+        /// Exit status after reporting.
+        status: u8,
+    },
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
         /// Why.
@@ -289,6 +294,33 @@ where
     R: Randomness,
     S: Streams,
 {
+    query_with_profile(
+        fs,
+        env,
+        clock,
+        randomness,
+        streams,
+        request,
+        (opts, super::NumberProfile::Exact, false),
+    )
+}
+
+pub(crate) fn query_with_profile<F, E, C, R, S>(
+    fs: &mut F,
+    env: &E,
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    request: &QueryRequest,
+    (opts, numbers, package_layout): (&QueryOptions, super::NumberProfile<'_>, bool),
+) -> Result<QueryOutcome, QueryError>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
     let mut accepted = match plan_query(request) {
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(QueryOutcome::Refused(refusals)),
@@ -312,7 +344,7 @@ where
         randomness,
         &mut run,
         accepted,
-        (&cwd, opts, &deadline),
+        (&cwd, opts, &deadline, numbers, package_layout),
     )
     .map_err(|error| settle(&mut ports, run, error))
 }

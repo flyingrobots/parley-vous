@@ -8,8 +8,8 @@
 //! that answer, never to the walk (spec §1.5: a reader MUST NOT crash on any line).
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeSet;
-use alloc::string::String;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::bounds;
@@ -31,7 +31,7 @@ const REPEATS_KEPT: usize = 3;
 pub(crate) use crate::messages::RESERVED_KEYS;
 
 /// One step from the line's own object to a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Seg {
     Key(String),
     Item(usize),
@@ -60,13 +60,19 @@ pub(super) struct Hit {
 #[derive(Debug)]
 pub(super) struct Inspection {
     pub(super) top: Top,
+    order: crate::write::MemberOrder,
     /// How many levels it nests, counting its own object as the first.
     pub(super) depth: usize,
     /// The first member names repeated in one object, at any depth.
     pub(super) repeated: Vec<String>,
     pub(super) repeated_total: usize,
-    /// The numbers that are an integer field of some shipped pair, or the envelope's.
+    /// Shipped integer fields and, with a custom validator, every non-integer spelling
+    /// whose path is within [`READER_DEPTH_LIMIT`].
     pub(super) hits: Vec<Hit>,
+    /// Custom non-integer spellings past the reader limit. The names are kept once, in a
+    /// prefix tree, so a caller's integer-place callback can still see them without a copy
+    /// of every deeper path.
+    pub(super) deep: DeepPaths,
     /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
     /// with no partner, as the line spelt it (`run_is_escaped`).
     pub(super) run: Option<String>,
@@ -77,6 +83,109 @@ pub(super) struct Inspection {
     pub(super) schema_version: Option<String>,
     /// A string holds a surrogate escape with no partner, which no Rust string can hold.
     pub(super) lone_surrogate: bool,
+}
+
+/// Custom loose numbers past the reader limit, stored as a prefix tree.
+#[derive(Debug, Default)]
+pub(super) struct DeepPaths {
+    nodes: Vec<DeepNode>,
+    roots: BTreeMap<Seg, usize>,
+    /// Lookups performed by [`DeepPaths::child`]. Tests read this to see whether
+    /// a lookup rescans earlier siblings.
+    #[cfg(test)]
+    compares: usize,
+}
+
+#[derive(Debug)]
+struct DeepNode {
+    seg: Seg,
+    parent: Option<usize>,
+    children: BTreeMap<Seg, usize>,
+    hit: Option<(usize, String)>,
+}
+
+impl DeepPaths {
+    fn insert(&mut self, path: &[Seg], order: usize, token: String) {
+        let mut parent = None;
+        for seg in path {
+            let id = if let Some(id) = self.child(parent, seg) {
+                id
+            } else {
+                let id = self.nodes.len();
+                self.nodes.push(DeepNode {
+                    seg: seg.clone(),
+                    parent,
+                    children: BTreeMap::new(),
+                    hit: None,
+                });
+                match parent {
+                    None => {
+                        self.roots.insert(seg.clone(), id);
+                    }
+                    Some(parent) => {
+                        if let Some(node) = self.nodes.get_mut(parent) {
+                            node.children.insert(seg.clone(), id);
+                        }
+                    }
+                }
+                id
+            };
+            parent = Some(id);
+        }
+        if let Some(id) = parent
+            && let Some(node) = self.nodes.get_mut(id)
+        {
+            node.hit = Some((order, token));
+        }
+    }
+
+    fn child(&mut self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
+        #[cfg(test)]
+        {
+            self.compares = self.compares.saturating_add(1);
+        }
+        match parent {
+            None => self.roots.get(seg).copied(),
+            Some(id) => self.nodes.get(id)?.children.get(seg).copied(),
+        }
+    }
+
+    /// Each deep hit's order and node, in the order the line wrote it. The path is
+    /// not rebuilt here: a caller that needs one path asks for that path alone.
+    pub(super) fn hit_nodes(&self) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(id, node)| node.hit.as_ref().map(|(order, _)| (*order, id)))
+            .collect();
+        out.sort_by_key(|hit| hit.0);
+        out
+    }
+
+    /// The path to one deep node, rebuilt from its parents.
+    pub(super) fn path_at(&self, mut id: usize) -> Vec<Seg> {
+        let mut rev = Vec::new();
+        while let Some(node) = self.nodes.get(id) {
+            rev.push(node.seg.clone());
+            let Some(parent) = node.parent else {
+                break;
+            };
+            id = parent;
+        }
+        rev.reverse();
+        rev
+    }
+
+    #[cfg(test)]
+    fn segments(&self) -> usize {
+        self.nodes.len()
+    }
+
+    #[cfg(test)]
+    fn compares(&self) -> usize {
+        self.compares
+    }
 }
 
 /// The text is not JSON.
@@ -290,8 +399,8 @@ fn flush(units: &mut Vec<u32>, pending: &mut Vec<u8>, want: bool) {
     pending.clear();
 }
 
-fn step_for(key: String, tracked: usize) -> Seg {
-    if tracked < TRACKED_DEPTH {
+fn step_for(key: String, tracked: usize, limit: usize) -> Seg {
+    if tracked < limit {
         Seg::Key(key)
     } else {
         Seg::Deep
@@ -304,7 +413,12 @@ struct Walk<'a> {
     s: Scanner<'a>,
     text: &'a str,
     frames: Vec<Frame>,
+    custom: bool,
+    keep_order: bool,
+    order_bytes: usize,
+    path_limit: usize,
     path: Vec<Seg>,
+    next_hit: usize,
     out: Inspection,
 }
 
@@ -326,7 +440,36 @@ impl Walk<'_> {
                 self.out.repeated.push(name.text.clone());
             }
         }
-        Ok(step_for(name.text, tracked))
+        if self.keep_order
+            && matches!(self.path.first(),Some(Seg::Key(k)) if k=="resolved")
+            && tracked > 0
+        {
+            // Every written key needs two quotes and a colon. Once these alone exceed
+            // the section budget, the whole resolved field will be dropped.
+            self.order_bytes = self.order_bytes.saturating_add(name.text.len() + 3);
+            if self.order_bytes > super::RUN_SECTION_BYTES {
+                self.keep_order = false;
+                self.out.order.clear();
+            } else {
+                let parent = self
+                    .path
+                    .iter()
+                    .take(tracked)
+                    .skip(1)
+                    .map(|s| match s {
+                        Seg::Key(k) => k.clone(),
+                        Seg::Item(i) => alloc::format!("{i}"),
+                        Seg::Deep => String::new(),
+                    })
+                    .collect();
+                self.out
+                    .order
+                    .entry(parent)
+                    .or_default()
+                    .push(name.text.clone());
+            }
+        }
+        Ok(step_for(name.text, tracked, self.path_limit))
     }
 
     /// Past an opening `{` or `[`: an empty container is a complete value; otherwise a frame is
@@ -350,7 +493,7 @@ impl Walk<'_> {
         } else {
             self.frames.push(Frame::Array);
             self.out.depth = self.out.depth.max(self.frames.len());
-            let seg = if self.path.len() < TRACKED_DEPTH {
+            let seg = if self.path.len() < self.path_limit {
                 Seg::Item(0)
             } else {
                 Seg::Deep
@@ -378,15 +521,21 @@ impl Walk<'_> {
 
     fn number_value(&mut self) -> Result<(), NotJson> {
         let start = self.s.number()?;
-        if bounds::is_place_anywhere(&self.path)
-            && let Some(token) = self.text.get(start..self.s.at)
+        if let Some(token) = self.text.get(start..self.s.at)
+            && (bounds::is_place_anywhere(&self.path)
+                || (self.custom && !bounds::is_plain_integer(token)))
         {
-            let order = self.out.hits.len();
-            self.out.hits.push(Hit {
-                order,
-                path: self.path.clone(),
-                token: token.to_owned(),
-            });
+            let order = self.next_hit;
+            self.next_hit = self.next_hit.saturating_add(1);
+            if self.path.len() <= READER_DEPTH_LIMIT {
+                self.out.hits.push(Hit {
+                    order,
+                    path: self.path.clone(),
+                    token: token.to_owned(),
+                });
+            } else if self.custom && !bounds::is_plain_integer(token) {
+                self.out.deep.insert(&self.path, order, token.to_owned());
+            }
         }
         Ok(())
     }
@@ -403,8 +552,9 @@ impl Walk<'_> {
             b'f' => self.s.literal(b"false")?,
             b'n' => {
                 self.s.literal(b"null")?;
-                if bounds::is_place_anywhere(&self.path) {
-                    let order = self.out.hits.len();
+                if self.path.len() <= READER_DEPTH_LIMIT && bounds::is_place_anywhere(&self.path) {
+                    let order = self.next_hit;
+                    self.next_hit = self.next_hit.saturating_add(1);
                     self.out.hits.push(Hit {
                         order,
                         path: self.path.clone(),
@@ -463,7 +613,29 @@ impl Walk<'_> {
 /// # Errors
 ///
 /// [`NotJson`] when it is not one JSON value.
-pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
+pub(super) fn inspect(text: &str, custom: bool) -> Result<Inspection, NotJson> {
+    inspect_with_order(text, custom, false)
+}
+
+pub(super) fn resolved_order(text: &str) -> crate::write::MemberOrder {
+    inspect_with_order(text, false, true).map_or_else(
+        |_| crate::write::MemberOrder::new(),
+        |mut ins| {
+            for keys in ins.order.values_mut() {
+                // ECMAScript enumerates array-index property names first in ascending order.
+                keys.sort_by_key(|key| {
+                    key.parse::<u32>()
+                        .ok()
+                        .filter(|n| n.to_string() == *key)
+                        .unwrap_or(u32::MAX)
+                });
+            }
+            ins.order
+        },
+    )
+}
+
+fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Inspection, NotJson> {
     let mut walk = Walk {
         s: Scanner {
             text,
@@ -472,14 +644,29 @@ pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
             lone_surrogate: false,
         },
         text,
+        custom,
+        keep_order,
+        order_bytes: 0,
+        // The shipped schemas bind only shallow paths. A caller's integer-place callback
+        // can name any depth, including on a line the reader will not return, so a custom
+        // walk keeps the names. Past the reader limit those names go into a prefix tree,
+        // not onto a copied path for every deeper number.
+        path_limit: if custom || keep_order {
+            usize::MAX
+        } else {
+            TRACKED_DEPTH
+        },
         frames: Vec::new(),
         path: Vec::new(),
+        next_hit: 0,
         out: Inspection {
             top: Top::Other,
+            order: crate::write::MemberOrder::new(),
             depth: 0,
             repeated: Vec::new(),
             repeated_total: 0,
             hits: Vec::new(),
+            deep: DeepPaths::default(),
             run: None,
             run_is_escaped: false,
             reserved_key: false,
@@ -547,4 +734,96 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
         }
     }
     if seen == 1 { found } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test code fails loudly")]
+
+    use super::{DeepPaths, READER_DEPTH_LIMIT, Seg, inspect};
+    use alloc::string::String;
+
+    /// An object nested `levels` deep, with a fractional number at every level.
+    /// `levels` counts the line's own object as the first.
+    fn nested_fractions(levels: usize) -> String {
+        let mut text = String::from("0.5");
+        for _ in 0..levels {
+            text = alloc::format!("{{\"a\":0.5,\"k\":{text}}}");
+        }
+        text
+    }
+
+    fn retained_path_entries(text: &str, custom: bool) -> usize {
+        inspect(text, custom)
+            .expect("the nested line is JSON")
+            .hits
+            .iter()
+            .map(|hit| hit.path.len())
+            .sum()
+    }
+
+    #[test]
+    fn custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit() {
+        // A caller's validator makes the scan keep every non-integer spelling, and each
+        // kept hit copies the path to it. Nested 2,000 levels, those copies grow with
+        // the square of the depth, before the reader's depth limit is applied. A walk
+        // that stops keeping paths once the line is past that limit stays under the
+        // square of the limit; one that does not cannot.
+        let text = nested_fractions(2_000);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert!(
+            seen.depth > READER_DEPTH_LIMIT,
+            "depth {} is not past the reader limit",
+            seen.depth
+        );
+        assert!(
+            !seen.hits.is_empty(),
+            "a fraction within the limit is still a hit"
+        );
+        let retained = retained_path_entries(&text, true);
+        assert!(
+            retained <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "custom inspection retained {retained} path entries, more than the square of the reader limit"
+        );
+        let kept = seen.deep.segments();
+        assert!(
+            kept <= 2_000 * 4,
+            "custom inspection kept {kept} deep path segments, more than the line's own nesting"
+        );
+    }
+
+    #[test]
+    fn a_deep_prefix_tree_does_not_rescan_earlier_siblings() {
+        // Each new array index currently searches every earlier sibling. A wide
+        // array of fractions past the reader limit then does work that grows with
+        // the square of the width, before the reader refuses the depth.
+        let width = 2_000;
+        let mut tree = DeepPaths::default();
+        for index in 0..width {
+            let path = [Seg::Key(String::from("x")), Seg::Item(index)];
+            tree.insert(&path, index, String::from("0.5"));
+        }
+        let compares = tree.compares();
+        assert!(
+            compares <= width * 4,
+            "prefix-tree lookup compared {compares} siblings for {width} inserts, more than a linear bound"
+        );
+        let hits = tree.hit_nodes();
+        assert_eq!(hits.len(), width);
+        let last = tree.path_at(hits[width - 1].1);
+        assert_eq!(last, [Seg::Key(String::from("x")), Seg::Item(width - 1)]);
+    }
+
+    #[test]
+    fn a_fraction_at_the_reader_limit_is_still_a_custom_inspection_hit() {
+        let text = nested_fractions(READER_DEPTH_LIMIT);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert_eq!(seen.depth, READER_DEPTH_LIMIT);
+        assert!(
+            seen.hits
+                .iter()
+                .any(|hit| hit.path.len() == READER_DEPTH_LIMIT && hit.token == "0.5"),
+            "the fraction at the reader limit was not kept"
+        );
+    }
 }

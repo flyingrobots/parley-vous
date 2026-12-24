@@ -39,7 +39,7 @@ python3 path/to/your-tool/parley_emit.py --vendor-info
 re-run it after an upgrade, and in your own tests if you want a changed copy to fail them. Add
 `--human` for one line of prose. The file carries no other command-line surface.
 
-The seventeen `parley-vous.*` schemas at `1.0.0`, drafts until the next spec release (spec §4.5,
+The nineteen `parley-vous.*` schemas at `1.0.0`, drafts until the next spec release (spec §4.5,
 flyingrobots/parley-vous#212), are embedded in the file, byte for byte, pinned by commit and digest (spec §4.5). `SCHEMA_SOURCE` holds the
 pins; `schema_text_digests()` recomputes them from the embedded text, so a copy can check itself.
 
@@ -80,18 +80,18 @@ two regular files, with the streams redirected to files outside it and `XDG_STAT
 2026-11-23. stdout, three lines:
 
 ```jsonl
-{"event":"run","t":1795397578129,"seq":0,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"run","t":1795397578129,"seq":0,"run":"01M830HVCGFWQPW9PME4HKH6HA","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795397578130,"seq":3,"run":"01M830HVCGFWQPW9PME4HKH6HA","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 The receipt the bootstrap line names:
 
 ```jsonl
-{"event":"receipt.head","t":1795397578129,"seq":1,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
-{"event":"receipt.step","t":1795397578130,"seq":2,"run":"01M830HVCGFWQPW9PME4HKH6HA","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.head","t":1795397578129,"seq":1,"run":"01M830HVCGFWQPW9PME4HKH6HA","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.step","t":1795397578130,"seq":2,"run":"01M830HVCGFWQPW9PME4HKH6HA","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 {"event":"result","t":1795397578130,"seq":3,"run":"01M830HVCGFWQPW9PME4HKH6HA","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 stderr was empty and the exit status was 0. The repository doctor reported the run conforming
@@ -103,7 +103,7 @@ Captured the same way on 2026-11-23, `count files --frobnicate` exited 3 with no
 no receipt, and exactly one line on stderr, which the doctor reported conforming:
 
 ```jsonl
-{"event":"startup.failed","t":1795398208647,"seq":0,"run":"01M83153440W0A6PPFVMGRAK56","tool":"count","v":"0.1.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: files takes no arguments, and was given 1","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
+{"event":"startup.failed","t":1795398208647,"seq":0,"run":"01M83153440W0A6PPFVMGRAK56","producer":{"tool":"count","v":"0.1.0","hostname":"mac-desk"},"tool":"count","v":"0.1.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: files takes no arguments, and was given 1","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
 ```
 
 and `count files --human` printed `2 file(s)` and nothing else, exit 0.
@@ -249,7 +249,7 @@ directory whose `input.txt` held the six bytes `before`. Afterwards the file hel
 exit status was 0, and the receipt's `receipt.inputs` line was:
 
 ```jsonl
-{"event":"receipt.inputs","t":1795528119808,"seq":3,"run":"01M86X1NFY1HEVS7BT4XE8PKJP","inputs":[{"path":"input.txt","sha256":"6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb"}],"inv":"14084fa18df646f47e9511399468cb1d043d792a4f943c46b2a37f233d8fed4e","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
+{"event":"receipt.inputs","t":1795528119808,"seq":3,"run":"01M86X1NFY1HEVS7BT4XE8PKJP","producer":{"tool":"upcase","v":"0.1.0","hostname":"mac-desk"},"inputs":[{"path":"input.txt","sha256":"6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb"}],"inv":"14084fa18df646f47e9511399468cb1d043d792a4f943c46b2a37f233d8fed4e","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
 ```
 
 `6db7d803…` is the SHA-256 of `before`, the bytes read. The SHA-256 of `BEFORE`, the bytes left on
@@ -383,7 +383,7 @@ Captured from a tool that declares `"secrets": ["--token"]` and an integer `valu
 and `end` with status 4, stderr this one line, and the process exited 4:
 
 ```json
-{"event":"error","t":1795548595145,"seq":2,"run":"01M87GJGY87QGJ02SQAM5Z52B4","code":"redaction.schema_conflict","problem":"the result record was not published: replacing a declared secret at /value left it invalid under t.count@1.0.0 at /value","remedy":"keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"at":["/value"],"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795548595145,"seq":2,"run":"01M87GJGY87QGJ02SQAM5Z52B4","producer":{"tool":"t","v":"0.1.0","hostname":"mac-desk"},"code":"redaction.schema_conflict","problem":"the result record was not published: replacing a declared secret at /value left it invalid under t.count@1.0.0 at /value","remedy":"keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"at":["/value"],"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 To avoid it, keep a declared secret out of typed fields: leave the field out, or declare it as a
@@ -394,7 +394,7 @@ which the checker does not evaluate. Captured from a run with `--token 42`; stdo
 bootstrap line and `end` with status 4, stderr this one line, and the process exited 4:
 
 ```json
-{"event":"error","t":1795557571263,"seq":2,"run":"01M87S4ENYYYWADQGBV2WDDCZ6","code":"redaction.schema_unchecked","problem":"the result record was not published because it could not be checked: a declared secret was replaced at /value, and this writer cannot evaluate the schema document it holds for t.count@1.0.0, so the redacted record was not validated against it","remedy":"keep the type's declared schema within the keywords this writer's checker evaluates (its README lists them), or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+{"event":"error","t":1795557571263,"seq":2,"run":"01M87S4ENYYYWADQGBV2WDDCZ6","producer":{"tool":"t","v":"0.1.0","hostname":"mac-desk"},"code":"redaction.schema_unchecked","problem":"the result record was not published because it could not be checked: a declared secret was replaced at /value, and this writer cannot evaluate the schema document it holds for t.count@1.0.0, so the redacted record was not validated against it","remedy":"keep the type's declared schema within the keywords this writer's checker evaluates (its README lists them), or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4","detail":{"schema":{"id":"t.count","version":"1.0.0"},"redacted":["/value"]},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 `redaction.schema_unchecked` means **not checked**. It does not mean the record was invalid, and

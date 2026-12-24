@@ -17,7 +17,7 @@ use super::path::normalise;
 use super::scan::{
     Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
 };
-use crate::messages::{LineError, from_line};
+use crate::messages::{LineError, sorted_value};
 use crate::port::{Environment, Filesystem, FsError, FsErrorKind};
 use crate::write::quarantined_receipt_stem;
 
@@ -260,6 +260,74 @@ fn pointer(path: &[Seg]) -> String {
 }
 
 /// The `seq` a line states at its top level, when it is a plain integer in range.
+fn javascript_number_defect(
+    file: &str,
+    n: usize,
+    bytes: &[u8],
+    text: &str,
+    ins: &Inspection,
+) -> Option<Defect> {
+    let mut tokens = crate::number::unrepresentable_tokens(text);
+    let shown: Vec<String> = tokens
+        .by_ref()
+        .take(3)
+        .map(|token| {
+            if token.len() > 40 {
+                format!(
+                    "{}… ({} characters)",
+                    token.get(..40).unwrap_or(token),
+                    token.len()
+                )
+            } else {
+                token.to_owned()
+            }
+        })
+        .collect();
+    if !shown.is_empty() {
+        let mut detail = shown.join(", ");
+        let extra = tokens.count();
+        if extra > 0 {
+            let _ = write!(detail, ", and {extra} more");
+        }
+        let message = format!(
+            "the line holds a number this reader cannot represent exactly ({detail}): a non-integral decimal a double does not give back, or an integer of more than {} digits; the line is kept verbatim and is not returned as a record with the number rounded",
+            crate::number::MAX_EXACT_DIGITS
+        );
+        let mut d = naming_its_run(
+            defect(
+                DefectCode::NumberUnrepresentable,
+                "§1.1",
+                file,
+                n,
+                message,
+                bytes,
+            ),
+            ins,
+        );
+        d.seq = stated_seq(&ins.hits);
+        return Some(d);
+    }
+    let seq = ins.hits.iter().find(|h| is_top_level(h, "seq"))?;
+    if !is_plain_integer(&seq.token) || within(&seq.token, 0, MAX_INTEGER) != Within::Above {
+        return None;
+    }
+    let problem = format!(
+        "the line's seq is {}, beyond the largest seq this reader places (9007199254740991), so the line cannot be placed without changing it; kept verbatim, never a record at another seq",
+        seq.token
+    );
+    Some(naming_its_run(
+        defect(
+            DefectCode::NumberUnrepresentable,
+            "§1.3",
+            file,
+            n,
+            problem,
+            bytes,
+        ),
+        ins,
+    ))
+}
+
 fn stated_seq(hits: &[Hit]) -> Option<u64> {
     let hit = hits.iter().find(|h| is_top_level(h, "seq"))?;
     (is_plain_integer(&hit.token) && within(&hit.token, 0, MAX_INTEGER) == Within::In)
@@ -314,6 +382,7 @@ struct Integers<'a> {
 fn integer_rules<'a>(
     ins: &'a Inspection,
     pair: Option<&Shipped>,
+    javascript: bool,
     why: &mut Vec<String>,
 ) -> Integers<'a> {
     let mut ranged = Vec::new();
@@ -345,7 +414,7 @@ fn integer_rules<'a>(
         }
         let (min, max) = place.map_or((0, MAX_INTEGER), |p| (p.min, p.max));
         ranged.push((hit, min, max));
-        if is_top_level(hit, "seq") {
+        if !javascript && is_top_level(hit, "seq") {
             match within(&hit.token, 0, MAX_INTEGER) {
                 Within::Below => why.push(String::from(
                     "/seq must be >= 0, or the line cannot be placed in its run",
@@ -365,6 +434,7 @@ fn text_of_object<'a>(
     file: &str,
     n: usize,
     bytes: &'a [u8],
+    custom: bool,
 ) -> Result<(&'a str, Inspection), Box<Defect>> {
     let quarantine = |code, section, problem: &str| {
         Box::new(defect(code, section, file, n, problem.to_owned(), bytes))
@@ -383,7 +453,7 @@ fn text_of_object<'a>(
             "not valid UTF-8; quarantined and kept as written, never decoded with a replacement character",
         ));
     };
-    let Ok(ins) = inspect(text) else {
+    let Ok(ins) = inspect(text, custom) else {
         // Not JSON, but a torn line may still show the run it was writing.
         let mut d = quarantine(
             DefectCode::Quarantined,
@@ -422,6 +492,87 @@ fn held_back(file: &str, n: usize, bytes: &[u8], ins: &Inspection, problem: Stri
     d
 }
 
+/// Places the caller's validator names as integer fields written badly.
+/// A path within the reader limit is already kept. A deeper path stays in the
+/// prefix tree until the call that asks about it, and one call is handed no more
+/// path segments than the square of the reader limit, unless one path is itself
+/// longer than that.
+fn custom_integer_places(
+    validator: &dyn super::ReadValidator,
+    text: &str,
+    ins: &Inspection,
+) -> Vec<String> {
+    enum Candidate<'a> {
+        Kept(&'a [Seg]),
+        Deep(usize),
+    }
+    let shallow: Vec<(usize, &[Seg])> = ins
+        .hits
+        .iter()
+        .filter(|hit| {
+            hit.token != "null"
+                && !is_plain_integer(&hit.token)
+                && !is_top_level(hit, "t")
+                && !is_top_level(hit, "seq")
+        })
+        .map(|hit| (hit.order, hit.path.as_slice()))
+        .collect();
+    let deep = ins.deep.hit_nodes();
+    if shallow.is_empty() && deep.is_empty() {
+        return Vec::new();
+    }
+    let mut ordered: Vec<(usize, Candidate<'_>)> = shallow
+        .into_iter()
+        .map(|(order, path)| (order, Candidate::Kept(path)))
+        .collect();
+    ordered.extend(
+        deep.into_iter()
+            .map(|(order, id)| (order, Candidate::Deep(id))),
+    );
+    ordered.sort_by_key(|candidate| candidate.0);
+    let budget = READER_DEPTH_LIMIT.saturating_mul(READER_DEPTH_LIMIT);
+    let mut selected = Vec::new();
+    let mut batch: Vec<Vec<Seg>> = Vec::new();
+    let mut batch_segs = 0usize;
+    for (_, candidate) in ordered {
+        let path = match candidate {
+            Candidate::Kept(path) => path.to_vec(),
+            Candidate::Deep(id) => ins.deep.path_at(id),
+        };
+        if !batch.is_empty() && batch_segs.saturating_add(path.len()) > budget {
+            let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
+            keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
+            // A later batch is still asked while the callback must see a deep path.
+            // Once the validator has failed, preparing those batches cannot change
+            // the read: `read_file_for` returns the stored failure after this line.
+            if validator.failed() {
+                return selected;
+            }
+            batch.clear();
+            batch_segs = 0;
+        }
+        batch_segs = batch_segs.saturating_add(path.len());
+        batch.push(path);
+    }
+    if !batch.is_empty() {
+        let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
+        keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
+    }
+    selected
+}
+
+/// One line keeps the first three pointers the validator names. Later batches
+/// are still asked, so a deep path still reaches the callback, and the
+/// quarantine message does not grow with the number of batches.
+fn keep_diagnostic_pointers(selected: &mut Vec<String>, found: Vec<String>) {
+    for pointer in found {
+        if selected.len() == 3 {
+            break;
+        }
+        selected.push(pointer);
+    }
+}
+
 fn is_beyond_limit(ins: &Inspection) -> Option<String> {
     if ins.depth > READER_DEPTH_LIMIT {
         return Some(format!(
@@ -445,7 +596,23 @@ fn is_beyond_limit(ins: &Inspection) -> Option<String> {
 ///
 /// The order of the checks is the one in this module's documentation.
 pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
-    let (text, ins) = match text_of_object(file, n, bytes) {
+    scan_for(file, n, bytes, super::NumberProfile::Exact)
+}
+
+/// The line rules a sidecar's stored bytes are read by, under the load's integer profile.
+///
+/// A number a JavaScript reader cannot hold is left for the sidecar's own check, which reports
+/// `NumberUnrepresentable` rather than treating the bytes as no record.
+pub(super) fn scan_stored(
+    file: &str,
+    bytes: &[u8],
+    numbers: super::NumberProfile<'_>,
+) -> LineOutcome {
+    scan_for(file, 1, bytes, numbers)
+}
+
+fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_>) -> LineOutcome {
+    let (text, ins) = match text_of_object(file, n, bytes, numbers.validator().is_some()) {
         Ok(found) => found,
         Err(d) => return LineOutcome::Defect(*d),
     };
@@ -460,7 +627,22 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
         ));
     }
     let (status, pair) = pair_of(&ins);
-    let integers = integer_rules(&ins, pair, &mut why);
+    let custom = numbers.validator();
+    let integers = integer_rules(
+        &ins,
+        pair.filter(|_| custom.is_none()),
+        numbers.javascript(),
+        &mut why,
+    );
+    if let Some(validator) = custom {
+        let selected = custom_integer_places(validator, text, &ins);
+        if !selected.is_empty() {
+            why.push(format!(
+                "{} is an integer field written with a fraction, an exponent or -0",
+                selected.join(", ")
+            ));
+        }
+    }
     if !why.is_empty() {
         let problem = format!(
             "invalid line: {}; quarantined and kept, never a record and never read as one value",
@@ -473,6 +655,11 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
     if let Some(problem) = is_beyond_limit(&ins) {
         return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
     }
+    if numbers.javascript()
+        && let Some(d) = javascript_number_defect(file, n, bytes, text, &ins)
+    {
+        return LineOutcome::Defect(d);
+    }
     let (Some(run), Some(seq)) = (stated_run(&ins), stated_seq(&ins.hits)) else {
         let problem = String::from(
             "no usable run and seq, so the line cannot be placed in a run or deduplicated; quarantined",
@@ -480,7 +667,7 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
         let d = defect(DefectCode::NoEnvelope, "§1.3", file, n, problem, bytes);
         return LineOutcome::Defect(naming_its_run(d, &ins));
     };
-    let value = match from_line::<Value>(text) {
+    let value = match sorted_value(text) {
         Ok(value) => value,
         Err(LineError::DuplicateKey(key)) => {
             // The scan found no repeat and the parser did: the two disagree, so say so, and keep
@@ -611,6 +798,16 @@ pub fn read_receipt_file(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<FileRead, ReadError> {
+    read_file_for(fs, env, path, opts, super::NumberProfile::Exact)
+}
+
+pub(super) fn read_file_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    path: &str,
+    opts: &ReadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Result<FileRead, ReadError> {
     // An absolute path needs no base, so a stated cwd it ignores is not even resolved.
     let base = match opts.cwd.as_deref() {
         _ if path.starts_with('/') => String::from("/"),
@@ -628,33 +825,48 @@ pub fn read_receipt_file(
         run: file_run.clone(),
         ..FileRead::default()
     };
-    let split = match read_receipt_lines(fs, &path, opts.source) {
-        Ok(split) => split,
-        Err(e) => {
-            let (code, section) = match opts.source {
-                Source::Receipt => (DefectCode::ReceiptUnreadable, "§5"),
-                Source::History => (DefectCode::HistoryUnreadable, "§8"),
-            };
-            let mut d = defect(
-                code,
-                section,
-                &path,
-                0,
-                format!("the file could not be read ({:?})", e.kind()),
-                &[],
-            );
-            d.run = file_run;
-            return Err(ReadError::Unreadable {
-                defect: Box::new(d),
-                source: e,
-            });
+    let unreadable = |error: FsError, problem: String| {
+        let (code, section) = match opts.source {
+            Source::Receipt => (DefectCode::ReceiptUnreadable, "§5"),
+            Source::History => (DefectCode::HistoryUnreadable, "§8"),
+        };
+        let mut d = defect(code, section, &path, 0, problem, &[]);
+        d.run.clone_from(&file_run);
+        ReadError::Unreadable {
+            defect: Box::new(d),
+            source: error,
         }
     };
+    let split = read_receipt_lines(fs, &path, opts.source).map_err(|e| {
+        let problem = format!("the file could not be read ({:?})", e.kind());
+        unreadable(e, problem)
+    })?;
     read.lines = split.lines.len();
     for line in &split.lines {
-        match scan_line(&path, line.n, &line.bytes) {
-            LineOutcome::Record(record) => read.records.push(*record),
+        match scan_for(&path, line.n, &line.bytes, numbers) {
+            LineOutcome::Record(record) => {
+                if let Some(value) = record.value.as_object() {
+                    numbers.capture_order(&path, line.n, &record.raw, value);
+                }
+                read.records.push(*record);
+            }
             LineOutcome::Defect(d) => read.defects.push(d),
+        }
+        // The public loader treats a scanner callback's exception as failure to read this
+        // entire file. Later sources can still supply records and the read can answer.
+        if let Some((message, _)) = numbers
+            .validator()
+            .and_then(super::ReadValidator::take_failure)
+        {
+            let source = match opts.source {
+                Source::Receipt => "the receipt",
+                Source::History => "the history segment",
+            };
+            let problem = format!("{source} could not be read: {message}");
+            return Err(unreadable(
+                FsError::new(crate::port::FsErrorKind::Other, message),
+                problem,
+            ));
         }
     }
     if let Some(rest) = &split.unterminated {
@@ -692,4 +904,436 @@ pub fn read_receipt_file(
         }
     }
     Ok(read)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::panic, reason = "test code fails loudly")]
+
+    use super::{DefectCode, LineOutcome, scan_for};
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::scan::{READER_DEPTH_LIMIT, Seg};
+    use crate::read::{NumberProfile, ReadValidator, Validation};
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    struct DeepInteger;
+
+    impl ReadValidator for DeepInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            paths
+                .iter()
+                .filter(|path| path.len() > 6)
+                .map(|path| alloc::format!("deep:{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    /// A receipt line whose `x` nests a fraction, `levels` counting the line's own object.
+    fn nested_fraction(levels: usize) -> String {
+        let mut inner = String::from("0.5");
+        for _ in 0..levels.saturating_sub(1) {
+            inner = alloc::format!("{{\"k\":{inner}}}");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{inner}}}"
+        )
+    }
+
+    fn custom_code(levels: usize) -> DefectCode {
+        let text = nested_fraction(levels);
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &DeepInteger,
+        };
+        match scan_for("f.jsonl", 1, text.as_bytes(), numbers) {
+            LineOutcome::Defect(defect) => defect.code,
+            LineOutcome::Record(_) => panic!("a custom integer fraction was read as a record"),
+        }
+    }
+
+    #[test]
+    fn a_custom_integer_fraction_at_the_reader_limit_is_quarantined() {
+        assert_eq!(custom_code(READER_DEPTH_LIMIT), DefectCode::Quarantined);
+    }
+
+    #[test]
+    fn a_custom_integer_fraction_past_the_reader_limit_is_quarantined_not_held_back() {
+        assert_eq!(custom_code(READER_DEPTH_LIMIT + 8), DefectCode::Quarantined);
+    }
+
+    /// Records what one `integer_places` call was handed, and still names a deep path
+    /// so a custom integer fraction past the reader limit stays quarantined.
+    struct RecordingInteger {
+        calls: core::cell::RefCell<Vec<(usize, usize)>>,
+    }
+
+    impl ReadValidator for RecordingInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            let segments = paths.iter().map(|path| path.len()).sum();
+            let longest = paths.iter().map(|path| path.len()).max().unwrap_or(0);
+            self.calls.borrow_mut().push((segments, longest));
+            paths
+                .iter()
+                .filter(|path| path.len() > READER_DEPTH_LIMIT)
+                .map(|path| alloc::format!("deep:{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    /// An object nested `levels` deep, with a fractional number at every level.
+    fn nested_fractions(levels: usize) -> String {
+        let mut inner = String::from("0.5");
+        for _ in 0..levels {
+            inner = alloc::format!("{{\"a\":0.5,\"k\":{inner}}}");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{inner}}}"
+        )
+    }
+
+    /// A line whose only fractions sit in one shallow array, so the deep tree stays empty.
+    fn shallow_fractions(count: usize) -> String {
+        let mut items = String::from("0.5");
+        for _ in 1..count {
+            items.push_str(",0.5");
+        }
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":[{items}]}}"
+        )
+    }
+
+    #[test]
+    fn a_shallow_custom_read_still_batches_integer_places() {
+        // 8,065 fractions under `x` are 16,130 path segments. None of those paths
+        // is past the reader limit, so the deep tree is empty. One call that
+        // carries every candidate then exceeds the square of the reader limit.
+        let text = shallow_fractions(8_065);
+        let validator = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &validator,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        let calls = validator.calls.borrow();
+        assert!(
+            !calls.is_empty(),
+            "the custom read never asked which places are integers"
+        );
+        let widest = calls.iter().map(|call| call.0).max().unwrap_or(0);
+        assert!(
+            widest <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "one integer_places call was handed {widest} path segments, more than the square of the reader limit"
+        );
+        match outcome {
+            LineOutcome::Record(_) | LineOutcome::Defect(_) => {}
+        }
+    }
+
+    /// Names at most three places, as the bridge does for one `integer_places` call.
+    struct CappedInteger;
+
+    impl ReadValidator for CappedInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            paths
+                .iter()
+                .take(3)
+                .map(|path| alloc::format!("/p{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_batched_custom_read_keeps_at_most_three_diagnostic_pointers() {
+        // The bridge keeps three pointers from one call. A deep nest is asked in
+        // several batches, and joining every batch's pointers grows the quarantine
+        // message with the number of batches.
+        let text = nested_fractions(2_000);
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &CappedInteger,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+                let named = defect.problem.matches("/p").count();
+                assert!(
+                    named <= 3,
+                    "the quarantine message named {named} diagnostic pointers, more than the three one line kept before batching"
+                );
+                assert!(
+                    named > 0,
+                    "the quarantine message named no diagnostic pointer"
+                );
+            }
+            LineOutcome::Record(_) => {
+                panic!("a custom integer fraction past the reader limit was read as a record")
+            }
+        }
+    }
+
+    #[test]
+    fn a_custom_read_does_not_hand_every_deep_path_to_integer_places() {
+        // Nested 2,000 levels, with a fraction at every level. Rebuilding every deep
+        // path and handing that list to the callback grows with the square of the
+        // depth. One call that stays within the square of the reader limit cannot
+        // hold that list. A deep path still has to reach the callback, or a custom
+        // integer fraction past the limit would be held back instead of quarantined.
+        let text = nested_fractions(2_000);
+        let validator = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let numbers = NumberProfile::Custom {
+            javascript: false,
+            validator: &validator,
+        };
+        let outcome = scan_for("f.jsonl", 1, text.as_bytes(), numbers);
+        let calls = validator.calls.borrow();
+        assert!(
+            !calls.is_empty(),
+            "the custom read never asked which places are integers"
+        );
+        let widest = calls.iter().map(|call| call.0).max().unwrap_or(0);
+        assert!(
+            widest <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
+            "one integer_places call was handed {widest} path segments, more than the square of the reader limit"
+        );
+        let longest = calls.iter().map(|call| call.1).max().unwrap_or(0);
+        assert!(
+            longest > READER_DEPTH_LIMIT,
+            "the callback never saw a path past the reader limit"
+        );
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+            }
+            LineOutcome::Record(_) => {
+                panic!("a custom integer fraction past the reader limit was read as a record")
+            }
+        }
+    }
+
+    /// Fails on the first `integer_places` call and records how many calls followed.
+    struct FailingAfterFirst {
+        calls: core::cell::Cell<usize>,
+        failed: core::cell::Cell<bool>,
+    }
+
+    impl ReadValidator for FailingAfterFirst {
+        fn failed(&self) -> bool {
+            self.failed.get()
+        }
+        fn integer_places(&self, _source: &str, _paths: &[&[Seg]]) -> Vec<String> {
+            self.calls.set(self.calls.get() + 1);
+            self.failed.set(true);
+            Vec::new()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            self.failed
+                .get()
+                .then(|| (String::from("callback failed"), None))
+        }
+    }
+
+    #[test]
+    fn a_custom_read_stops_asking_integer_places_after_the_validator_fails() {
+        // A nest of 2,000 levels is asked in several batches. Once the validator has
+        // failed, later batches must not be prepared. A validator that has not failed
+        // is still asked again, including after the three-pointer cap.
+        let text = nested_fractions(2_000);
+        let failing = FailingAfterFirst {
+            calls: core::cell::Cell::new(0),
+            failed: core::cell::Cell::new(false),
+        };
+        let _ = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &failing,
+            },
+        );
+        assert_eq!(
+            failing.calls.get(),
+            1,
+            "integer_places was asked {} times after the validator failed",
+            failing.calls.get()
+        );
+
+        let recording = RecordingInteger {
+            calls: core::cell::RefCell::new(Vec::new()),
+        };
+        let _ = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &recording,
+            },
+        );
+        assert!(
+            recording.calls.borrow().len() > 1,
+            "a validator that had not failed was asked only once, so later batches were skipped"
+        );
+    }
+
+    /// A line nested one level past the reader limit, with `seq` written as `seq`.
+    fn nested_seq(seq: &str) -> String {
+        let levels = READER_DEPTH_LIMIT + 1;
+        let k = levels - 1;
+        alloc::format!(
+            "{{\"event\":\"x\",\"t\":1,\"seq\":{seq},\"run\":\"01M81NYC9E28S33150VJB00001\",\"x\":{}{}}}",
+            "[".repeat(k),
+            "]".repeat(k)
+        )
+    }
+
+    fn defect_code(outcome: LineOutcome) -> DefectCode {
+        match outcome {
+            LineOutcome::Defect(defect) => defect.code,
+            LineOutcome::Record(_) => panic!("the line was read as a record"),
+        }
+    }
+
+    #[test]
+    fn a_nested_seq_outside_its_range_is_held_back_on_the_javascript_profile() {
+        // Spec §1.5 makes a `seq` above 2^53-1, and a negative `seq`, invalid by the
+        // line's text. The Exact profile quarantines both, nested or not. The
+        // JavaScript profile, which `readReceiptFile` uses, leaves that range to a
+        // later check. A nested line never reaches that check, so the depth limit
+        // holds it back. A nested `1.0` is still quarantined: that spelling is
+        // judged before the depth.
+        let shallow_big = "{\"event\":\"x\",\"t\":1,\"seq\":9007199254740992,\"run\":\"01M81NYC9E28S33150VJB00001\"}";
+        let shallow_neg =
+            "{\"event\":\"x\",\"t\":1,\"seq\":-1,\"run\":\"01M81NYC9E28S33150VJB00001\"}";
+        let nested_big = nested_seq("9007199254740992");
+        let nested_neg = nested_seq("-1");
+        let nested_frac = nested_seq("1.0");
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                shallow_big.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::NumberUnrepresentable
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                shallow_neg.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::NoEnvelope
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_big.as_bytes(),
+                NumberProfile::Exact
+            )),
+            DefectCode::Quarantined
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_neg.as_bytes(),
+                NumberProfile::Exact
+            )),
+            DefectCode::Quarantined
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_big.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::BeyondReaderLimit
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_neg.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::BeyondReaderLimit
+        );
+        assert_eq!(
+            defect_code(scan_for(
+                "f.jsonl",
+                1,
+                nested_frac.as_bytes(),
+                NumberProfile::JavaScript
+            )),
+            DefectCode::Quarantined
+        );
+    }
 }

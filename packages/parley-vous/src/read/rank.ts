@@ -34,7 +34,7 @@
 // not take one kind of evidence for another, and "no `end` in this window" is not "it succeeded".
 import type { LoadedRecord } from "./load.ts";
 import type { AcceptedQuery, View } from "./query.ts";
-import { PROTOCOL_PREFIX } from "./validate.ts";
+import { readerRule } from "../core/reader-rank.ts";
 import type { RunOutcome } from "../messages.generated.ts";
 
 /**
@@ -72,7 +72,7 @@ export const CHANGE_VIEWS: ReadonlySet<View> = new Set<View>(["what-changed"]);
 
 /** True when the view is an answer about a change, so the failed runs' failures rank above everything else. */
 export function impliesChange(view: View): boolean {
-  return CHANGE_VIEWS.has(view);
+  return readerRule("implies-change", [], { view }).matches === true;
 }
 
 /** The event tokens the protocol itself defines (§1.3 through §9). Anything else is a tool's own. */
@@ -82,104 +82,39 @@ export const PROTOCOL_EVENTS: ReadonlySet<string> = new Set([
   "startup.failed", "query", "lens",
 ]);
 
-/** The records §9's `what-failed` is an answer about: the errors, the warnings, and the ends that did not succeed. */
-const FAILURE_EVENTS: ReadonlySet<string> = new Set(["error", "startup.failed", "warning"]);
-
-/** The records that identify a run and its outcome: `what-ran`'s "tool, version, status, time". */
-const RAN_EVENTS: ReadonlySet<string> = new Set(["run", "receipt.head", "cache.hit", "end", "startup.failed"]);
-
-/** The records that carry a decision and its reason: §5's `receipt.step`, and the decision not to run at all. */
-const DECIDED_EVENTS: ReadonlySet<string> = new Set(["receipt.step", "cache.hit"]);
-
-function schemaId(record: LoadedRecord): string | null {
-  const stamp = record.record._schema as { id?: unknown } | undefined;
-  return stamp !== undefined && typeof stamp.id === "string" ? stamp.id : null;
-}
-
-/**
- * A record of the tool's own rather than of the protocol: §7's results, which are the subject
- * matter a command exists to produce. A line that advertises no pair at all and carries no
- * protocol event token is the tool's too — the reader cannot attribute it to the protocol, and
- * §4.6 says a line whose id is not ours is passed through rather than reinterpreted.
- */
+/** A record of the tool's own rather than of the protocol. */
 export function toolOwned(record: LoadedRecord): boolean {
-  const id = schemaId(record);
-  if (id !== null) return !id.startsWith(PROTOCOL_PREFIX);
-  return record.event === null || !PROTOCOL_EVENTS.has(record.event);
+  return readerRule("tool-owned", [record]).matches === true;
 }
 
-/** A `receipt.head` or `command` that declares a subject-matter write (§4.3): what the command exists to change. */
-function declaresWrite(record: LoadedRecord): boolean {
-  const effects = record.record.effects;
-  if (effects === null || typeof effects !== "object" || Array.isArray(effects)) return false;
-  const writes = (effects as { writes?: unknown }).writes;
-  return Array.isArray(writes) && writes.length > 0;
-}
-
-/**
- * `end` with a status that is a number other than zero: a run that did not succeed (§3.3, §3.4).
- * An integer beyond the safe range, which the loader keeps as a `bigint`, is a number other than zero.
- */
-function endedBadly(record: LoadedRecord): boolean {
-  const status = record.record.status;
-  return record.event === "end" && ((typeof status === "number" && status !== 0) || (typeof status === "bigint" && status !== 0n));
-}
-
-/**
- * On the failure surface: an error, a startup failure, a warning, or an `end` that did not succeed.
- * This is `what-failed`'s surface, which a warning is on. It is not, on its own, the change-view
- * promotion: `rankRecords` promotes a failure-surface record only when its run failed.
- */
+/** Whether this record supplies evidence on the failure surface. */
 export function onFailureSurface(record: LoadedRecord): boolean {
-  if (record.event !== null && FAILURE_EVENTS.has(record.event)) return true;
-  return endedBadly(record);
+  return readerRule("failure-surface", [record]).matches === true;
 }
 
-/**
- * Whether a record is on a view's surface, one view at a time, from the vocabulary's own
- * definition of each token. `everything` is the identity, so every record is on its surface.
- */
+/** Whether this record is on the view's surface. */
 export function onViewSurface(view: View, record: LoadedRecord): boolean {
-  switch (view) {
-    case "everything":
-      return true;
-    case "what-ran":
-      return record.event !== null && RAN_EVENTS.has(record.event);
-    case "what-failed":
-      return onFailureSurface(record);
-    case "how-it-decided":
-      return record.event !== null && DECIDED_EVENTS.has(record.event);
-    case "what-changed":
-      if (toolOwned(record)) return true;
-      if (record.event === "sidecar") return true;
-      if (record.event === "receipt.inputs") return true;
-      if (record.event === "receipt.head" || record.event === "command") return declaresWrite(record);
-      return false;
-  }
+  return readerRule("view-surface", [record], { view }).matches === true;
 }
 
-/**
- * What the given records establish about each run's outcome. A run that emitted an `error` or a
- * `startup.failed`, or whose `end` carries a non-zero status, failed. A run with an `end` of zero
- * and nothing against it succeeded. Anything else — including a run whose `end` the window does
- * not hold — is `undetermined`, because a missing `end` is not a successful one (§1.2a, §5.4). A
- * `warning` is not a failed run: §6.1 makes it a warning precisely because the run went on.
- */
+/** The outcome established by the supplied records for each run. */
 export function runOutcomes(records: readonly LoadedRecord[]): Readonly<Record<string, Outcome>> {
-  const failed = new Set<string>();
-  const succeeded = new Set<string>();
-  const seen = new Set<string>();
-  for (const record of records) {
-    seen.add(record.run);
-    if (record.event === "error" || record.event === "startup.failed" || endedBadly(record)) {
-      failed.add(record.run);
-      continue;
-    }
-    if (record.event === "end" && record.record.status === 0) succeeded.add(record.run);
-  }
-  const outcomes: Record<string, Outcome> = {};
-  for (const run of seen) outcomes[run] = failed.has(run) ? "failed" : succeeded.has(run) ? "succeeded" : "undetermined";
-  return outcomes;
+  const result = readerRule("outcomes", records).outcomes;
+  if (result === undefined) throw new TypeError("Core returned no run outcomes");
+  return orderedOutcomes(records, result as Readonly<Record<string, Outcome>>);
+}
+
+// The transport uses sorted maps. The public outcome object uses the caller's run order.
+function orderedOutcomes(
+  records: readonly LoadedRecord[],
+  outcomes: Readonly<Record<string, Outcome>>,
+): Readonly<Record<string, Outcome>> {
+  const runs = new Set(records.map((record) => record.run));
+  return Object.fromEntries([...runs].map((run) => {
+    const outcome = outcomes[run];
+    if (outcome === undefined) throw new TypeError("Core returned an incomplete set of run outcomes");
+    return [run, outcome] as const;
+  }));
 }
 
 /** One record, with the key it was placed by and the reasons for that key. */
@@ -225,91 +160,19 @@ export interface Ranking {
  */
 export type RankQuery = Pick<AcceptedQuery, "view">;
 
-/** A record with no usable `t` cannot be placed in time, so it sorts last within its tier rather than anywhere. */
-const UNDATED = Number.MAX_SAFE_INTEGER;
+type WireRanking = Omit<Ranking, "ranked" | "records"> & {
+  readonly ranked: readonly (Omit<Ranked, "record"> & { readonly index: number })[];
+};
 
-/**
- * Order the records of an accepted query by its view.
- *
- * Pure: it reads nothing, writes nothing, records nothing and mutates neither its argument nor the
- * records in it. It returns every record it was given, which is what makes it safe for
- * flyingrobots/parley#50 to truncate and state what it left out.
- */
+/** Order every supplied record by the view and return the caller's original objects. */
 export function rankRecords(query: RankQuery, records: readonly LoadedRecord[]): Ranking {
-  const view = query.view;
-  const promotes = impliesChange(view);
-  const outcomes = runOutcomes(records);
-
-  const keyed = records.map((record, index) => {
-    const outcome = outcomes[record.run] ?? "undetermined";
-    // Promoted only with its run's failure. Every error, startup failure and non-zero end is in a
-    // failed run by `runOutcomes`' own rule, so this excludes exactly the warnings of runs the
-    // records do not establish as failed — a recovered condition, not a failure (§6.1).
-    const failure = onFailureSurface(record);
-    const tier: Tier = promotes && failure && outcome === "failed" ? "failure" : onViewSurface(view, record) ? "surface" : "other";
-    return {
-      record,
-      index,
-      tier,
-      outcome,
-      tierIndex: TIERS.indexOf(tier),
-      // The outcome only orders anything when the view implies a change; otherwise every record
-      // carries the same outcome key and the tier falls straight through to time.
-      outcomeIndex: promotes ? OUTCOMES.indexOf(outcome) : 0,
-      t: typeof record.t === "number" ? record.t : UNDATED,
-      // On the failure surface under a change view and still not promoted: a warning of a run that went on.
-      demoted: promotes && failure && tier !== "failure",
-    };
+  const result = readerRule("rank", records, { view: query.view }).ranking;
+  if (result === undefined) throw new TypeError("Core returned no ranking");
+  const wire = result as unknown as WireRanking;
+  const ranked = wire.ranked.map(({ index, ...entry }) => {
+    const record = records[index];
+    if (record === undefined) throw new TypeError("Core ranked a record outside the input");
+    return { ...entry, record };
   });
-
-  keyed.sort((a, b) =>
-    (a.tierIndex - b.tierIndex)
-    || (a.outcomeIndex - b.outcomeIndex)
-    || (a.t - b.t)
-    || a.record.run.localeCompare(b.record.run)
-    || (a.record.seq - b.record.seq),
-  );
-
-  const ranked: Ranked[] = keyed.map((entry, i) => ({
-    record: entry.record,
-    rank: i + 1,
-    tier: entry.tier,
-    outcome: entry.outcome,
-    why: why(view, promotes, entry.tier, entry.outcome, entry.t === UNDATED, entry.demoted),
-  }));
-
-  const runs = Object.values(outcomes);
-  return {
-    view,
-    impliesChange: promotes,
-    records: ranked.map((r) => r.record),
-    ranked,
-    outcomes,
-    counts: {
-      failure: ranked.filter((r) => r.tier === "failure").length,
-      surface: ranked.filter((r) => r.tier === "surface").length,
-      other: ranked.filter((r) => r.tier === "other").length,
-      failedRuns: runs.filter((o) => o === "failed").length,
-      undeterminedRuns: runs.filter((o) => o === "undetermined").length,
-      succeededRuns: runs.filter((o) => o === "succeeded").length,
-    },
-  };
-}
-
-function why(view: View, promotes: boolean, tier: Tier, outcome: Outcome, undated: boolean, demoted: boolean): string[] {
-  const reasons: string[] = [];
-  if (tier === "failure") reasons.push(`on the failure surface, and ${view} is an answer about a change`);
-  else {
-    if (demoted) reasons.push("a warning, and its run is not established as failed, so it is placed by the view's surface (§6.1)");
-    reasons.push(tier === "surface" ? `touches the ${view} surface` : `off the ${view} surface`);
-  }
-  if (promotes) {
-    reasons.push(outcome === "failed"
-      ? "its run failed"
-      : outcome === "succeeded"
-        ? "its run succeeded"
-        : "its run's outcome is not established by the records ranked");
-  }
-  reasons.push(undated ? "no usable t, so it sorts last in its tier" : "then t, run and seq ascending");
-  return reasons;
+  return { ...wire, records: ranked.map((entry) => entry.record), ranked, outcomes: orderedOutcomes(records, wire.outcomes) };
 }

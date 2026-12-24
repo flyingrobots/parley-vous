@@ -1,0 +1,53 @@
+{
+  "case": "OG-58",
+  "name": "producer-established-coarser",
+  "kind": "read.lens",
+  "artifacts": ["ts-reader", "rust-reader"],
+  "about": "OG-58 producer combination P02 (Tables 3a-i to 3a-iii): established inventory, examined-coarser entry only (budget cuts 1 of 2 examined records), exact quantity.",
+  "author": "Written by hand from contracts Tables 3a-i to 3a-iii for flyingrobots/parley-vous#565 (RFC 0001 task T4b), before either reader was run against it.",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB58001.jsonl", "access": "readable" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 1 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "Contracts Table 2: the read asks for a writer_t window."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Contracts Table 2: sources are enumerated once at acquisition."
+      },
+      {
+        "member": "coverage.inventory",
+        "equals": "established",
+        "because": "Contracts Table 2: the receipt directory was enumerated without an enumeration error."
+      },
+      {
+        "member": "loss.by",
+        "equals": [{ "kind": "budget", "unit": "record", "quantity": "exact", "count": 1 }],
+        "order": "any",
+        "because": "P02: both records were loaded and examined; budget.records=1 omits 1 record, adding one exact budget entry."
+      },
+      {
+        "member": "coverage.examined",
+        "equals": "whole",
+        "because": "Table 3a-i places budget in examined, answer coarser; Table 3a-ii row 4 gives whole."
+      },
+      {
+        "member": "loss.bound",
+        "equals": "count_only",
+        "because": "Table 3a-iii row 3: inventory is established, all entries are exact, and loss.by is non-empty."
+      }
+    ]
+  }
+}

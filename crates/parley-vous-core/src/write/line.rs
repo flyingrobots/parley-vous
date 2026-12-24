@@ -216,6 +216,7 @@ pub struct LineWriter {
     named: Named,
     next_seq: u64,
     secrets: SecretSet,
+    producer: crate::messages::Producer,
     /// Every place the last refused line broke its schema, as JSON Pointers (spec §5.3).
     refused_at: Vec<String>,
 }
@@ -257,8 +258,37 @@ impl LineWriter {
             named,
             next_seq: 0,
             secrets,
+            producer: placeholder_producer(),
             refused_at: Vec::new(),
         }
+    }
+
+    /// The producer metadata carried on every emitted line's §1.3 envelope.
+    pub fn producer(&self) -> &crate::messages::Producer {
+        &self.producer
+    }
+
+    /// Set the producer metadata carried on every emitted line's §1.3 envelope.
+    pub fn set_producer(&mut self, mut producer: crate::messages::Producer) {
+        producer.tool = self.scrubbed(&producer.tool);
+        producer.v = self.scrubbed(&producer.v);
+        producer.hostname = self.scrubbed(&producer.hostname);
+        producer.instance = producer.instance.as_deref().map(|s| self.scrubbed(s));
+        self.producer = producer;
+    }
+
+    /// Return this writer with its `producer` metadata set.
+    #[must_use]
+    pub fn with_producer(mut self, producer: crate::messages::Producer) -> Self {
+        self.set_producer(producer);
+        self
+    }
+
+    /// Replace `producer` without re-scrubbing (for retries preserving an already-scrubbed value).
+    #[must_use]
+    pub(crate) fn with_producer_prescrubbed(mut self, producer: crate::messages::Producer) -> Self {
+        self.producer = producer;
+        self
     }
 
     /// The `run` its lines carry: the run id's text, or the placeholder.
@@ -371,7 +401,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
-        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt)
+        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt, &[])
             .map(Copies::into_receipt)
     }
 
@@ -405,6 +435,7 @@ impl LineWriter {
             String::from("run"),
             Value::String(String::from(self.named.text())),
         );
+        head.insert(String::from("producer"), producer_value(&self.producer));
         head.insert(String::from("_schema"), stamp_of(record));
         head
     }
@@ -425,6 +456,10 @@ impl LineWriter {
     /// # Errors
     ///
     /// Those of [`LineWriter::line_checked`], for either copy.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keeps receipt and stream line rendering synchronized"
+    )]
     pub(crate) fn copies_checked<C: Clock + ?Sized>(
         &mut self,
         clock: &mut C,
@@ -432,12 +467,13 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
         wanted: Wanted,
+        inexact: &[String],
     ) -> Result<Copies, Refusal> {
         self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let parts_scrubbed = self.scrub_parts(record, scrub, check)?;
+        let parts_scrubbed = self.scrub_parts(record, scrub, check, wanted)?;
         let Scrubbed {
             body,
             found,
@@ -463,7 +499,7 @@ impl LineWriter {
         let judged = Check {
             document: check.document,
             receipt_only: match wanted {
-                Wanted::StreamAndReceipt => check.receipt_only,
+                Wanted::StreamAndReceipt | Wanted::WithCapturedTrace => check.receipt_only,
                 Wanted::ReceiptAlone => &[],
             },
         };
@@ -478,7 +514,7 @@ impl LineWriter {
             };
             judge(
                 &self.secrets,
-                &judged,
+                (&judged, inexact),
                 original,
                 &body,
                 &self.envelope_head(record, t, seq),
@@ -492,7 +528,10 @@ impl LineWriter {
             t,
             seq,
             run: self.named.text(),
+            producer: &self.producer,
             order: record.order(),
+            nested_order: record.nested_order(),
+            source_member_order: record.source_member_order,
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
         let projection_context =
@@ -502,7 +541,7 @@ impl LineWriter {
         } else {
             let mut stream_body = body.clone();
             for name in &own {
-                stream_body.remove(name);
+                stream_body.shift_remove(name);
             }
             let text = render_checked(
                 &self.secrets,
@@ -544,6 +583,7 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
         check: &Check<'_>,
+        wanted: Wanted,
     ) -> Result<Scrubbed, Refusal> {
         let places = self.honoured_places(record);
         let is_own = |name: &str| check.receipt_only.contains(&name);
@@ -570,8 +610,15 @@ impl LineWriter {
         }
         let (mut body, mut found) =
             scrub_body_pointers_at(&builders, &self.secrets, scrub, &places)?;
+        // Only the core can supply this trace object. Its string is untrusted, while the fixed
+        // detail and stack/traceback keys remain writer-owned. Caller extras always use Tool.
+        let receipt_scrub = if wanted == Wanted::WithCapturedTrace {
+            scrub
+        } else {
+            &Scrub::Tool
+        };
         let (theirs, their_found) =
-            scrub_body_pointers_at(&receipts, &self.secrets, &Scrub::Tool, &[])?;
+            scrub_body_pointers_at(&receipts, &self.secrets, receipt_scrub, &[])?;
         // A writer-built record is judged against its builder's members as scrubbed and the
         // receipt's as handed over, so only what the receipt's scrub changed can withhold it.
         let before = match scrub {
@@ -618,35 +665,40 @@ impl LineWriter {
 /// [`Refusal::Unrepresentable`] for a number that cannot be written exactly,
 /// [`Refusal::TooDeep`] for a record nested beyond [`MAX_DEPTH`](super::MAX_DEPTH), and every
 /// refusal of [`check_line`].
-pub(crate) fn render_record(
+pub(crate) fn render_record_with_producer(
     record: &Record,
     t: u64,
     seq: u64,
     run: &str,
+    producer: &crate::messages::Producer,
 ) -> Result<String, Refusal> {
-    let text = render_record_unchecked(record, t, seq, run)?;
+    let text = render_record_unchecked_with_producer(record, t, seq, run, producer)?;
     check_line(&text)?;
     Ok(text)
 }
 
-/// [`render_record`] without the final check of spec §1.5: the same text, for measuring the
+/// [`render_record_with_producer`] without the final check of spec §1.5: the same text, for measuring the
 /// length of candidate lines that differ from a checked one only in how many records they name.
 ///
 /// # Errors
 ///
-/// [`Refusal::Unrepresentable`] and [`Refusal::TooDeep`], as [`render_record`].
-pub(crate) fn render_record_unchecked(
+/// [`Refusal::Unrepresentable`] and [`Refusal::TooDeep`], as [`render_record_with_producer`].
+pub(crate) fn render_record_unchecked_with_producer(
     record: &Record,
     t: u64,
     seq: u64,
     run: &str,
+    producer: &crate::messages::Producer,
 ) -> Result<String, Refusal> {
     let parts = LineParts {
         event: record.event(),
         t,
         seq,
         run,
+        producer,
         order: record.order(),
+        nested_order: record.nested_order(),
+        source_member_order: record.source_member_order,
     };
     render_line(
         &parts,
@@ -657,6 +709,33 @@ pub(crate) fn render_record_unchecked(
 }
 
 /// The record's `_schema` stamp: its `id` and `version`.
+fn producer_value(producer: &crate::messages::Producer) -> Value {
+    let mut map = Map::new();
+    map.insert(String::from("tool"), Value::String(producer.tool.clone()));
+    map.insert(String::from("v"), Value::String(producer.v.clone()));
+    map.insert(
+        String::from("hostname"),
+        Value::String(producer.hostname.clone()),
+    );
+    if let Some(pid) = producer.pid {
+        map.insert(String::from("pid"), Value::from(pid));
+    }
+    if let Some(instance) = &producer.instance {
+        map.insert(String::from("instance"), Value::String(instance.clone()));
+    }
+    Value::Object(map)
+}
+
+pub(crate) fn placeholder_producer() -> crate::messages::Producer {
+    crate::messages::Producer {
+        tool: String::from("unknown"),
+        v: String::from("0.0.0"),
+        hostname: String::from("unknown"),
+        pid: None,
+        instance: None,
+    }
+}
+
 fn stamp_of(record: &Record) -> Value {
     let mut stamp = Map::new();
     stamp.insert(
@@ -675,6 +754,8 @@ fn stamp_of(record: &Record) -> Value {
 pub(crate) enum Wanted {
     /// The receipt's and, when the receipt has members of its own, the stream's.
     StreamAndReceipt,
+    /// Only the receipt carries the core-built exception trace.
+    WithCapturedTrace,
     /// The receipt's alone: the event goes to no stream.
     ReceiptAlone,
 }

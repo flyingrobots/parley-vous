@@ -4,7 +4,95 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  directory-build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/build-native-filesystem.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: directories-${{ matrix.os }}
+          path: packages/parley-vous/native/*.node*
+          if-no-files-found: error
+          retention-days: 7
+
+  directory-package:
+    needs: [cargo, directory-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Pack both bindings with the verified Wasm core
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: |
+          bun run --cwd packages/parley-vous build:package
+          npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: combined-npm
+          path: ${{ runner.temp }}/parley-vous-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  installed-directories:
+    needs: directory-package
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/download-artifact@v4
+        with:
+          name: combined-npm
+          path: ${{ runner.temp }}/package
+      - name: Install the same archive on each target and verify Node and Bun
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP"/package/parley-vous-*.tgz
+          installed="$RUNNER_TEMP/consumer/node_modules/parley-vous"
+          echo "INSTALLED=$installed" >> "$GITHUB_ENV"
+          for runtime in node bun; do
+            "$runtime" -p 'JSON.stringify([process.platform,process.arch,process.versions.napi,process.versions.bun ?? process.versions.node])'
+            "$runtime" scripts/check-native-filesystem.mjs "$installed"
+            "$runtime" scripts/check-native-loading.mjs "$installed"
+            "$runtime" scripts/check-installed-tree.mjs "$installed"
+            "$runtime" scripts/check-installed-retention.mjs "$installed"
+          done
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.5
+      - name: Verify the same archive on the oldest supported Bun
+        run: |
+          bun --version
+          bun scripts/check-native-filesystem.mjs "$INSTALLED"
+          bun scripts/check-native-loading.mjs "$INSTALLED"
+          bun scripts/check-installed-tree.mjs "$INSTALLED"
+          bun scripts/check-installed-retention.mjs "$INSTALLED"
+
   checks:
+    needs: [cargo, directory-build]
     runs-on: ubuntu-latest
     steps:
       # Full history: the release-eligibility check (scripts/release-check.ts, run by bun test)
@@ -25,6 +113,19 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
       # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
       # after.
@@ -39,43 +140,8 @@ jobs:
           test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
-  installed-directories:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
-      - name: Build and install the target package outside the checkout
-        run: |
-          node scripts/build-native-filesystem.mjs
-          bun run --cwd packages/parley-vous build:writer
-          artifact=$(npm pack --silent --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP")
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/$artifact"
-          echo "INSTALLED=$RUNNER_TEMP/consumer/node_modules/parley-vous" >> "$GITHUB_ENV"
-      - name: Check the installed binding on Node and current Bun
-        run: |
-          for runtime in node bun; do
-            "$runtime" -p 'JSON.stringify([process.platform,process.arch,process.versions.napi,process.versions.bun ?? process.versions.node])'
-            "$runtime" scripts/check-native-filesystem.mjs "$INSTALLED"
-            "$runtime" scripts/check-native-loading.mjs "$INSTALLED"
-          done
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.2.0
-      - name: Check the same installation on the oldest supported Bun
-        run: |
-          bun --version
-          bun scripts/check-native-filesystem.mjs "$INSTALLED"
-          bun scripts/check-native-loading.mjs "$INSTALLED"
   packed-node-writer:
+    needs: [cargo, directory-build]
     name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -90,12 +156,27 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - name: Test the interactive writer on current Bun
         if: runner.os == 'macOS'
         run: bun test packages/parley-vous/test/write/interactive.test.ts
       - name: Pack and run the interactive writer in a clean Node 22 consumer
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: |
-          bun run --cwd packages/parley-vous build:writer
+          bun run --cwd packages/parley-vous build:package
           npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
           version=$(node -p "require('./packages/parley-vous/package.json').version")
           export PARLEY_INTERACTIVE_ARTIFACT="$RUNNER_TEMP/parley-vous-$version.tgz"
@@ -117,13 +198,27 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun run generate:check
+      - name: Check generated schemas
+        id: generated
+        run: |
+          mkdir -p "$RUNNER_TEMP/schema-image"
+          TMPDIR="$RUNNER_TEMP/schema-image" bun run generate:check
+      - name: Retain the generated files when the checked-in schemas differ
+        if: failure() && steps.generated.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-generator-output
+          path: ${{ runner.temp }}/schema-image/parley-generate-image-*/
+          retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
-  # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
-  # on the oldest version it promises. The repository's tooling under scripts/ is not part of
+  # parley-vous promises Bun 1.2.5 or later (`engines` and its README), so its own suite runs
+  # on the oldest version it promises (1.2.0–1.2.2 hits Linux x64 JSC Wasm OOB oven-sh/bun#17146,
+  # 1.2.3 hits Buffer.prototype.indexOf offset bug oven-sh/bun#17555, and 1.2.4 hits JSC RegExp
+  # regression oven-sh/bun#17766). The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
+    needs: [cargo, directory-build]
     name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -131,16 +226,29 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      # Bun 1.2.0 cannot read this repository's lockfile (lockfileVersion 2), so the locked
-      # dependencies are installed by the current Bun and the suites then run on 1.2.0.
+      # Older Bun 1.2.x releases cannot read this repository's lockfile (lockfileVersion 2), so the
+      # locked dependencies are installed by the current Bun and the suites then run on 1.2.5.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.2.0
-      - run: bun --version && test "$(bun --version)" = "1.2.0"
+          bun-version: 1.2.5
+      - run: bun --version && test "$(bun --version)" = "1.2.5"
       - if: runner.os == 'Linux'
         run: bun test packages/parley-vous/test
       - if: runner.os == 'macOS'
@@ -188,6 +296,12 @@ jobs:
       # linted there too.
       - run: cargo clippy -p parley-vous-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          if-no-files-found: error
+          retention-days: 7
       # wasm-tools checks the module against the WIT. `component new` refuses an import the
       # module's embedded world does not declare, a missing export and a wrong core signature,
       # but not an extra export (the export tests refuse that); `component targets` refuses
@@ -228,6 +342,7 @@ jobs:
         run: python3 scripts/check-rust-adapter.py
       - name: Refuse incompatible linked Rust cores
         run: python3 scripts/check-native-identity.py
+      - run: node scripts/build-native-filesystem.mjs
       - run: bun test crates/parley-vous-wasm/test
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"
@@ -238,3 +353,18 @@ jobs:
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"
           PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+
+  # macOS /bin/bash is 3.2. The ubuntu checks job runs the same oracle under that host's /bin/bash,
+  # and this job is the one that requires the interpreter to be Bash 3.2.
+  identity-bash32:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: /bin/bash --version
+      - run: bun test scripts/identity-vectors.test.ts
+        env:
+          PARLEY_VOUS_REQUIRE_BASH32: "1"

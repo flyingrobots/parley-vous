@@ -37,8 +37,8 @@ const unredacted = (r: string, status: number) => {
 const runless = (r: string) => edit(r, 0, (o) => { const { run: _, ...rest } = o; return rest; });
 const RUN = "01JD3KN8A3B6C1D4E9F2G7H5J8";
 const FOREIGN = "01JD3KS9T4U8V1W5X2Y7Z3A6B9";
-const late = `{"event":"receipt.step","t":1795326412402,"seq":8,"run":"${RUN}","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n`;
-const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run}${extra},"_schema":{"id":"x.note","version":"1.0.0"}}`;
+const late = `{"event":"receipt.step","t":1795326412402,"seq":8,"run":"${RUN}","producer":{"tool":"count","v":"0.1.0","hostname":"unknown"},"decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n`;
+const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run},"producer":{"tool":"count","v":"0.1.0","hostname":"unknown"}${extra},"_schema":{"id":"x.note","version":"1.0.0"}}`;
 const nest = (depth: number, leaf: string) => '{"a":'.repeat(depth) + leaf + "}".repeat(depth);
 
 type Streams = { stdout: string; stderr: string; receipt: string };
@@ -63,7 +63,7 @@ const STREAMS: [string, (c: Streams) => Partial<Case>][] = [
   ["redacted-closed-4", (c) => ({ stdout: edit(c.stdout, 2, (o) => ({ ...o, status: 4 })), receipt: unredacted(c.receipt, 4) })],
   ["status-2-no-error", (c) => ({ stdout: edit(c.stdout, 2, (o) => ({ ...o, status: 2 })), receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) })],
   ["status-0-with-error", (c) => {
-    const error = `{"event":"error","t":1795326412371,"seq":3,"run":"${RUN}","code":"x.failed","problem":"it failed","_schema":{"id":"parley-vous.error","version":"1.0.0"}}`;
+    const error = `{"event":"error","t":1795326412371,"seq":3,"run":"${RUN}","producer":{"tool":"count","v":"0.1.0","hostname":"unknown"},"code":"x.failed","problem":"it failed","_schema":{"id":"parley-vous.error","version":"1.0.0"}}`;
     return { stderr: error + "\n", receipt: replaceLine(c.receipt, 2, error) };
   }],
   ["event-after-end", (c) => ({ receipt: c.receipt + late })],
