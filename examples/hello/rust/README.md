@@ -10,7 +10,7 @@ From the repository root, after the TypeScript hello tool has written its lines:
 
 ```sh
 cargo build --manifest-path examples/hello/rust/Cargo.toml --locked
-examples/hello/rust/target/debug/hello-rust < hello.jsonl
+target/debug/hello-rust < hello.jsonl
 ```
 
 `scripts/hello-rust.test.ts` builds the example, runs the packed TypeScript hello tool, feeds that output to this program, and checks that the output equals the input as JSON.

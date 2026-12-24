@@ -1,6 +1,6 @@
 // Issue #221: examples/hello/rust builds, reads the TypeScript hello tool's output with the
-// crate's reader, and writes it back unchanged with its writer. The test builds and runs it
-// and checks that the output equals its input as JSON.
+// crate's reader, and writes each accepted line back verbatim from record.raw. The test builds
+// and runs it and checks that the output equals its input byte-for-byte.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -8,7 +8,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,12 +85,16 @@ describe("examples/hello/rust (#221)", () => {
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), "hello-rust-")));
     expect(within(scratch, REPO)).toBe(false);
 
-    const env: Record<string, string | undefined> = {
+    const buildEnv: Record<string, string | undefined> = {
+      ...process.env,
+      CARGO_TARGET_DIR: join(scratch, "target"),
+    };
+
+    const runEnv: Record<string, string | undefined> = {
       ...process.env,
       HOME: scratch,
       XDG_STATE_HOME: join(scratch, "state"),
       PARLEY_VOUS_HISTORY: "off",
-      CARGO_TARGET_DIR: join(scratch, "target"),
       npm_config_cache: join(scratch, "npm-cache"),
       npm_config_userconfig: join(scratch, "user.npmrc"),
       npm_config_globalconfig: join(scratch, "global.npmrc"),
@@ -103,8 +106,8 @@ describe("examples/hello/rust (#221)", () => {
     mkdirSync(tarballs, { recursive: true });
     mkdirSync(runDir, { recursive: true });
 
-    const parleyTarball = packWorkspacePackage("parley-vous", tarballs, env);
-    const secretShapesTarball = packWorkspacePackage("@flyingrobots/secret-shapes", tarballs, env);
+    const parleyTarball = packWorkspacePackage("parley-vous", tarballs, runEnv);
+    const secretShapesTarball = packWorkspacePackage("@flyingrobots/secret-shapes", tarballs, runEnv);
     cpSync(TYPESCRIPT, consumer, { recursive: true });
     runChecked(
       "npm",
@@ -117,35 +120,50 @@ describe("examples/hello/rust (#221)", () => {
         parleyTarball,
         secretShapesTarball,
       ],
-      { cwd: consumer, env, timeout: 60_000 },
+      { cwd: consumer, env: runEnv, timeout: 60_000 },
     );
-    runChecked("bun", ["run", "build"], { cwd: consumer, env, timeout: 60_000 });
+    runChecked("bun", ["run", "build"], { cwd: consumer, env: runEnv, timeout: 60_000 });
     const builtEntry = join(consumer, "dist", "hello.js");
     expect(existsSync(builtEntry), `expected ${builtEntry}`).toBe(true);
     const hello = runChecked("bun", ["run", builtEntry, "greet"], {
       cwd: runDir,
-      env,
+      env: runEnv,
       timeout: 60_000,
     });
     expect(hello.stdout.length).toBeGreaterThan(0);
+    expect(hello.stderr).toBe("");
 
     runChecked(
       "cargo",
       ["build", "--manifest-path", join(RUST, "Cargo.toml"), "--locked"],
-      { cwd: REPO, env, timeout: 180_000 },
+      { cwd: REPO, env: buildEnv, timeout: 180_000 },
     );
     const binary = join(scratch, "target", "debug", "hello-rust");
     expect(existsSync(binary), `expected ${binary}`).toBe(true);
 
     const echoed = runChecked(binary, [], {
       cwd: runDir,
-      env,
+      env: runEnv,
       input: hello.stdout,
       timeout: 60_000,
     });
-    expect(jsonLines(echoed.stdout)).toEqual(jsonLines(hello.stdout));
-    // The reader saw the TypeScript tool's own result, not an empty stream.
-    expect(hello.stdout).toContain("hello.greeting");
-    expect(readFileSync(join(RUST, "src", "main.rs"), "utf8")).toContain("parley_vous");
+    expect(echoed.stdout).toBe(hello.stdout);
+    expect(echoed.stderr).toBe("");
+    const events = jsonLines(echoed.stdout).map((row) => (row as { event?: string }).event);
+    expect(events).toEqual(["run", "result", "end"]);
+    expect(echoed.stdout).toContain("hello.greeting");
+
+    for (const badInput of ['{"not":"parley"}\n', '{"event":"run"']) {
+      const bad = spawnSync(binary, [], {
+        cwd: runDir,
+        env: runEnv,
+        input: badInput,
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect(bad.status).toBe(1);
+      expect(bad.stdout).toBe("");
+      expect(bad.stderr.length).toBeGreaterThan(0);
+    }
   }, 600_000);
 });

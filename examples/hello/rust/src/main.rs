@@ -12,22 +12,52 @@ use parley_vous::read::{LineOutcome, scan_line};
 
 fn main() -> ExitCode {
     let stdin = io::stdin();
+    let mut reader = stdin.lock();
     let mut stdout = io::stdout();
-    for (index, line) in stdin.lock().lines().enumerate() {
-        let Ok(line) = line else {
+    let mut stderr = io::stderr();
+    let mut buf = Vec::new();
+    let mut n: usize = 0;
+
+    loop {
+        buf.clear();
+        let read = match reader.read_until(b'\n', &mut buf) {
+            Ok(count) => count,
+            Err(err) => {
+                let _ = writeln!(stderr, "hello-rust: failed to read stdin: {err}");
+                return ExitCode::from(1);
+            }
+        };
+        if read == 0 {
+            break;
+        }
+        n = n.saturating_add(1);
+        let Some(line) = buf.strip_suffix(b"\n") else {
+            let _ = writeln!(stderr, "hello-rust: line {n}: unterminated line at EOF");
             return ExitCode::from(1);
         };
-        if line.is_empty() {
-            continue;
-        }
-        let n = index.saturating_add(1);
-        match scan_line("stdin", n, line.as_bytes()) {
+        match scan_line("stdin", n, line) {
             LineOutcome::Record(record) => {
-                if writeln!(stdout, "{}", record.raw).is_err() {
+                if !record.violations.is_empty() {
+                    let _ = writeln!(
+                        stderr,
+                        "hello-rust: line {n}: {} integer violation(s)",
+                        record.violations.len()
+                    );
+                    return ExitCode::from(1);
+                }
+                if let Err(err) = writeln!(stdout, "{}", record.raw) {
+                    let _ = writeln!(stderr, "hello-rust: failed to write stdout: {err}");
                     return ExitCode::from(1);
                 }
             }
-            LineOutcome::Defect(_) => return ExitCode::from(1),
+            LineOutcome::Defect(defect) => {
+                let _ = writeln!(
+                    stderr,
+                    "hello-rust: line {n}: {:?}: {}",
+                    defect.code, defect.problem
+                );
+                return ExitCode::from(1);
+            }
         }
     }
     ExitCode::SUCCESS
