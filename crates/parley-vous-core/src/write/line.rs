@@ -666,12 +666,12 @@ pub(crate) fn render_record_with_producer(
     Ok(text)
 }
 
-/// [`render_record`] without the final check of spec §1.5: the same text, for measuring the
+/// [`render_record_with_producer`] without the final check of spec §1.5: the same text, for measuring the
 /// length of candidate lines that differ from a checked one only in how many records they name.
 ///
 /// # Errors
 ///
-/// [`Refusal::Unrepresentable`] and [`Refusal::TooDeep`], as [`render_record`].
+/// [`Refusal::Unrepresentable`] and [`Refusal::TooDeep`], as [`render_record_with_producer`].
 pub(crate) fn render_record_unchecked_with_producer(
     record: &Record,
     t: u64,
