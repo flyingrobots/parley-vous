@@ -184,7 +184,7 @@ for (const [secret, payload, change, withheld] of [
   ['x","b":"y',{b:"y",note:"x"},({b,note,...rest})=>({...rest,note,b}),true],
   ['none-of-these',{b:"y",note:"x"},({b,note,...rest})=>({...rest,note,b}),false],
   ['x","b":"y',{b:"y",note:"x"},r=>r,false],
-  ['","1":"x',{note:"n"},r=>({...r,1:"x"}),true],
+  ['"},"1":"x',{note:"n"},r=>({...r,1:"x"}),true],
 ]) {
   const pair = {id:"demo.open",version:"1.0.0"};
   const command = {...declaration.commands.go, secrets:["--token"], emits:[{...pair,schema:{type:"object"}}]};

@@ -60,6 +60,7 @@ const receipt = resolve(cwd, run + ".jsonl");
 const end = {
   event: "end",
   run,
+  producer: { tool: "test", v: "0.1.0", hostname: "local" },
   t: 1795326412400,
   seq: 1,
   status: 0,
