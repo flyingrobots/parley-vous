@@ -219,6 +219,9 @@ Table 1e lists the exports: three interfaces. `bridge` is the core's API, which 
 | `parley-vous:core/bridge#direct-run` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#direct-run` |
 | `parley-vous:core/bridge#writer-operation` | `(run, request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#writer-operation` |
 | `parley-vous:core/bridge#rank-standalone` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#rank-standalone` |
+| `parley-vous:core/bridge#canonical` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#canonical` |
+| `parley-vous:core/bridge#compute-inv` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#compute-inv` |
+| `parley-vous:core/bridge#scrub` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#scrub` |
 | `parley-vous:core/bridge#digest-tree` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#digest-tree` |
 | `parley-vous:core/bridge#retain-history` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#retain-history` |
 | `parley-vous:core/bridge#identity` | `() -> ret` | `cabi_post_parley-vous:core/bridge#identity` |
@@ -239,9 +242,6 @@ Table 1e lists the exports: three interfaces. `bridge` is the core's API, which 
 | `parley-vous:core/bridge#load-receipts` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#load-receipts` |
 | `parley-vous:core/bridge#plan-open` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#plan-open` |
 | `parley-vous:core/bridge#plan-query` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#plan-query` |
-| `parley-vous:core/bridge#canonical` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#canonical` |
-| `parley-vous:core/bridge#compute-inv` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#compute-inv` |
-| `parley-vous:core/bridge#scrub` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#scrub` |
 
 _Table 1e. The module's exports. `cabi_realloc` allocates in the module; `cabi_realloc_wit_bindgen_0_63_0` is the same allocator under `wit-bindgen`'s versioned name, which an adapter does not call. Each probe function up to `supports-remove-dir-all-in` returns what the import of the same name returned, through the port trait, with the same layout (Table 1f); `write` alone returns the trait's `StreamError`, which names the stream. `digest-tree`, `place-receipt` and `retain` run a rule of the core over the imports: `write::digest_tree` with nothing excluded and no secret; `write::place_receipt` with no secret, which lets go of the directory it held before it returns (`placed.anchored` says whether it held one); and `Run::retain` for one run of the tool named, which declares `delete` bookkeeping over its receipt directory, keeps the `keep` newest receipts (0 is refused before any import is called) and ends, returning the retention outcome as the core's `Debug` prints it, for a test to read. Tests check that the module exports exactly these, with these core signatures, and the interface exports' parameter names, results and post-return functions are computed from the WIT._
 
