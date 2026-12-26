@@ -816,6 +816,115 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
             ],
         )
 
+    def test_stream_capture_stays_installed_through_end_and_close(self) -> None:
+        orig_out = sys.stdout
+        orig_err = sys.stderr
+        seen_during_end: List[bool] = []
+        seen_during_close: List[bool] = []
+
+        class FinalizeBridge(FakeCoreBridge):
+            def end(self, run: int, status: int) -> bytes:
+                seen_during_end.append(sys.stdout is not orig_out and sys.stderr is not orig_err)
+                print("from-end-hook")
+                return super().end(run, status)
+
+            def close(self, run: int) -> bytes:
+                seen_during_close.append(sys.stdout is not orig_out and sys.stderr is not orig_err)
+                print("from-close-hook")
+                return super().close(run)
+
+        raw_out = io.StringIO()
+        raw_err = io.StringIO()
+        with mock.patch.object(sys, "stdout", raw_out), mock.patch.object(sys, "stderr", raw_err):
+            orig_out, orig_err = sys.stdout, sys.stderr
+            fake = FinalizeBridge()
+            status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["run"]}, lambda run, args: None)  # type: ignore[arg-type]
+            self.assertEqual(status, 0)
+            self.assertIs(sys.stdout, orig_out)
+            self.assertIs(sys.stderr, orig_err)
+
+        self.assertEqual(seen_during_end, [True])
+        self.assertEqual(seen_during_close, [True])
+        self.assertEqual(raw_out.getvalue(), "")
+        self.assertEqual(raw_err.getvalue(), "")
+
+    def test_hook_output_during_active_guest_call_is_queued_and_drained(self) -> None:
+        class ReentrantFakeBridge(FakeCoreBridge):
+            def __init__(self) -> None:
+                super().__init__()
+                self._active = False
+
+            def emit(self, run: int, request: bytes) -> bytes:
+                self._active = True
+                try:
+                    print("from-emit-hook")
+                    return super().emit(run, request)
+                finally:
+                    self._active = False
+
+            def capture(self, run: int, request: bytes) -> bytes:
+                if self._active:
+                    raise BridgeError("a WebAssembly call is already in progress")
+                return super().capture(run, request)
+
+        fake = ReentrantFakeBridge()
+
+        def handler(run: OpenedRun, args: List[str]) -> None:
+            run.result({"id": "sample.result", "version": "1.0.0"}, {"n": 1})
+            print("after-emit-handler")
+
+        status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["run"]}, handler)  # type: ignore[arg-type]
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            fake.captures,
+            [
+                {"contract": "stdout_v1", "text": "from-emit-hook\n"},
+                {"contract": "stdout_v1", "text": "after-emit-handler\n"},
+            ],
+        )
+
+    def test_conduct_core_writer_exposes_dry_run_property(self) -> None:
+        class DryRunBridge(FakeCoreBridge):
+            def __init__(self, dry_run: bool) -> None:
+                super().__init__()
+                self._dry_run = dry_run
+
+            def plan_invocation(self, declaration: bytes, configuration: bytes) -> bytes:
+                self.calls.append("plan_invocation")
+                cfg = decode_exact(configuration)
+                return encode_exact({
+                    "outcome": {"code": "invocation.planned"},
+                    "selection": {"command": "run", "args": cfg["argv"][1:], "sources": [], "dryRun": self._dry_run},
+                })
+
+        observed: List[bool] = []
+        for flag in (False, True):
+            fake = DryRunBridge(dry_run=flag)
+
+            def handler(run: OpenedRun, args: List[str]) -> None:
+                observed.append(run.dry_run)
+                with self.assertRaises(AttributeError):
+                    run.dry_run = not flag  # type: ignore[misc]
+
+            status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["run"]}, handler)  # type: ignore[arg-type]
+            self.assertEqual(status, 0)
+
+        self.assertEqual(observed, [False, True])
+
+    def test_closed_stream_returns_err_instead_of_raising_value_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            closed_out = io.BytesIO()
+            closed_out.close()
+            closed_err = io.BytesIO()
+            closed_err.close()
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=closed_out, stderr=closed_err)
+            res_out = ports.write("stdout", b"{}\n")
+            res_err = ports.write("stderr", b"warn\n")
+            self.assertIsInstance(res_out, Err)
+            self.assertIsInstance(res_err, Err)
+            self.assertIsInstance(res_out.error, str)
+            self.assertIsInstance(res_err.error, str)
+
     def test_resolver_unencodable_result_becomes_argument_failure(self) -> None:
         fake = FakeCoreBridge()
         status = conduct_core_writer(

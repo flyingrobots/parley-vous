@@ -316,7 +316,7 @@ class PosixPorts:
                 view = view[written:]
             target.flush()
             return Ok(None)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             return Err(str(error))
 
     # ---- path operations ----

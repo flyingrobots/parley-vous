@@ -254,7 +254,7 @@ def invoke_writer_hook(
 class OpenedRun:
     """Handle to a run started by the Parley-vous core."""
 
-    def __init__(self, bridge: Bridge, start: Mapping[str, Any]) -> None:
+    def __init__(self, bridge: Bridge, start: Mapping[str, Any], dry_run: bool = False) -> None:
         handle = start.get("run")
         run_id = start.get("runId")
         receipt_path = start.get("receiptPath")
@@ -264,11 +264,13 @@ class OpenedRun:
         self._handle = handle
         self._released = False
         self._final_status: Optional[int] = None
+        self._dry_run = bool(dry_run)
         self.id = run_id
         self.receipt_path = receipt_path
         self.receipt_dir = os.path.dirname(receipt_path)
         self._delivery = self._observe_delivery()
         self._before_end: Optional[Callable[[], None]] = None
+        self._after_call: Optional[Callable[[], None]] = None
 
     def _observe_delivery(self) -> Dict[str, Any]:
         state = decode_exact(self._bridge.run_state(self._handle))
@@ -280,6 +282,10 @@ class OpenedRun:
             "redactionRefused": bool(state["redactionRefused"]),
             "withheldFromHistory": int(state["withheldFromHistory"]),
         }
+
+    @property
+    def dry_run(self) -> bool:
+        return self._dry_run
 
     @property
     def sink_failed(self) -> bool:
@@ -305,10 +311,15 @@ class OpenedRun:
         if self.ended or self._released:
             raise RunClosedError()
 
+    def _drain_captured(self) -> None:
+        if self._after_call is not None:
+            self._after_call()
+
     def _observe_input(self, request: Dict[str, Any], success: str) -> Dict[str, Any]:
         self._require_open()
         result = decode_exact(self._bridge.input(self._handle, encode_exact(request)))
         self._delivery = self._observe_delivery()
+        self._drain_captured()
         outcome = result.get("outcome") or {}
         code = outcome.get("code")
         if code == "input.read_failed":
@@ -363,6 +374,7 @@ class OpenedRun:
             payload["receiptExtra"] = dict(receipt_extra)
         result = decode_exact(self._bridge.emit(self._handle, encode_exact(payload)))
         self._delivery = self._observe_delivery()
+        self._drain_captured()
         outcome = result.get("outcome") or {}
         code = outcome.get("code")
         if code in (REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE):
@@ -421,6 +433,7 @@ class OpenedRun:
         self._require_open()
         res = decode_exact(self._bridge.uncaught(self._handle, encode_exact(request)))
         self._delivery = self._observe_delivery()
+        self._drain_captured()
         outcome = res.get("outcome") or {}
         if outcome.get("code") not in ("write.written", "write.unconfirmed", "write.failure_recorded"):
             raise RefusalError(outcome)
@@ -512,10 +525,34 @@ class _CallbackCapture:
         self._pending: List[Tuple[str, str]] = []
         self._partial: Dict[str, str] = {"stdout": "", "stderr": ""}
         self._released = False
+        self._draining = False
         self._lock = threading.RLock()
         self._saved = (sys.stdout, sys.stderr)
         sys.stdout = _StreamCapture(self, "stdout")  # type: ignore[assignment]
         sys.stderr = _StreamCapture(self, "stderr")  # type: ignore[assignment]
+
+    def _is_bridge_active(self) -> bool:
+        return self._run is not None and bool(getattr(self._run._bridge, "_active", False))
+
+    def _drain_pending(self) -> None:
+        if self._draining or self._run is None or self._run.ended or self._is_bridge_active():
+            return
+        self._draining = True
+        try:
+            while self._pending and not self._run.ended and not self._is_bridge_active():
+                name, text = self._pending.pop(0)
+                try:
+                    self._run.capture(f"{name}_v1", text)
+                except Exception:
+                    pass
+        finally:
+            self._draining = False
+
+    def drain(self) -> None:
+        with self._lock:
+            if self._released:
+                return
+            self._drain_pending()
 
     def take(self, name: str, s: str) -> None:
         with self._lock:
@@ -530,11 +567,12 @@ class _CallbackCapture:
             self._record(name, text[:cut + 1])
 
     def _record(self, name: str, text: str) -> None:
-        if self._run is None:
+        if self._run is None or self._is_bridge_active():
             self._pending.append((name, text))
             return
         if self._run.ended:
             return
+        self._drain_pending()
         try:
             self._run.capture(f"{name}_v1", text)
         except Exception:
@@ -544,6 +582,7 @@ class _CallbackCapture:
         with self._lock:
             if self._released or self._run is None or self._run.ended:
                 return
+            self._drain_pending()
             for name in ("stdout", "stderr"):
                 if self._partial[name]:
                     rest, self._partial[name] = self._partial[name], ""
@@ -553,14 +592,14 @@ class _CallbackCapture:
         with self._lock:
             self._run = run
             run._before_end = self.flush_partial
-            held, self._pending = self._pending, []
-            for name, text in held:
-                self._record(name, text)
+            run._after_call = self.drain
+            self._drain_pending()
 
     def release(self) -> None:
         with self._lock:
             if self._released:
                 return
+            self._drain_pending()
             for name in ("stdout", "stderr"):
                 if self._partial[name]:
                     rest, self._partial[name] = self._partial[name], ""
@@ -640,11 +679,10 @@ def conduct_core_writer(
                 return started["status"]
             raise RefusalError(start_outcome)
 
-        run = OpenedRun(bridge, started)
+        run = OpenedRun(bridge, started, dry_run=bool(selection.get("dryRun", False)))
         pending_start = None
         capture.attach(run)
         if run.sink_failed:
-            capture.release()
             return run.end()
 
         try:
@@ -677,7 +715,6 @@ def conduct_core_writer(
                 })
             except Exception:
                 run.report({"contract": "unreported_v1"})
-        capture.release()
         return run.end()
     except Exception:
         if run is None:
@@ -685,8 +722,6 @@ def conduct_core_writer(
         if run.ended:
             return 4
         try:
-            if capture is not None:
-                capture.release()
             run.report({
                 "contract": "writer_failure_v1",
                 "problem": "the writer itself failed",
@@ -696,8 +731,6 @@ def conduct_core_writer(
         except Exception:
             return 4
     finally:
-        if capture is not None:
-            capture.release()
         try:
             if run is not None and run.ended:
                 run.close()
@@ -707,6 +740,8 @@ def conduct_core_writer(
                 bridge.abort(pending_start)
         except Exception:
             pass
+        if capture is not None:
+            capture.release()
 
 
 __all__ = [
