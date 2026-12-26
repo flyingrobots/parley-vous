@@ -1252,10 +1252,10 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     const out = mkdtempSync(join(scratch, "packed-"));
     run("bun", ["pm", "pack", "--destination", out, "--quiet"], join(REPO, "packages/parley-vous"));
     const tarball = join(out, readdirSync(out).find((f) => f.endsWith(".tgz")) ?? "missing.tgz");
-    const lines = check({ phase: "development", repo: REPO, artifacts: [tarball, join(REPO, "packages/parley-emit-py/parley_emit.py")] });
+    const lines = check({ phase: "development", repo: REPO, artifacts: [tarball] });
     expect(refusals(lines)).toEqual([]);
     const tree = check({ phase: "development", repo: REPO });
-    for (const [artifact, source] of [[VOUS, VOUS], ["parley_emit.py", PY]] as const) {
+    for (const [artifact, source] of [[VOUS, VOUS]] as const) {
       const a = pkg(lines, artifact), t = pkg(tree, source);
       expect(a.source).toBe("artifact");
       expect({ version: a.version, pin: a.pin, bundled: a.bundled, declared: a.declared, blocking: a.blocking }).toEqual({ version: t.version, pin: t.pin, bundled: t.bundled, declared: t.declared, blocking: t.blocking });

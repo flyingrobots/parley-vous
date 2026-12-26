@@ -233,11 +233,12 @@ def fold_records(
     bridge: Bridge,
     records: Sequence[StandaloneRankRecord],
     *,
+    view: Optional[str] = None,
     outcomes: Optional[Mapping[str, Any]] = None,
     held_back: Optional[Sequence[str]] = None,
 ) -> StandaloneRankOutcome:
     """Fold loaded records using the core's ``fold`` rule."""
-    return apply_reader_rule(bridge, "fold", records, outcomes=outcomes, held_back=held_back)
+    return apply_reader_rule(bridge, "fold", records, view=view, outcomes=outcomes, held_back=held_back)
 
 
 def decide_tool_owned(

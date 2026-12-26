@@ -609,18 +609,18 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
             run.result({"id": "s", "version": "1.0.0"}, {"k": "v"}, receipt_extra={"k": "other"})
         self.assertEqual(ctx.exception.code, "write.copies_disagree")
 
-        # write.redaction_conflict
+        # redaction.schema_conflict
         conflict = FakeCoreBridge(emit_outcome={
-            "outcome": {"code": "write.redaction_conflict"},
+            "outcome": {"code": "redaction.schema_conflict"},
             "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "at": ["/k"], "problem": "conflict"},
         })
         run2 = OpenedRun(conflict, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
         with self.assertRaises(RedactionConflictError):
             run2.result({"id": "s", "version": "1.0.0"}, {"k": "secret"})
 
-        # write.redaction_unchecked
+        # redaction.schema_unchecked
         unchecked = FakeCoreBridge(emit_outcome={
-            "outcome": {"code": "write.redaction_unchecked"},
+            "outcome": {"code": "redaction.schema_unchecked"},
             "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "redacted": ["/k"], "construct": "oneOf", "problem": "unchecked"},
         })
         run3 = OpenedRun(unchecked, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
