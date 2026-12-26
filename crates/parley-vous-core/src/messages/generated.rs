@@ -348,18 +348,6 @@ pub struct CommandEffects {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
-pub struct Commitment {
-    /// The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
-    pub over: ::alloc::string::String,
-    /// The digest algorithm. Reserved-open. Known: sha256. Same fallback.
-    pub alg: ::alloc::string::String,
-    /// Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
-    pub hex: ::alloc::string::String,
-    /// Fields this type does not name, kept so they survive a round trip.
-    #[serde(flatten)]
-    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct DoctorLineCounts {
     pub stdout: i64,
     pub stderr: i64,
@@ -818,6 +806,16 @@ pub struct LensWindow {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ManifestCommitment {
+    /// The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
+    pub over: ::alloc::string::String,
+    /// The digest algorithm. Reserved-open. Known: sha256. Same fallback.
+    pub alg: ::alloc::string::String,
+    /// Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64.
+    pub hex: ::alloc::string::String,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ManifestEntry {
     pub kind: ManifestEntryKind,
     /// The key of the source it was listed in.
@@ -849,7 +847,7 @@ pub struct ManifestEntry {
         deserialize_with = "deserialize_manifest_entry_id",
         skip_serializing_if = "::core::option::Option::is_none"
     )]
-    pub id: ::core::option::Option<Commitment>,
+    pub id: ::core::option::Option<ManifestCommitment>,
 }
 /// One message schema, carried by --schema and --help (spec §4.1, §4.2).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -1944,7 +1942,7 @@ fn deserialize_manifest_entry_copy<'de, D: ::serde::Deserializer<'de>>(
 }
 fn deserialize_manifest_entry_id<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
-) -> ::core::result::Result<::core::option::Option<Commitment>, D::Error> {
+) -> ::core::result::Result<::core::option::Option<ManifestCommitment>, D::Error> {
     refuse_null_field(deserializer, "id")
 }
 fn deserialize_manifest_entry_receipt_unit<'de, D: ::serde::Deserializer<'de>>(

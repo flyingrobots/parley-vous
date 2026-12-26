@@ -1056,7 +1056,10 @@ describe("PE-13 shipped schemas", () => {
     for (const [file, digest] of Object.entries(SCHEMA_SOURCE.files)) {
       expect(createHash("sha256").update(readFileSync(join(SCHEMAS_DIR, file))).digest("hex")).toBe(digest);
     }
-    expect(SCHEMAS.length).toBe(readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".schema.json")).length);
+    const topFiles = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".schema.json"));
+    const messageFiles = topFiles.filter((f) => JSON.parse(readFileSync(join(SCHEMAS_DIR, f), "utf8")).$id !== undefined);
+    expect(Object.keys(SCHEMA_SOURCE.files).filter((f) => !f.includes("/")).length).toBe(topFiles.length);
+    expect(SCHEMAS.length).toBe(messageFiles.length);
     expect(SCHEMA_SOURCE.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 

@@ -16,13 +16,6 @@ class CommandEffects(_CommandEffectsRequired):
     """writes: Subject-matter writes only (spec §4.3).
     bookkeeping: Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     """
-_CommitmentRequired = TypedDict('_CommitmentRequired', {'over': str, 'alg': str, 'hex': str})
-
-class Commitment(_CommitmentRequired):
-    """over: The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
-    alg: The digest algorithm. Reserved-open. Known: sha256. Same fallback.
-    hex: Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
-    """
 _DoctorLineCountsRequired = TypedDict('_DoctorLineCountsRequired', {'stdout': int, 'stderr': int, 'receipt': int})
 
 class DoctorLineCounts(_DoctorLineCountsRequired):
@@ -91,8 +84,15 @@ _LensWindowRequired = TypedDict('_LensWindowRequired', {'from': int, 'to': int})
 
 class LensWindow(_LensWindowRequired):
     pass
+_ManifestCommitmentRequired = TypedDict('_ManifestCommitmentRequired', {'over': str, 'alg': str, 'hex': str})
+
+class ManifestCommitment(_ManifestCommitmentRequired):
+    """over: The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
+    alg: The digest algorithm. Reserved-open. Known: sha256. Same fallback.
+    hex: Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64.
+    """
 _ManifestEntryRequired = TypedDict('_ManifestEntryRequired', {'kind': Literal['receipt', 'artifact', 'defect'], 'source': str, 'unit': str})
-_ManifestEntryOptional = TypedDict('_ManifestEntryOptional', {'receipt_unit': str, 'copy': Literal['incomplete', 'segment', 'projected'], 'code': Literal['unavailable', 'invalid'], 'id': Commitment}, total=False)
+_ManifestEntryOptional = TypedDict('_ManifestEntryOptional', {'receipt_unit': str, 'copy': Literal['incomplete', 'segment', 'projected'], 'code': Literal['unavailable', 'invalid'], 'id': ManifestCommitment}, total=False)
 
 class ManifestEntry(_ManifestEntryRequired, _ManifestEntryOptional):
     """source: The key of the source it was listed in.

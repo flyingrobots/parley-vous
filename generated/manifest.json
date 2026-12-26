@@ -1,7 +1,7 @@
 {
   "sdl": {
     "path": "spec/parley-vous.graphql",
-    "sha256": "3909df5f337e29c83fa6dc524ac0ee3e5f7d8e5c80bb1248bfd1fe8d079c484d"
+    "sha256": "9ea83b71b0cd806e305e90645581015520060662eac426a474ed0b7df05f9376"
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
@@ -14,7 +14,7 @@
     "wesleyPython": "0.1.0a1"
   },
   "schemas": {
-    "schemas/EvidenceManifest.schema.json": "59ed47e86d674d9c395b4037e7b3e81493cd8ea6459132929f395a7a0d8b5069",
+    "schemas/EvidenceManifest.schema.json": "40208e2a394d9e0009e96dcafd21cd4619692b47604cd20eeb47f713b2f7bae5",
     "schemas/parley-vous.cache.hit.schema.json": "233eff913cd8eb5b97b36a4d6f17b69249c2e8719e98bb36ba568738c9c4b187",
     "schemas/parley-vous.command.schema.json": "875659170b28b50e6d33ecfd491343864d5a163ac8d43376e2d76f76956bf109",
     "schemas/parley-vous.doctor.summary.schema.json": "7358fc13a1ba82fbff6bafa2dbee4739d5adcdb2d269a9a06bb1b3f1eef65165",
@@ -39,19 +39,19 @@
   "bundle": {
     "path": "generated/parley-vous.schema.json",
     "sha256": "74c1a370ceb9ead65614f8047e259ea4a4727ec3daf483ab4638323932193a41",
-    "schemaSetDigest": "2292a3f64344bb82f61a4cf1b04c8a25d7991dcbb74af6d7c8300956b3c9b847"
+    "schemaSetDigest": "26efb2074c6e6dc4d91309bef9ffce420863b6329e544210b8cf72ad1db0720d"
   },
   "messages": {
     "path": "crates/parley-vous-core/src/messages/generated.rs",
-    "sha256": "437da746a7a1a1ccf8197e3aa9cb797e9d8c56a5c67cfa7f0d53c0fbaf29ac88"
+    "sha256": "05722f895b009184b24e25363192cd6dc40353be9f3db7b79bf3d778457d11e6"
   },
   "typescript": {
     "path": "packages/parley-vous/src/messages.generated.ts",
-    "sha256": "864dea8071c5e88a666357f5ff13da7823edcce11eaea4aaba5b7f0be7bc079d"
+    "sha256": "2285c06dd0e67bdcb10772217ea5710ade6856e85f2cbc149c00fadbc3b16f17"
   },
   "python": {
     "path": "packages/parley-emit-py/parley_vous_messages.py",
-    "sha256": "6a38474316ccd2812fe99fb5f4b10c979fbab3341d180797c826634cb0959acc"
+    "sha256": "7c76fa134fa8b98669bd0691a690e22fcadeebe4b193a3cbf84bb5d15e343d88"
   },
   "bridge": {
     "sdl": {

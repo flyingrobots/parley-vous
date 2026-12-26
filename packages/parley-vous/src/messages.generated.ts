@@ -18,14 +18,6 @@ export interface CommandEffects {
     /** Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3). */
     bookkeeping: Bookkeeping[];
 }
-export interface Commitment {
-    /** The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching. */
-    over: string;
-    /** The digest algorithm. Reserved-open. Known: sha256. Same fallback. */
-    alg: string;
-    /** Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version). */
-    hex: string;
-}
 export interface DoctorLineCounts {
     stdout: number;
     stderr: number;
@@ -107,6 +99,14 @@ export interface LensWindow {
     from: number;
     to: number;
 }
+export interface ManifestCommitment {
+    /** The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching. */
+    over: string;
+    /** The digest algorithm. Reserved-open. Known: sha256. Same fallback. */
+    alg: string;
+    /** Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64. */
+    hex: string;
+}
 export interface ManifestEntry {
     kind: "receipt" | "artifact" | "defect";
     /** The key of the source it was listed in. */
@@ -118,7 +118,7 @@ export interface ManifestEntry {
     copy?: "incomplete" | "segment" | "projected";
     code?: "unavailable" | "invalid";
     /** A typed commitment to bytes (RFC 0001 C9). Compared as the whole tuple (over, alg, hex), never by hex alone. */
-    id?: Commitment;
+    id?: ManifestCommitment;
 }
 export interface OccurrenceRef {
     run: string;

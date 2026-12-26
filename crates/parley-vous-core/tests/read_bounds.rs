@@ -89,9 +89,13 @@ fn the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else(
         if !path.to_string_lossy().ends_with(".schema.json") {
             continue;
         }
-        files += 1;
         let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let id = schema["$id"].as_str().unwrap();
+        let Some(id) = schema.get("$id").and_then(Value::as_str) else {
+            // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+            // carry no `$id` and are not message schemas scanned by the line reader.
+            continue;
+        };
+        files += 1;
         let (name, version) = id
             .rsplit_once('/')
             .map(|(rest, v)| (rest.rsplit('/').next().unwrap(), v))

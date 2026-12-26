@@ -111,6 +111,7 @@
               "alg",
               "hex"
             ],
+            "additionalProperties": false,
             "properties": {
               "over": {
                 "type": "string",
@@ -125,7 +126,7 @@
               "hex": {
                 "type": "string",
                 "format": "parley-vous-hex",
-                "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+                "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64."
               }
             },
             "description": "A typed commitment to bytes (RFC 0001 C9). Compared as the whole tuple (over, alg, hex), never by hex alone."
@@ -157,6 +158,7 @@
                     "alg",
                     "hex"
                   ],
+                  "additionalProperties": false,
                   "properties": {
                     "over": {
                       "type": "string",
@@ -171,7 +173,7 @@
                     "hex": {
                       "type": "string",
                       "format": "parley-vous-hex",
-                      "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+                      "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64."
                     }
                   }
                 }
@@ -203,6 +205,7 @@
                     "alg",
                     "hex"
                   ],
+                  "additionalProperties": false,
                   "properties": {
                     "over": {
                       "type": "string",
@@ -217,7 +220,7 @@
                     "hex": {
                       "type": "string",
                       "format": "parley-vous-hex",
-                      "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+                      "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64."
                     }
                   }
                 }

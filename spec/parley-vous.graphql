@@ -842,6 +842,16 @@ type Commitment @parley_vous_open {
   hex: String! @parley_vous_format(name: "parley-vous-hex")
 }
 
+# A closed commitment object for the canonical evidence manifest (spec §2.5), where additional members are forbidden.
+type ManifestCommitment @parley_vous_closed {
+  "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+  over: String! @parley_vous_minLength(value: 1)
+  "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+  alg: String! @parley_vous_minLength(value: 1)
+  "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64."
+  hex: String! @parley_vous_format(name: "parley-vous-hex")
+}
+
 "The evidence manifest (RFC 0001 C2, C9). Never written to a stream: its canonical bytes, by the rules of this contract, are hashed under evidence-set/1. No @parley_vous_message, so no schema id and no envelope."
 type EvidenceManifest @parley_vous_payload @parley_vous_closed {
   "Always evidence-set/1."
@@ -876,5 +886,5 @@ type ManifestEntry @parley_vous_closed
   copy: String @parley_vous_optional @parley_vous_enum(values: ["incomplete", "segment", "projected"])
   code: String @parley_vous_optional @parley_vous_enum(values: ["unavailable", "invalid"])
   "A typed commitment to bytes (RFC 0001 C9). Compared as the whole tuple (over, alg, hex), never by hex alone."
-  id: Commitment @parley_vous_optional
+  id: ManifestCommitment @parley_vous_optional
 }
