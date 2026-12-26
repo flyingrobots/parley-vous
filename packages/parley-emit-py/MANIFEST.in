@@ -1,0 +1,9 @@
+include LICENSE
+include NOTICE
+include README.md
+include CHANGELOG.md
+include pyproject.toml
+include parley_vous_messages.py
+include parley_vous_bridge.py
+include parley_vous/py.typed
+recursive-include parley_vous/core *.wasm *.json
