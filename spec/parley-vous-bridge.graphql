@@ -970,3 +970,107 @@ type RetainHistoryOutcome @parley_vous_payload @parley_vous_closed {
   outcome: Outcome!
   names: [String!] @parley_vous_optional
 }
+
+"Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering."
+type CanonicalRequest @parley_vous_payload @parley_vous_closed {
+  "Exact JSON text of the value to canonicalize."
+  valueJson: String!
+}
+
+"The canonical JSON text produced by the core."
+type CanonicalOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  text: String @parley_vous_optional
+}
+
+type InvInput @parley_vous_closed {
+  path: String!
+  role: String @parley_vous_optional
+  sha256: String @parley_vous_optional @parley_vous_format(name: "parley-vous-sha256")
+  error: String @parley_vous_optional
+}
+
+"Compute the invocation identity (inv) for a question without touching any port."
+type ComputeInvRequest @parley_vous_payload @parley_vous_closed {
+  tool: String!
+  v: String!
+  command: String!
+  "The tool's resolved arguments as an object, with arbitrary-precision numbers preserved."
+  resolved: ProtocolMessage!
+  inputs: [InvInput!]!
+  secretValues: [String!] @parley_vous_optional
+}
+
+"The computed invocation identity, absent when any input lacks a sha256 digest."
+type ComputeInvOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  inv: String @parley_vous_optional @parley_vous_format(name: "parley-vous-sha256")
+}
+
+"Scrub declared secret values from an arbitrary JSON value using the core's redaction rules."
+type ScrubRequest @parley_vous_payload @parley_vous_closed {
+  "Exact JSON text of the value to scrub."
+  valueJson: String!
+  secretValues: [String!]!
+  "tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions."
+  mode: String @parley_vous_optional
+  "Optional member names whose string values are left untouched."
+  skipKeys: [String!] @parley_vous_optional
+  "When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched."
+  preserveEnvelope: Boolean @parley_vous_optional
+}
+
+"The scrubbed JSON text and the RFC 6901 pointers of every place changed."
+type ScrubOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  valueJson: String @parley_vous_optional
+  found: [String!] @parley_vous_optional
+}
+
+"Validate a record, check schema availability, or find integer places using the core's shipped schemas."
+type ValidateRecordRequest @parley_vous_payload @parley_vous_closed {
+  "validate, has, or integer-places."
+  operation: String!
+  "Exact JSON text of the record to validate or inspect (for validate and integer-places)."
+  recordJson: String @parley_vous_optional
+  "Schema id (for has)."
+  id: String @parley_vous_optional
+  "Schema version (for has)."
+  version: String @parley_vous_optional
+  "Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places)."
+  places: [String!] @parley_vous_optional
+}
+
+"The result of a standalone validator operation."
+type ValidateRecordOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  "For validate: the validation verdict object (state, schema, and optional errors, missing, why)."
+  validation: ProtocolMessage @parley_vous_optional
+  "For has: whether the core ships a schema for the exact (id, version) pair."
+  has: Boolean @parley_vous_optional
+  "For integer-places: the subset of requested pointers whose schema requires an integer."
+  integerPlaces: [String!] @parley_vous_optional
+}
+
+"Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port."
+type OpenStandaloneRequest @parley_vous_payload @parley_vous_closed {
+  "open-one, open-in-order, or apply-budget."
+  operation: String!
+  "The drill-down's own run id, excluded from answers (for open-one and open-in-order)."
+  ownRun: String @parley_vous_optional
+  "Record ids to open in order (for open-one and open-in-order)."
+  ids: [OpenedId!] @parley_vous_optional
+  "Exact JSON text of the array of loaded bundles (for open-one and open-in-order)."
+  bundlesJson: String @parley_vous_optional
+  "Exact JSON text of the array of opened outcomes (for apply-budget)."
+  outcomesJson: String @parley_vous_optional
+  "Optional inclusive byte bound for open-in-order and apply-budget."
+  budgetBytes: Int @parley_vous_optional @parley_vous_minimum(value: 0)
+}
+
+"The result of a standalone open or byte-budget operation."
+type OpenStandaloneOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  "Exact JSON text of the array of OpenedRecord-shaped outcome objects."
+  openedJson: String @parley_vous_optional
+}

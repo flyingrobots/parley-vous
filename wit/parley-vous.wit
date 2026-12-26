@@ -289,6 +289,21 @@ interface bridge {
   /// Rank or fold loaded records without opening a new read.
   rank-standalone: func(request: list<u8>) -> list<u8>;
 
+  /// Canonicalize a JSON value using RFC 8785 §3.2.3 key ordering and exact numeric rendering.
+  canonical: func(request: list<u8>) -> list<u8>;
+
+  /// Compute the §2.2 invocation identity (`inv`) for a question without touching any port.
+  compute-inv: func(request: list<u8>) -> list<u8>;
+
+  /// Scrub declared secret values from a JSON value using §5.3 redaction without touching any port.
+  scrub: func(request: list<u8>) -> list<u8>;
+
+  /// Validate a record against shipped schemas, check schema availability, or find integer places without touching any port.
+  validate-record: func(request: list<u8>) -> list<u8>;
+
+  /// Open records from already-loaded bundles or apply a byte budget without touching any port.
+  open-standalone: func(request: list<u8>) -> list<u8>;
+
   /// Digest the included tree entries relative to a held directory.
   digest-tree: func(request: list<u8>) -> list<u8>;
 

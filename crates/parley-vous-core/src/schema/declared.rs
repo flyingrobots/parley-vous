@@ -190,7 +190,7 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
             return Some(String::from("format that is not a string"));
         };
         if format::check(name, "").is_none() {
-            return Some(String::from("a format outside the seven of spec §4.7"));
+            return Some(String::from("a format outside the eight of spec §4.7"));
         }
     }
     // 2020-12 requires each applicator to hold at least one schema: an empty list is malformed,

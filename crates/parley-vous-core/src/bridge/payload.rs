@@ -99,6 +99,26 @@ pub(super) const RETAIN_HISTORY_REQUEST: Shape = Shape {
     name: "RetainHistoryRequest",
     schema: include_str!("../../schema-data/generated/bridge/RetainHistoryRequest.schema.json"),
 };
+pub(super) const CANONICAL_REQUEST: Shape = Shape {
+    name: "CanonicalRequest",
+    schema: include_str!("../../schema-data/generated/bridge/CanonicalRequest.schema.json"),
+};
+pub(super) const COMPUTE_INV_REQUEST: Shape = Shape {
+    name: "ComputeInvRequest",
+    schema: include_str!("../../schema-data/generated/bridge/ComputeInvRequest.schema.json"),
+};
+pub(super) const SCRUB_REQUEST: Shape = Shape {
+    name: "ScrubRequest",
+    schema: include_str!("../../schema-data/generated/bridge/ScrubRequest.schema.json"),
+};
+pub(super) const VALIDATE_RECORD_REQUEST: Shape = Shape {
+    name: "ValidateRecordRequest",
+    schema: include_str!("../../schema-data/generated/bridge/ValidateRecordRequest.schema.json"),
+};
+pub(super) const OPEN_STANDALONE_REQUEST: Shape = Shape {
+    name: "OpenStandaloneRequest",
+    schema: include_str!("../../schema-data/generated/bridge/OpenStandaloneRequest.schema.json"),
+};
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),

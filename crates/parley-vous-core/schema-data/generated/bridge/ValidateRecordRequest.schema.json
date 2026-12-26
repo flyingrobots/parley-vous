@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ValidateRecordRequest",
+  "description": "Validate a record, check schema availability, or find integer places using the core's shipped schemas.",
+  "type": "object",
+  "required": [
+    "operation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "type": "string",
+      "description": "validate, has, or integer-places."
+    },
+    "recordJson": {
+      "type": "string",
+      "description": "Exact JSON text of the record to validate or inspect (for validate and integer-places)."
+    },
+    "id": {
+      "type": "string",
+      "description": "Schema id (for has)."
+    },
+    "version": {
+      "type": "string",
+      "description": "Schema version (for has)."
+    },
+    "places": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places)."
+    }
+  }
+}

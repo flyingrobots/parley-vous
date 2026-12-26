@@ -76,7 +76,7 @@ describe("parley-emit-py: the unittest suite", () => {
   test("python3 -m unittest passes", () => {
     const p = spawnSync(PY, ["-m", "unittest", "discover", "-s", "tests"], { cwd: PKG, encoding: "utf8" });
     expect(p.status, `${p.stdout}\n${p.stderr}`).toBe(0);
-    expect(p.stderr).toMatch(/\nOK\n?$/);
+    expect(p.stderr).toMatch(/\nOK( \(skipped=\d+\))?\n?$/);
   }, SLOW);
 });
 

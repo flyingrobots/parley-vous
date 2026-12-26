@@ -116,6 +116,7 @@ pub(crate) fn scrub_body_pointers_at(
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
         projection: crate::write::ProjectionContext::default(),
+        skip_keys: &[],
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -146,6 +147,20 @@ pub(crate) fn scrub_value(
     secrets: &SecretSet,
     how: &Scrub<'_>,
 ) -> Result<(Value, Vec<Pointer>), Refusal> {
+    scrub_value_with_skip(value, secrets, how, &[])
+}
+
+/// As [`scrub_value`], leaving string values under any member name in `skip_keys` untouched.
+///
+/// # Errors
+///
+/// As [`scrub_body`].
+pub(crate) fn scrub_value_with_skip(
+    value: &Value,
+    secrets: &SecretSet,
+    how: &Scrub<'_>,
+    skip_keys: &[&str],
+) -> Result<(Value, Vec<Pointer>), Refusal> {
     if secrets.is_empty() {
         return Ok((value.clone(), Vec::new()));
     }
@@ -155,6 +170,7 @@ pub(crate) fn scrub_value(
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
         projection: crate::write::ProjectionContext::default(),
+        skip_keys,
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -183,6 +199,7 @@ pub(crate) fn projection_body(
         renamed: Vec::new(),
         full: true,
         projection,
+        skip_keys: &[],
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -280,6 +297,8 @@ struct Walker<'a> {
     full: bool,
     /// A history projection also scrubs names and scalars but preserves writer identity positions.
     projection: crate::write::ProjectionContext,
+    /// Member names whose string values are left untouched.
+    skip_keys: &'a [&'a str],
     path: Vec<String>,
     /// Whether each segment of `path` is a member name (not an array index).
     names: Vec<bool>,
@@ -342,9 +361,10 @@ impl Walker<'_> {
             self.path.push(renamed.clone());
             self.names.push(true);
             self.renamed.push(renamed != *name);
+            let skip = member.is_string() && self.skip_keys.contains(&name.as_str());
             let kept = match member {
                 _ if verbatim.contains(&name.as_str()) => member.clone(),
-                Value::String(_) if self.own() => member.clone(),
+                Value::String(_) if self.own() || skip => member.clone(),
                 _ => self.value(member)?,
             };
             if renamed != *name {

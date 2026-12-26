@@ -4,7 +4,12 @@
 // process, and the head records where. The envelope and the writer's own identifiers are never
 // scrubbed: the writer refuses, at startup, to choose a run id or receipt path that carries a
 // secret (location.ts, tool.ts), so there is nothing in them to replace.
-import { exactText, plain } from "./exact.ts";
+import type { ScrubOutcome, ScrubRequest } from "../bridge.generated.ts";
+import { response } from "../core/opened-run.ts";
+import { callStandaloneBridge } from "../core/writer-plan.ts";
+import { exactNoHooks, exactText, parseExact, plain } from "./exact.ts";
+
+const utf8 = new TextEncoder();
 
 export const REDACTED = "[redacted]";
 
@@ -132,34 +137,25 @@ export function scrub(value: unknown, values: ReadonlySet<string>, pointer = "",
  */
 export function scrubPlain(value: unknown, values: ReadonlySet<string>, pointer = "", found: string[] = [], opts: ScrubOptions = {}): unknown {
   if (values.size === 0) return value;
-  if (typeof value === "string") {
-    const r = replaceSecrets(value, values);
-    if (r !== value) found.push(pointer || "/");
-    return r;
+  const mode = opts.scalars === false && opts.keys === false ? "writer" : "tool";
+  const request: ScrubRequest = {
+    valueJson: exactNoHooks(value),
+    secretValues: [...values],
+    mode,
+    ...(opts.skipKeys && opts.skipKeys.size > 0 ? { skipKeys: [...opts.skipKeys] } : {}),
+  };
+  const reply = response<ScrubOutcome>(
+    callStandaloneBridge((bridge) => bridge.scrub(utf8.encode(exactNoHooks(request)))),
+  );
+  if (reply.outcome.code !== "value.scrubbed" || typeof reply.valueJson !== "string" || !Array.isArray(reply.found)) {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
   }
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
-    if (opts.scalars !== false && values.has(String(value))) { found.push(pointer || "/"); return REDACTED; }
-    return value;
+  const parsed = parseExact(reply.valueJson);
+  if (!parsed.ok) throw new TypeError("unrepresentable number in the core scrub response");
+  for (const p of reply.found) {
+    found.push(pointer ? `${pointer}${p === "/" ? "" : p}` : p);
   }
-  if (Array.isArray(value)) {
-    const items: unknown[] = [];
-    for (let i = 0; i < value.length; i++) items.push(scrubPlain(value[i], values, `${pointer}/${i}`, found, opts));
-    return items;
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(value)) {
-      const v = (value as Record<string, unknown>)[k];
-      const renamed = opts.keys === false ? k : replaceSecrets(k, values);
-      const p = `${pointer}/${escapePointer(renamed)}`;
-      const member = opts.skipKeys?.has(k) && typeof v === "string" ? v : scrubPlain(v, values, p, found, opts);
-      if (renamed !== k) found.push(p);
-      // Defined, never assigned: a member named `__proto__` is data, not the copy's prototype.
-      Object.defineProperty(out, renamed, { value: member, enumerable: true, writable: true, configurable: true });
-    }
-    return out;
-  }
-  return value;
+  return parsed.value;
 }
 
 

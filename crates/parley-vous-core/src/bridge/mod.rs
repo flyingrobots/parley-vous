@@ -69,6 +69,8 @@ mod payload;
 mod read;
 mod session;
 mod standalone_files;
+mod standalone_inv_redact;
+mod standalone_open_validate;
 mod standalone_rank;
 mod start;
 
