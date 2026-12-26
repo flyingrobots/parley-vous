@@ -4,12 +4,26 @@ import { loadBundledCore } from "../core-loader.ts";
 import { exactNoHooks, plain, unwritablePlain } from "../write/exact.ts";
 import type { EmittedType, ToolSpec } from "../write/tool.ts";
 import { instantiateBridge, type Bridge, type Ports } from "./bridge.ts";
+import { nodePorts } from "./node-host.ts";
 import { response } from "./opened-run.ts";
 
 export function loadWriterBridge(ports: Ports): Bridge {
   // The package exports dist/write.js for Node and src/write/index.ts for Bun.
   const path = new URL(import.meta.url).pathname.endsWith("/dist/write.js") ? "../core/" : "../../core/";
   return loadBundledCore(new URL(path, import.meta.url), module => instantiateBridge(module, ports));
+}
+
+let standaloneBridge: Bridge | undefined;
+
+/** Call a port-free standalone bridge export on a cached, identity-verified core instance. */
+export function callStandaloneBridge(invoke: (bridge: Bridge) => Uint8Array): Uint8Array {
+  standaloneBridge ??= loadWriterBridge(nodePorts({ cwd: "/" }));
+  try {
+    return invoke(standaloneBridge);
+  } catch (error) {
+    standaloneBridge = undefined;
+    throw error;
+  }
 }
 
 /** Remember numeric literals that the host can no longer attest to exactly. */
