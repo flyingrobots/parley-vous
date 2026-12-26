@@ -45,7 +45,7 @@ pub fn sha256(text: &str) -> bool {
 
 /// `parley-vous-hex`: an even number of characters, each `0`-`9` or `a`-`f`.
 pub fn hex(text: &str) -> bool {
-    text.len() % 2 == 0 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    text.len().is_multiple_of(2) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn code_segment(segment: &str) -> bool {
