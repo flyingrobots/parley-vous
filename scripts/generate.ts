@@ -595,7 +595,7 @@ export function assertUniqueTypes(sdl: string, path: string): void {
 /** The `docker build` arguments: the four generator versions are the build args the Dockerfile installs from. */
 export function dockerBuildArgs(cfg: Config, dest: string, released?: string): string[] {
   return [
-    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
+    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "repo=.", "--build-context", "spec=spec",
     ...(released === undefined ? [] : ["--build-context", `released=${released}`]),
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
     "--build-arg", `WESLEY_PARLEY_VOUS_PY=${cfg.wesleyParleyVousPy}`, "--build-arg", `WESLEY_PYTHON=${cfg.wesleyPython}`,

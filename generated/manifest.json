@@ -1,11 +1,11 @@
 {
   "sdl": {
     "path": "spec/parley-vous.graphql",
-    "sha256": "7748007d18c569b18c59f6fdd7ed9b3e8ef8010477f60a9af65c46df2d027457"
+    "sha256": "bb8c74e4887eb4d1458bf3fda2df0be29d31713aa828440d81ba7f6179b0b098"
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "95892c6e692055de33c7a8203523e7b9c3baa10b9167752a8eff8eb98080c19e"
+    "sha256": "4d5d7497ee7f1bcb0f5ce1c6409ecf66ffeacb54b79c7ebc27d49c43eb412b79"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
@@ -14,6 +14,7 @@
     "wesleyPython": "0.1.0a1"
   },
   "schemas": {
+    "schemas/EvidenceManifest.schema.json": "105c11b18bfb675c8388629e90e1af608bd5358f49e52241b49c4805eb58b8a9",
     "schemas/parley-vous.cache.hit.schema.json": "233eff913cd8eb5b97b36a4d6f17b69249c2e8719e98bb36ba568738c9c4b187",
     "schemas/parley-vous.command.schema.json": "875659170b28b50e6d33ecfd491343864d5a163ac8d43376e2d76f76956bf109",
     "schemas/parley-vous.doctor.summary.schema.json": "7358fc13a1ba82fbff6bafa2dbee4739d5adcdb2d269a9a06bb1b3f1eef65165",
@@ -38,19 +39,19 @@
   "bundle": {
     "path": "generated/parley-vous.schema.json",
     "sha256": "74c1a370ceb9ead65614f8047e259ea4a4727ec3daf483ab4638323932193a41",
-    "schemaSetDigest": "fc121e6ba2119d9bae7e6773f3a823a1e1079511566752acc5fe81d02601e907"
+    "schemaSetDigest": "6af4ae69b46b3c30e2be1a224d6524ffa228b4d28a4d2ccf3f46a80deace936e"
   },
   "messages": {
     "path": "crates/parley-vous-core/src/messages/generated.rs",
-    "sha256": "693e966ca62152fa19307bec92a8035d169294e6c3854e4146addb4b56bc1be9"
+    "sha256": "437da746a7a1a1ccf8197e3aa9cb797e9d8c56a5c67cfa7f0d53c0fbaf29ac88"
   },
   "typescript": {
     "path": "packages/parley-vous/src/messages.generated.ts",
-    "sha256": "4772de7885f7f939ed9c4e95c40e6190bc9479d23de1807a8800b190ca32547f"
+    "sha256": "864dea8071c5e88a666357f5ff13da7823edcce11eaea4aaba5b7f0be7bc079d"
   },
   "python": {
     "path": "packages/parley-emit-py/parley_vous_messages.py",
-    "sha256": "6b6705916b735694faebda99ff9a6956e94b7a6383a4eaad358d3c7432cda9e8"
+    "sha256": "6a38474316ccd2812fe99fb5f4b10c979fbab3341d180797c826634cb0959acc"
   },
   "bridge": {
     "sdl": {
