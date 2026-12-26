@@ -24,6 +24,11 @@ fn call_scrub(req: &Value) -> Value {
     serde_json::from_slice(&bytes).expect("scrub returns valid JSON")
 }
 
+fn call_redact_secrets(req: &Value) -> Value {
+    let bytes = Bridge::redact_secrets(req.to_string().as_bytes());
+    serde_json::from_slice(&bytes).expect("redact_secrets returns valid JSON")
+}
+
 #[test]
 fn canonical_sorts_utf16_keys_and_preserves_large_integers() {
     let raw = r#"{"z":1,"～":2,"𐀀":3,"10":4,"2":5,"":6,"nested":{"b":[9007199254740993,9007199254740992],"a":true}}"#;
@@ -216,4 +221,87 @@ fn scrub_refuses_pointers_that_carry_a_declared_secret() {
     assert_eq!(split_secret["outcome"]["code"], "write.invalid");
     assert!(split_secret.get("valueJson").is_none() || split_secret["valueJson"].is_null());
     assert!(split_secret.get("found").is_none() || split_secret["found"].is_null());
+}
+
+#[test]
+fn redact_secrets_classifies_names_in_order_without_duplicates() {
+    let out = call_redact_secrets(&json!({
+        "operation": "classify",
+        "secrets": ["--token", "API_KEY", "netrc", "--token", "_PRIVATE_1", "api_key", "-k", "netrc"]
+    }));
+    assert_eq!(out["outcome"]["code"], "secrets.classified");
+    assert_eq!(out["flags"], json!(["--token", "-k"]));
+    assert_eq!(out["env"], json!(["API_KEY", "_PRIVATE_1"]));
+    assert_eq!(out["sources"], json!(["netrc", "api_key"]));
+}
+
+#[test]
+fn redact_secrets_collects_argv_and_env_values_with_json_spellings() {
+    let out = call_redact_secrets(&json!({
+        "operation": "collect",
+        "argv": ["--token", "tok\"1", "--key=val\\2", "--", "--token", "not-a-flag", "--empty", ""],
+        "flags": ["--token", "--key", "--empty"],
+        "envNames": ["API_KEY", "EMPTY_VAR", "MISSING_VAR"],
+        "sources": ["lower_var"],
+        "envJson": r#"{"API_KEY":"env-secret","EMPTY_VAR":"","lower_var":"lower-secret","UNRELATED":"ignore"}"#
+    }));
+    assert_eq!(out["outcome"]["code"], "secrets.collected");
+    let values = out["values"].as_array().expect("values array");
+    assert!(values.contains(&json!("tok\"1")));
+    assert!(values.contains(&json!("tok\\\"1")));
+    assert!(values.contains(&json!("val\\2")));
+    assert!(values.contains(&json!("val\\\\2")));
+    assert!(values.contains(&json!("env-secret")));
+    assert!(values.contains(&json!("lower-secret")));
+    assert!(!values.contains(&json!("not-a-flag")));
+    assert!(!values.contains(&json!("")));
+    assert!(!values.contains(&json!("ignore")));
+}
+
+#[test]
+fn redact_secrets_redacts_argv_respecting_flags_and_double_dash() {
+    let out = call_redact_secrets(&json!({
+        "operation": "redact-argv",
+        "argv": ["--token", "abc", "--key=xyz", "--empty", "", "msg=abc", "--", "--token", "abc"],
+        "secretValues": ["abc"],
+        "flags": ["--token", "--key", "--empty"]
+    }));
+    assert_eq!(out["outcome"]["code"], "argv.redacted");
+    assert_eq!(
+        out["argv"],
+        json!([
+            "--token",
+            "[redacted]",
+            "--key=[redacted]",
+            "--empty",
+            "[redacted]",
+            "msg=[redacted]",
+            "--",
+            "--token",
+            "[redacted]"
+        ])
+    );
+    assert_eq!(out["indexes"], json!([1, 2, 4, 5, 8]));
+}
+
+#[test]
+fn redact_secrets_rejects_invalid_operation_and_missing_fields() {
+    let bad_op = call_redact_secrets(&json!({ "operation": "unknown" }));
+    assert_eq!(bad_op["outcome"]["code"], "bridge.payload_invalid");
+    assert_eq!(bad_op["outcome"]["pointers"], json!(["/operation"]));
+
+    let missing_secrets = call_redact_secrets(&json!({ "operation": "classify" }));
+    assert_eq!(missing_secrets["outcome"]["code"], "bridge.payload_invalid");
+    assert_eq!(missing_secrets["outcome"]["pointers"], json!(["/secrets"]));
+
+    let bad_env = call_redact_secrets(&json!({
+        "operation": "collect",
+        "argv": [],
+        "flags": [],
+        "envNames": [],
+        "sources": [],
+        "envJson": r#"{"A":123}"#
+    }));
+    assert_eq!(bad_env["outcome"]["code"], "bridge.payload_invalid");
+    assert_eq!(bad_env["outcome"]["pointers"], json!(["/envJson"]));
 }

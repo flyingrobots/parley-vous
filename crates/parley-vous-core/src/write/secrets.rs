@@ -81,6 +81,12 @@ impl SecretSet {
         self.values.is_empty()
     }
 
+    /// The secret values in replacement order (longest first, deduplicated, with JSON-escaped
+    /// spellings included and empty values omitted).
+    pub(crate) fn values(&self) -> &[String] {
+        &self.values
+    }
+
     /// Whether any value occurs in `text`.
     pub fn occurs_in(&self, text: &str) -> bool {
         self.values.iter().any(|v| text.contains(v.as_str()))

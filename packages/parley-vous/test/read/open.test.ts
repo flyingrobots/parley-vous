@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  applyBudget,
   loadReceipts,
   openOne,
   openRecords,
@@ -821,5 +822,58 @@ describe("planner strict JS validation, reader clock sanitization, and openOne d
     ));
     expect(qEmptyEnv.lines[0]).not.toHaveProperty("session");
     expect(loadedAt(dir, env, qEmptyEnv.run, 1).record).not.toHaveProperty("session");
+  });
+});
+
+describe("reader-open follow-up edge cases (flyingrobots/parley-vous#713)", () => {
+  test("applyBudget returns already-over_budget outcomes unchanged", () => {
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir));
+    const rec = loadedAt(dir, env, RUN_A, 2);
+    const preExisting: Opened = {
+      id: { run: RUN_A, seq: 3 },
+      outcome: "over_budget",
+      bytes: 9999,
+      bundle: { terminated: true, status: 0, redacted: false, reuse: { unavailable: false, reasons: [] } },
+      problem: "pre-existing budget refusal",
+      remedy: "ask again with a larger budget",
+    };
+    const openedEntry: Opened = { id: { run: RUN_A, seq: 2 }, outcome: "opened", record: rec };
+    const result = applyBudget([preExisting, openedEntry], 100_000);
+    expect(result[0]).toBe(preExisting);
+    expect(result[0]!.bytes).toBe(9999);
+    expect(result[0]!.problem).toBe("pre-existing budget refusal");
+    expect(result[0]!.remedy).toBe("ask again with a larger budget");
+    expect(result[1]).toBe(openedEntry);
+  });
+
+  test("openOne opens a record nested near the 127-level limit without exceeding wrapper depth", () => {
+    // 125 nested objects inside `record.deep`: accepted by the reader (depth <= 127),
+    // but would exceed serde_json's recursion limit if wrapped verbatim inside `bundlesJson`.
+    const deep: Record<string, unknown> = {};
+    let cur = deep;
+    for (let i = 0; i < 124; i++) {
+      const next: Record<string, unknown> = {};
+      cur.a = next;
+      cur = next;
+    }
+    const { dir, env } = scratch();
+    const receiptPath = join(repoReceipts(dir), `${RUN_A}.jsonl`);
+    mkdirSync(repoReceipts(dir), { recursive: true });
+    writeFileSync(
+      receiptPath,
+      [
+        JSON.stringify(head(RUN_A)),
+        JSON.stringify({ event: "result", t: T0 + 1, seq: 2, run: RUN_A, deep, _schema: { id: "t.deep", version: "1.0.0" } }),
+        JSON.stringify(end(RUN_A, 3, receiptPath)),
+      ].join("\n") + "\n",
+    );
+    const load = loadReceipts({ cwd: dir, env });
+    const bundle = load.bundles.find((b) => b.run === RUN_A)!;
+    const expected = bundle.records.find((r) => r.seq === 2)!;
+    const out = openOne({ run: RUN_A, seq: 2 }, new Map(load.bundles.map((b) => [b.run, b])));
+    expect(out.outcome).toBe("opened");
+    expect(out.record).toBe(expected);
+    expect(out.record?.record).toEqual(expected.record);
   });
 });
