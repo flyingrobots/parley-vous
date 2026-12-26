@@ -285,10 +285,16 @@ export function checkPackage(packageRoot: string): Finding[] {
               if (calleeNode === null) return false;
               const normalized = normalizeCallee(calleeNode.text);
               const dot = normalized.lastIndexOf(".");
-              if (dot <= 0 || normalized.slice(dot + 1) !== method) return false;
-              const receiver = normalized.slice(0, dot).split(".")[0];
-              if (receiver === undefined || receiver.length === 0) return false;
-              return isReceiverBoundToBridge(receiver, callNode, lang);
+              if (dot > 0) {
+                if (normalized.slice(dot + 1) !== method) return false;
+                const receiver = normalized.slice(0, dot).split(".")[0];
+                if (receiver === undefined || receiver.length === 0) return false;
+                return isReceiverBoundToBridge(receiver, callNode, lang);
+              }
+              if (dot === -1 && lang.identifierTypes.has(calleeNode.type)) {
+                return isReceiverBoundToBridge(normalized, callNode, lang, method);
+              }
+              return false;
             });
           });
           const hasLocal = (wrapper.localMarkers ?? []).some((marker) => matchesCallee(calls, marker));
@@ -497,8 +503,92 @@ function extractBindingNames(pattern: SyntaxNode | null, lang: LoadedLanguage): 
   }
 }
 
-function isReceiverBoundToBridge(receiverName: string, callNode: SyntaxNode, lang: LoadedLanguage): boolean {
+function matchesDestructuredProperty(
+  pattern: SyntaxNode | null,
+  localName: string,
+  propertyName: string,
+  lang: LoadedLanguage,
+): boolean {
+  if (pattern === null) return false;
+  const unwrapped = unwrapExpression(pattern, lang);
+  if (unwrapped.type !== "object_pattern") return false;
+  for (let i = 0; i < unwrapped.namedChildCount; i++) {
+    const child = unwrapped.namedChild(i);
+    if (child === null) continue;
+    if (child.type === "shorthand_property_identifier_pattern") {
+      if (child.text === localName && child.text === propertyName) return true;
+    } else if (child.type === "object_assignment_pattern") {
+      const left = child.childForFieldName("left");
+      if (left?.type === "shorthand_property_identifier_pattern" && left.text === localName && left.text === propertyName) {
+        return true;
+      }
+    } else if (child.type === "pair_pattern") {
+      const keyNode = child.childForFieldName("key");
+      const key = keyNode?.type === "string" ? stripQuotes(keyNode.text) : keyNode?.text;
+      if (key !== propertyName) continue;
+      if (extractBindingNames(child.childForFieldName("value"), lang).includes(localName)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function blockShadowsBinding(node: SyntaxNode, receiverName: string, lang: LoadedLanguage): boolean {
+  if (lang.catchTypes.has(node.type)) {
+    const param = node.childForFieldName("parameter");
+    if (extractBindingNames(param, lang).includes(receiverName)) return true;
+    for (let i = 0; i < node.namedChildCount; i++) {
+      const child = node.namedChild(i);
+      if (child?.type === "as_pattern" && extractBindingNames(child.childForFieldName("alias"), lang).includes(receiverName)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (node.type === "for_statement" || node.type === "for_in_statement") {
+    const init = node.childForFieldName("initializer") ?? node.childForFieldName("left");
+    if (init?.type === "lexical_declaration") {
+      for (let i = 0; i < init.namedChildCount; i++) {
+        const decl = init.namedChild(i);
+        if (decl !== null && lang.bindingTypes.has(decl.type)) {
+          if (extractBindingNames(decl.childForFieldName(lang.spec.bindingNameField), lang).includes(receiverName)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+  if (!BLOCK_SCOPE_TYPES.has(node.type)) return false;
+  for (let i = 0; i < node.namedChildCount; i++) {
+    const stmt = node.namedChild(i);
+    if (stmt === null) continue;
+    if (stmt.type === "lexical_declaration") {
+      for (let j = 0; j < stmt.namedChildCount; j++) {
+        const decl = stmt.namedChild(j);
+        if (decl !== null && lang.bindingTypes.has(decl.type)) {
+          if (extractBindingNames(decl.childForFieldName(lang.spec.bindingNameField), lang).includes(receiverName)) {
+            return true;
+          }
+        }
+      }
+    } else if (lang.functionTypes.has(stmt.type) || lang.classTypes.has(stmt.type)) {
+      const nameNode = stmt.childForFieldName("name");
+      if (nameNode !== null && nameNode.text === receiverName) return true;
+    }
+  }
+  return false;
+}
+
+function isReceiverBoundToBridge(
+  receiverName: string,
+  callNode: SyntaxNode,
+  lang: LoadedLanguage,
+  expectedMethod?: string,
+): boolean {
   let scope: SyntaxNode | null = callNode.parent;
+  let crossedFunctionScope = false;
   while (scope !== null) {
     if (FUNCTION_SCOPE_TYPES.has(scope.type)) {
       const params = scope.childForFieldName("parameters") ?? scope.childForFieldName("parameter");
@@ -507,6 +597,7 @@ function isReceiverBoundToBridge(receiverName: string, callNode: SyntaxNode, lan
       if (fnName !== null && fnName.text === receiverName && scope.type === "function_expression") {
         return false;
       }
+      crossedFunctionScope = true;
     } else if (lang.catchTypes.has(scope.type)) {
       const param = scope.childForFieldName("parameter");
       if (extractBindingNames(param, lang).includes(receiverName)) return false;
@@ -517,7 +608,8 @@ function isReceiverBoundToBridge(receiverName: string, callNode: SyntaxNode, lan
         }
       }
     } else if (BLOCK_SCOPE_TYPES.has(scope.type)) {
-      const verdict = resolveBindingInBlock(scope, receiverName, callNode.startIndex, lang);
+      const beforeIndex = crossedFunctionScope ? Number.POSITIVE_INFINITY : callNode.startIndex;
+      const verdict = resolveBindingInBlock(scope, receiverName, beforeIndex, lang, expectedMethod);
       if (verdict !== undefined) return verdict;
     }
     scope = scope.parent;
@@ -530,6 +622,7 @@ function resolveBindingInBlock(
   receiverName: string,
   beforeIndex: number,
   lang: LoadedLanguage,
+  expectedMethod?: string,
 ): boolean | undefined {
   let verdict: boolean | undefined;
   for (let i = 0; i < block.namedChildCount; i++) {
@@ -549,7 +642,11 @@ function resolveBindingInBlock(
         const nameNode = declarator.childForFieldName(lang.spec.bindingNameField);
         if (!extractBindingNames(nameNode, lang).includes(receiverName)) continue;
         const valueNode = declarator.childForFieldName(lang.spec.bindingValueField);
-        verdict = valueNode !== null && isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
+        const isLoader = valueNode !== null && isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
+        verdict =
+          expectedMethod === undefined
+            ? isLoader
+            : isLoader && matchesDestructuredProperty(nameNode, receiverName, expectedMethod, lang);
       }
     } else if (lang.functionTypes.has(stmt.type) || lang.classTypes.has(stmt.type)) {
       const nameNode = stmt.childForFieldName("name");
@@ -560,11 +657,15 @@ function resolveBindingInBlock(
         const leftNode = expr.childForFieldName(lang.spec.assignmentLeftField);
         if (extractBindingNames(leftNode, lang).includes(receiverName)) {
           const rightNode = expr.childForFieldName(lang.spec.assignmentRightField);
-          verdict = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
+          const isLoader = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
+          verdict =
+            expectedMethod === undefined
+              ? isLoader
+              : isLoader && matchesDestructuredProperty(leftNode, receiverName, expectedMethod, lang);
         }
       }
     } else if (stmt.endIndex <= beforeIndex) {
-      const nestedReassignment = findLatestReassignment(stmt, receiverName, beforeIndex, lang);
+      const nestedReassignment = findLatestReassignment(stmt, receiverName, beforeIndex, lang, expectedMethod);
       if (nestedReassignment !== undefined) verdict = nestedReassignment;
     }
   }
@@ -576,23 +677,26 @@ function findLatestReassignment(
   receiverName: string,
   beforeIndex: number,
   lang: LoadedLanguage,
+  expectedMethod?: string,
 ): boolean | undefined {
+  if (NESTED_SCOPE_BARRIER_TYPES.has(root.type)) return undefined;
+  if (blockShadowsBinding(root, receiverName, lang)) return undefined;
+  if (lang.assignmentTypes.has(root.type) && root.endIndex <= beforeIndex) {
+    const leftNode = root.childForFieldName(lang.spec.assignmentLeftField);
+    if (extractBindingNames(leftNode, lang).includes(receiverName)) {
+      const rightNode = root.childForFieldName(lang.spec.assignmentRightField);
+      const isLoader = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
+      return expectedMethod === undefined
+        ? isLoader
+        : isLoader && matchesDestructuredProperty(leftNode, receiverName, expectedMethod, lang);
+    }
+  }
   let verdict: boolean | undefined;
-  const stack: SyntaxNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    if (NESTED_SCOPE_BARRIER_TYPES.has(node.type)) continue;
-    if (lang.assignmentTypes.has(node.type) && node.endIndex <= beforeIndex) {
-      const leftNode = node.childForFieldName(lang.spec.assignmentLeftField);
-      if (extractBindingNames(leftNode, lang).includes(receiverName)) {
-        const rightNode = node.childForFieldName(lang.spec.assignmentRightField);
-        verdict = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
-      }
-    }
-    for (let i = node.namedChildCount - 1; i >= 0; i--) {
-      const child = node.namedChild(i);
-      if (child !== null) stack.push(child);
-    }
+  for (let i = 0; i < root.namedChildCount; i++) {
+    const child = root.namedChild(i);
+    if (child === null) continue;
+    const nested = findLatestReassignment(child, receiverName, beforeIndex, lang, expectedMethod);
+    if (nested !== undefined) verdict = nested;
   }
   return verdict;
 }

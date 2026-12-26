@@ -322,3 +322,72 @@ test("commented-out and template-string require calls are ignored when walking p
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("captured bridge bindings initialized after an arrow declaration are resolved", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-forward-capture-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { openStandalone(req: Uint8Array): Uint8Array };",
+        "export const openOne = (request: Uint8Array) => reader.openStandalone(request);",
+        "const reader = loadWriterBridge();",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("assignments to shadowed block-local bindings do not update outer provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-shadow-block-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "export function run(loadWriterBridge: () => { render(): string }, localFormatter: { render(): string }) {",
+        "  let formatter = localFormatter;",
+        "  {",
+        "    let formatter;",
+        "    formatter = loadWriterBridge();",
+        "  }",
+        "  try {",
+        "    return formatter.render();",
+        "  } catch (e) {",
+        "    return JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("delegated wrappers accept calls through destructured bridge exports", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-destructured-delegate-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { openStandalone(req: Uint8Array): Uint8Array };",
+        "const { openStandalone } = loadWriterBridge();",
+        "export const openOne = (request: Uint8Array) => openStandalone(request);",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
