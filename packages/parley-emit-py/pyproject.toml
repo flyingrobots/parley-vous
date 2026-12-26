@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parley-vous-py"
+version = "0.3.0"
+description = "The thin Python adapter (parley_vous) over the Parley-vous Rust/WebAssembly core, with generated message and bridge TypedDicts."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+authors = [
+    { name = "James Ross" },
+]
+dependencies = [
+    "wasmtime",
+]
+
+[project.urls]
+Repository = "https://github.com/flyingrobots/parley-vous"
+
+[tool.setuptools]
+packages = ["parley_vous"]
+py-modules = [
+    "parley_vous_messages",
+    "parley_vous_bridge",
+]
+
+[tool.setuptools.package-data]
+parley_vous = [
+    "py.typed",
+    "core/*.wasm",
+    "core/*.json",
+]
