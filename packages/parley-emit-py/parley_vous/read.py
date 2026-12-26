@@ -7,6 +7,8 @@ closed with no fallback to ``parley_emit.py``.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import traceback
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Union, cast
@@ -267,9 +269,11 @@ def decide_view_surface(
 def decide_implies_change(
     bridge: Bridge,
     records: Sequence[StandaloneRankRecord],
+    *,
+    view: str,
 ) -> StandaloneRankOutcome:
     """Apply the core's ``implies-change`` decision rule."""
-    return apply_reader_rule(bridge, "implies-change", records)
+    return apply_reader_rule(bridge, "implies-change", records, view=view)
 
 
 def _decode_path(raw: Any) -> List[PathStep]:
@@ -315,30 +319,56 @@ def invoke_reader_validator(
     contract = request.get("contract")
     if not isinstance(contract, str):
         raise TypeError("invalid reader validation callback request")
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+
+    def _captured() -> List[Dict[str, str]]:
+        items: List[Dict[str, str]] = []
+        out_text = stdout_buf.getvalue()
+        if out_text:
+            items.append({"contract": "stdout_v1", "text": out_text})
+        err_text = stderr_buf.getvalue()
+        if err_text:
+            items.append({"contract": "stderr_v1", "text": err_text})
+        return items
+
     try:
         if contract == "validate_v1":
             record = request.get("record")
             if validate is None or not isinstance(record, dict):
                 return b""
-            validation = validate(record)
-            return encode_exact({"contract": contract, "validation": validation})
+            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                validation = validate(record)
+            reply: Dict[str, Any] = {"contract": contract, "validation": validation}
+            captured = _captured()
+            if captured:
+                reply["captured"] = captured
+            return encode_exact(reply)
         if contract == "integer_places_v1":
             source = request.get("source")
             raw_places = request.get("places")
             if integer_places is None or not isinstance(source, str) or not isinstance(raw_places, list):
                 return b""
             places = [_decode_path(item) for item in raw_places]
-            selected = integer_places(source, places)
-            return encode_exact({
+            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                selected = integer_places(source, places)
+            reply = {
                 "contract": contract,
                 "places": [_encode_path(path) for path in selected],
-            })
+            }
+            captured = _captured()
+            if captured:
+                reply["captured"] = captured
+            return encode_exact(reply)
         return b""
     except Exception as exc:
-        reply: Dict[str, Any] = {
+        reply = {
             "contract": contract,
             "problem": str(exc) or type(exc).__name__,
         }
+        captured = _captured()
+        if captured:
+            reply["captured"] = captured
         if contract == "validate_v1":
             reply["stack"] = traceback.format_exc()
         return encode_exact(reply)

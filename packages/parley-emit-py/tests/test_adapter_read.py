@@ -194,10 +194,11 @@ class ReadAdapterTests(unittest.TestCase):
         decide_tool_owned(stub, records)  # type: ignore[arg-type]
         decide_failure_surface(stub, records)  # type: ignore[arg-type]
         decide_view_surface(stub, records, view="recent")  # type: ignore[arg-type]
-        decide_implies_change(stub, records)  # type: ignore[arg-type]
+        decide_implies_change(stub, records, view="recent")  # type: ignore[arg-type]
 
         sent_ops = [req["operation"] for req in stub.requests["rank_standalone"]]
         self.assertEqual(sent_ops, list(READER_OPERATIONS))
+        self.assertEqual(stub.requests["rank_standalone"][-1]["view"], "recent")
         self.assertEqual(stub.requests["rank_standalone"][0]["records"][0]["record"]["n"], 2**70)
         self.assertEqual(stub.requests["rank_standalone"][0]["heldBack"], ["01H"])
 
@@ -244,15 +245,27 @@ class ReadAdapterTests(unittest.TestCase):
             },
         )
 
+        def noisy_validator(rec: Dict[str, Any]) -> Dict[str, Any]:
+            print("hello stdout")
+            print("hello stderr", file=os.sys.stderr)
+            raise RuntimeError("validator failed")
+
         err_reply = decode_exact(
             invoke_reader_validator(
                 1,
                 val_req,
-                validate=lambda rec: (_ for _ in ()).throw(RuntimeError("validator failed")),
+                validate=noisy_validator,
             )
         )
         self.assertEqual(err_reply["contract"], "validate_v1")
         self.assertEqual(err_reply["problem"], "validator failed")
+        self.assertEqual(
+            err_reply["captured"],
+            [
+                {"contract": "stdout_v1", "text": "hello stdout\n"},
+                {"contract": "stderr_v1", "text": "hello stderr\n"},
+            ],
+        )
         self.assertIn("stack", err_reply)
 
         with self.assertRaises(KeyboardInterrupt):
