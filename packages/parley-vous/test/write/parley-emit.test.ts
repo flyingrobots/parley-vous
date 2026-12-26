@@ -7,10 +7,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { doctor } from "../../../../scripts/doctor.ts";
-import { checkRecord, defineTool, main, ParleyRedactionConflict, ParleyRedactionUnchecked, schemaSubsetGap, SCHEMA_SOURCE, SCHEMAS, transformDigest, ulid, writeWholeLine, historyDays, declaredProjection, findSuspectedSecret, isHistoryRefusal, refuse, refuseSuspectedSecrets, SECRET_PATTERNS, HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { defineTool, main, ParleyRedactionConflict, ParleyRedactionUnchecked, SCHEMA_SOURCE, SCHEMAS, transformDigest, ulid, writeWholeLine, historyDays, declaredProjection, findSuspectedSecret, isHistoryRefusal, refuse, refuseSuspectedSecrets, SECRET_PATTERNS, HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { checkRecord, schemaSubsetGap } from "../../../../scripts/lib/check.ts";
 import { inspectSegment } from "../../../../scripts/doctor.ts";
 import { retain } from "../../src/write/tool.ts";
-import { digestTree } from "../../src/write/inv.ts";
+import { digestTree } from "../../../../scripts/lib/inv.ts";
 import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
 

@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { digestTree } from "../../src/write/inv.ts";
+import { digestTree } from "../../../../scripts/lib/inv.ts";
 import { retainHistory } from "../../src/write/history.ts";
-import { bookkeepingFor } from "../../src/write/location.ts";
+import { bookkeepingFor } from "../../../../scripts/lib/location.ts";
 
 test("standalone tree digest refuses to follow a link to a file", () => {
   const root = mkdtempSync(join(tmpdir(), "parley-tree-"));

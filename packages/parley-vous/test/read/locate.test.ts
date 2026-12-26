@@ -23,7 +23,7 @@ test("a relative history segment is read from the stated cwd, not the process's"
 // key the writer and the reader derive for it. The roots do not exist, so each is its own canonical path.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { bookkeepingFor } from "../../src/write/index.ts";
+import { bookkeepingFor } from "../../../../scripts/lib/location.ts";
 import { stateReceiptDir } from "../../src/read/locate.ts";
 
 test("the writer and the reader derive each vector's key", () => {

@@ -8,7 +8,8 @@ import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
 import { isHistoryFailure, openHistory, retainHistory } from "../src/write/history.ts";
-import { defineTool, digestTree, main } from "../src/write/index.ts";
+import { defineTool, main } from "../src/write/index.ts";
+import { digestTree } from "../../../scripts/lib/inv.ts";
 
 test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
   const out: string[] = [];
