@@ -84,6 +84,11 @@ export function loadSchemas(dir: string): SchemaIndex {
     const schema = JSON.parse(text);
     const read = readSchemaText(text);
     if (!read.ok) throw new Error(`${file}: ${read.problem}; a schema must state one exact value (spec §4.5)`);
+    const rel = relative(dir, file);
+    const isReleased = rel.startsWith("released/") || rel.startsWith("released\\");
+    // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+    // live beside message schemas under schemas/ but carry no `$id` and no `_schema` envelope.
+    if (schema.$id === undefined && !isReleased) continue;
     const id = String(schema.$id ?? "");
     const m = /\/schemas\/([^/]+)\/([^/]+)$/.exec(id);
     if (!m) throw new Error(`${file}: $id does not end in /schemas/<id>/<version>: ${id}`);

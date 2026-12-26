@@ -35,14 +35,8 @@ describe("schemas/", () => {
   for (const f of files) {
     const s = load(f);
     const id = idOf(f);
+    const isPayload = s.$id === undefined && !f.startsWith("released/");
     const m = /\/schemas\/([^/]+)\/(\d+)\.(\d+)\.(\d+)$/.exec(String(s.$id));
-
-    test(`${f}: $id names its own location and a SemVer version`, () => {
-      expect(m).not.toBeNull();
-      expect(m![1]).toBe(id);
-      const v = versionOf(f);
-      if (v) expect(`${m![2]}.${m![3]}.${m![4]}`).toBe(v);
-    });
 
     test(`${f}: compiles under strict ajv and meta-validates`, () => {
       const ajv = new Ajv2020({ strict: true, allErrors: true });
@@ -50,6 +44,15 @@ describe("schemas/", () => {
       for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
       expect(ajv.validateSchema(s)).toBe(true);
       expect(() => ajv.compile(s)).not.toThrow();
+    });
+
+    if (isPayload) continue;
+
+    test(`${f}: $id names its own location and a SemVer version`, () => {
+      expect(m).not.toBeNull();
+      expect(m![1]).toBe(id);
+      const v = versionOf(f);
+      if (v) expect(`${m![2]}.${m![3]}.${m![4]}`).toBe(v);
     });
 
     test(`${f}: envelope fields are required (§1.3)`, () => {
@@ -490,7 +493,7 @@ describe("schemas/", () => {
   const { unreleased, dated } = changelogEntries(readFileSync("CHANGELOG.md", "utf8"));
 
   test("every top-level schema is a released version's JSON value or is a draft under Unreleased", () => {
-    for (const f of files.filter((x) => !x.startsWith("released/"))) {
+    for (const f of files.filter((x) => !x.startsWith("released/") && load(x).$id !== undefined)) {
       const id = idOf(f), version = String(load(f)._schema?.version ?? load(f).properties._schema.properties.version.const);
       const snap = snapshotPath(id, version);
       let snapText: string | undefined;

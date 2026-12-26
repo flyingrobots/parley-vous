@@ -23,7 +23,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { BRIDGE_SDL, DOCKERFILE, MANIFEST, MESSAGES, SCHEMAS, SDL } from "./generate.ts";
 
 /** The message every case plants. */
@@ -108,10 +108,11 @@ export const CASES: Case[] = [
 /** A copy of the pipeline's inputs as a git repository whose origin/main is the baseline, with the case planted. */
 function tree(c: Case): string {
   const root = mkdtempSync(join(tmpdir(), `parley-versions-${c.name}-`));
-  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
+  for (const p of ["package.json", "Cargo.toml", "Cargo.lock", "crates", "examples/hello/rust", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     // The real schemas/released/, if there is one, is not copied: each fixture builds its own released set.
-    cpSync(join(REPO, p), join(root, p), { recursive: true, filter: (src) => src !== join(REPO, SCHEMAS, "released") });
+    // Skip Rust build output directories (`target/`) if present so the build context stays small.
+    cpSync(join(REPO, p), join(root, p), { recursive: true, filter: (src) => src !== join(REPO, SCHEMAS, "released") && basename(src) !== "target" });
   }
   git(root, "init", "-q", "-b", "work");
   const commit = () => {
@@ -156,10 +157,12 @@ export function verdicts(log: string): Map<string, string> {
 function judge(c: Case, mode: "generate" | "check", before: string, root: string, run: Run): string | null {
   const refused = c.controlFor === null;
   if ("versions" in c.expect) {
-    // The exact verdict of the planted message, and `New` (no history) for every other message of the 17.
+    // The exact verdict of the planted message, and `New` (no history) for every other protocol message.
     const got = verdicts(run.log);
     const expected = c.expect.versions.slice(ID.length + 1);
-    const messages = readdirSync(join(root, SCHEMAS)).filter((f) => f.endsWith(".schema.json")).length;
+    const messages = readdirSync(join(root, SCHEMAS))
+      .filter((f) => f.endsWith(".schema.json") && /\/schemas\/([^/]+)\/([^/]+)$/.test(String(JSON.parse(readFileSync(join(root, SCHEMAS, f), "utf8")).$id ?? "")))
+      .length;
     if (got.size !== messages) return `expected a verdict for each of the ${messages} messages, got ${got.size}`;
     if (got.get(ID) !== expected) return `the verdict for ${ID} is ${JSON.stringify(got.get(ID))}, expected ${JSON.stringify(expected)}`;
     for (const [id, v] of got) if (id !== ID && !v.endsWith(": New")) return `another message changed verdict: ${id} is ${v}`;
