@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScrubRequest",
+  "description": "Scrub declared secret values from an arbitrary JSON value using the core's redaction rules.",
+  "type": "object",
+  "required": [
+    "valueJson",
+    "secretValues"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "valueJson": {
+      "type": "string",
+      "description": "Exact JSON text of the value to scrub."
+    },
+    "secretValues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mode": {
+      "type": "string",
+      "description": "tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions."
+    },
+    "skipKeys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional member names whose string values are left untouched."
+    },
+    "preserveEnvelope": {
+      "type": "boolean",
+      "description": "When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched."
+    }
+  }
+}

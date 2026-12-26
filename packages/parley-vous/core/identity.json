@@ -1,6 +1,6 @@
 {
   "core": "0.0.0",
-  "coreSha256": "11bd95a1ec5d79bd9d4afd68c6534a91950adc055c90c2dff466d9c9f05e5f72",
+  "coreSha256": "6ae1294779f3b53499b64ac331e16da632cd413ecd5085c79f66d6eb75a5ab55",
   "schemaSetDigest": "fc121e6ba2119d9bae7e6773f3a823a1e1079511566752acc5fe81d02601e907",
-  "bridgeSetDigest": "b5089d91642d1c6b4d62e68cb64a0ad10e65c280027222c984bfdfbe01033851"
+  "bridgeSetDigest": "ddcd889e00ef214c5f526f8ef2c2b7cafcb06ca8e8664505747c2a1974973d24"
 }
