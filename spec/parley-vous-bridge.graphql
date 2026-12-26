@@ -1074,3 +1074,40 @@ type OpenStandaloneOutcome @parley_vous_payload @parley_vous_closed {
   "Exact JSON text of the array of OpenedRecord-shaped outcome objects."
   openedJson: String @parley_vous_optional
 }
+
+"Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port."
+type RedactSecretsRequest @parley_vous_payload @parley_vous_closed {
+  "classify, collect, or redact-argv."
+  operation: String!
+  "Declared secret names (for classify)."
+  secrets: [String!] @parley_vous_optional
+  "Raw argv elements (for collect and redact-argv)."
+  argv: [String!] @parley_vous_optional
+  "Declared flag names (for collect and redact-argv)."
+  flags: [String!] @parley_vous_optional
+  "Declared environment variable names (for collect)."
+  envNames: [String!] @parley_vous_optional
+  "Declared logical credential source names (for collect)."
+  sources: [String!] @parley_vous_optional
+  "Exact JSON text of an object mapping variable name to string value (for collect)."
+  envJson: String @parley_vous_optional
+  "Known secret values to replace (for redact-argv)."
+  secretValues: [String!] @parley_vous_optional
+}
+
+"The result of a standalone secret-helper operation."
+type RedactSecretsOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  "For classify: declared flags."
+  flags: [String!] @parley_vous_optional
+  "For classify: declared environment variables."
+  env: [String!] @parley_vous_optional
+  "For classify: declared credential sources."
+  sources: [String!] @parley_vous_optional
+  "For collect: collected secret values in replacement order."
+  values: [String!] @parley_vous_optional
+  "For redact-argv: redacted argv elements."
+  argv: [String!] @parley_vous_optional
+  "For redact-argv: sorted indexes of changed argv elements."
+  indexes: [Int!] @parley_vous_optional
+}
