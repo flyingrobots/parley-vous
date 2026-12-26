@@ -15,7 +15,7 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | --- | --- | --- |
 | `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
-| `formats` | `formats/cases.jsonl` | Which strings have each of the seven formats of spec §4.7 (below) |
+| `formats` | `formats/cases.jsonl` | Which strings have each of the eight formats of spec §4.7 (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
 | `inv` | `inv/key-order.jsonl` | The member order of the `inv` preimage the Parley-vous derivation hashes: RFC 8785 property ordering (spec §2.2, below) |
 | `identity` | [`identity/receipt-vectors.jsonl`](identity/README.md) and `identity/manifest-vectors.jsonl` | The `receipt-bytes/1`, `artifact-bytes/1`, and `evidence-set/1` encodings, framing grammar (Table 7a), canonical manifest encoding (Tables 8–9), and three independent test oracles (`oracle.sh`, `oracle.ts`, `oracle.py`) (spec §2.4–§2.5; `scripts/identity-vectors.test.ts`) |
@@ -104,7 +104,7 @@ One JSON object per line with three string fields: `name` (unique), `root` (a ca
 
 The vectors pin step 4 only. A wrong-case spelling cannot be a vector: it needs a case-insensitive volume, and a root in a vector does not exist, so the case of step 3 is tested by each implementation on a real filesystem where the volume allows it (the Python writer's `test_state_keys.py` does, and on a case-sensitive volume checks the other half: a wrong-case spelling names nothing and keeps its text). Steps 1 to 3 (the worktree root, canonicalisation, a failed probe) need a filesystem, and the core's tests for them are in `read_locate.rs`.
 
-## `formats/cases.jsonl`: the seven string formats
+## `formats/cases.jsonl`: the eight string formats
 
 The normative examples of spec §4.7. Each case is one string and one name, so a runner builds
 nothing. No case uses a regular expression, and neither may an implementation.
@@ -112,7 +112,7 @@ nothing. No case uses a regular expression, and neither may an implementation.
 | Field | Meaning |
 | --- | --- |
 | `name` | The case's name; unique; it begins with the format's name |
-| `format` | One of `parley-vous-sha256`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path`, `json-pointer` |
+| `format` | One of `parley-vous-sha256`, `parley-vous-hex`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path`, `json-pointer` |
 | `value` | The string under test, exactly. It is a JSON string, so a control character is escaped in the file |
 | `valid` | Whether `value` has the format (a boolean) |
 

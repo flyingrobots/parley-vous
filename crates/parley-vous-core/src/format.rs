@@ -1,4 +1,4 @@
-//! The seven string formats of spec §4.7, each one plain code over the string: no regular
+//! The eight string formats of spec §4.7, each one plain code over the string: no regular
 //! expression and no allocation. `conformance/formats/cases.jsonl` holds the cases every
 //! implementation runs.
 //!
@@ -7,6 +7,8 @@
 
 /// The name of the SHA-256 digest format.
 pub const SHA256: &str = "parley-vous-sha256";
+/// The name of the lowercase even-length hexadecimal format.
+pub const HEX: &str = "parley-vous-hex";
 /// The name of the dotted lowercase code format.
 pub const CODE: &str = "parley-vous-code";
 /// The name of the startup code format.
@@ -20,11 +22,12 @@ pub const RELATIVE_PATH: &str = "parley-vous-relative-path";
 /// The name of the JSON Pointer format (RFC 6901).
 pub const JSON_POINTER: &str = "json-pointer";
 
-/// Decides `text` against the format `name`: `Some(verdict)` for one of the seven names, `None`
+/// Decides `text` against the format `name`: `Some(verdict)` for one of the eight names, `None`
 /// for any other name (the protocol defines no other, so the caller decides what that means).
 pub fn check(name: &str, text: &str) -> Option<bool> {
     Some(match name {
         SHA256 => sha256(text),
+        HEX => hex(text),
         CODE => code(text),
         STARTUP_CODE => startup_code(text),
         SEMVER => semver(text),
@@ -38,6 +41,11 @@ pub fn check(name: &str, text: &str) -> Option<bool> {
 /// `parley-vous-sha256`: exactly 64 characters, each `0`-`9` or `a`-`f`.
 pub fn sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `parley-vous-hex`: an even number of characters, each `0`-`9` or `a`-`f`.
+pub fn hex(text: &str) -> bool {
+    text.len() % 2 == 0 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn code_segment(segment: &str) -> bool {

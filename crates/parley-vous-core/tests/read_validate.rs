@@ -721,17 +721,27 @@ fn every_conformance_format_case_is_decided_by_the_validation_of_a_real_record_f
         );
         seen.insert(format.to_owned());
         let marker = format!("must match format \"{format}\"");
-        let found = match validator.validate(&record_with(format, text)) {
-            Validation::Validated { .. } => Vec::new(),
-            Validation::Invalid { errors, .. } => errors,
-            other => panic!("{}: {other:?}", case["name"]),
+        let found = if format == "parley-vous-hex" {
+            // No shipped message schema uses `parley-vous-hex` yet (RFC 0001 T15b / #562).
+            let schema = json!({"type": "string", "format": "parley-vous-hex"});
+            match validate_against(&schema, &json!(text)) {
+                Verdict::Valid => Vec::new(),
+                Verdict::Invalid(errors) => errors,
+                other => panic!("{}: {other:?}", case["name"]),
+            }
+        } else {
+            match validator.validate(&record_with(format, text)) {
+                Validation::Validated { .. } => Vec::new(),
+                Validation::Invalid { errors, .. } => errors,
+                other => panic!("{}: {other:?}", case["name"]),
+            }
         };
         let refused = found.iter().any(|e| e.contains(&marker));
         // The field's other constraints (a `minLength`) may refuse a valid string; its format never does.
         assert_eq!(refused, !valid, "{}: {found:?}", case["name"]);
         n += 1;
     }
-    assert_eq!(seen.len(), 7);
+    assert_eq!(seen.len(), 8);
     assert!(n >= 100, "{n}");
 }
 
