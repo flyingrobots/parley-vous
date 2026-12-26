@@ -218,12 +218,16 @@ const DISALLOWED_DECLS: readonly DisallowedDeclRule[] = [
   { rule: "lines", kind: "class", name: "LineBuffer", detail: "decides how receipt lines are split and held" },
 ];
 
-const CORE_CALL_MARKERS = [
+const BRIDGE_LOADER_MARKERS = [
   "loadBundledCore",
   "loadWriterBridge",
   "loadReaderBridge",
-  "callStandaloneBridge",
   "load",
+];
+
+const CORE_CALL_MARKERS = [
+  ...BRIDGE_LOADER_MARKERS,
+  "callStandaloneBridge",
 ];
 
 const CORE_IDENTIFIER_MARKERS = ["WebAssembly"];
@@ -257,7 +261,7 @@ export function checkPackage(packageRoot: string): Finding[] {
     const tree = parser.parse(source);
     if (tree === null) continue;
     try {
-      const { functions, classes, tryCatches, bridgeBindings } = inspectTree(tree.rootNode, lang);
+      const { functions, classes, tryCatches } = inspectTree(tree.rootNode, lang);
 
       for (const decl of DISALLOWED_DECLS) {
         const hit =
@@ -270,8 +274,23 @@ export function checkPackage(packageRoot: string): Finding[] {
       for (const wrapper of DELEGATED_WRAPPERS) {
         for (const fn of functions) {
           if (fn.name !== wrapper.fnName) continue;
-          const calls = collectCalls(fn.body, lang);
-          const delegates = wrapper.delegatesTo.some((target) => matchesCallee(calls, target));
+          const callNodes = collectCallNodes(fn.body, lang);
+          const calls = calleesOf(callNodes);
+          const delegates = wrapper.delegatesTo.some((target) => {
+            if (matchesCallee(calls, target)) return true;
+            if (!target.startsWith("bridge.")) return false;
+            const method = target.slice("bridge.".length);
+            return callNodes.some((callNode) => {
+              const calleeNode = callNode.childForFieldName("function");
+              if (calleeNode === null) return false;
+              const normalized = normalizeCallee(calleeNode.text);
+              const dot = normalized.lastIndexOf(".");
+              if (dot <= 0 || normalized.slice(dot + 1) !== method) return false;
+              const receiver = normalized.slice(0, dot).split(".")[0];
+              if (receiver === undefined || receiver.length === 0) return false;
+              return isReceiverBoundToBridge(receiver, callNode, lang);
+            });
+          });
           const hasLocal = (wrapper.localMarkers ?? []).some((marker) => matchesCallee(calls, marker));
           if (!delegates || hasLocal) {
             add({ file: shown, rule: wrapper.rule, detail: wrapper.detail });
@@ -282,11 +301,13 @@ export function checkPackage(packageRoot: string): Finding[] {
       for (const block of tryCatches) {
         const trySignals = collectSignals(block.tryBody, lang);
         const catchSignals = collectSignals(block.catchBody, lang);
-        const callsPreloadedBridge = bridgeBindings.some(
-          (binding) =>
-            binding.endIndex <= block.tryBody.startIndex &&
-            hasReceiverCall(trySignals.calls, binding.name),
-        );
+        const callsPreloadedBridge = trySignals.callNodes.some((callNode) => {
+          const calleeNode = callNode.childForFieldName("function");
+          if (calleeNode === null) return false;
+          const receiver = normalizeCallee(calleeNode.text).split(".")[0];
+          if (receiver === undefined || receiver.length === 0) return false;
+          return isReceiverBoundToBridge(receiver, callNode, lang);
+        });
         const triesCore =
           CORE_CALL_MARKERS.some((marker) => matchesCallee(trySignals.calls, marker)) ||
           CORE_IDENTIFIER_MARKERS.some((marker) => trySignals.identifiers.has(marker)) ||
@@ -319,23 +340,16 @@ interface ParsedTryCatchNode {
   readonly catchBody: SyntaxNode;
 }
 
-interface ParsedBridgeBinding {
-  readonly name: string;
-  readonly endIndex: number;
-}
-
 interface TreeDeclarations {
   readonly functions: ParsedFunctionNode[];
   readonly classes: Set<string>;
   readonly tryCatches: ParsedTryCatchNode[];
-  readonly bridgeBindings: ParsedBridgeBinding[];
 }
 
 function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
   const functions: ParsedFunctionNode[] = [];
   const classes = new Set<string>();
   const tryCatches: ParsedTryCatchNode[] = [];
-  const bridgeBindings: ParsedBridgeBinding[] = [];
   const stack: SyntaxNode[] = [root];
 
   while (stack.length > 0) {
@@ -357,17 +371,17 @@ function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
             functions.push({ name: nameNode.text, body: bodyNode });
           }
         }
-        if (isCoreCall(unwrapped, lang)) {
-          bridgeBindings.push({ name: nameNode.text, endIndex: node.endIndex });
-        }
       }
     } else if (lang.assignmentTypes.has(node.type)) {
       const leftNode = node.childForFieldName(lang.spec.assignmentLeftField);
       const rightNode = node.childForFieldName(lang.spec.assignmentRightField);
       if (leftNode !== null && rightNode !== null && lang.identifierTypes.has(leftNode.type)) {
         const unwrapped = unwrapExpression(rightNode, lang);
-        if (isCoreCall(unwrapped, lang)) {
-          bridgeBindings.push({ name: leftNode.text, endIndex: node.endIndex });
+        if (lang.functionValueTypes.has(unwrapped.type)) {
+          const bodyNode = unwrapped.childForFieldName("body");
+          if (bodyNode !== null) {
+            functions.push({ name: leftNode.text, body: bodyNode });
+          }
         }
       }
     } else if (lang.classTypes.has(node.type)) {
@@ -394,7 +408,7 @@ function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
     }
   }
 
-  return { functions, classes, tryCatches, bridgeBindings };
+  return { functions, classes, tryCatches };
 }
 
 function unwrapExpression(node: SyntaxNode, lang: LoadedLanguage): SyntaxNode {
@@ -407,45 +421,224 @@ function unwrapExpression(node: SyntaxNode, lang: LoadedLanguage): SyntaxNode {
   return current;
 }
 
-function isCoreCall(node: SyntaxNode, lang: LoadedLanguage): boolean {
+function isBridgeLoaderCall(node: SyntaxNode, lang: LoadedLanguage): boolean {
   if (!lang.callTypes.has(node.type)) return false;
   const callee = node.childForFieldName("function");
   if (callee === null) return false;
   const normalized = normalizeCallee(callee.text);
-  return CORE_CALL_MARKERS.some((marker) => normalized === marker || normalized.endsWith(`.${marker}`));
+  return BRIDGE_LOADER_MARKERS.some((marker) => normalized === marker || normalized.endsWith(`.${marker}`));
 }
 
-interface NodeSignals {
-  readonly calls: Set<string>;
-  readonly constructors: Set<string>;
-  readonly identifiers: Set<string>;
+const FUNCTION_SCOPE_TYPES = new Set([
+  "function_declaration",
+  "function_expression",
+  "arrow_function",
+  "method_definition",
+  "generator_function_declaration",
+  "generator_function",
+  "function_definition",
+  "lambda",
+]);
+
+const BLOCK_SCOPE_TYPES = new Set([
+  "program",
+  "statement_block",
+  "module",
+  "block",
+]);
+
+const VARIABLE_DECL_TYPES = new Set([
+  "lexical_declaration",
+  "variable_declaration",
+]);
+
+const NESTED_SCOPE_BARRIER_TYPES = new Set([
+  ...FUNCTION_SCOPE_TYPES,
+  "class_declaration",
+  "class",
+  "class_definition",
+]);
+
+function extractBindingNames(pattern: SyntaxNode | null, lang: LoadedLanguage): string[] {
+  if (pattern === null) return [];
+  if (lang.identifierTypes.has(pattern.type) || pattern.type === "shorthand_property_identifier_pattern") {
+    return [pattern.text];
+  }
+  switch (pattern.type) {
+    case "pair_pattern":
+      return extractBindingNames(pattern.childForFieldName("value"), lang);
+    case "object_assignment_pattern":
+    case "assignment_pattern":
+    case "default_parameter":
+    case "typed_default_parameter":
+      return extractBindingNames(pattern.childForFieldName("left") ?? pattern.childForFieldName("name"), lang);
+    case "required_parameter":
+    case "optional_parameter":
+      return extractBindingNames(pattern.childForFieldName("pattern"), lang);
+    case "typed_parameter":
+      return extractBindingNames(pattern.namedChild(0), lang);
+    case "object_pattern":
+    case "array_pattern":
+    case "tuple_pattern":
+    case "pattern_list":
+    case "formal_parameters":
+    case "parameters":
+    case "rest_pattern":
+    case "list_splat_pattern":
+    case "dictionary_splat_pattern": {
+      const names: string[] = [];
+      for (let i = 0; i < pattern.namedChildCount; i++) {
+        names.push(...extractBindingNames(pattern.namedChild(i), lang));
+      }
+      return names;
+    }
+    default:
+      return [];
+  }
 }
 
-function collectCalls(root: SyntaxNode, lang: LoadedLanguage): Set<string> {
-  const calls = new Set<string>();
+function isReceiverBoundToBridge(receiverName: string, callNode: SyntaxNode, lang: LoadedLanguage): boolean {
+  let scope: SyntaxNode | null = callNode.parent;
+  while (scope !== null) {
+    if (FUNCTION_SCOPE_TYPES.has(scope.type)) {
+      const params = scope.childForFieldName("parameters") ?? scope.childForFieldName("parameter");
+      if (extractBindingNames(params, lang).includes(receiverName)) return false;
+      const fnName = scope.childForFieldName("name");
+      if (fnName !== null && fnName.text === receiverName && scope.type === "function_expression") {
+        return false;
+      }
+    } else if (lang.catchTypes.has(scope.type)) {
+      const param = scope.childForFieldName("parameter");
+      if (extractBindingNames(param, lang).includes(receiverName)) return false;
+      for (let i = 0; i < scope.namedChildCount; i++) {
+        const child = scope.namedChild(i);
+        if (child?.type === "as_pattern") {
+          if (extractBindingNames(child.childForFieldName("alias"), lang).includes(receiverName)) return false;
+        }
+      }
+    } else if (BLOCK_SCOPE_TYPES.has(scope.type)) {
+      const verdict = resolveBindingInBlock(scope, receiverName, callNode.startIndex, lang);
+      if (verdict !== undefined) return verdict;
+    }
+    scope = scope.parent;
+  }
+  return false;
+}
+
+function resolveBindingInBlock(
+  block: SyntaxNode,
+  receiverName: string,
+  beforeIndex: number,
+  lang: LoadedLanguage,
+): boolean | undefined {
+  let verdict: boolean | undefined;
+  for (let i = 0; i < block.namedChildCount; i++) {
+    let stmt = block.namedChild(i);
+    if (stmt === null) continue;
+    if (stmt.startIndex >= beforeIndex) break;
+    if (stmt.type === "export_statement") {
+      stmt = stmt.childForFieldName("declaration");
+      if (stmt === null) continue;
+    }
+
+    if (VARIABLE_DECL_TYPES.has(stmt.type)) {
+      for (let j = 0; j < stmt.namedChildCount; j++) {
+        const declarator = stmt.namedChild(j);
+        if (declarator === null || !lang.bindingTypes.has(declarator.type)) continue;
+        if (declarator.endIndex > beforeIndex) continue;
+        const nameNode = declarator.childForFieldName(lang.spec.bindingNameField);
+        if (!extractBindingNames(nameNode, lang).includes(receiverName)) continue;
+        const valueNode = declarator.childForFieldName(lang.spec.bindingValueField);
+        verdict = valueNode !== null && isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
+      }
+    } else if (lang.functionTypes.has(stmt.type) || lang.classTypes.has(stmt.type)) {
+      const nameNode = stmt.childForFieldName("name");
+      if (nameNode !== null && nameNode.text === receiverName) verdict = false;
+    } else if (stmt.type === "expression_statement") {
+      const expr = stmt.namedChild(0);
+      if (expr !== null && lang.assignmentTypes.has(expr.type) && expr.endIndex <= beforeIndex) {
+        const leftNode = expr.childForFieldName(lang.spec.assignmentLeftField);
+        if (extractBindingNames(leftNode, lang).includes(receiverName)) {
+          const rightNode = expr.childForFieldName(lang.spec.assignmentRightField);
+          verdict = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
+        }
+      }
+    } else if (stmt.endIndex <= beforeIndex) {
+      const nestedReassignment = findLatestReassignment(stmt, receiverName, beforeIndex, lang);
+      if (nestedReassignment !== undefined) verdict = nestedReassignment;
+    }
+  }
+  return verdict;
+}
+
+function findLatestReassignment(
+  root: SyntaxNode,
+  receiverName: string,
+  beforeIndex: number,
+  lang: LoadedLanguage,
+): boolean | undefined {
+  let verdict: boolean | undefined;
   const stack: SyntaxNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop()!;
-    if (lang.callTypes.has(node.type)) {
-      const callee = node.childForFieldName("function");
-      if (callee !== null) calls.add(normalizeCallee(callee.text));
+    if (NESTED_SCOPE_BARRIER_TYPES.has(node.type)) continue;
+    if (lang.assignmentTypes.has(node.type) && node.endIndex <= beforeIndex) {
+      const leftNode = node.childForFieldName(lang.spec.assignmentLeftField);
+      if (extractBindingNames(leftNode, lang).includes(receiverName)) {
+        const rightNode = node.childForFieldName(lang.spec.assignmentRightField);
+        verdict = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
+      }
     }
     for (let i = node.namedChildCount - 1; i >= 0; i--) {
       const child = node.namedChild(i);
       if (child !== null) stack.push(child);
     }
   }
+  return verdict;
+}
+
+interface NodeSignals {
+  readonly calls: Set<string>;
+  readonly callNodes: SyntaxNode[];
+  readonly constructors: Set<string>;
+  readonly identifiers: Set<string>;
+}
+
+function collectCallNodes(root: SyntaxNode, lang: LoadedLanguage): SyntaxNode[] {
+  const callNodes: SyntaxNode[] = [];
+  const stack: SyntaxNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (lang.callTypes.has(node.type)) {
+      callNodes.push(node);
+    }
+    for (let i = node.namedChildCount - 1; i >= 0; i--) {
+      const child = node.namedChild(i);
+      if (child !== null) stack.push(child);
+    }
+  }
+  return callNodes;
+}
+
+function calleesOf(callNodes: readonly SyntaxNode[]): Set<string> {
+  const calls = new Set<string>();
+  for (const node of callNodes) {
+    const callee = node.childForFieldName("function");
+    if (callee !== null) calls.add(normalizeCallee(callee.text));
+  }
   return calls;
 }
 
 function collectSignals(root: SyntaxNode, lang: LoadedLanguage): NodeSignals {
   const calls = new Set<string>();
+  const callNodes: SyntaxNode[] = [];
   const constructors = new Set<string>();
   const identifiers = new Set<string>();
   const stack: SyntaxNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (lang.callTypes.has(node.type)) {
+      callNodes.push(node);
       const callee = node.childForFieldName("function");
       if (callee !== null) calls.add(normalizeCallee(callee.text));
     } else if (lang.newTypes.has(node.type)) {
@@ -459,7 +652,7 @@ function collectSignals(root: SyntaxNode, lang: LoadedLanguage): NodeSignals {
       if (child !== null) stack.push(child);
     }
   }
-  return { calls, constructors, identifiers };
+  return { calls, callNodes, constructors, identifiers };
 }
 
 function normalizeCallee(text: string): string {
@@ -469,13 +662,6 @@ function normalizeCallee(text: string): string {
 function matchesCallee(callees: ReadonlySet<string>, target: string): boolean {
   for (const callee of callees) {
     if (callee === target || callee.endsWith(`.${target}`)) return true;
-  }
-  return false;
-}
-
-function hasReceiverCall(callees: ReadonlySet<string>, bindingName: string): boolean {
-  for (const callee of callees) {
-    if (callee === bindingName || callee.startsWith(`${bindingName}.`)) return true;
   }
   return false;
 }
@@ -500,7 +686,7 @@ function productionModules(packageRoot: string): string[] {
     if (!existsSync(file) || !statSync(file).isFile()) continue;
     seen.add(file);
     const source = readFileSync(file, "utf8");
-    for (const specifier of importsOf(source)) {
+    for (const specifier of importsOf(source, file)) {
       const next = resolveImport(file, specifier);
       if (next !== undefined) pending.push(next);
     }
@@ -540,12 +726,49 @@ function sourceFiles(directory: string): string[] {
   return found;
 }
 
-function importsOf(source: string): string[] {
+function stripQuotes(text: string): string | undefined {
+  if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))) {
+    return text.slice(1, -1);
+  }
+  return undefined;
+}
+
+function importsOf(source: string, file: string): string[] {
+  const lang = languageForFile(file);
+  if (lang === undefined) return [];
+  parser.setLanguage(lang.language);
+  const tree = parser.parse(source);
+  if (tree === null) return [];
   const found: string[] = [];
-  const pattern = /(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g;
-  for (const match of source.matchAll(pattern)) {
-    const specifier = match[1];
-    if (specifier !== undefined) found.push(specifier);
+  try {
+    const stack: SyntaxNode[] = [tree.rootNode];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (node.type === "import_statement" || node.type === "export_statement") {
+        const sourceNode = node.childForFieldName("source");
+        const specifier = sourceNode?.type === "string" ? stripQuotes(sourceNode.text) : undefined;
+        if (specifier !== undefined && specifier.startsWith(".")) found.push(specifier);
+      } else if (node.type === "call_expression") {
+        const callee = node.childForFieldName("function");
+        if (callee !== null && (callee.text === "require" || callee.text === "import")) {
+          const args = node.childForFieldName("arguments");
+          const firstArg = args?.namedChild(0);
+          const specifier = firstArg?.type === "string" ? stripQuotes(firstArg.text) : undefined;
+          if (specifier !== undefined && specifier.startsWith(".")) found.push(specifier);
+        }
+      } else if (node.type === "import_from_statement") {
+        const mod = node.childForFieldName("module_name");
+        if (mod?.type === "relative_import" && mod.text.startsWith(".")) {
+          found.push(mod.text);
+        }
+      }
+      for (let i = node.namedChildCount - 1; i >= 0; i--) {
+        const child = node.namedChild(i);
+        if (child !== null) stack.push(child);
+      }
+    }
+  } finally {
+    tree.delete();
   }
   return found;
 }
