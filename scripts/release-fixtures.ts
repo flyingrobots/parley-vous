@@ -104,7 +104,33 @@ export function buildReleased(dir: string): void {
     "    import hashlib, json",
     '    print(json.dumps({"event": "vendor.info", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest()}))', "",
   ].join("\n"));
-  put(dir, "packages/parley-emit-py/scripts/sync_schemas.py", readFileSync(join(REPO, "packages/parley-emit-py/scripts/sync_schemas.py"), "utf8"));
+  put(dir, "packages/parley-emit-py/scripts/sync_schemas.py", [
+    "#!/usr/bin/env python3",
+    "import hashlib, json, os, subprocess, sys",
+    "HERE = os.path.dirname(os.path.abspath(__file__))",
+    "PACKAGE = os.path.dirname(HERE)",
+    "ROOT = os.path.dirname(os.path.dirname(PACKAGE))",
+    'SCHEMAS = os.path.join(ROOT, "schemas")',
+    'TARGET = os.path.join(PACKAGE, "parley_emit.py")',
+    'BEGIN, END = "# BEGIN SCHEMAS\\n", "# END SCHEMAS\\n"',
+    'files = sorted(f for f in os.listdir(SCHEMAS) if f.endswith(".schema.json"))',
+    'commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()',
+    "digests, texts = {}, {}",
+    "for f in files:",
+    '    data = open(os.path.join(SCHEMAS, f), "rb").read()',
+    '    digests[f] = hashlib.sha256(data).hexdigest()',
+    '    texts[f] = data.decode("utf-8")',
+    'lines = [BEGIN, \'SCHEMA_SOURCE: Dict[str, Any] = {"commit": %s, "files": {\\n\' % json.dumps(commit)]',
+    'lines += ["    %s: %s,\\n" % (json.dumps(f), json.dumps(digests[f])) for f in files]',
+    'lines += ["}}\\n", "_SCHEMA_TEXT: Dict[str, str] = {\\n"]',
+    'lines += ["    %s: %s,\\n" % (json.dumps(f), json.dumps(texts[f])) for f in files]',
+    'lines += ["}\\n", END]',
+    'source = open(TARGET, "r", encoding="utf-8").read()',
+    "start, stop = source.index(BEGIN), source.index(END) + len(END)",
+    'open(TARGET, "w", encoding="utf-8").write(source[:start] + "".join(lines) + source[stop:])',
+    'sys.stdout.write(json.dumps({"event": "sync-schemas", "commit": commit, "files": len(files)}) + "\\n")',
+    "",
+  ].join("\n"));
   commit(dir, "S: release 0.2.0 of the schemas");
   sync(dir);
   commit(dir, "P: package copies synced from S");

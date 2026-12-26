@@ -21,12 +21,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from .abi import MissingCapabilityError
 from .bridge import Bridge, instantiate_bridge
 from .core_loader import CoreIdentityError, load_bundled_core
-from .ports import Ports
+from .ports import Ok, Ports
 
 DEFAULT_CORE_DIR = Path(__file__).resolve().parent / "core"
 
-REDACTION_CONFLICT_CODE = "write.redaction_conflict"
-REDACTION_UNCHECKED_CODE = "write.redaction_unchecked"
+REDACTION_CONFLICT_CODE = "redaction.schema_conflict"
+REDACTION_UNCHECKED_CODE = "redaction.schema_unchecked"
 
 SCHEMA_ERROR = {"id": "parley-vous.error", "version": "1.0.0"}
 SCHEMA_WARNING = {"id": "parley-vous.warning", "version": "1.0.0"}
@@ -254,7 +254,13 @@ def invoke_writer_hook(
 class OpenedRun:
     """Handle to a run started by the Parley-vous core."""
 
-    def __init__(self, bridge: Bridge, start: Mapping[str, Any], dry_run: bool = False) -> None:
+    def __init__(
+        self,
+        bridge: Bridge,
+        start: Mapping[str, Any],
+        dry_run: bool = False,
+        cwd: str = "",
+    ) -> None:
         handle = start.get("run")
         run_id = start.get("runId")
         receipt_path = start.get("receiptPath")
@@ -265,6 +271,7 @@ class OpenedRun:
         self._released = False
         self._final_status: Optional[int] = None
         self._dry_run = bool(dry_run)
+        self._cwd = str(cwd)
         self.id = run_id
         self.receipt_path = receipt_path
         self.receipt_dir = os.path.dirname(receipt_path)
@@ -286,6 +293,10 @@ class OpenedRun:
     @property
     def dry_run(self) -> bool:
         return self._dry_run
+
+    @property
+    def cwd(self) -> str:
+        return self._cwd
 
     @property
     def sink_failed(self) -> bool:
@@ -634,6 +645,8 @@ def conduct_core_writer(
     handler: Callable[[OpenedRun, List[str]], None],
     resolved: Optional[Callable[[List[str], str], Dict[str, Any]]] = None,
     inputs: Optional[Callable[[List[str], str], List[Dict[str, Any]]]] = None,
+    *,
+    cwd: Optional[str] = None,
 ) -> int:
     """Drive the full core writer lifecycle for one invocation."""
     declaration = declare_tool(spec)
@@ -641,6 +654,16 @@ def conduct_core_writer(
     argv = list(config.get("argv", []))
     config["argv"] = argv
     config["sourceMemberOrder"] = True
+    if cwd is not None:
+        run_cwd = cwd
+    else:
+        tracked = getattr(bridge, "_tracked_ports", None)
+        current_dir = getattr(tracked, "current_dir", None)
+        if callable(current_dir):
+            resolved_cwd = current_dir()
+            run_cwd = resolved_cwd.value if isinstance(resolved_cwd, Ok) else ""
+        else:
+            run_cwd = ""
 
     plan = decode_exact(bridge.plan_invocation(declaration, encode_exact({"argv": argv})))
     plan_outcome = plan.get("outcome") or {}
@@ -698,7 +721,12 @@ def conduct_core_writer(
                 return started["status"]
             raise RefusalError(start_outcome)
 
-        run = OpenedRun(bridge, started, dry_run=bool(selection.get("dryRun", False)))
+        run = OpenedRun(
+            bridge,
+            started,
+            dry_run=bool(selection.get("dryRun", False)),
+            cwd=run_cwd,
+        )
         pending_start = None
         capture.attach(run)
         if run.sink_failed:
@@ -719,7 +747,7 @@ def conduct_core_writer(
                     })
                 except Exception:
                     run.report({"contract": "unreported_v1"})
-        except RedactionConflictError:
+        except (RedactionConflictError, RedactionUncheckedError):
             pass
         except BaseException as exc:
             if run.ended:

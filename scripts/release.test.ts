@@ -63,8 +63,6 @@ describe("REL-3 versions and changelogs", () => {
       if (versionHeadings(log).length === 0) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
       expect(whyUnstated(log, version), `${d}: ${version}`).toBeNull();
     }
-    const py = /^__version__ = "([^"]+)"$/m.exec(readFileSync("packages/parley-emit-py/parley_emit.py", "utf8"))?.[1];
-    expect(py).toBe(manifest("parley-emit-py").version);
   });
 });
 
@@ -252,8 +250,6 @@ describe("REL-9 one spec version", () => {
       const stated = /^Spec version `(\d+\.\d+\.\d+)`/m.exec(readFileSync(join("packages", d, "README.md"), "utf8"))?.[1];
       expect(stated, `packages/${d}/README.md states no spec version`).toBe(spec);
     }
-    const py = /^SPEC_VERSION = "(\d+\.\d+\.\d+)"$/m.exec(readFileSync("packages/parley-emit-py/parley_emit.py", "utf8"))?.[1];
-    expect(py, "parley_emit.py's SPEC_VERSION").toBe(spec);
   });
 });
 

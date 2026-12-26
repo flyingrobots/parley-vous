@@ -601,6 +601,37 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
         self.assertTrue(fake.closed)
         self.assertFalse(fake.aborted)
 
+    def test_conduct_core_writer_resolves_default_cwd_via_ports_current_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            fake = FakeCoreBridge()
+            fake._tracked_ports = _TrackedPorts(ports)  # type: ignore[attr-defined]
+            seen: List[str] = []
+            status = conduct_core_writer(
+                fake,  # type: ignore[arg-type]
+                SAMPLE_SPEC,
+                {"argv": ["run"]},
+                lambda run, args: seen.append(run.cwd),
+            )
+            self.assertEqual(status, 0)
+            self.assertEqual(seen, [tmp])
+
+            class _ErrDirPorts:
+                def current_dir(self) -> Err:
+                    return Err("unavailable")
+
+            fake_err = FakeCoreBridge()
+            fake_err._tracked_ports = _ErrDirPorts()  # type: ignore[attr-defined]
+            seen_err: List[str] = []
+            status_err = conduct_core_writer(
+                fake_err,  # type: ignore[arg-type]
+                SAMPLE_SPEC,
+                {"argv": ["run"]},
+                lambda run, args: seen_err.append(run.cwd),
+            )
+            self.assertEqual(status_err, 0)
+            self.assertEqual(seen_err, [""])
+
     def test_error_mapping_for_copies_disagree_redaction_and_input_read_failed(self) -> None:
         # write.copies_disagree (pre-scrub comparison per #218 comment)
         disagree = FakeCoreBridge(emit_outcome={"outcome": {"code": "write.copies_disagree"}})
@@ -609,18 +640,18 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
             run.result({"id": "s", "version": "1.0.0"}, {"k": "v"}, receipt_extra={"k": "other"})
         self.assertEqual(ctx.exception.code, "write.copies_disagree")
 
-        # write.redaction_conflict
+        # redaction.schema_conflict
         conflict = FakeCoreBridge(emit_outcome={
-            "outcome": {"code": "write.redaction_conflict"},
+            "outcome": {"code": "redaction.schema_conflict"},
             "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "at": ["/k"], "problem": "conflict"},
         })
         run2 = OpenedRun(conflict, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
         with self.assertRaises(RedactionConflictError):
             run2.result({"id": "s", "version": "1.0.0"}, {"k": "secret"})
 
-        # write.redaction_unchecked
+        # redaction.schema_unchecked
         unchecked = FakeCoreBridge(emit_outcome={
-            "outcome": {"code": "write.redaction_unchecked"},
+            "outcome": {"code": "redaction.schema_unchecked"},
             "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "redacted": ["/k"], "construct": "oneOf", "problem": "unchecked"},
         })
         run3 = OpenedRun(unchecked, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]

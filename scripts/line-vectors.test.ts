@@ -48,17 +48,11 @@ describe("line vectors (spec 1.5)", () => {
   const notApplicable: Record<string, (c: Case) => boolean> = {
     typescript: () => false,
     rust: () => false,
-    // The writer reads no line, so a repeated name cannot be put to it, and it ships no schema for an unknown pair.
-    python: (c) => c.rule === "2" || c.pair === "unknown",
   };
 
   const consumers: { name: string; pinsNone: boolean; run: (report: string) => { status: number | null; out: string } }[] = [
     { name: "typescript", pinsNone: true, run: (report) => {
       const r = spawnSync("bun", ["test", "packages/parley-vous/test/read/line-vectors.test.ts"], { encoding: "utf8", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
-      return { status: r.status, out: r.stdout + r.stderr };
-    } },
-    { name: "python", pinsNone: true, run: (report) => {
-      const r = spawnSync("python3", ["-m", "unittest", "tests.test_line_vectors"], { encoding: "utf8", cwd: "packages/parley-emit-py", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
       return { status: r.status, out: r.stdout + r.stderr };
     } },
     { name: "rust", pinsNone: false, run: (report) => {
@@ -88,15 +82,8 @@ describe("line vectors (spec 1.5)", () => {
     }, 600000);
   }
 
-  test("n/a is declared for the Python writer alone, and the README says which cases", () => {
+  test("no active consumer declares n/a after legacy parley_emit.py retirement", () => {
     expect(cases.filter(notApplicable.typescript!)).toEqual([]);
     expect(cases.filter(notApplicable.rust!)).toEqual([]);
-    const python = cases.filter(notApplicable.python!);
-    expect(python.length).toBeGreaterThan(0);
-    expect(python.length).toBeLessThan(cases.length);
-    expect(python.every((c) => c.rule === "2" || c.pair === "unknown")).toBe(true);
-    const readme = readFileSync("conformance/README.md", "utf8");
-    expect(readme).toContain("| Python |");
-    expect(readme).toContain("`n/a`");
   });
 });
