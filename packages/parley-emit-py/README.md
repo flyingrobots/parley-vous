@@ -32,7 +32,7 @@ cp packages/parley-emit-py/parley_emit.py path/to/your-tool/
 python3 path/to/your-tool/parley_emit.py --vendor-info
 ```
 
-`--vendor-info` prints one JSON line (schema: [`vendor-info.schema.json`](vendor-info.schema.json),
+`--vendor-info` prints one JSON line (legacy schema `vendor-info.schema.json`, removed with `parley_emit.py`,
 `parley-vous.tooling.vendor_info` 1.0.0) whose `sha256` is the SHA-256 of the file's bytes, whose
 `schemas.commit` is the commit the embedded schemas were copied from, and whose `verify` is a
 `shasum -c` command that checks a copy against the digest. Record the digest beside the copy;

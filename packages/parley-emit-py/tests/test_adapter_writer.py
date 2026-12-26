@@ -601,6 +601,37 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
         self.assertTrue(fake.closed)
         self.assertFalse(fake.aborted)
 
+    def test_conduct_core_writer_resolves_default_cwd_via_ports_current_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            fake = FakeCoreBridge()
+            fake._tracked_ports = _TrackedPorts(ports)  # type: ignore[attr-defined]
+            seen: List[str] = []
+            status = conduct_core_writer(
+                fake,  # type: ignore[arg-type]
+                SAMPLE_SPEC,
+                {"argv": ["run"]},
+                lambda run, args: seen.append(run.cwd),
+            )
+            self.assertEqual(status, 0)
+            self.assertEqual(seen, [tmp])
+
+            class _ErrDirPorts:
+                def current_dir(self) -> Err:
+                    return Err("unavailable")
+
+            fake_err = FakeCoreBridge()
+            fake_err._tracked_ports = _ErrDirPorts()  # type: ignore[attr-defined]
+            seen_err: List[str] = []
+            status_err = conduct_core_writer(
+                fake_err,  # type: ignore[arg-type]
+                SAMPLE_SPEC,
+                {"argv": ["run"]},
+                lambda run, args: seen_err.append(run.cwd),
+            )
+            self.assertEqual(status_err, 0)
+            self.assertEqual(seen_err, [""])
+
     def test_error_mapping_for_copies_disagree_redaction_and_input_read_failed(self) -> None:
         # write.copies_disagree (pre-scrub comparison per #218 comment)
         disagree = FakeCoreBridge(emit_outcome={"outcome": {"code": "write.copies_disagree"}})
