@@ -40,12 +40,12 @@ export class ChunkLineAccumulator {
   }
 }
 
-/** Write every byte of a line to a file descriptor, retrying short writes. */
+/** Write a line to a file descriptor, refusing short/partial appends. */
 export function writeWholeLine(fd: number, line: string): void {
   const bytes = Buffer.from(line, "utf8");
-  let offset = 0;
-  while (offset < bytes.length) {
-    offset += writeSync(fd, bytes, offset, bytes.length - offset);
+  const written = writeSync(fd, bytes, 0, bytes.length);
+  if (written !== bytes.length) {
+    throw new Error(`short write: wrote ${written} of ${bytes.length} bytes`);
   }
 }
 
