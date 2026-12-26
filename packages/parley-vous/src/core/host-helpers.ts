@@ -1,6 +1,7 @@
 // Pure host/OS/buffer utilities shared by the core bridge host adapters.
 // None of these decide protocol rules.
 import { writeSync } from "node:fs";
+import type { HistoryConfig, HistorySink } from "./contracts.ts";
 
 export interface LineChunk {
   readonly n: number;
@@ -48,14 +49,9 @@ export function writeWholeLine(fd: number, line: string): void {
   }
 }
 
-/** True when a value implements the HistorySink interface. */
-export function isHistorySink(value: unknown): value is { write(line: string): void; readonly path: string } {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    typeof (value as { write?: unknown }).write === "function" &&
-    typeof (value as { path?: unknown }).path === "string"
-  );
+/** Whether `MainOptions.history` was given a sink or the long form. */
+export function isHistorySink(value: HistorySink | HistoryConfig): value is HistorySink {
+  return typeof (value as HistorySink).append === "function";
 }
 
 /** True when any declared secret value occurs inside `text`. */
