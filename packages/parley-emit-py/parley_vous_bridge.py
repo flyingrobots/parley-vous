@@ -22,6 +22,18 @@ class AbortOutcome(_AbortOutcomeRequired):
     outcome: What happened: the run was given up (run.aborted), or why not.
     left: Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone.
     """
+_CanonicalOutcomeRequired = TypedDict('_CanonicalOutcomeRequired', {'outcome': 'Outcome'})
+_CanonicalOutcomeOptional = TypedDict('_CanonicalOutcomeOptional', {'text': str}, total=False)
+
+class CanonicalOutcome(_CanonicalOutcomeRequired, _CanonicalOutcomeOptional):
+    """The canonical JSON text produced by the core."""
+_CanonicalRequestRequired = TypedDict('_CanonicalRequestRequired', {'valueJson': str})
+
+class CanonicalRequest(_CanonicalRequestRequired):
+    """Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering.
+
+    valueJson: Exact JSON text of the value to canonicalize.
+    """
 _CaptureRequestRequired = TypedDict('_CaptureRequestRequired', {'contract': CaptureContract, 'text': str})
 _CaptureRequestOptional = TypedDict('_CaptureRequestOptional', {'method': str}, total=False)
 
@@ -80,6 +92,19 @@ class CompleteRankedRead(_CompleteRankedReadRequired, _CompleteRankedReadOptiona
     counts: On success, the window's population, exclusions and held-back numbers.
     digestBytes: On success, the rendered digest line's UTF-8 byte length, including its newline.
     decline: On a budget decline, its bounds, phase, problem and remediation.
+    """
+_ComputeInvOutcomeRequired = TypedDict('_ComputeInvOutcomeRequired', {'outcome': 'Outcome'})
+_ComputeInvOutcomeOptional = TypedDict('_ComputeInvOutcomeOptional', {'inv': str}, total=False)
+
+class ComputeInvOutcome(_ComputeInvOutcomeRequired, _ComputeInvOutcomeOptional):
+    """The computed invocation identity, absent when any input lacks a sha256 digest."""
+_ComputeInvRequestRequired = TypedDict('_ComputeInvRequestRequired', {'tool': str, 'v': str, 'command': str, 'resolved': Dict[str, Any], 'inputs': List['InvInput']})
+_ComputeInvRequestOptional = TypedDict('_ComputeInvRequestOptional', {'secretValues': List[str]}, total=False)
+
+class ComputeInvRequest(_ComputeInvRequestRequired, _ComputeInvRequestOptional):
+    """Compute the invocation identity (inv) for a question without touching any port.
+
+    resolved: The tool's resolved arguments as an object, with arbitrary-precision numbers preserved.
     """
 _DeclaredCommandRequired = TypedDict('_DeclaredCommandRequired', {'name': str, 'intent': str, 'effects': 'DeclaredEffects', 'secrets': List[str], 'emits': List['DeclaredType']})
 _DeclaredCommandOptional = TypedDict('_DeclaredCommandOptional', {'errors': List['DeclaredType']}, total=False)
@@ -263,6 +288,11 @@ class InputRequest(_InputRequestRequired, _InputRequestOptional):
     hex: Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes.
     code: Only for unreadable. An omitted code records input.unreadable.
     """
+_InvInputRequired = TypedDict('_InvInputRequired', {'path': str})
+_InvInputOptional = TypedDict('_InvInputOptional', {'role': str, 'sha256': str, 'error': str}, total=False)
+
+class InvInput(_InvInputRequired, _InvInputOptional):
+    pass
 _InvocationPlanRequired = TypedDict('_InvocationPlanRequired', {'outcome': 'Outcome'})
 _InvocationPlanOptional = TypedDict('_InvocationPlanOptional', {'selection': 'InvocationSelection', 'humanOnFailure': bool}, total=False)
 
@@ -516,6 +546,22 @@ _SchemaPairRequired = TypedDict('_SchemaPairRequired', {'id': str, 'version': st
 class SchemaPair(_SchemaPairRequired):
     """id: The schema's id, as given.
     version: The schema's version, as given.
+    """
+_ScrubOutcomeRequired = TypedDict('_ScrubOutcomeRequired', {'outcome': Outcome})
+_ScrubOutcomeOptional = TypedDict('_ScrubOutcomeOptional', {'valueJson': str, 'found': List[str]}, total=False)
+
+class ScrubOutcome(_ScrubOutcomeRequired, _ScrubOutcomeOptional):
+    """The scrubbed JSON text and the RFC 6901 pointers of every place changed."""
+_ScrubRequestRequired = TypedDict('_ScrubRequestRequired', {'valueJson': str, 'secretValues': List[str]})
+_ScrubRequestOptional = TypedDict('_ScrubRequestOptional', {'mode': str, 'skipKeys': List[str], 'preserveEnvelope': bool}, total=False)
+
+class ScrubRequest(_ScrubRequestRequired, _ScrubRequestOptional):
+    """Scrub declared secret values from an arbitrary JSON value using the core's redaction rules.
+
+    valueJson: Exact JSON text of the value to scrub.
+    mode: tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions.
+    skipKeys: Optional member names whose string values are left untouched.
+    preserveEnvelope: When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched.
     """
 _StandaloneRankOutcomeRequired = TypedDict('_StandaloneRankOutcomeRequired', {'outcome': Outcome})
 _StandaloneRankOutcomeOptional = TypedDict('_StandaloneRankOutcomeOptional', {'ranking': Dict[str, Any], 'outcomes': Dict[str, Any], 'folding': Dict[str, Any], 'matches': bool}, total=False)

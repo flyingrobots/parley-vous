@@ -20,6 +20,16 @@ export interface AbortOutcome {
     /** Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone. */
     left: string[];
 }
+/** The canonical JSON text produced by the core. */
+export interface CanonicalOutcome {
+    outcome: Outcome;
+    text?: string;
+}
+/** Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering. */
+export interface CanonicalRequest {
+    /** Exact JSON text of the value to canonicalize. */
+    valueJson: string;
+}
 /** A host captured stray process output before it reached the protocol streams. */
 export interface CaptureRequest {
     /** The capture source selects the fixed receipt.step wording and detail keys. */
@@ -93,6 +103,21 @@ export interface CompleteRankedRead {
     digestBytes?: number | bigint;
     /** On a budget decline, its bounds, phase, problem and remediation. */
     decline?: Record<string, unknown>;
+}
+/** The computed invocation identity, absent when any input lacks a sha256 digest. */
+export interface ComputeInvOutcome {
+    outcome: Outcome;
+    inv?: string;
+}
+/** Compute the invocation identity (inv) for a question without touching any port. */
+export interface ComputeInvRequest {
+    tool: string;
+    v: string;
+    command: string;
+    /** The tool's resolved arguments as an object, with arbitrary-precision numbers preserved. */
+    resolved: Record<string, unknown>;
+    inputs: InvInput[];
+    secretValues?: string[];
 }
 export interface DeclaredCommand {
     /** The command's name, as the first argument names it. */
@@ -302,6 +327,12 @@ export interface InputRequest {
     hex?: string;
     /** Only for unreadable. An omitted code records input.unreadable. */
     code?: string;
+}
+export interface InvInput {
+    path: string;
+    role?: string;
+    sha256?: string;
+    error?: string;
 }
 /** Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle. */
 export interface InvocationPlan {
@@ -585,6 +616,24 @@ export interface SchemaPair {
     id: string;
     /** The schema's version, as given. */
     version: string;
+}
+/** The scrubbed JSON text and the RFC 6901 pointers of every place changed. */
+export interface ScrubOutcome {
+    outcome: Outcome;
+    valueJson?: string;
+    found?: string[];
+}
+/** Scrub declared secret values from an arbitrary JSON value using the core's redaction rules. */
+export interface ScrubRequest {
+    /** Exact JSON text of the value to scrub. */
+    valueJson: string;
+    secretValues: string[];
+    /** tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions. */
+    mode?: string;
+    /** Optional member names whose string values are left untouched. */
+    skipKeys?: string[];
+    /** When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched. */
+    preserveEnvelope?: boolean;
 }
 /** Pure reader results refer to positions in the input so the caller can return its original records. */
 export interface StandaloneRankOutcome {

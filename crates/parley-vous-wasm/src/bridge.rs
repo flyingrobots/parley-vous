@@ -49,6 +49,18 @@ impl Guest for Exports {
         with_bridge(|bridge| bridge.rank_standalone(&request))
     }
 
+    fn canonical(request: Vec<u8>) -> Vec<u8> {
+        Bridge::canonical(&request)
+    }
+
+    fn compute_inv(request: Vec<u8>) -> Vec<u8> {
+        Bridge::compute_inv(&request)
+    }
+
+    fn scrub(request: Vec<u8>) -> Vec<u8> {
+        Bridge::scrub(&request)
+    }
+
     fn digest_tree(request: Vec<u8>) -> Vec<u8> {
         hosted(|_, host| Bridge::digest_tree(host, &request))
     }

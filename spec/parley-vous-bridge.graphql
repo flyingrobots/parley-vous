@@ -970,3 +970,59 @@ type RetainHistoryOutcome @parley_vous_payload @parley_vous_closed {
   outcome: Outcome!
   names: [String!] @parley_vous_optional
 }
+
+"Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering."
+type CanonicalRequest @parley_vous_payload @parley_vous_closed {
+  "Exact JSON text of the value to canonicalize."
+  valueJson: String!
+}
+
+"The canonical JSON text produced by the core."
+type CanonicalOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  text: String @parley_vous_optional
+}
+
+type InvInput @parley_vous_closed {
+  path: String!
+  role: String @parley_vous_optional
+  sha256: String @parley_vous_optional @parley_vous_format(name: "parley-vous-sha256")
+  error: String @parley_vous_optional
+}
+
+"Compute the invocation identity (inv) for a question without touching any port."
+type ComputeInvRequest @parley_vous_payload @parley_vous_closed {
+  tool: String!
+  v: String!
+  command: String!
+  "The tool's resolved arguments as an object, with arbitrary-precision numbers preserved."
+  resolved: ProtocolMessage!
+  inputs: [InvInput!]!
+  secretValues: [String!] @parley_vous_optional
+}
+
+"The computed invocation identity, absent when any input lacks a sha256 digest."
+type ComputeInvOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  inv: String @parley_vous_optional @parley_vous_format(name: "parley-vous-sha256")
+}
+
+"Scrub declared secret values from an arbitrary JSON value using the core's redaction rules."
+type ScrubRequest @parley_vous_payload @parley_vous_closed {
+  "Exact JSON text of the value to scrub."
+  valueJson: String!
+  secretValues: [String!]!
+  "tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions."
+  mode: String @parley_vous_optional
+  "Optional member names whose string values are left untouched."
+  skipKeys: [String!] @parley_vous_optional
+  "When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched."
+  preserveEnvelope: Boolean @parley_vous_optional
+}
+
+"The scrubbed JSON text and the RFC 6901 pointers of every place changed."
+type ScrubOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  valueJson: String @parley_vous_optional
+  found: [String!] @parley_vous_optional
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ComputeInvRequest",
+  "description": "Compute the invocation identity (inv) for a question without touching any port.",
+  "type": "object",
+  "required": [
+    "tool",
+    "v",
+    "command",
+    "resolved",
+    "inputs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "type": "string"
+    },
+    "v": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "resolved": {
+      "type": "object",
+      "description": "The tool's resolved arguments as an object, with arbitrary-precision numbers preserved."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "format": "parley-vous-sha256"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "secretValues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

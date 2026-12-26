@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CanonicalRequest",
+  "description": "Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering.",
+  "type": "object",
+  "required": [
+    "valueJson"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "valueJson": {
+      "type": "string",
+      "description": "Exact JSON text of the value to canonicalize."
+    }
+  }
+}
