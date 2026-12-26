@@ -16,7 +16,7 @@
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
-import { exactNoHooks, plain } from "./exact.ts";
+import { exactNoHooks, plain, unwritableClause, unwritablePlain } from "./exact.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CanonicalOutcome, CanonicalRequest, ComputeInvOutcome, ComputeInvRequest, DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
@@ -37,6 +37,8 @@ export function canonical(v: unknown, key = ""): string { return canonicalPlain(
 
 /** `canonical` for a value that is plain data already (`plain`'s result): no hook is called. */
 export function canonicalPlain(v: unknown): string {
+  const fault = unwritablePlain(v, false);
+  if (fault !== undefined) throw new TypeError(unwritableClause(fault));
   const request: CanonicalRequest = { valueJson: exactNoHooks(v) };
   const reply = response<CanonicalOutcome>(
     callStandaloneBridge((bridge) => bridge.canonical(utf8.encode(exactNoHooks(request)))),
@@ -62,12 +64,14 @@ export type { InputDescriptor };
 
 export function computeInv(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
-  return computeInvPlain({ ...pre, resolved: plain(pre.resolved) });
+  return computeInvPlain({ ...pre, resolved: plain(pre.resolved, "resolved") });
 }
 
 /** `computeInv` for a preimage whose `resolved` is plain data already; the writer's own call. */
 export function computeInvPlain(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
+  const fault = unwritablePlain(pre.resolved, false);
+  if (fault !== undefined) throw new TypeError(unwritableClause(fault));
   const request: ComputeInvRequest = {
     tool: pre.tool,
     v: pre.v,
