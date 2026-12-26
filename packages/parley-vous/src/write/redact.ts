@@ -36,10 +36,11 @@ export function classifySecrets(secrets: readonly string[]): SecretNames {
 
 /** The secret values an invocation carries: declared flag values from argv and declared variables from the environment. Empty values are supplied but carry nothing to replace. */
 export function collectSecretValues(argv: readonly string[], names: SecretNames, env: Record<string, string | undefined>): Set<string> {
-  const envMap: Record<string, string> = {};
+  const envMap: Record<string, string> = Object.create(null);
   for (const name of [...names.env, ...names.sources]) {
+    if (!Object.hasOwn(env, name)) continue;
     const value = env[name];
-    if (value !== undefined) envMap[name] = value;
+    if (typeof value === "string") envMap[name] = value;
   }
   const reply = callRedactSecrets(
     {
