@@ -7,10 +7,12 @@ import { basename, dirname, join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { doctor } from "../../../../scripts/doctor.ts";
-import { checkRecord, defineTool, main, ParleyRedactionConflict, ParleyRedactionUnchecked, schemaSubsetGap, SCHEMA_SOURCE, SCHEMAS, transformDigest, ulid, writeWholeLine, historyDays, declaredProjection, findSuspectedSecret, isHistoryRefusal, refuse, refuseSuspectedSecrets, SECRET_PATTERNS, HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { defineTool, main, ParleyRedactionConflict, ParleyRedactionUnchecked, SCHEMA_SOURCE, SCHEMAS, ulid, declaredProjection, findSuspectedSecret, isHistoryRefusal, refuse, refuseSuspectedSecrets, SECRET_PATTERNS, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, historyDays, transformDigest, writeWholeLine } from "../helpers/history.ts";
+import { checkRecord, schemaSubsetGap } from "../../../../scripts/lib/check.ts";
 import { inspectSegment } from "../../../../scripts/doctor.ts";
 import { retain } from "../../src/write/tool.ts";
-import { digestTree } from "../../src/write/inv.ts";
+import { digestTree } from "../../../../scripts/lib/inv.ts";
 import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
 
@@ -3027,7 +3029,7 @@ describe("PE-30 a record redaction changed under a schema the writer cannot eval
       expect(u.message).not.toContain(SECRET);
       // The core can classify an unknown format without quoting its name. For a keyword
       // outside its vocabulary it discloses no caller-supplied schema text.
-      const classification = name.startsWith("format ") ? "a format outside the seven of spec §4.7" : null;
+      const classification = name.startsWith("format ") ? "a format outside the eight of spec §4.7" : null;
       expect(u.construct).toBe(classification);
       const explanation = classification === null ? e.problem : `${e.problem}: the schema uses ${classification}`;
       expect(u.message).toBe(`${explanation}; reported as redaction.schema_unchecked`);

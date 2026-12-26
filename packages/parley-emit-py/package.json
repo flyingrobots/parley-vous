@@ -2,12 +2,10 @@
   "name": "@flyingrobots/parley-emit-py",
   "version": "0.3.0",
   "private": true,
-  "description": "A writer for the Parley output protocol in one vendorable Python file, standard library only. This manifest exists for the repository's scripts; the package is the file parley_emit.py.",
+  "description": "The thin Python adapter (parley_vous) over the Parley-vous Rust/WebAssembly core. Legacy standalone parley_emit.py has been retired.",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "python3 -m unittest discover -s tests",
-    "sync-schemas": "python3 scripts/sync_schemas.py",
-    "vendor-info": "python3 parley_emit.py --vendor-info"
+    "test": "python3 -m unittest discover -s tests"
   },
   "repository": {
     "type": "git",

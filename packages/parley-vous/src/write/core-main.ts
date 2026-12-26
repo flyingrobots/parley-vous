@@ -6,7 +6,7 @@ import { fdSink } from "../core/fd-sink.ts";
 import type { Run } from "../core/opened-run.ts";
 import { conductCoreWriter } from "../core/writer-session.ts";
 import { captureConsole } from "./console-capture.ts";
-import { classifySecrets, collectSecretValues } from "./redact.ts";
+import { hostSecretValues } from "../core/host-helpers.ts";
 import type { MainOptions, OutputRouting, ToolSpec } from "./tool.ts";
 
 const failures: Record<string, InteractiveStartupFailure> = {
@@ -45,8 +45,8 @@ export async function mainWithCoreRouting(
     };
     const initialize = route && (() => {
       // The terminal host uses declared secret values to refuse unsafe capture paths.
-      const names = classifySecrets(Object.values(spec.commands).flatMap(command => command.secrets ?? []));
-      const routing = route(cwd, collectSecretValues(argv, names, env));
+      const declared = Object.values(spec.commands).flatMap(command => command.secrets ?? []);
+      const routing = route(cwd, hostSecretValues(declared, argv, env));
       stdout = routing.stdout ?? fdSink(1);
       stderr = routing.stderr ?? fdSink(2);
       if (routing.failure) {

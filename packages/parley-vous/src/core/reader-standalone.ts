@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { ReadLoadOutcome, ReadLoadRequest } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
 import type { LoadOptions, Load } from "../read/load.ts";
-import type { Where } from "../read/locate.ts";
+import type { Where } from "./contracts.ts";
 import { exactText } from "../write/exact.ts";
 import { instantiateBridge } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";

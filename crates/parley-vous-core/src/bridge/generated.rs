@@ -308,6 +308,26 @@ pub struct AbortOutcome {
     /// Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone.
     pub left: ::alloc::vec::Vec<::alloc::string::String>,
 }
+/// The canonical JSON text produced by the core.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanonicalOutcome {
+    pub outcome: Outcome,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_canonical_outcome_text",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub text: ::core::option::Option<::alloc::string::String>,
+}
+/// Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanonicalRequest {
+    /// Exact JSON text of the value to canonicalize.
+    #[serde(rename = "valueJson")]
+    pub value_json: ::alloc::string::String,
+}
 /// A host captured stray process output before it reached the protocol streams.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -478,6 +498,38 @@ pub struct CompleteRankedRead {
     )]
     pub decline: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+}
+/// The computed invocation identity, absent when any input lacks a sha256 digest.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComputeInvOutcome {
+    pub outcome: Outcome,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_compute_inv_outcome_inv",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inv: ::core::option::Option<::alloc::string::String>,
+}
+/// Compute the invocation identity (inv) for a question without touching any port.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComputeInvRequest {
+    pub tool: ::alloc::string::String,
+    pub v: ::alloc::string::String,
+    pub command: ::alloc::string::String,
+    /// The tool's resolved arguments as an object, with arbitrary-precision numbers preserved.
+    pub resolved: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    pub inputs: ::alloc::vec::Vec<InvInput>,
+    #[serde(rename = "secretValues")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_compute_inv_request_secret_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub secret_values: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
     >,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -982,6 +1034,29 @@ pub struct InputRequest {
     )]
     pub code: ::core::option::Option<::alloc::string::String>,
 }
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvInput {
+    pub path: ::alloc::string::String,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_inv_input_role",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub role: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_inv_input_sha256",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sha256: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_inv_input_error",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub error: ::core::option::Option<::alloc::string::String>,
+}
 /// Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1067,6 +1142,66 @@ pub struct OpenPlanOutcome {
 pub struct OpenPlanRequest {
     /// The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing.
     pub request: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// The result of a standalone open or byte-budget operation.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenStandaloneOutcome {
+    pub outcome: Outcome,
+    /// Exact JSON text of the array of OpenedRecord-shaped outcome objects.
+    #[serde(rename = "openedJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_outcome_opened_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub opened_json: ::core::option::Option<::alloc::string::String>,
+}
+/// Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenStandaloneRequest {
+    /// open-one, open-in-order, or apply-budget.
+    pub operation: ::alloc::string::String,
+    /// The drill-down's own run id, excluded from answers (for open-one and open-in-order).
+    #[serde(rename = "ownRun")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_request_own_run",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub own_run: ::core::option::Option<::alloc::string::String>,
+    /// Record ids to open in order (for open-one and open-in-order).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_request_ids",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub ids: ::core::option::Option<::alloc::vec::Vec<OpenedId>>,
+    /// Exact JSON text of the array of loaded bundles (for open-one and open-in-order).
+    #[serde(rename = "bundlesJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_request_bundles_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub bundles_json: ::core::option::Option<::alloc::string::String>,
+    /// Exact JSON text of the array of opened outcomes (for apply-budget).
+    #[serde(rename = "outcomesJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_request_outcomes_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub outcomes_json: ::core::option::Option<::alloc::string::String>,
+    /// Optional inclusive byte bound for open-in-order and apply-budget.
+    #[serde(rename = "budgetBytes")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_open_standalone_request_budget_bytes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub budget_bytes: ::core::option::Option<i64>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1605,6 +1740,115 @@ pub struct ReaderValidationRequest {
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
 }
+/// The result of a standalone secret-helper operation.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedactSecretsOutcome {
+    pub outcome: Outcome,
+    /// For classify: declared flags.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_flags",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub flags: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For classify: declared environment variables.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_env",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For classify: declared credential sources.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sources: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For collect: collected secret values in replacement order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub values: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For redact-argv: redacted argv elements.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_argv",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub argv: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For redact-argv: sorted indexes of changed argv elements.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_indexes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub indexes: ::core::option::Option<::alloc::vec::Vec<i64>>,
+}
+/// Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedactSecretsRequest {
+    /// classify, collect, or redact-argv.
+    pub operation: ::alloc::string::String,
+    /// Declared secret names (for classify).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_secrets",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub secrets: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Raw argv elements (for collect and redact-argv).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_argv",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub argv: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared flag names (for collect and redact-argv).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_flags",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub flags: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared environment variable names (for collect).
+    #[serde(rename = "envNames")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_env_names",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env_names: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared logical credential source names (for collect).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sources: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Exact JSON text of an object mapping variable name to string value (for collect).
+    #[serde(rename = "envJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_env_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env_json: ::core::option::Option<::alloc::string::String>,
+    /// Known secret values to replace (for redact-argv).
+    #[serde(rename = "secretValues")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_secret_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub secret_values: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+}
 /// The names of removed or planned history segments.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1673,6 +1917,58 @@ pub struct SchemaPair {
     pub id: ::alloc::string::String,
     /// The schema's version, as given.
     pub version: ::alloc::string::String,
+}
+/// The scrubbed JSON text and the RFC 6901 pointers of every place changed.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScrubOutcome {
+    pub outcome: Outcome,
+    #[serde(rename = "valueJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_outcome_value_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub value_json: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_outcome_found",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub found: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+}
+/// Scrub declared secret values from an arbitrary JSON value using the core's redaction rules.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScrubRequest {
+    /// Exact JSON text of the value to scrub.
+    #[serde(rename = "valueJson")]
+    pub value_json: ::alloc::string::String,
+    #[serde(rename = "secretValues")]
+    pub secret_values: ::alloc::vec::Vec<::alloc::string::String>,
+    /// tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_request_mode",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub mode: ::core::option::Option<::alloc::string::String>,
+    /// Optional member names whose string values are left untouched.
+    #[serde(rename = "skipKeys")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_request_skip_keys",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub skip_keys: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, \_schema) untouched.
+    #[serde(rename = "preserveEnvelope")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_request_preserve_envelope",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub preserve_envelope: ::core::option::Option<bool>,
 }
 /// Pure reader results refer to positions in the input so the caller can return its original records.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -2070,6 +2366,74 @@ pub struct UncaughtRequest {
     )]
     pub traceback: ::core::option::Option<::alloc::string::String>,
 }
+/// The result of a standalone validator operation.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateRecordOutcome {
+    pub outcome: Outcome,
+    /// For validate: the validation verdict object (state, schema, and optional errors, missing, why).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_outcome_validation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub validation: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// For has: whether the core ships a schema for the exact (id, version) pair.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_outcome_has",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub has: ::core::option::Option<bool>,
+    /// For integer-places: the subset of requested pointers whose schema requires an integer.
+    #[serde(rename = "integerPlaces")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_outcome_integer_places",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub integer_places: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+}
+/// Validate a record, check schema availability, or find integer places using the core's shipped schemas.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateRecordRequest {
+    /// validate, has, or integer-places.
+    pub operation: ::alloc::string::String,
+    /// Exact JSON text of the record to validate or inspect (for validate and integer-places).
+    #[serde(rename = "recordJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_request_record_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub record_json: ::core::option::Option<::alloc::string::String>,
+    /// Schema id (for has).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_request_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub id: ::core::option::Option<::alloc::string::String>,
+    /// Schema version (for has).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_request_version",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub version: ::core::option::Option<::alloc::string::String>,
+    /// Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_validate_record_request_places",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub places: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithheldDiagnostic {
@@ -2152,6 +2516,11 @@ where
             )
         }
     }
+}
+fn deserialize_canonical_outcome_text<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "text")
 }
 fn deserialize_capture_request_method<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2255,6 +2624,19 @@ fn deserialize_complete_ranked_read_ranking<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "ranking")
+}
+fn deserialize_compute_inv_outcome_inv<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "inv")
+}
+fn deserialize_compute_inv_request_secret_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "secretValues")
 }
 fn deserialize_declared_command_errors<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2523,6 +2905,21 @@ fn deserialize_input_request_path<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "path")
 }
+fn deserialize_inv_input_error<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "error")
+}
+fn deserialize_inv_input_role<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "role")
+}
+fn deserialize_inv_input_sha256<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "sha256")
+}
 fn deserialize_invocation_plan_human_on_failure<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
@@ -2568,6 +2965,39 @@ fn deserialize_open_plan_outcome_refusals<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "refusals")
+}
+fn deserialize_open_standalone_outcome_opened_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "openedJson")
+}
+fn deserialize_open_standalone_request_budget_bytes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "budgetBytes")
+}
+fn deserialize_open_standalone_request_bundles_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "bundlesJson")
+}
+fn deserialize_open_standalone_request_ids<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<OpenedId>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "ids")
+}
+fn deserialize_open_standalone_request_outcomes_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "outcomesJson")
+}
+fn deserialize_open_standalone_request_own_run<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "ownRun")
 }
 fn deserialize_opened_bundle_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2899,6 +3329,104 @@ fn deserialize_reader_validation_request_source<'de, D: ::serde::Deserializer<'d
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "source")
 }
+fn deserialize_redact_secrets_outcome_argv<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "argv")
+}
+fn deserialize_redact_secrets_outcome_env<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "env")
+}
+fn deserialize_redact_secrets_outcome_flags<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "flags")
+}
+fn deserialize_redact_secrets_outcome_indexes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::vec::Vec<i64>>, D::Error> {
+    refuse_null_field(deserializer, "indexes")
+}
+fn deserialize_redact_secrets_outcome_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "sources")
+}
+fn deserialize_redact_secrets_outcome_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "values")
+}
+fn deserialize_redact_secrets_request_argv<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "argv")
+}
+fn deserialize_redact_secrets_request_env_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "envJson")
+}
+fn deserialize_redact_secrets_request_env_names<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "envNames")
+}
+fn deserialize_redact_secrets_request_flags<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "flags")
+}
+fn deserialize_redact_secrets_request_secret_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "secretValues")
+}
+fn deserialize_redact_secrets_request_secrets<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "secrets")
+}
+fn deserialize_redact_secrets_request_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "sources")
+}
 fn deserialize_retain_history_outcome_names<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -2926,6 +3454,37 @@ fn deserialize_run_state_withheld_from_history<'de, D: ::serde::Deserializer<'de
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "withheldFromHistory")
+}
+fn deserialize_scrub_outcome_found<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "found")
+}
+fn deserialize_scrub_outcome_value_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "valueJson")
+}
+fn deserialize_scrub_request_mode<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "mode")
+}
+fn deserialize_scrub_request_preserve_envelope<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "preserveEnvelope")
+}
+fn deserialize_scrub_request_skip_keys<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "skipKeys")
 }
 fn deserialize_standalone_rank_outcome_folding<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -3221,6 +3780,55 @@ fn deserialize_uncaught_request_traceback<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "traceback")
+}
+fn deserialize_validate_record_outcome_has<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "has")
+}
+fn deserialize_validate_record_outcome_integer_places<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "integerPlaces")
+}
+fn deserialize_validate_record_outcome_validation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "validation")
+}
+fn deserialize_validate_record_request_id<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "id")
+}
+fn deserialize_validate_record_request_places<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "places")
+}
+fn deserialize_validate_record_request_record_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "recordJson")
+}
+fn deserialize_validate_record_request_version<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "version")
 }
 fn deserialize_withheld_diagnostic_construct<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

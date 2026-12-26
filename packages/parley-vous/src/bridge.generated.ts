@@ -20,6 +20,16 @@ export interface AbortOutcome {
     /** Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone. */
     left: string[];
 }
+/** The canonical JSON text produced by the core. */
+export interface CanonicalOutcome {
+    outcome: Outcome;
+    text?: string;
+}
+/** Canonicalize an arbitrary JSON value using the core's UTF-16 key ordering and exact numeric rendering. */
+export interface CanonicalRequest {
+    /** Exact JSON text of the value to canonicalize. */
+    valueJson: string;
+}
 /** A host captured stray process output before it reached the protocol streams. */
 export interface CaptureRequest {
     /** The capture source selects the fixed receipt.step wording and detail keys. */
@@ -93,6 +103,21 @@ export interface CompleteRankedRead {
     digestBytes?: number | bigint;
     /** On a budget decline, its bounds, phase, problem and remediation. */
     decline?: Record<string, unknown>;
+}
+/** The computed invocation identity, absent when any input lacks a sha256 digest. */
+export interface ComputeInvOutcome {
+    outcome: Outcome;
+    inv?: string;
+}
+/** Compute the invocation identity (inv) for a question without touching any port. */
+export interface ComputeInvRequest {
+    tool: string;
+    v: string;
+    command: string;
+    /** The tool's resolved arguments as an object, with arbitrary-precision numbers preserved. */
+    resolved: Record<string, unknown>;
+    inputs: InvInput[];
+    secretValues?: string[];
 }
 export interface DeclaredCommand {
     /** The command's name, as the first argument names it. */
@@ -303,6 +328,12 @@ export interface InputRequest {
     /** Only for unreadable. An omitted code records input.unreadable. */
     code?: string;
 }
+export interface InvInput {
+    path: string;
+    role?: string;
+    sha256?: string;
+    error?: string;
+}
 /** Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle. */
 export interface InvocationPlan {
     /** invocation.planned, a startup refusal for command selection, or a bridge payload refusal. */
@@ -341,6 +372,27 @@ export interface OpenPlanOutcome {
 export interface OpenPlanRequest {
     /** The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing. */
     request: Record<string, unknown>;
+}
+/** The result of a standalone open or byte-budget operation. */
+export interface OpenStandaloneOutcome {
+    outcome: Outcome;
+    /** Exact JSON text of the array of OpenedRecord-shaped outcome objects. */
+    openedJson?: string;
+}
+/** Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port. */
+export interface OpenStandaloneRequest {
+    /** open-one, open-in-order, or apply-budget. */
+    operation: string;
+    /** The drill-down's own run id, excluded from answers (for open-one and open-in-order). */
+    ownRun?: string;
+    /** Record ids to open in order (for open-one and open-in-order). */
+    ids?: OpenedId[];
+    /** Exact JSON text of the array of loaded bundles (for open-one and open-in-order). */
+    bundlesJson?: string;
+    /** Exact JSON text of the array of opened outcomes (for apply-budget). */
+    outcomesJson?: string;
+    /** Optional inclusive byte bound for open-in-order and apply-budget. */
+    budgetBytes?: number | bigint;
 }
 export interface OpenedBundle {
     /** A newline-terminated end was read. */
@@ -554,6 +606,41 @@ export interface ReaderValidationRequest {
     /** For validate_v1, the merged record, including exact integer values. */
     record?: Record<string, unknown>;
 }
+/** The result of a standalone secret-helper operation. */
+export interface RedactSecretsOutcome {
+    outcome: Outcome;
+    /** For classify: declared flags. */
+    flags?: string[];
+    /** For classify: declared environment variables. */
+    env?: string[];
+    /** For classify: declared credential sources. */
+    sources?: string[];
+    /** For collect: collected secret values in replacement order. */
+    values?: string[];
+    /** For redact-argv: redacted argv elements. */
+    argv?: string[];
+    /** For redact-argv: sorted indexes of changed argv elements. */
+    indexes?: (number | bigint)[];
+}
+/** Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port. */
+export interface RedactSecretsRequest {
+    /** classify, collect, or redact-argv. */
+    operation: string;
+    /** Declared secret names (for classify). */
+    secrets?: string[];
+    /** Raw argv elements (for collect and redact-argv). */
+    argv?: string[];
+    /** Declared flag names (for collect and redact-argv). */
+    flags?: string[];
+    /** Declared environment variable names (for collect). */
+    envNames?: string[];
+    /** Declared logical credential source names (for collect). */
+    sources?: string[];
+    /** Exact JSON text of an object mapping variable name to string value (for collect). */
+    envJson?: string;
+    /** Known secret values to replace (for redact-argv). */
+    secretValues?: string[];
+}
 /** The names of removed or planned history segments. */
 export interface RetainHistoryOutcome {
     outcome: Outcome;
@@ -585,6 +672,24 @@ export interface SchemaPair {
     id: string;
     /** The schema's version, as given. */
     version: string;
+}
+/** The scrubbed JSON text and the RFC 6901 pointers of every place changed. */
+export interface ScrubOutcome {
+    outcome: Outcome;
+    valueJson?: string;
+    found?: string[];
+}
+/** Scrub declared secret values from an arbitrary JSON value using the core's redaction rules. */
+export interface ScrubRequest {
+    /** Exact JSON text of the value to scrub. */
+    valueJson: string;
+    secretValues: string[];
+    /** tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions. */
+    mode?: string;
+    /** Optional member names whose string values are left untouched. */
+    skipKeys?: string[];
+    /** When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched. */
+    preserveEnvelope?: boolean;
 }
 /** Pure reader results refer to positions in the input so the caller can return its original records. */
 export interface StandaloneRankOutcome {
@@ -709,6 +814,29 @@ export interface UncaughtRequest {
     stack?: string;
     /** Optional receipt-only detail.traceback. Mutually exclusive with stack. */
     traceback?: string;
+}
+/** The result of a standalone validator operation. */
+export interface ValidateRecordOutcome {
+    outcome: Outcome;
+    /** For validate: the validation verdict object (state, schema, and optional errors, missing, why). */
+    validation?: Record<string, unknown>;
+    /** For has: whether the core ships a schema for the exact (id, version) pair. */
+    has?: boolean;
+    /** For integer-places: the subset of requested pointers whose schema requires an integer. */
+    integerPlaces?: string[];
+}
+/** Validate a record, check schema availability, or find integer places using the core's shipped schemas. */
+export interface ValidateRecordRequest {
+    /** validate, has, or integer-places. */
+    operation: string;
+    /** Exact JSON text of the record to validate or inspect (for validate and integer-places). */
+    recordJson?: string;
+    /** Schema id (for has). */
+    id?: string;
+    /** Schema version (for has). */
+    version?: string;
+    /** Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places). */
+    places?: string[];
 }
 export interface WithheldDiagnostic {
     /** The withheld record's schema identity with declared secrets replaced. */

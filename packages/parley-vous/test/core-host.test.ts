@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
 import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
-import { isHistoryFailure, openHistory, retainHistory } from "../src/write/history.ts";
-import { defineTool, digestTree, main } from "../src/write/index.ts";
+import { isHistoryFailure, openHistory, retainHistory } from "./helpers/history.ts";
+import { defineTool, main } from "../src/write/index.ts";
+import { digestTree } from "../../../scripts/lib/inv.ts";
 
 test("the core writes each complete UTF-8 stream delivery to its selected sink", () => {
   const out: string[] = [];
@@ -401,4 +402,77 @@ test("loadWriterBridge resolves core directory even when imported with a cache-b
   const bridge = mod.loadWriterBridge(nodePorts({ cwd: tmpdir() }));
   const id = JSON.parse(new TextDecoder().decode(bridge.identity())) as { core: string };
   expect(typeof id.core).toBe("string");
+});
+
+test("digestTree refuses an entry replaced by a symlink between listing and reading", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-tree-race-"));
+  const treeDir = join(root, "tree");
+  const outsideFile = join(root, "outside-secret.txt");
+  const outsideBytes = new TextEncoder().encode("OUTSIDE_SECRET_DO_NOT_READ");
+  const utf8 = new TextEncoder();
+  const decoder = new TextDecoder();
+  try {
+    mkdirSync(treeDir);
+    writeFileSync(outsideFile, outsideBytes);
+
+    for (const swapAfter of ["listDirIn", "metadataIn"] as const) {
+      const target = join(treeDir, `${swapAfter}.txt`);
+      writeFileSync(target, "inside");
+      const base = nodePorts({ cwd: root });
+      let swapped = false;
+      let opened = 0;
+      let closed = 0;
+      let leakedOutside = false;
+
+      const bridge = loadWriterBridge({
+        ...base,
+        openDirToRead: (path) => {
+          const result = base.openDirToRead(path);
+          if ("ok" in result) opened += 1;
+          return result;
+        },
+        closeDir: (dir) => {
+          closed += 1;
+          base.closeDir(dir);
+        },
+        listDirIn: (dir, path) => {
+          const result = base.listDirIn(dir, path);
+          if (swapAfter === "listDirIn" && !swapped && "ok" in result) {
+            swapped = true;
+            unlinkSync(target);
+            symlinkSync(outsideFile, target);
+          }
+          return result;
+        },
+        metadataIn: (dir, path) => {
+          const result = base.metadataIn(dir, path);
+          if (swapAfter === "metadataIn" && !swapped && "ok" in result && path === `${swapAfter}.txt`) {
+            swapped = true;
+            unlinkSync(target);
+            symlinkSync(outsideFile, target);
+          }
+          return result;
+        },
+        readIn: (dir, path) => {
+          const result = base.readIn(dir, path);
+          if ("ok" in result && decoder.decode(result.ok).includes("OUTSIDE_SECRET_DO_NOT_READ")) {
+            leakedOutside = true;
+          }
+          return result;
+        },
+      });
+
+      const raw = bridge.digestTree(utf8.encode(JSON.stringify({ root: treeDir, exclude: [] })));
+      const reply = JSON.parse(decoder.decode(raw)) as { outcome: { code: string }; digest?: string };
+      expect(swapped).toBe(true);
+      expect(leakedOutside).toBe(false);
+      expect(reply.outcome.code).toBe("input.unreadable");
+      expect(reply.digest).toBeUndefined();
+      expect(opened).toBe(1);
+      expect(closed).toBe(1);
+      unlinkSync(target);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

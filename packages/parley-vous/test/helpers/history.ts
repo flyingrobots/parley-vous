@@ -19,15 +19,15 @@
 // is sent anywhere.
 import { closeSync, constants, fstatSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import type { RetainHistoryOutcome, RetainHistoryRequest } from "../bridge.generated.ts";
-import { nodePorts } from "../core/node-host.ts";
-import { response } from "../core/opened-run.ts";
-import { loadWriterBridge } from "../core/writer-plan.ts";
-import { exactNoHooks } from "./exact.ts";
-import { sha256 } from "./inv.ts";
-import { stateBase } from "./location.ts";
-import { carriesSecret } from "./redact.ts";
-import type { HistoryRefusal } from "./refusal.ts";
+import type { RetainHistoryOutcome, RetainHistoryRequest } from "../../src/bridge.generated.ts";
+import { nodePorts } from "../../src/core/node-host.ts";
+import { response } from "../../src/core/opened-run.ts";
+import { loadWriterBridge } from "../../src/core/writer-plan.ts";
+import { exactNoHooks } from "../../src/write/exact.ts";
+import { sha256 } from "../../../../scripts/lib/inv.ts";
+import { stateBase } from "../../../../scripts/lib/location.ts";
+import { carriesSecret } from "../../../../scripts/lib/redact.ts";
+import type { HistoryRefusal } from "../../src/write/refusal.ts";
 
 /** The directory the stream lives in, or an off switch. Absolute when it names a directory. */
 export const HISTORY_ENV = "PARLEY_VOUS_HISTORY";

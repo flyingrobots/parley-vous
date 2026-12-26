@@ -150,3 +150,23 @@
 {"name":"json-pointer: leading space","format":"json-pointer","value":" /a","valid":false}
 {"name":"json-pointer: dot","format":"json-pointer","value":".","valid":false}
 {"name":"json-pointer: relative pointer","format":"json-pointer","value":"0/a","valid":false}
+{"name":"parley-vous-hex: empty","format":"parley-vous-hex","value":"","valid":true}
+{"name":"parley-vous-hex: 2 lowercase hex","format":"parley-vous-hex","value":"00","valid":true}
+{"name":"parley-vous-hex: all lowercase hex digits","format":"parley-vous-hex","value":"0123456789abcdef","valid":true}
+{"name":"parley-vous-hex: 8 lowercase hex","format":"parley-vous-hex","value":"deadbeef","valid":true}
+{"name":"parley-vous-hex: 64 lowercase hex (sha256 length)","format":"parley-vous-hex","value":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","valid":true}
+{"name":"parley-vous-hex: 66 lowercase hex (longer than sha256)","format":"parley-vous-hex","value":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef00","valid":true}
+{"name":"parley-vous-hex: 1 character (odd length)","format":"parley-vous-hex","value":"0","valid":false}
+{"name":"parley-vous-hex: 3 characters (odd length)","format":"parley-vous-hex","value":"abc","valid":false}
+{"name":"parley-vous-hex: 63 characters (odd length)","format":"parley-vous-hex","value":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde","valid":false}
+{"name":"parley-vous-hex: 65 characters (odd length)","format":"parley-vous-hex","value":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefa","valid":false}
+{"name":"parley-vous-hex: uppercase hex","format":"parley-vous-hex","value":"AB","valid":false}
+{"name":"parley-vous-hex: one uppercase digit","format":"parley-vous-hex","value":"0A","valid":false}
+{"name":"parley-vous-hex: non-hex letter","format":"parley-vous-hex","value":"0g","valid":false}
+{"name":"parley-vous-hex: prefixed with 0x","format":"parley-vous-hex","value":"0x00","valid":false}
+{"name":"parley-vous-hex: leading space","format":"parley-vous-hex","value":" 00","valid":false}
+{"name":"parley-vous-hex: trailing space","format":"parley-vous-hex","value":"00 ","valid":false}
+{"name":"parley-vous-hex: trailing newline","format":"parley-vous-hex","value":"00\n","valid":false}
+{"name":"parley-vous-hex: embedded space","format":"parley-vous-hex","value":"0 0","valid":false}
+{"name":"parley-vous-hex: non-ASCII digit (Arabic-Indic zero)","format":"parley-vous-hex","value":"٠0","valid":false}
+{"name":"parley-vous-hex: 2 code points, one non-ASCII","format":"parley-vous-hex","value":"é0","valid":false}

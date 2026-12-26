@@ -878,7 +878,7 @@ carries the §1.3 envelope fields is not validation against a schema and is perm
 ### 4.7 Formats
 
 A message schema constrains some strings by a **format**: a name the schema's `format` keyword
-carries. The seven names below are defined here, in plain prose, and a format is **not** a
+carries. The eight names below are defined here, in plain prose, and a format is **not** a
 regular expression: no schema of this protocol uses `pattern`, and an implementation decides each
 format by reading the string, never by compiling a pattern. A string is a sequence of Unicode
 code points; a "character" below is one code point, "ASCII" means U+0000 to U+007F, and a
@@ -886,7 +886,7 @@ code points; a "character" below is one code point, "ASCII" means U+0000 to U+00
 Every format is decided on the string alone: it asks nothing of the filesystem, and it is
 case-sensitive. A format holds or fails; it never reports a position.
 
-A reader that validates a line **MUST** decide each of these seven formats as defined here, and
+A reader that validates a line **MUST** decide each of these eight formats as defined here, and
 **MUST** treat a string a format rejects as invalid, exactly as it treats a missing required field.
 A format name outside this list is not defined by this protocol, and a reader **MUST NOT** report a
 string as valid against it as if it were.
@@ -896,6 +896,7 @@ The format keyword never replaces the other constraints of a field: a field that
 | Name | A string has this format when |
 | --- | --- |
 | `parley-vous-sha256` | it is exactly 64 characters, each one of `0` to `9` or `a` to `f` (lowercase) |
+| `parley-vous-hex` | it has an even number of characters, each one of `0` to `9` or `a` to `f` (lowercase) |
 | `parley-vous-code` | it has two or more segments separated by `.`, each segment of one or more characters from `a` to `z`, `0` to `9` and `_` |
 | `parley-vous-startup-code` | it has the `parley-vous-code` format and its first segment is exactly `startup` |
 | `parley-vous-semver` | it has exactly three segments separated by `.`, each a non-empty run of ASCII digits (`0` to `9`) that is either exactly `0` or does not begin with `0` |
@@ -905,6 +906,9 @@ The format keyword never replaces the other constraints of a field: a field that
 
 - **`parley-vous-sha256`**: nothing else: no prefix, no space, no uppercase digit, not 63 or 65
   characters.
+- **`parley-vous-hex`**: nothing else: no prefix (`0x`), no space, no uppercase digit, no odd
+  length. The empty string has zero characters (even) and holds unless the field also sets
+  `minLength`.
 - **`parley-vous-code`**: the separator is the single character `.`. A string with no `.`, an empty
   segment (`a..b`, `.a`, `a.`), a hyphen, an uppercase letter or any non-ASCII character is
   rejected. Every segment is non-empty, so the string is at least three characters long.

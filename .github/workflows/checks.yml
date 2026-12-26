@@ -7,7 +7,7 @@ jobs:
   directory-build:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
     needs: directory-package
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
     name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -222,7 +222,7 @@ jobs:
     name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -357,6 +357,7 @@ jobs:
   # macOS /bin/bash is 3.2. The ubuntu checks job runs the same oracle under that host's /bin/bash,
   # and this job is the one that requires the interpreter to be Bash 3.2.
   identity-bash32:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

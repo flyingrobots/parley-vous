@@ -10,10 +10,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, exactJson, foldRuns, loadReceipts, openRecords, planQuery, queryReceipts, rankRecords, readHistorySegment, readReceiptFile, recordBytes, runSection, validator,
+  exactJson, foldRuns, loadReceipts, openRecords, planQuery, queryReceipts, rankRecords, readHistorySegment, readReceiptFile, recordBytes, validator,
   type Bundle, type Defect, type LoadedRecord, type OpenAnswer, type QueryAnswer,
 } from "../../src/read/index.ts";
-import { UNREPRESENTABLE, parseExact } from "parley-vous/write";
+import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, runSection } from "../helpers/digest.ts";
+import { UNREPRESENTABLE, defineTool, main, parseExact, type Run } from "parley-vous/write";
 import { MAX_EXACT_DIGITS } from "../../src/read/index.ts";
 
 liftDefaultTimeout();
@@ -271,6 +272,64 @@ describe("RD-120 an integer beyond a double's range is loaded exactly and compar
     const restored = bundle.records.find((r) => r.seq === 2)!;
     expect(restored.fromSidecar).toBe(true);
     expect(restored.record.value).toEqual({ big: 9007199254740993n, neg: -9007199254740993n, ok: 9007199254740991 });
+  });
+
+  test("4,000 bigints written through the real writer round-trip through an intact sidecar with exact values and bigint types (#611)", async () => {
+    const start = 9007199254740993n; // 2^53 + 1: beyond Number.MAX_SAFE_INTEGER
+    const ids = Array.from({ length: 4000 }, (_, i) => start + BigInt(i));
+    const { dir, env } = scratch();
+    const out: string[] = [];
+    const err: string[] = [];
+    let receiptPath = "";
+    const tool = defineTool({
+      name: "t",
+      version: "0.0.1",
+      commands: {
+        count: {
+          intent: "Count things",
+          effects: { reads: [], writes: [], network: false, idempotent: true },
+          secrets: [],
+          emits: [{ id: "t.any", version: "1.0.0" }],
+        },
+      },
+      retention: { count: 100 },
+    });
+
+    const status = await main(tool, ["t", "count"], (run: Run) => {
+      receiptPath = run.receiptPath;
+      run.result({ event: "result", value: 1 }, { id: "t.any", version: "1.0.0" }, { ids });
+    }, {
+      cwd: dir,
+      env,
+      home: env.XDG_STATE_HOME!,
+      stdout: { write: (line) => { out.push(line); } },
+      stderr: { write: (line) => { err.push(line); } },
+      history: null,
+    });
+
+    expect(status).toBe(0);
+    expect(err).toEqual([]);
+    expect(out.join("").includes('"ids"')).toBe(false);
+    expect(receiptPath).not.toBe("");
+
+    const read = readReceiptFile(receiptPath);
+    expect(read.bundles.length).toBe(1);
+    const bundle = read.bundles[0]!;
+    expect(bundle.defects).toEqual([]);
+    expect(bundle.sidecars.length).toBe(1);
+    expect(bundle.sidecars[0]!.state).toBe("intact");
+
+    const restored = bundle.records.find((r) => r.event === "result");
+    expect(restored).toBeDefined();
+    expect(restored!.fromSidecar).toBe(true);
+    const loadedIds = restored!.record.ids;
+    expect(Array.isArray(loadedIds)).toBe(true);
+    expect((loadedIds as unknown[]).length).toBe(4000);
+    for (let i = 0; i < ids.length; i++) {
+      const actual = (loadedIds as unknown[])[i];
+      expect(typeof actual).toBe("bigint");
+      expect(actual).toBe(ids[i]);
+    }
   });
 
   test("the receipt copy and the sidecar copy of one record disagree when they differ only in such an integer", () => {

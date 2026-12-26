@@ -190,7 +190,7 @@ def _lower_fs(mem: GuestMemory, ret: int, result: Any, lower_ok: Callable[[int, 
 def _lift_fs(mem: GuestMemory, ret: int, lift_ok: Callable[[int], Any]) -> Any:
     if mem.u8(ret) == 0:
         return Ok(lift_ok(ret + 8))
-    tag = FS_ERROR_TAGS[mem.u8(ret + 8)]
+    tag = _case(FS_ERROR_TAGS, mem.u8(ret + 8), "fs-error")
     (written,) = struct.unpack("<Q", mem.read(ret + 16, 8))
     return Err(FsError(tag, mem.string_at(ret + 24), written if tag == "short-write" else None))
 
@@ -210,7 +210,7 @@ def _lower_env(mem: GuestMemory, ret: int, result: Any, lower_ok: Callable[[int,
 def _lift_env(mem: GuestMemory, ret: int, lift_ok: Callable[[int], Any]) -> Any:
     if mem.u8(ret) == 0:
         return Ok(lift_ok(ret + 4))
-    return Err(EnvError(ENV_ERROR_KINDS[mem.u8(ret + 4)], mem.string_at(ret + 8)))
+    return Err(EnvError(_case(ENV_ERROR_KINDS, mem.u8(ret + 4), "env-error"), mem.string_at(ret + 8)))
 
 
 # option<string>: discriminant at 0, the string at 4.
@@ -243,7 +243,7 @@ def _lower_entry_metadata(mem: GuestMemory, at: int, ok: EntryMetadata) -> None:
 
 
 def _lift_entry_metadata(mem: GuestMemory, at: int) -> EntryMetadata:
-    if ENTRY_METADATA_TAGS[mem.u8(at)] == "entry":
+    if _case(ENTRY_METADATA_TAGS, mem.u8(at), "entry-metadata") == "entry":
         return Entry(_lift_metadata(mem, at + 8))
     (modified,) = struct.unpack("<q", mem.read(at + 8, 8))
     return Link(modified)
@@ -293,12 +293,12 @@ def _lower_string_error_result(mem: GuestMemory, ret: int, result: Any) -> None:
 def _lift_stream_result(mem: GuestMemory, ret: int) -> Any:
     if mem.u8(ret) == 0:
         return Ok(None)
-    return Err(StreamError(STREAM_NAMES[mem.u8(ret + 4)], mem.string_at(ret + 8)))
+    return Err(StreamError(_case(STREAM_NAMES, mem.u8(ret + 4), "stream"), mem.string_at(ret + 8)))
 
 
 def _lift_metadata(mem: GuestMemory, at: int) -> FileMetadata:
     kind, length, modified = struct.unpack("<B7xQq", mem.read(at, 24))
-    return FileMetadata(ENTRY_KINDS[kind], length, modified)
+    return FileMetadata(_case(ENTRY_KINDS, kind, "entry-kind"), length, modified)
 
 
 def _lift_string_list(mem: GuestMemory, at: int) -> List[str]:
@@ -306,11 +306,19 @@ def _lift_string_list(mem: GuestMemory, at: int) -> List[str]:
     return [mem.string_at(ptr + i * 8) for i in range(count)]
 
 
+def _case(cases: Tuple[str, ...], index: int, what: str) -> str:
+    """A WIT enum or variant code, refused if it is not a valid index into ``cases``."""
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(cases):
+        article = "an" if what[:1] in "aeiou" else "a"
+        raise ValueError(f"{index!r} is not {article} {what} code")
+    return cases[index]
+
+
 def _if_absent(tag: int, payload: int) -> IfAbsent:
     if tag == 0:
         return IfAbsent("fail")
     if tag == 1:
-        return IfAbsent("create", ACCESSES[payload])
+        return IfAbsent("create", _case(ACCESSES, payload, "access"))
     raise ValueError(f"{tag} is not an if-absent code")
 
 
@@ -336,7 +344,7 @@ def _define_imports(linker: Linker, mem: GuestMemory, ports: Any) -> None:
         _lower_fs(mem, _u32(ret), ports.metadata(text(p, n)), lambda at, ok: _lower_metadata(mem, at, ok))
 
     def write(stream: int, bp: int, bn: int, ret: int) -> None:
-        _lower_string_error_result(mem, _u32(ret), ports.write(STREAM_NAMES[stream], raw(bp, bn)))
+        _lower_string_error_result(mem, _u32(ret), ports.write(_case(STREAM_NAMES, stream, "stream"), raw(bp, bn)))
 
     fs = "filesystem"
     define(fs, "read", [i32, i32, i32], [], lambda p, n, ret: fs_bytes(ret, ports.read(text(p, n))))
@@ -348,9 +356,9 @@ def _define_imports(linker: Linker, mem: GuestMemory, ports: Any) -> None:
     define(fs, "canonicalize", [i32, i32, i32], [], lambda p, n, ret: _lower_fs(
         mem, _u32(ret), ports.canonicalize(text(p, n)), lambda at, ok: mem.set_pair(at, mem.put_string(ok))))
     define(fs, "create-dir-all", [i32, i32, i32, i32], [], lambda p, n, access, ret: fs_done(
-        ret, ports.create_dir_all(text(p, n), ACCESSES[access])))
+        ret, ports.create_dir_all(text(p, n), _case(ACCESSES, access, "access"))))
     define(fs, "create-new", [i32] * 6, [], lambda p, n, bp, bn, access, ret: fs_done(
-        ret, ports.create_new(text(p, n), raw(bp, bn), ACCESSES[access])))
+        ret, ports.create_new(text(p, n), raw(bp, bn), _case(ACCESSES, access, "access"))))
     define(fs, "append", [i32] * 7, [], lambda p, n, bp, bn, tag, payload, ret: fs_done(
         ret, ports.append(text(p, n), raw(bp, bn), _if_absent(tag, payload))))
     define(fs, "hard-link", [i32] * 5, [], lambda ep, en, np, nn, ret: fs_done(
@@ -393,7 +401,7 @@ def _define_directory_imports(define: Callable[..., None], mem: GuestMemory, por
     define(fs, "open-dir", [i32] * 3, [], lambda p, n, ret: fs_handle(ret, ports.open_dir(text(p, n))))
     define(fs, "close-dir", [i32], [], lambda dir_: ports.close_dir(_u32(dir_)))
     define(fs, "create-new-in", [i32] * 7, [], lambda dir_, p, n, bp, bn, access, ret: fs_done(
-        ret, ports.create_new_in(_u32(dir_), text(p, n), raw(bp, bn), ACCESSES[access])))
+        ret, ports.create_new_in(_u32(dir_), text(p, n), raw(bp, bn), _case(ACCESSES, access, "access"))))
     define(fs, "remove-in", [i32] * 4, [], lambda dir_, p, n, ret: fs_done(
         ret, ports.remove_in(_u32(dir_), text(p, n))))
     define(fs, "metadata-in", [i32] * 4, [], lambda dir_, p, n, ret: _lower_fs(

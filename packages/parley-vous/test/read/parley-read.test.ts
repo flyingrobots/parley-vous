@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { defineTool, main, type HistoryTransform, type Run, type Sink, type ToolSpec } from "parley-vous/write";
 import {
-  LineBuffer,
   SCHEMAS,
   SCHEMA_SOURCE,
   VIEWS,
@@ -14,18 +13,11 @@ import {
   loadReceipts,
   onFailureSurface,
   openRecords,
-  digestBytes,
-  digestFor,
-  digestLine,
-  RUN_SECTION_BYTES,
   planQuery,
   queryReceipts,
   rankRecords,
   readHistorySegment,
   readReceiptFile,
-  receiptLocations,
-  splitLines,
-  sufficientBytes,
   validator,
   type Bundle,
   type LoadedRecord,
@@ -35,6 +27,9 @@ import {
   type QueryRefusal,
   type Ranking,
 } from "../../src/read/index.ts";
+import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, sufficientBytes } from "../helpers/digest.ts";
+import { LineBuffer, splitLines } from "../helpers/lines.ts";
+import { receiptLocations } from "../helpers/locate.ts";
 
 liftDefaultTimeout();
 
@@ -1473,20 +1468,26 @@ describe("RD-19 ranking reorders and never filters", () => {
 
     const window = { from: 0, to: realDone };
     const all = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window }, { cwd: dir, env }));
+    const byId = loadedById(dir, env);
+    const firstRecords = realRunRecords(byId, first.run, ["receipt.head", "receipt.step", "result", "end"]);
+    const brokeRecords = realRunRecords(byId, broke.run, ["receipt.head", "error", "end"]);
+    const thirdRecords = realRunRecords(byId, third.run, ["receipt.head", "receipt.step", "result", "end"]);
+    const total = firstRecords.length + brokeRecords.length + thirdRecords.length;
+    const kept = brokeRecords.length + thirdRecords.length;
     expect(ids(all.records)).toEqual(timeOrder(all.records));
     // The first and third runs are one invocation with one result, so the digest names the third
-    // for both (flyingrobots/parley#79): the window holds 11 records, the digest names 7, and the
-    // fold says it left out the first run's 4.
+    // for both (flyingrobots/parley#79); every record of the first run is folded and every record
+    // of broke and third (including any retention bookkeeping step) stays visible.
     expect(new Set(all.records.map((r) => r.run))).toEqual(new Set([broke.run, third.run]));
-    expect(all.counts.inWindow).toBe(11);
-    expect(all.records.length).toBe(7);
-    expect(all.counts.folded).toBe(4);
+    expect(all.counts.inWindow).toBe(total);
+    expect(all.records.length).toBe(kept);
+    expect(all.counts.folded).toBe(firstRecords.length);
 
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "what-changed", window }, { cwd: dir, env }));
     const real = new Set([first.run, broke.run, third.run]);
     const realOnly = (a: QueryAnswer) => [...ids(a.records.filter((r) => real.has(r.run)))].sort();
     expect(realOnly(answer)).toEqual(realOnly(all));
-    expect(realOnly(answer).length).toBe(7);
+    expect(realOnly(answer).length).toBe(kept);
     expect(answer.ranking.outcomes[broke.run]).toBe("failed");
     expect(answer.ranking.outcomes[first.run]).toBe("succeeded");
     expect(answer.ranking.outcomes[third.run]).toBe("succeeded");
@@ -1828,11 +1829,16 @@ describe("RD-22 a digest never reads as complete", () => {
       { asker: { tool: "t", task: "flyingrobots/parley#50" }, view: "what-changed", window, budget: { records: 2 } },
       { cwd: dir, env },
     ));
-    expect(answer.counts.inWindow).toBe(11);
+    const byId = loadedById(dir, env);
+    const firstRecords = realRunRecords(byId, first.run, ["receipt.head", "receipt.step", "result", "end"]);
+    const brokeRecords = realRunRecords(byId, broke.run, ["receipt.head", "error", "end"]);
+    const thirdRecords = realRunRecords(byId, third.run, ["receipt.head", "receipt.step", "result", "end"]);
+    const total = firstRecords.length + brokeRecords.length + thirdRecords.length;
+    expect(answer.counts.inWindow).toBe(total);
     expect(answer.records.length).toBe(2);
     // The first run is folded into the third, one invocation with one result (flyingrobots/parley#79):
-    // its 4 records are part of the 9 excluded, and the loss says so.
-    expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 9, folded: 4 });
+    // all of its records are part of the excluded count, and the loss says so.
+    expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: total - 2, folded: firstRecords.length });
     // The failing run's error is what a change purpose puts first, and the digest keeps it.
     expect(answer.digest.records[0]).toEqual({
       run: broke.run, seq: answer.records[0]!.seq, event: "error", t: answer.records[0]!.t!, code: answer.records[0]!.record.code as string,
@@ -2232,6 +2238,35 @@ function loadedById(dir: string, env: Record<string, string>): Map<string, Loade
   return new Map(load.bundles.flatMap((b) => b.records).map((r) => [idOf(r), r] as const));
 }
 
+/**
+ * Reconcile a real writer run's loaded records against its expected lifecycle events.
+ * The cutover writer may also emit one valid `receipt.step` bookkeeping record explaining
+ * `retention: not performed` when the host cannot hold the receipt directory open
+ * (flyingrobots/parley-vous#609, #613); it stays visible to views and is accounted for here.
+ */
+function realRunRecords(
+  byId: Map<string, LoadedRecord>,
+  run: string,
+  expectedEvents: readonly string[],
+): LoadedRecord[] {
+  const records = [...byId.values()]
+    .filter((r) => r.run === run)
+    .sort((a, b) => a.seq - b.seq);
+  const retentionNotes = records.filter(
+    (r) => r.event === "receipt.step" && r.record.decision === "retention: not performed",
+  );
+  expect(retentionNotes.length).toBeLessThanOrEqual(1);
+  for (const note of retentionNotes) {
+    expect(note.validation.state).toBe("validated");
+    expect(note.record.because).toBe(
+      "this host cannot hold the receipt directory open, and retention deletes only beneath a directory it holds (§5.1)",
+    );
+  }
+  const rest = records.filter((r) => !retentionNotes.includes(r));
+  expect(rest.map((r) => r.event)).toEqual([...expectedEvents]);
+  return records;
+}
+
 /** The entries of the lens the read left in its own receipt, as the loader reads them back. */
 function heldEntries(dir: string, env: Record<string, string>, run: string): Record<string, unknown>[] {
   return (lensRecord(dir, env, run).record as { records: Record<string, unknown>[] }).records;
@@ -2276,9 +2311,13 @@ describe("RD-50 a lens names each record with a summary of it", () => {
       { asker: { tool: "t", task: "flyingrobots/parley#77" }, view: "what-changed", window },
       { cwd: dir, env },
     ));
-    // 11 in the window; the first run's 4 are folded into the third's (flyingrobots/parley#79).
-    expect(answer.digest.records.length).toBe(7);
     const byId = loadedById(dir, env);
+    realRunRecords(byId, first.run, ["receipt.head", "receipt.step", "result", "end"]);
+    const brokeRecords = realRunRecords(byId, broke.run, ["receipt.head", "error", "end"]);
+    const thirdRecords = realRunRecords(byId, third.run, ["receipt.head", "receipt.step", "result", "end"]);
+    // All records of the first run are folded into the third's (flyingrobots/parley#79); every
+    // record of broke and third (including any retention bookkeeping step) stays visible.
+    expect(answer.digest.records.length).toBe(brokeRecords.length + thirdRecords.length);
     const held = heldEntries(dir, env, answer.run);
     expect(held).toEqual(answer.digest.records as unknown as Record<string, unknown>[]);
     expectSummariesMatch(held, byId);

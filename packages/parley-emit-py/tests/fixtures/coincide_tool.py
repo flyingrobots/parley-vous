@@ -5,37 +5,72 @@
 runs it as a real process under `--help`, `--schema` and as an ordinary command, and validates
 every line it emits against the released snapshot of its exact pair with ajv."""
 
+from __future__ import annotations
+
 import os
 import sys
+from pathlib import Path
+from typing import Any, Dict, List
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-import parley_emit as pe  # noqa: E402
+from parley_vous import OpenedRun, PosixPorts, conduct_core_writer, load_writer_bridge  # noqa: E402
 
-tool = pe.define_tool(
-    name="coincide-tool", version="0.0.1",
-    commands={"count": {
-        "intent": "Count the things under the working directory",
-        "effects": {"reads": ["<cwd>/**"], "writes": [], "network": False, "idempotent": True},
-        "secrets": ["--token"],
-        "emits": [{"id": "coincide-tool.count", "version": "1.0.0"}],
-    }},
-    retention={"count": 10},
-)
+COUNT_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "required": ["event", "value"],
+    "properties": {
+        "event": {"const": "result"},
+        "value": {"type": "integer"},
+    },
+}
+
+TOOL: Dict[str, Any] = {
+    "name": "coincide-tool",
+    "version": "0.0.1",
+    "commands": {
+        "count": {
+            "intent": "Count the things under the working directory",
+            "effects": {"reads": ["<cwd>/**"], "writes": [], "network": False, "idempotent": True},
+            "secrets": ["--token"],
+            "emits": [{"id": "coincide-tool.count", "version": "1.0.0", "schema": COUNT_SCHEMA}],
+        },
+    },
+    "retention": {"count": 10},
+}
 
 
-def count(run, args):
+def count(run: OpenedRun, args: List[str]) -> None:
     run.input("-", "x")
     try:
         run.read_input("missing.txt")
     except OSError:
         pass  # recorded as input.unreadable
-    run.result({"event": "result", "value": 1}, ("coincide-tool.count", "1.0.0"))
+    run.result({"id": "coincide-tool.count", "version": "1.0.0"}, {"event": "result", "value": 1})
+
+
+def main(argv: List[str]) -> int:
+    cwd = os.getcwd()
+    env = dict(os.environ)
+    core_dir_env = env.get("PARLEY_VOUS_CORE_DIR")
+    core_dir = Path(core_dir_env) if core_dir_env else None
+    ports = PosixPorts(cwd=cwd, env=env, home=env.get("HOME"))
+    bridge = load_writer_bridge(ports, core_dir=core_dir)
+    return conduct_core_writer(
+        bridge,
+        TOOL,
+        {"argv": argv},
+        count,
+        inputs=lambda args, command: [
+            {"path": "a.txt"},
+            {"path": "-", "role": "stdin"},
+            {"path": ".", "role": "tree"},
+            {"path": "missing.txt"},
+        ],
+        resolved=lambda args, command: {"command": command, "zq": args[-1]},
+        cwd=cwd,
+    )
 
 
 if __name__ == "__main__":
-    sys.exit(pe.main(
-        tool, ["coincide-tool", *sys.argv[1:]], count,
-        inputs=lambda args, command: [{"path": "a.txt"}, {"path": "-", "role": "stdin"}, {"path": ".", "role": "tree"}, {"path": "missing.txt"}],
-        resolved=lambda args, command: {"command": command, "zq": args[-1]},
-    ))
+    sys.exit(main(sys.argv[1:]))

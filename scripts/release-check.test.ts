@@ -1177,7 +1177,9 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     for (const p of packages(lines)) {
       expect(p.passed).toBe(true);
       expect(p.bundled).toBeGreaterThan(0);
-      expect(p.pin).toMatch(/^[0-9a-f]{40}$/);
+      // Thin core-backed packages (parley-emit-py) carry no embedded source pin; bundled-copy packages pin a full commit.
+      if (p.package === "@flyingrobots/parley-emit-py") expect(p.pin).toBeNull();
+      else expect(p.pin).toMatch(/^[0-9a-f]{40}$/);
       // The report states its own reason: a package is eligible exactly when nothing blocks it.
       expect(p.eligible).toBe(p.blocking.length === 0 && p.blockers.length === 0);
       // A blocking draft is a draft: no snapshot of that pair exists in this tree.
@@ -1196,7 +1198,8 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     const lines = check({ phase: "development", repo: REPO });
     for (const p of packages(lines)) {
       expect(p.blockers.filter((c) => c.startsWith("pin.") && c !== "pin.unreachable"), `${p.package} pin ${p.pin}`).toEqual([]);
-      const anc = spawnSync("git", ["merge-base", "--is-ancestor", p.pin ?? "", "HEAD"], { cwd: REPO });
+      if (p.pin === null) continue;
+      const anc = spawnSync("git", ["merge-base", "--is-ancestor", p.pin, "HEAD"], { cwd: REPO });
       expect(anc.status, `${p.package}: the pinned commit ${p.pin} is not an ancestor of HEAD`).toBe(0);
     }
   }, SLOW);
@@ -1252,10 +1255,10 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     const out = mkdtempSync(join(scratch, "packed-"));
     run("bun", ["pm", "pack", "--destination", out, "--quiet"], join(REPO, "packages/parley-vous"));
     const tarball = join(out, readdirSync(out).find((f) => f.endsWith(".tgz")) ?? "missing.tgz");
-    const lines = check({ phase: "development", repo: REPO, artifacts: [tarball, join(REPO, "packages/parley-emit-py/parley_emit.py")] });
+    const lines = check({ phase: "development", repo: REPO, artifacts: [tarball] });
     expect(refusals(lines)).toEqual([]);
     const tree = check({ phase: "development", repo: REPO });
-    for (const [artifact, source] of [[VOUS, VOUS], ["parley_emit.py", PY]] as const) {
+    for (const [artifact, source] of [[VOUS, VOUS]] as const) {
       const a = pkg(lines, artifact), t = pkg(tree, source);
       expect(a.source).toBe("artifact");
       expect({ version: a.version, pin: a.pin, bundled: a.bundled, declared: a.declared, blocking: a.blocking }).toEqual({ version: t.version, pin: t.pin, bundled: t.bundled, declared: t.declared, blocking: t.blocking });

@@ -4,7 +4,7 @@
 //!
 //! It has three verdicts: [`Verdict::Valid`], [`Verdict::Invalid`] and [`Verdict::Undecided`], the
 //! last for a construct it does not decide, which it says and never guesses. Every number is
-//! compared by its exact value, and a `format` is one of the seven names of spec §4.7, decided by
+//! compared by its exact value, and a `format` is one of the eight names of spec §4.7, decided by
 //! plain code: there is no regular expression anywhere (owner ruling, 2026-12-02), so a schema
 //! with a `pattern` is a fault of the schema for the reader and "cannot evaluate" for the writer.
 //! `declared` holds the writer's side: the subset a tool's declared schema may use.
@@ -807,7 +807,7 @@ fn position(keyword: &str) -> Option<Shape> {
 
 /// What the schema itself gets wrong, found before any instance is evaluated so that no combinator
 /// (`not`, `anyOf`, `if`) can invert or hide it: a `pattern` (the protocol has no regular
-/// expression) and a `format` name outside the seven of spec §4.7.
+/// expression) and a `format` name outside the eight of spec §4.7.
 const SIZE_BOUNDS: [&str; 6] = [
     "minLength",
     "maxLength",

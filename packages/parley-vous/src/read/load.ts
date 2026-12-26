@@ -26,8 +26,7 @@
 // say, with each claim labelled by how well it is established (§1.2a).
 import { resolve } from "node:path";
 import { standaloneLoad } from "../core/reader-standalone.ts";
-import type { LocateOptions, ReceiptLocation, Where } from "./locate.ts";
-import type { Validation, Validator } from "./validate.ts";
+import type { LocateOptions, ReceiptLocation, Validation, Validator, Where } from "../core/contracts.ts";
 
 // ---- what a load reports ------------------------------------------------------------------
 

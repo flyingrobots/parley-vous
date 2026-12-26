@@ -10,7 +10,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readFileSync, existsSync } from "node:fs";
 import { loadSchemas } from "./check-examples.ts";
-import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
+import { PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.doctor", version: "1.1.0" } as const;
 export type Stream = "stdout" | "stderr" | "receipt";

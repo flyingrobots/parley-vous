@@ -1,6 +1,5 @@
 // The explicit writer constructor attaches to the shared core.
-import type { HistoryProjection, HistorySink } from "./history.ts";
-import type { InputDecl } from "./inv.ts";
+import type { HistoryProjection, HistorySink, InputDecl } from "../core/contracts.ts";
 import type { Record_ } from "./run-contract.ts";
 
 export { Run } from "../core/direct-run.ts";

@@ -1,0 +1,6 @@
+{
+  "name": "planted-fallback",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

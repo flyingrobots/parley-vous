@@ -15,12 +15,12 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | --- | --- | --- |
 | `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
-| `formats` | `formats/cases.jsonl` | Which strings have each of the seven formats of spec §4.7 (below) |
+| `formats` | `formats/cases.jsonl` | Which strings have each of the eight formats of spec §4.7 (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
 | `inv` | `inv/key-order.jsonl` | The member order of the `inv` preimage the Parley-vous derivation hashes: RFC 8785 property ordering (spec §2.2, below) |
 | `identity` | [`identity/receipt-vectors.jsonl`](identity/README.md) and `identity/manifest-vectors.jsonl` | The `receipt-bytes/1`, `artifact-bytes/1`, and `evidence-set/1` encodings, framing grammar (Table 7a), canonical manifest encoding (Tables 8–9), and three independent test oracles (`oracle.sh`, `oracle.ts`, `oracle.py`) (spec §2.4–§2.5; `scripts/identity-vectors.test.ts`) |
 | `og` | [`og/index.jsonl`](og/README.md) and one directory per case | The cases OG-01 to OG-64 of RFC 0001's section 8: a case index naming each case's owner, a runner (`bun run conformance`) that gives one result per case and artifact, and the fixtures each owning task writes. Its own README gives its layout, which differs from the one shape below |
-| `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed; the Rust core, the TypeScript writer (`scripts/ignore-vectors.test.ts`) and the Python writer (`tests/test_ignore_vectors.py`) run them |
+| `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed; the Rust core and the TypeScript writer (`scripts/ignore-vectors.test.ts`) run them (legacy Python `parley_emit.py` and its `tests/test_ignore_vectors.py` were retired) |
 
 ## `lines/cases.jsonl`: what makes a line invalid
 
@@ -70,9 +70,9 @@ cannot say without a field per reader, so those lines are not in the corpus: eac
 own limit and what it reports, in its own tests. The TypeScript reader reads 127 levels and holds a
 deeper line back as `line.beyond_reader_limit` (`packages/parley-vous/test/read/depth.test.ts`, also
 5,000, 50,000 and 500,000 levels, which must never crash it); the Rust core reads 127 and reports a
-JSON error beyond it (`crates/parley-vous-core/tests/messages_limits.rs`); the Python writer writes to
-the interpreter's recursion limit and reports a `ValueError` beyond it
-(`packages/parley-emit-py/tests/test_line_vectors.py`).
+JSON error beyond it (`crates/parley-vous-core/tests/messages_limits.rs`). Legacy Python
+`parley_emit.py` and its `tests/test_line_vectors.py` were retired in favor of the thin
+`parley_vous` adapter over the Rust core.
 
 **Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
 names the case in its own test, with the reason; the reader and the writer pin none. Today the
@@ -84,7 +84,6 @@ is never pinned.
 | The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `read::scan_line` and then `messages::from_line` as `End` or `Error`; the pinned cases above |
 | The Rust core's writer | `crates/parley-vous-core/tests/write_lines.rs` | every case, through `write::check_line`, the gate every line the writer writes passes; no pins |
 | The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
-| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of `limits` is also given to `_dumps`; and a separate test shows it cannot write a repeated name; no pins |
 
 `scripts/line-vectors.test.ts` checks the file against the spec's rule independently, then runs
 each consumer with `PARLEY_VECTORS_REPORT` set to a file; each consumer appends
@@ -100,11 +99,10 @@ One JSON object per line with three string fields: `name` (unique), `root` (a ca
 | --- | --- |
 | The Rust core | `crates/parley-vous-core/tests/location_vectors.rs` |
 | The TypeScript writer and reader | `packages/parley-vous/test/read/locate.test.ts` (the writer through `bookkeepingFor`, the reader through `stateReceiptDir`) |
-| The Python writer | `packages/parley-emit-py/tests/test_state_keys.py` |
 
-The vectors pin step 4 only. A wrong-case spelling cannot be a vector: it needs a case-insensitive volume, and a root in a vector does not exist, so the case of step 3 is tested by each implementation on a real filesystem where the volume allows it (the Python writer's `test_state_keys.py` does, and on a case-sensitive volume checks the other half: a wrong-case spelling names nothing and keeps its text). Steps 1 to 3 (the worktree root, canonicalisation, a failed probe) need a filesystem, and the core's tests for them are in `read_locate.rs`.
+The vectors pin step 4 only. Legacy Python `parley_emit.py` and its `tests/test_state_keys.py` were retired in favor of the Rust core adapter. Steps 1 to 3 (the worktree root, canonicalisation, a failed probe) need a filesystem, and the core's tests for them are in `read_locate.rs`.
 
-## `formats/cases.jsonl`: the seven string formats
+## `formats/cases.jsonl`: the eight string formats
 
 The normative examples of spec §4.7. Each case is one string and one name, so a runner builds
 nothing. No case uses a regular expression, and neither may an implementation.
@@ -112,7 +110,7 @@ nothing. No case uses a regular expression, and neither may an implementation.
 | Field | Meaning |
 | --- | --- |
 | `name` | The case's name; unique; it begins with the format's name |
-| `format` | One of `parley-vous-sha256`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path`, `json-pointer` |
+| `format` | One of `parley-vous-sha256`, `parley-vous-hex`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path`, `json-pointer` |
 | `value` | The string under test, exactly. It is a JSON string, so a control character is escaped in the file |
 | `valid` | Whether `value` has the format (a boolean) |
 

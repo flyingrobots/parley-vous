@@ -4,9 +4,7 @@ import { closeSync, openSync, readSync, readdirSync, rmSync, statSync } from "no
 import { join } from "node:path";
 import type { CommandEffects, EmittedType as Emitted } from "../messages.generated.ts";
 import { mainWithCoreRouting } from "./core-main.ts";
-import type { HistoryConfig, HistorySink } from "./history.ts";
-import type { InputDecl } from "./inv.ts";
-import type { Bookkeeping } from "./location.ts";
+import type { Bookkeeping, HistoryConfig, HistorySink, InputDecl } from "../core/contracts.ts";
 import type { Run as HandlerRun } from "./public-run.ts";
 import type { Run, Record_, Sink } from "./run.ts";
 export { fdSink } from "../core/fd-sink.ts";
