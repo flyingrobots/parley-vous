@@ -4,11 +4,13 @@
 // which the Rust core runs too; each pins the preimage's UTF-8 text, written by hand from the
 // owner's ruling, and its SHA-256.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { canonical, computeInv, sha256 } from "../../../../scripts/lib/inv.ts";
+import { canonical as pkgCanonical, computeInv as pkgComputeInv, sha256 as pkgSha256 } from "../../src/write/inv.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
+const HAS_CORE_WASM = existsSync(join(ROOT, "packages/parley-vous/core/parley-vous.wasm"));
 interface Case { name: string; tool: string; v: string; command: string; resolved: string; preimage: string; inv: string }
 const cases = readFileSync(join(ROOT, "conformance/inv/key-order.jsonl"), "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as Case);
 
@@ -43,13 +45,13 @@ describe("inv: RFC 8785 property ordering (conformance/inv/key-order.jsonl)", ()
     expect(inv("array-order-1-2")).not.toBe(inv("array-order-2-1"));
   });
 
-  test("computeInv handles non-object resolved values via canonical + sha256", () => {
+  test.skipIf(!HAS_CORE_WASM)("computeInv handles non-object resolved values via canonical + sha256", () => {
     const date = new Date("2026-01-02T03:04:05.678Z");
     const inputs = [{ path: "in.txt", role: "file", sha256: "a".repeat(64) }];
     const nonObjects: unknown[] = ["hello", 42, true, 9007199254740993n, null, undefined, [1, { b: 2, a: 3 }], date];
     for (const resolved of nonObjects) {
       const pre = { tool: "non-obj", v: "1.0.0", command: "run", resolved, inputs };
-      expect(computeInv(pre)).toBe(sha256(canonical(pre)));
+      expect(pkgComputeInv(pre)).toBe(pkgSha256(pkgCanonical(pre)));
     }
   });
 });
