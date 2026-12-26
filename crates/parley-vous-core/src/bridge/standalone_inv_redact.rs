@@ -1,5 +1,6 @@
 //! Standalone invocation-identity and redaction bridge operations, touching no ports.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -7,14 +8,15 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::generated::{
-    CanonicalOutcome, CanonicalRequest, ComputeInvOutcome, ComputeInvRequest, ScrubOutcome,
-    ScrubRequest,
+    CanonicalOutcome, CanonicalRequest, ComputeInvOutcome, ComputeInvRequest, RedactSecretsOutcome,
+    RedactSecretsRequest, ScrubOutcome, ScrubRequest,
 };
 use super::{Bridge, outcome, payload};
 use crate::messages::{InputDescriptor, from_ordered_line};
+use crate::port::{EnvError, EnvErrorKind, Environment};
 use crate::write::{
-    Pointer, Question, Refusal, Scrub, SecretSet, check_publishable, render_preimage, render_value,
-    scrub_value_with_skip,
+    DeclaredSecrets, Pointer, Question, Refusal, Scrub, SecretSet, check_publishable,
+    collect_secret_values, redact_argv, render_preimage, render_value, scrub_value_with_skip,
 };
 
 const ENVELOPE_KEYS: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
@@ -111,6 +113,154 @@ impl Bridge {
             },
         };
         payload::write(&reply, &[])
+    }
+
+    /// Classifies declared secret names, collects secret values from `argv` and environment, or
+    /// redacts `argv` using the core's §5.3 rules without touching any port.
+    pub fn redact_secrets(request: &[u8]) -> Vec<u8> {
+        let reply = match payload::read::<RedactSecretsRequest>(
+            request,
+            &payload::REDACT_SECRETS_REQUEST,
+        ) {
+            Ok(req) => redact_secrets_request(&req),
+            Err(outcome) => redact_secrets_outcome(outcome),
+        };
+        payload::write(&reply, &[])
+    }
+}
+
+fn redact_secrets_outcome(outcome: outcome::Outcome) -> RedactSecretsOutcome {
+    RedactSecretsOutcome {
+        outcome,
+        flags: None,
+        env: None,
+        sources: None,
+        values: None,
+        argv: None,
+        indexes: None,
+    }
+}
+
+fn redact_secrets_err(pointer: &str) -> RedactSecretsOutcome {
+    redact_secrets_outcome(outcome::pointing(
+        outcome::PAYLOAD_INVALID,
+        vec![String::from(pointer)],
+    ))
+}
+
+struct MapEnv {
+    vars: BTreeMap<String, String>,
+}
+
+impl Environment for MapEnv {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        Ok(self.vars.get(name).cloned())
+    }
+
+    fn current_dir(&self) -> Result<String, EnvError> {
+        Err(EnvError::new(
+            EnvErrorKind::Unavailable,
+            String::from("unused"),
+        ))
+    }
+
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        Ok(None)
+    }
+}
+
+fn redact_secrets_request(req: &RedactSecretsRequest) -> RedactSecretsOutcome {
+    match req.operation.as_str() {
+        "classify" => {
+            let Some(secrets) = req.secrets.as_deref() else {
+                return redact_secrets_err("/secrets");
+            };
+            let classified = DeclaredSecrets::classify(secrets.iter().map(String::as_str));
+            RedactSecretsOutcome {
+                outcome: outcome::code("secrets.classified"),
+                flags: Some(classified.flags().to_vec()),
+                env: Some(classified.env().to_vec()),
+                sources: Some(classified.sources().to_vec()),
+                values: None,
+                argv: None,
+                indexes: None,
+            }
+        }
+        "collect" => {
+            let Some(argv) = req.argv.as_deref() else {
+                return redact_secrets_err("/argv");
+            };
+            let Some(flags) = req.flags.as_deref() else {
+                return redact_secrets_err("/flags");
+            };
+            let Some(env_names) = req.env_names.as_deref() else {
+                return redact_secrets_err("/envNames");
+            };
+            let Some(sources) = req.sources.as_deref() else {
+                return redact_secrets_err("/sources");
+            };
+            let Some(env_json) = req.env_json.as_deref() else {
+                return redact_secrets_err("/envJson");
+            };
+            let Ok(Value::Object(env_obj)) = from_ordered_line::<Value>(env_json) else {
+                return redact_secrets_err("/envJson");
+            };
+            let mut vars = BTreeMap::new();
+            for (k, v) in env_obj {
+                let Some(s) = v.as_str() else {
+                    return redact_secrets_err("/envJson");
+                };
+                vars.insert(k, String::from(s));
+            }
+            let declared = DeclaredSecrets::classify(
+                flags
+                    .iter()
+                    .chain(env_names)
+                    .chain(sources)
+                    .map(String::as_str),
+            );
+            let env = MapEnv { vars };
+            match collect_secret_values(argv, &declared, &env) {
+                Ok(supplied) => RedactSecretsOutcome {
+                    outcome: outcome::code("secrets.collected"),
+                    flags: None,
+                    env: None,
+                    sources: None,
+                    values: Some(supplied.values().values().to_vec()),
+                    argv: None,
+                    indexes: None,
+                },
+                Err(_) => redact_secrets_err("/envJson"),
+            }
+        }
+        "redact-argv" => {
+            let Some(argv) = req.argv.as_deref() else {
+                return redact_secrets_err("/argv");
+            };
+            let Some(secret_values) = req.secret_values.as_deref() else {
+                return redact_secrets_err("/secretValues");
+            };
+            let flags = req.flags.as_deref().unwrap_or(&[]);
+            let secrets = SecretSet::new(secret_values.iter().map(String::as_str));
+            let (redacted, indexes) = redact_argv(argv, &secrets, flags);
+            let mut out_indexes = Vec::with_capacity(indexes.len());
+            for i in indexes {
+                let Ok(idx) = i64::try_from(i) else {
+                    return redact_secrets_err("/argv");
+                };
+                out_indexes.push(idx);
+            }
+            RedactSecretsOutcome {
+                outcome: outcome::code("argv.redacted"),
+                flags: None,
+                env: None,
+                sources: None,
+                values: None,
+                argv: Some(redacted),
+                indexes: Some(out_indexes),
+            }
+        }
+        _ => redact_secrets_err("/operation"),
     }
 }
 

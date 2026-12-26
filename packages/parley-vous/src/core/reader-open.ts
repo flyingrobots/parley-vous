@@ -54,6 +54,27 @@ function callOpenStandalone(request: OpenStandaloneRequest): OpenStandaloneOutco
   return result;
 }
 
+function openOneRecordStub(raw: Record<string, unknown>): Record<string, unknown> {
+  // open-one only inspects `event`, `_schema.id` (for `is_protocol_record("sidecar")`), and the
+  // top-level sidecar pointer fields (`source`, `path`, `bytes`, `sha256`). Sending a shallow
+  // stub avoids pushing near-127-level records over `serde_json`'s recursion limit when wrapped
+  // in `bundlesJson`, while openOneWithCore returns the original `LoadedRecord` object directly.
+  const stub: Record<string, unknown> = {};
+  if (typeof raw.event === "string") stub.event = raw.event;
+  const schema = raw._schema;
+  if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
+    const id = (schema as Record<string, unknown>).id;
+    if (typeof id === "string") stub._schema = { id };
+  }
+  const isNonNegInt = (v: unknown): v is number | bigint =>
+    (typeof v === "number" && Number.isInteger(v) && v >= 0) || (typeof v === "bigint" && v >= 0n);
+  if (isNonNegInt(raw.source)) stub.source = raw.source;
+  if (typeof raw.path === "string") stub.path = raw.path;
+  if (isNonNegInt(raw.bytes)) stub.bytes = raw.bytes;
+  if (typeof raw.sha256 === "string") stub.sha256 = raw.sha256;
+  return stub;
+}
+
 function serializeBundle(bundle: Bundle) {
   return {
     run: bundle.run,
@@ -71,7 +92,7 @@ function serializeBundle(bundle: Bundle) {
         ...(provenance === undefined ? {} : { restoredBy: [...provenance] }),
         ...(r.projected === undefined ? {} : { projected: r.projected }),
         ...(r.runHeldBack === undefined ? {} : { runHeldBack: r.runHeldBack }),
-        record: r.record,
+        record: openOneRecordStub(r.record),
       };
     }),
     sidecars: bundle.sidecars.map((s) => {
@@ -164,7 +185,7 @@ export function applyBudgetWithCore(outcomes: readonly Opened[], bytes: number |
   const parsed = JSON.parse(res.openedJson ?? "[]") as StandaloneOpenedWire[];
   return parsed.map((entry, i) => {
     const original = outcomes[i]!;
-    if (entry.outcome !== "over_budget") return original;
+    if (original.outcome === "over_budget" || entry.outcome !== "over_budget") return original;
     return {
       id: original.id,
       outcome: "over_budget" as const,

@@ -606,6 +606,41 @@ export interface ReaderValidationRequest {
     /** For validate_v1, the merged record, including exact integer values. */
     record?: Record<string, unknown>;
 }
+/** The result of a standalone secret-helper operation. */
+export interface RedactSecretsOutcome {
+    outcome: Outcome;
+    /** For classify: declared flags. */
+    flags?: string[];
+    /** For classify: declared environment variables. */
+    env?: string[];
+    /** For classify: declared credential sources. */
+    sources?: string[];
+    /** For collect: collected secret values in replacement order. */
+    values?: string[];
+    /** For redact-argv: redacted argv elements. */
+    argv?: string[];
+    /** For redact-argv: sorted indexes of changed argv elements. */
+    indexes?: (number | bigint)[];
+}
+/** Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port. */
+export interface RedactSecretsRequest {
+    /** classify, collect, or redact-argv. */
+    operation: string;
+    /** Declared secret names (for classify). */
+    secrets?: string[];
+    /** Raw argv elements (for collect and redact-argv). */
+    argv?: string[];
+    /** Declared flag names (for collect and redact-argv). */
+    flags?: string[];
+    /** Declared environment variable names (for collect). */
+    envNames?: string[];
+    /** Declared logical credential source names (for collect). */
+    sources?: string[];
+    /** Exact JSON text of an object mapping variable name to string value (for collect). */
+    envJson?: string;
+    /** Known secret values to replace (for redact-argv). */
+    secretValues?: string[];
+}
 /** The names of removed or planned history segments. */
 export interface RetainHistoryOutcome {
     outcome: Outcome;

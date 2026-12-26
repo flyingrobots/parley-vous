@@ -298,6 +298,9 @@ interface bridge {
   /// Scrub declared secret values from a JSON value using §5.3 redaction without touching any port.
   scrub: func(request: list<u8>) -> list<u8>;
 
+  /// Classify declared secret names, collect secret values, or redact argv using §5.3 rules without touching any port.
+  redact-secrets: func(request: list<u8>) -> list<u8>;
+
   /// Validate a record against shipped schemas, check schema availability, or find integer places without touching any port.
   validate-record: func(request: list<u8>) -> list<u8>;
 
