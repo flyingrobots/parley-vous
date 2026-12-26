@@ -1,6 +1,18 @@
 // Pure TypeScript type contracts shared between the core bridge wrappers and public entry points.
 // No runtime protocol logic lives here.
-import type { InputDescriptor, SchemaRef } from "../messages.generated.ts";
+import type {
+  DroppedField,
+  InputDescriptor,
+  Lens,
+  LensLoss,
+  RecordId,
+  RecordRef as LensRecordRef,
+  RunReason,
+  RunSection as GeneratedRunSection,
+  SchemaRef,
+} from "../messages.generated.ts";
+import type { RunFold } from "../read/fold.ts";
+import type { Asker, Budget, QueryWindow } from "../read/query.ts";
 import type { LoadedRecord, Load, Defect } from "../read/load.ts";
 import type { Outcome } from "../read/rank.ts";
 import type { Validation, Validator } from "../read/validate.ts";
@@ -62,18 +74,38 @@ export interface LocateOptions {
 
 export type { Validation, Validator, OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, OpenRequest };
 
-export interface RecordRef {
-  readonly run: string;
-  readonly seq: number;
-  readonly path?: string;
-  readonly line?: number;
+export type LossBound = LensLoss["bound"];
+
+export type RecordRef = Readonly<RecordId>;
+
+export type LensEntry = Readonly<LensRecordRef>;
+
+export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const satisfies readonly UndeterminedReason[];
+export type UndeterminedReason = RunReason;
+
+export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const satisfies readonly Droppable[];
+export type Droppable = DroppedField;
+
+export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | "resolved" | "folded" | "dropped">> {
+  readonly argv?: readonly string[];
+  readonly resolved?: Readonly<Record<string, unknown>>;
+  readonly folded?: RunFold;
+  readonly dropped?: readonly Droppable[];
 }
 
-export interface Digest {
-  readonly records: readonly unknown[];
-  readonly count: number;
-  readonly loss?: unknown;
-  readonly [key: string]: unknown;
+export interface Loss extends Readonly<LensLoss> {
+  readonly folded: number;
+}
+
+export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "producer" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
+  readonly query: RecordRef;
+  readonly asker: Asker;
+  readonly budget: Budget;
+  readonly window: QueryWindow;
+  readonly fold?: boolean;
+  readonly loss: Loss;
+  readonly runs: readonly RunSection[];
+  readonly records: readonly LensEntry[];
 }
 
 

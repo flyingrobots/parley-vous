@@ -8,4 +8,4 @@ export { CHANGE_VIEWS, OUTCOMES, TIERS, impliesChange, onFailureSurface, onViewS
 export { foldRuns, type Folding, type RunFold } from "./fold.ts";
 export { SCHEMAS, SCHEMA_SOURCE } from "../schemas.ts";
 export { applyBudget, openedBytes, openOne, openRecords, planOpen, recordBytes, type BundleRuling, type OpenAnswer, type OpenDeclined, type OpenOptions, type OpenOutcome, type OpenOutcomeKind, type OpenPlan, type OpenRefusal, type OpenRefusalCode, type OpenRefused, type OpenRequest, type Opened } from "./open.ts";
-export type { Digest, LocateOptions, ReceiptLocation, RecordRef, Where } from "../core/contracts.ts";
+export { DROPPABLE, UNDETERMINED_REASONS, type Digest, type Droppable, type LensEntry, type LocateOptions, type Loss, type LossBound, type ReceiptLocation, type RecordRef, type RunSection, type UndeterminedReason, type Where } from "../core/contracts.ts";

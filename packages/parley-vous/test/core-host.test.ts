@@ -7,7 +7,7 @@ import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-hos
 import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
-import { isHistoryFailure, openHistory, retainHistory } from "../src/write/history.ts";
+import { isHistoryFailure, openHistory, retainHistory } from "./helpers/history.ts";
 import { defineTool, main } from "../src/write/index.ts";
 import { digestTree } from "../../../scripts/lib/inv.ts";
 

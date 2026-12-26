@@ -7,7 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { declaredProjection, defineTool, main, transformDigest, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { declaredProjection, defineTool, main, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../../src/write/index.ts";
+import { transformDigest } from "../helpers/history.ts";
 
 class Capture implements Sink {
   lines: string[] = [];

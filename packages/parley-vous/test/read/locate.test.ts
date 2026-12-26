@@ -24,7 +24,7 @@ test("a relative history segment is read from the stated cwd, not the process's"
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { bookkeepingFor } from "../../../../scripts/lib/location.ts";
-import { stateReceiptDir } from "../../src/read/locate.ts";
+import { stateReceiptDir } from "../helpers/locate.ts";
 
 test("the writer and the reader derive each vector's key", () => {
   const file = resolve(import.meta.dir, "../../../../conformance/locations/state-keys.jsonl");

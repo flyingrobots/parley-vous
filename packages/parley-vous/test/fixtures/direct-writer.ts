@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { historyProjection, Run } from "../../src/write/index.ts";
+import { Run } from "../../src/write/index.ts";
+import { historyProjection } from "../helpers/history.ts";
 
 const cwd = process.argv[2]!;
 const mode = process.argv[3];
