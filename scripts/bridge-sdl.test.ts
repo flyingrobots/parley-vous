@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
+import { PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, MANIFEST, schemaSetDigest } from "./generate.ts";
 
 const sdl = readFileSync(BRIDGE_SDL, "utf8");

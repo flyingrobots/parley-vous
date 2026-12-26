@@ -14,10 +14,15 @@ import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.
 import addFormats from "ajv-formats";
 import { decider } from "./decide.ts";
 import { holdsExact } from "../write/index.ts";
-import { PARLEY_VOUS_FORMATS } from "../write/check.ts";
 import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
 import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
+
+// Parley-vous's own formats (spec §4.7), kept in sync with `scripts/lib/check.ts`.
+const PARLEY_VOUS_FORMATS: readonly string[] = [
+  "parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
+  "parley-vous-absolute-path", "parley-vous-relative-path",
+];
 
 /** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */
 export type SchemaRef = Readonly<GeneratedSchemaRef>;

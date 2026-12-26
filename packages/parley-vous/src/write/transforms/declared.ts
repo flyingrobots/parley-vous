@@ -6,7 +6,7 @@
 // applied to the body alone with a second declared set, so its behaviour on nested keys,
 // longest-first order and key renaming is already specified and tested in redact.ts.
 import { DIGEST_KEYS } from "../run.ts";
-import type { HistoryTransform } from "../history.ts";
+import type { HistoryTransform } from "../../core/contracts.ts";
 import { scrub } from "../redact.ts";
 
 /**

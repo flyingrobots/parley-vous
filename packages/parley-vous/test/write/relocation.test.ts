@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chooseLocation, isLocationFailure } from "../../src/write/location.ts";
+import { chooseLocation, isLocationFailure } from "../../../../scripts/lib/location.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";
 const root = mkdtempSync(join(tmpdir(), "parley-reloc-"));

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ABORT, CLOSE } from "../src/core/opened-run.ts";
-import { ParleyRedactionUnchecked, Run, computeInv } from "../src/write/index.ts";
+import { ParleyRedactionUnchecked, Run } from "../src/write/index.ts";
+import { computeInv } from "../../../scripts/lib/inv.ts";
 
 const fixture = join(import.meta.dir, "fixtures/direct-writer.ts");
 

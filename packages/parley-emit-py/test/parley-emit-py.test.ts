@@ -456,7 +456,7 @@ describe("parley-emit-py: the two writers read a .gitignore negation alike, and 
   lines.push("!receipts", "!receipts/", "!/receipts", "!**/receipts", "!**/receipts/**", "!a/receipts", "!receipts ", "! receipts", "!Receipts", "!RECEIPTS", "!r*", "!*s", "!r*s", "!r**s", "!????????", "!?????????", "!???????", "!", "!!receipts", "receipts", "#!receipts", "\\!receipts", "!receipts\u0000", "!receipts\u0000x", "!rece\u0000ipts", "\u0000!receipts", "!keep", "!*.jsonl", "!receipts\r", "!receipt", "!receiptss");
 
   const tsVerdicts = async (): Promise<boolean[]> => {
-    const { negationReachesReceipts } = await import("../../parley-vous/src/write/location.ts") as { negationReachesReceipts?: (line: string) => boolean };
+    const { negationReachesReceipts } = await import("../../../scripts/lib/location.ts") as { negationReachesReceipts?: (line: string) => boolean };
     expect(typeof negationReachesReceipts).toBe("function");
     return lines.map((l) => negationReachesReceipts!(l));
   };
@@ -521,7 +521,7 @@ describe("parley-emit-py: the two checkers on patterns and malformed keywords", 
   ];
   const SHAPE_VALUES: unknown[] = ["abc", 1, 1.5, null, true, [], ["a"], {}, { a: 1 }];
 
-  const { checkRecord } = require("../../parley-vous/src/write/index.ts") as typeof import("../../parley-vous/src/write/index.ts");
+  const { checkRecord } = require("../../../scripts/lib/check.ts") as typeof import("../../../scripts/lib/check.ts");
   type Verdict = "ok" | "no" | "unsupported";
   const tsVerdict = (value: unknown, schema: unknown): Verdict => { const v = checkRecord(value, schema); return v.ok ? "ok" : "unsupported" in v ? "unsupported" : "no"; };
   const pyVerdicts = (cases: { value: unknown; schema: unknown }[]): Verdict[] => {

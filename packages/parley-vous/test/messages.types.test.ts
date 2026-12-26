@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Messages } from "../src/index.ts";
 import type { InputDescriptor, Messages as WriteMessages } from "../src/write/index.ts";
-import type { Bookkeeping } from "../src/write/location.ts";
+import type { Bookkeeping } from "../src/core/contracts.ts";
 import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
 
 // Oracle: the line shapes are spec §1.3 and each message's schema under `schemas/`; the run id and

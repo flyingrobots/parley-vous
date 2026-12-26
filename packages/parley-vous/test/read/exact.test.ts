@@ -10,9 +10,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, exactJson, foldRuns, loadReceipts, openRecords, planQuery, queryReceipts, rankRecords, readHistorySegment, readReceiptFile, recordBytes, runSection, validator,
+  exactJson, foldRuns, loadReceipts, openRecords, planQuery, queryReceipts, rankRecords, readHistorySegment, readReceiptFile, recordBytes, validator,
   type Bundle, type Defect, type LoadedRecord, type OpenAnswer, type QueryAnswer,
 } from "../../src/read/index.ts";
+import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, runSection } from "../helpers/digest.ts";
 import { UNREPRESENTABLE, parseExact } from "parley-vous/write";
 import { MAX_EXACT_DIGITS } from "../../src/read/index.ts";
 

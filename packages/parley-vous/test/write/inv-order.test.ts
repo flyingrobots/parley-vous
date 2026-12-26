@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { canonical, computeInv, sha256 } from "../../src/write/index.ts";
+import { canonical, computeInv, sha256 } from "../../../../scripts/lib/inv.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 interface Case { name: string; tool: string; v: string; command: string; resolved: string; preimage: string; inv: string }

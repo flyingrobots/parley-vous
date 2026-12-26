@@ -11,11 +11,13 @@ import { mkdtempSync, openSync, readFileSync, readdirSync, statSync, utimesSync,
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import * as emit from "../../src/write/index.ts";
-import { checkRecord, canonical, computeInv, defineTool, main, scrub, declaredProjection, ParleyRedactionConflict, ParleyRedactionUnchecked, type HistoryTransform, type MainOptions, type Run, type ToolSpec } from "../../src/write/index.ts";
+import { defineTool, main, declaredProjection, ParleyRedactionConflict, ParleyRedactionUnchecked, type HistoryTransform, type MainOptions, type Run, type ToolSpec } from "../../src/write/index.ts";
+import { checkRecord } from "../../../../scripts/lib/check.ts";
+import { canonical, computeInv } from "../../../../scripts/lib/inv.ts";
 import { invokeWriterHook } from "../../src/core/writer-session.ts";
 import { pinned } from "./fixtures/pin-inv.ts";
 import { unwritable } from "../../src/write/exact.ts";
-import { changedCarriesSecret } from "../../src/write/redact.ts";
+import { changedCarriesSecret, scrub } from "../../../../scripts/lib/redact.ts";
 import { clockFree } from "./pinned-clock.ts";
 /** The cap guard alone: whether `unwritable` refuses the value for an integer past the cap. */
 const holdsUnreadable = (v: unknown): boolean => unwritable(v) === "integer";
@@ -910,11 +912,11 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
 
   test("canonical refuses one, so NaN and null are never one identity", () => {
     for (const bad of NOT_FINITE) {
-      expect(() => emit.canonical(bad)).toThrow(TypeError);
-      expect(() => emit.canonical({ command: "count", ratio: [bad] })).toThrow(TypeError);
+      expect(() => canonical(bad)).toThrow(TypeError);
+      expect(() => canonical({ command: "count", ratio: [bad] })).toThrow(TypeError);
     }
-    expect(emit.canonical({ ratio: null })).toBe(`{"ratio":null}`);
-    expect(() => emit.computeInv({ tool: "t", v: "0.0.1", command: "count", resolved: { ratio: Number.NaN }, inputs: [] })).toThrow(TypeError);
+    expect(canonical({ ratio: null })).toBe(`{"ratio":null}`);
+    expect(() => computeInv({ tool: "t", v: "0.0.1", command: "count", resolved: { ratio: Number.NaN }, inputs: [] })).toThrow(TypeError);
   });
 
   // The second review of flyingrobots/parley#181: `inv` is the identity of what the head writes.
@@ -949,12 +951,12 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
   });
 
   test("canonical is the form of what the serialiser writes: a hook's result, a box's primitive, and no member for a function", () => {
-    expect(emit.canonical(new Date(0))).toBe(`"1970-01-01T00:00:00.000Z"`);
-    expect(emit.canonical({ b: Object(5), a: Object("s"), f: () => 1, list: [() => 1, undefined] })).toBe(`{"a":"s","b":5,"list":[null,null]}`);
-    expect(emit.canonical({ ratio: { raw: Number.NaN, toJSON: () => 42 } })).toBe(`{"ratio":42}`);
-    expect(() => emit.canonical(Object(Number.NaN))).toThrow(TypeError);
-    expect(() => emit.canonical(Object.assign(() => 1, { toJSON: () => Number.NaN }))).toThrow(TypeError);
-    expect(() => emit.canonical({ r: { toJSON: (key: string) => (key === "r" ? Number.POSITIVE_INFINITY : 1) } })).toThrow(TypeError);
+    expect(canonical(new Date(0))).toBe(`"1970-01-01T00:00:00.000Z"`);
+    expect(canonical({ b: Object(5), a: Object("s"), f: () => 1, list: [() => 1, undefined] })).toBe(`{"a":"s","b":5,"list":[null,null]}`);
+    expect(canonical({ ratio: { raw: Number.NaN, toJSON: () => 42 } })).toBe(`{"ratio":42}`);
+    expect(() => canonical(Object(Number.NaN))).toThrow(TypeError);
+    expect(() => canonical(Object.assign(() => 1, { toJSON: () => Number.NaN }))).toThrow(TypeError);
+    expect(() => canonical({ r: { toJSON: (key: string) => (key === "r" ? Number.POSITIVE_INFINITY : 1) } })).toThrow(TypeError);
   });
 
   test("a startup refusal over resolved closes the history stream it had opened", async () => {
@@ -990,9 +992,9 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
       expect(of(r.out, "result").map(valueText)).toEqual([text]);
       expect(of(r.receipt, "result").map(valueText)).toEqual([text]);
     }
-    expect(emit.canonical(foreign().amount)).toBe("42");
+    expect(canonical(foreign().amount)).toBe("42");
     expect(emit.holdsExact(foreign())).toBe(true);
-    expect(() => emit.canonical(runInNewContext("new Number(NaN)"))).toThrow(TypeError);
+    expect(() => canonical(runInNewContext("new Number(NaN)"))).toThrow(TypeError);
   });
 
   test("deciding whether a value is a boxed bigint reads nothing of the value's own: a throwing Symbol.toStringTag getter changes nothing (review of flyingrobots/parley#182)", async () => {
@@ -1015,7 +1017,7 @@ describe("PE-38 a payload is read once, and what is checked is what is written (
       proto.toJSON = hook;
       try {
         expect(emit.exactJson({ id: BIG, list: [BIG + 1n] })).toBe(`{"id":9007199254740993,"list":[9007199254740994]}`);
-        expect(emit.canonical({ id: BIG })).toBe(`{"id":9007199254740993}`);
+        expect(canonical({ id: BIG })).toBe(`{"id":9007199254740993}`);
         const r = await go((run) => { run.result({ event: "result", value: BIG }, P.any); }, { stream: true });
         expect(r.status).toBe(0);
         for (const lines of [r.out, r.receipt, r.stream]) expect(of(lines, "result").map(valueText)).toEqual([BIG_TEXT]);
@@ -1106,7 +1108,7 @@ describe("PE-38 a payload is read once, and what is checked is what is written (
     try {
       expect(emit.exactJson({ value: 1 })).toBe(`{"value":1}`);
       expect(emit.exactJson({ value: BIG, boxed: Object(5n) })).toBe(`{"value":${BIG_TEXT},"boxed":5}`);
-      expect(emit.canonical({ value: BIG })).toBe(`{"value":${BIG_TEXT}}`);
+      expect(canonical({ value: BIG })).toBe(`{"value":${BIG_TEXT}}`);
       expect(evaluated).toBe(0);
     } finally { delete (BigInt.prototype as unknown as { toJSON?: unknown }).toJSON; }
   });
@@ -1374,7 +1376,7 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
       patch();
       try {
         expect(emit.exactJson({ n: BIG, boxed: Object(BIG) })).toBe(`{"n":${BIG_TEXT},"boxed":${BIG_TEXT}}`);
-        expect(emit.canonical({ n: BIG })).toBe(`{"n":${BIG_TEXT}}`);
+        expect(canonical({ n: BIG })).toBe(`{"n":${BIG_TEXT}}`);
         const r = await go((run) => { run.result({ event: "result", value: [BIG, Object(BIG)] }, P.any); }, { stream: true, extra: { resolved: () => ({ command: "count", id: BIG }) } });
         expect(r.status).toBe(0);
         for (const lines of [r.out, r.receipt, r.stream]) expect(of(lines, "result").map(valueText)).toEqual([`[${BIG_TEXT},${BIG_TEXT}]`]);

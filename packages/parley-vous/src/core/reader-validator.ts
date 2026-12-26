@@ -1,6 +1,6 @@
 // Adapt the caller's synchronous Validator to the two phases the core reader requests.
 import type { ReaderPath, ReaderValidationReply, ReaderValidationRequest } from "../bridge.generated.ts";
-import type { Validator } from "../read/validate.ts";
+import type { Validator } from "./contracts.ts";
 import { exactText, parseExact } from "../write/exact.ts";
 import { captureConsole } from "../write/console-capture.ts";
 import { describeException } from "./callback-error.ts";
