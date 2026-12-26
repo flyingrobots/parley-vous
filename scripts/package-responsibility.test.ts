@@ -3,7 +3,7 @@
 // protocol rule fails. The migrated TypeScript package passes. Unmigrated packages are out of
 // scope.
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPackage } from "./package-responsibility.ts";
@@ -30,6 +30,32 @@ test("a wrapper named openOne that decides locally without calling the core fail
     writeFileSync(join(dir, "index.ts"), "export function openOne(id: string) { return { id, outcome: 'run_not_found' }; }\n");
     const findings = checkPackage(dir);
     expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a planted Python local function and core fallback fail the check", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-py-"));
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(
+      join(dir, "src", "inv.py"),
+      [
+        "def computeInv(pre):",
+        "    return createHash(pre)",
+        "",
+        "def invFromCoreOrLocal(pre, load):",
+        "    try:",
+        "        return load().inv(pre)",
+        "    except Exception:",
+        "        return localInv(pre)",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "inv" && finding.file === "src/inv.py")).toBe(true);
+    expect(findings.some((finding) => finding.rule === "fallback" && finding.file === "src/inv.py")).toBe(true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
