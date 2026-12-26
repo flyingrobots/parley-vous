@@ -135,6 +135,24 @@ const DELEGATED_WRAPPERS: readonly DelegatedWrapperRule[] = [
     delegatesTo: ["callStandaloneBridge", "bridge.scrub"],
   },
   {
+    rule: "redaction",
+    fnName: "classifySecrets",
+    detail: "decides secret redaction outside the core",
+    delegatesTo: ["callRedactSecrets", "callStandaloneBridge", "bridge.redactSecrets"],
+  },
+  {
+    rule: "redaction",
+    fnName: "collectSecretValues",
+    detail: "decides secret redaction outside the core",
+    delegatesTo: ["callRedactSecrets", "callStandaloneBridge", "bridge.redactSecrets"],
+  },
+  {
+    rule: "redaction",
+    fnName: "redactArgv",
+    detail: "decides secret redaction outside the core",
+    delegatesTo: ["callRedactSecrets", "callStandaloneBridge", "bridge.redactSecrets"],
+  },
+  {
     rule: "drill-down",
     fnName: "openOne",
     detail: "decides which record a drill-down opens",
@@ -164,9 +182,6 @@ const DISALLOWED_DECLS: readonly DisallowedDeclRule[] = [
   { rule: "digest", kind: "function", name: "digestFor", detail: "decides the read digest and its loss bound" },
   { rule: "validation", kind: "function", name: "checkRecord", detail: "decides schema validation outside the core" },
   { rule: "validation", kind: "function", name: "schemaSubsetGap", detail: "decides schema validation outside the core" },
-  { rule: "redaction", kind: "function", name: "classifySecrets", detail: "decides secret redaction outside the core" },
-  { rule: "redaction", kind: "function", name: "collectSecretValues", detail: "decides secret redaction outside the core" },
-  { rule: "redaction", kind: "function", name: "redactArgv", detail: "decides secret redaction outside the core" },
   { rule: "lines", kind: "function", name: "splitLines", detail: "decides how receipt lines are split and held" },
   { rule: "lines", kind: "class", name: "LineBuffer", detail: "decides how receipt lines are split and held" },
 ];
