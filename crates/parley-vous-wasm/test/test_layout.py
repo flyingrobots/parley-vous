@@ -57,6 +57,128 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(h._if_absent(1, 0), h.IfAbsent("create", "default"))
         self.assertEqual(h._if_absent(1, 1), h.IfAbsent("create", "owner-only"))
 
+    def test_if_absent_rejects_out_of_range_access_codes(self) -> None:
+        for payload in (-2, -1, 2, 255, True, False):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "not an access code"):
+                    h._if_absent(1, payload)
+
+    def test_case_accepts_every_valid_code_and_rejects_out_of_range(self) -> None:
+        tables = (
+            ("stream", h.STREAM_NAMES),
+            ("access", h.ACCESSES),
+            ("entry-kind", h.ENTRY_KINDS),
+            ("fs-error", h.FS_ERROR_TAGS),
+            ("env-error", h.ENV_ERROR_KINDS),
+            ("entry-metadata", h.ENTRY_METADATA_TAGS),
+        )
+        for what, table in tables:
+            for index, expected in enumerate(table):
+                with self.subTest(what=what, index=index):
+                    self.assertEqual(h._case(table, index, what), expected)
+            for bad in (-len(table), -1, len(table), len(table) + 1, True, False):
+                with self.subTest(what=what, bad=bad):
+                    with self.assertRaisesRegex(ValueError, f"not an? {what} code"):
+                        h._case(table, bad, what)
+
+    def test_lift_decoders_reject_out_of_range_enum_codes(self) -> None:
+        self.fake.put(0, "01 00 00 00 00 00 00 00 06 00 00 00")
+        with self.assertRaisesRegex(ValueError, "not a fs-error code"):
+            h._lift_fs(self.mem, 0, lambda at: None)
+
+        self.fake.put(0, "01 00 00 00 02 00 00 00")
+        with self.assertRaisesRegex(ValueError, "not an env-error code"):
+            h._lift_env(self.mem, 0, lambda at: None)
+
+        self.fake.put(8, "02")
+        with self.assertRaisesRegex(ValueError, "not an entry-metadata code"):
+            h._lift_entry_metadata(self.mem, 8)
+
+        self.fake.put(0, "01 00 00 00 02 00 00 00")
+        with self.assertRaisesRegex(ValueError, "not a stream code"):
+            h._lift_stream_result(self.mem, 0)
+
+        self.fake.put(8, "03" + " 00" * 23)
+        with self.assertRaisesRegex(ValueError, "not an entry-kind code"):
+            h._lift_metadata(self.mem, 8)
+
+    def test_import_callbacks_reject_out_of_range_enum_codes_and_map_valid_ones(self) -> None:
+        class FakeLinker:
+            def __init__(self) -> None:
+                self.funcs = {}
+
+            def define_func(self, module: str, name: str, _func_type: object, fn: object) -> None:
+                self.funcs[(module, name)] = fn
+
+        class RecordingPorts:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def write(self, stream: str, data: bytes) -> h.Ok:
+                self.calls.append(("write", stream))
+                return h.Ok(None)
+
+            def create_dir_all(self, path: str, access: str) -> h.Ok:
+                self.calls.append(("create_dir_all", access))
+                return h.Ok(None)
+
+            def create_new(self, path: str, data: bytes, access: str) -> h.Ok:
+                self.calls.append(("create_new", access))
+                return h.Ok(None)
+
+            def append(self, path: str, data: bytes, if_absent: h.IfAbsent) -> h.Ok:
+                self.calls.append(("append", if_absent))
+                return h.Ok(None)
+
+            def create_new_in(self, dir_: int, path: str, data: bytes, access: str) -> h.Ok:
+                self.calls.append(("create_new_in", access))
+                return h.Ok(None)
+
+        linker = FakeLinker()
+        ports = RecordingPorts()
+        h._define_imports(linker, self.mem, ports)
+        fs = h.PREFIX + "filesystem"
+        streams = h.PREFIX + "streams"
+
+        # Valid enum codes map identically.
+        linker.funcs[(streams, "write")](0, 0, 0, 0)
+        linker.funcs[(streams, "write")](1, 0, 0, 0)
+        linker.funcs[(fs, "create-dir-all")](0, 0, 0, 0)
+        linker.funcs[(fs, "create-dir-all")](0, 0, 1, 0)
+        linker.funcs[(fs, "create-new")](0, 0, 0, 0, 0, 0)
+        linker.funcs[(fs, "create-new")](0, 0, 0, 0, 1, 0)
+        linker.funcs[(fs, "append")](0, 0, 0, 0, 1, 0, 0)
+        linker.funcs[(fs, "append")](0, 0, 0, 0, 1, 1, 0)
+        linker.funcs[(fs, "create-new-in")](1, 0, 0, 0, 0, 0, 0)
+        linker.funcs[(fs, "create-new-in")](1, 0, 0, 0, 0, 1, 0)
+        self.assertEqual(ports.calls, [
+            ("write", "stdout"),
+            ("write", "stderr"),
+            ("create_dir_all", "default"),
+            ("create_dir_all", "owner-only"),
+            ("create_new", "default"),
+            ("create_new", "owner-only"),
+            ("append", h.IfAbsent("create", "default")),
+            ("append", h.IfAbsent("create", "owner-only")),
+            ("create_new_in", "default"),
+            ("create_new_in", "owner-only"),
+        ])
+
+        ports.calls.clear()
+        for bad in (-2, -1, 2):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "not a stream code"):
+                    linker.funcs[(streams, "write")](bad, 0, 0, 0)
+                with self.assertRaisesRegex(ValueError, "not an access code"):
+                    linker.funcs[(fs, "create-dir-all")](0, 0, bad, 0)
+                with self.assertRaisesRegex(ValueError, "not an access code"):
+                    linker.funcs[(fs, "create-new")](0, 0, 0, 0, bad, 0)
+                with self.assertRaisesRegex(ValueError, "not an access code"):
+                    linker.funcs[(fs, "append")](0, 0, 0, 0, 1, bad, 0)
+                with self.assertRaisesRegex(ValueError, "not an access code"):
+                    linker.funcs[(fs, "create-new-in")](1, 0, 0, 0, 0, bad, 0)
+        self.assertEqual(ports.calls, [])
+
     def test_short_write_error_image(self) -> None:
         err = h.Err(h.FsError("short-write", "ab", 0x1122334455667788))
         h._lower_fs(self.mem, 0, err, lambda at, ok: None)
