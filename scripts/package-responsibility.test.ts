@@ -391,3 +391,67 @@ test("delegated wrappers accept calls through destructured bridge exports", () =
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("loop-local lexical bindings shadow outer bridge bindings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-loop-shadow-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "declare const localReaders: { render(): string }[];",
+        "export function runForOf() {",
+        "  const reader = loadWriterBridge();",
+        "  for (const reader of localReaders) {",
+        "    try {",
+        "      reader.render();",
+        "    } catch (e) {",
+        "      JSON.stringify(e);",
+        "    }",
+        "  }",
+        "}",
+        "export function runForInit() {",
+        "  const reader = loadWriterBridge();",
+        "  for (let reader = localReaders[0]; reader; ) {",
+        "    try {",
+        "      reader.render();",
+        "    } catch (e) {",
+        "      JSON.stringify(e);",
+        "    }",
+        "    break;",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("delegated wrappers reject nested receivers rooted at a bridge binding", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-nested-receiver-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { local: { openStandalone(req: Uint8Array): Uint8Array } };",
+        "declare function localEngine(req: Uint8Array): Uint8Array;",
+        "const reader = loadWriterBridge();",
+        "reader.local = { openStandalone: (request) => localEngine(request) };",
+        "export function openOne(request: Uint8Array) {",
+        "  return reader.local.openStandalone(request);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
