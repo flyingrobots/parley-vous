@@ -13,8 +13,10 @@ import os
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -290,6 +292,76 @@ class PosixPortsSafetyTests(unittest.TestCase):
             finally:
                 t2.release_all()
 
+    def test_create_dir_all_accepts_concurrent_dir_and_refuses_file_or_dangling_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            real_mkdir = os.mkdir
+
+            # Concurrent directory creation
+            race_dir = os.path.join(tmp, "race_dir")
+
+            def mkdir_creates_dir(path: str, mode: int = 0o777, *args: Any, **kwargs: Any) -> None:
+                if path == race_dir:
+                    real_mkdir(path, mode)
+                    raise FileExistsError(path)
+                real_mkdir(path, mode, *args, **kwargs)
+
+            with mock.patch("os.mkdir", side_effect=mkdir_creates_dir):
+                self.assertIsInstance(ports.create_dir_all(race_dir, "default"), Ok)
+
+            # Concurrent regular file creation
+            race_file = os.path.join(tmp, "race_file")
+
+            def mkdir_creates_file(path: str, mode: int = 0o777, *args: Any, **kwargs: Any) -> None:
+                if path == race_file:
+                    with open(path, "wb") as f:
+                        f.write(b"x")
+                    raise FileExistsError(path)
+                real_mkdir(path, mode, *args, **kwargs)
+
+            with mock.patch("os.mkdir", side_effect=mkdir_creates_file):
+                res_file = ports.create_dir_all(race_file, "default")
+                self.assertIsInstance(res_file, Err)
+                self.assertEqual(res_file.error.tag, "other")
+
+            # Concurrent dangling symlink creation
+            race_link = os.path.join(tmp, "race_link")
+
+            def mkdir_creates_dangling(path: str, mode: int = 0o777, *args: Any, **kwargs: Any) -> None:
+                if path == race_link:
+                    os.symlink(os.path.join(tmp, "missing_target"), path)
+                    raise FileExistsError(path)
+                real_mkdir(path, mode, *args, **kwargs)
+
+            with mock.patch("os.mkdir", side_effect=mkdir_creates_dangling):
+                res_link = ports.create_dir_all(race_link, "default")
+                self.assertIsInstance(res_link, Err)
+                self.assertEqual(res_link.error.tag, "other")
+
+    def test_read_and_read_at_refuse_fifo_without_blocking(self) -> None:
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("mkfifo not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, "pipe")
+            os.mkfifo(fifo)
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            res_read = ports.read(fifo)
+            self.assertIsInstance(res_read, Err)
+            self.assertEqual(res_read.error.tag, "other")
+            res_read_at = ports.read_at(fifo, ByteWindow(0, 16))
+            self.assertIsInstance(res_read_at, Err)
+            self.assertEqual(res_read_at.error.tag, "other")
+
+    def test_canonicalize_rejects_non_utf8_resolved_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            target = os.path.join(tmp, "entry")
+            os.mkdir(target)
+            with mock.patch("os.path.realpath", return_value=f"{tmp}/\udcff"):
+                res = ports.canonicalize(target)
+                self.assertIsInstance(res, Err)
+                self.assertEqual(res.error.tag, "not-unicode")
+
 
 class ExactJsonAndCoreLoaderTests(unittest.TestCase):
     def test_exact_json_preserves_big_ints_and_rejects_nonfinite(self) -> None:
@@ -305,6 +377,35 @@ class ExactJsonAndCoreLoaderTests(unittest.TestCase):
                     encode_exact(bad)
         with self.assertRaises(ValueError):
             decode_exact(b'{"x":NaN}')
+
+    def test_encode_exact_rejects_unsafe_integral_floats(self) -> None:
+        for bad in (float(9007199254740992), float(-9007199254740992), float(9007199254740993)):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError) as ctx:
+                    encode_exact({"n": bad})
+                self.assertIn("bridge.number_unsafe", str(ctx.exception))
+        # Boundary values within ±(2^53 - 1) and exact ints are accepted.
+        self.assertEqual(decode_exact(encode_exact({"n": float(9007199254740991)}))["n"], Decimal("9007199254740991.0"))
+        self.assertEqual(decode_exact(encode_exact({"n": 9007199254740993}))["n"], 9007199254740993)
+
+    def test_exact_decimal_round_trip_and_nonfinite_rejection(self) -> None:
+        raw = b'{"exact":0.10000000000000000001,"huge":1e400,"i":42}'
+        decoded = decode_exact(raw)
+        self.assertIsInstance(decoded["exact"], Decimal)
+        self.assertEqual(decoded["exact"], Decimal("0.10000000000000000001"))
+        self.assertIsInstance(decoded["huge"], Decimal)
+        self.assertEqual(decoded["huge"], Decimal("1E+400"))
+        self.assertIs(type(decoded["i"]), int)
+        self.assertEqual(decoded["i"], 42)
+
+        reencoded = decode_exact(encode_exact(decoded))
+        self.assertEqual(reencoded["exact"], Decimal("0.10000000000000000001"))
+        self.assertEqual(reencoded["huge"], Decimal("1E+400"))
+
+        for bad in (Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    encode_exact({"d": bad})
 
     def test_load_writer_bridge_fails_closed_when_core_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -372,6 +473,8 @@ class FakeCoreBridge:
         self.calls: List[str] = []
         self.last_emit: Dict[str, Any] = {}
         self.last_uncaught: Dict[str, Any] = {}
+        self.last_resolution: Dict[str, Any] = {}
+        self.captures: List[Dict[str, Any]] = []
         self.end_statuses: List[int] = []
         self._emit_outcome = emit_outcome
         self._input_outcome = input_outcome
@@ -411,6 +514,7 @@ class FakeCoreBridge:
 
     def complete_start(self, run: int, resolution: bytes) -> bytes:
         self.calls.append("complete_start")
+        self.last_resolution = decode_exact(resolution)
         return encode_exact({
             "outcome": {"code": "run.started"},
             "run": 1,
@@ -444,6 +548,7 @@ class FakeCoreBridge:
 
     def capture(self, run: int, request: bytes) -> bytes:
         self.calls.append("capture")
+        self.captures.append(decode_exact(request))
         if self._capture_outcome is not None:
             return encode_exact(self._capture_outcome)
         return encode_exact({"outcome": {"code": "write.written"}})
@@ -678,6 +783,76 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
             {"contract": "history_close_v1", "action": "accepted"},
         )
         self.assertEqual(closed, [True])
+
+    def test_invoke_writer_hook_preserves_exact_decimal(self) -> None:
+        payload = b'{"contract":"history_v1","record":{"event":"result","v":0.10000000000000000001,"huge":1e400}}'
+        res = decode_exact(invoke_writer_hook(2, payload, history_transform=lambda rec: dict(rec)))
+        self.assertEqual(res["action"], "project")
+        self.assertEqual(res["record"]["v"], Decimal("0.10000000000000000001"))
+        self.assertEqual(res["record"]["huge"], Decimal("1E+400"))
+
+    def test_conduct_core_writer_captures_python_streams_and_restores_them(self) -> None:
+        orig_out, orig_err = sys.stdout, sys.stderr
+        fake = FakeCoreBridge()
+
+        def resolved(args: List[str], cmd: str) -> Dict[str, Any]:
+            print("from-resolver")
+            return {}
+
+        def handler(run: OpenedRun, args: List[str]) -> None:
+            print("from-handler-out")
+            sys.stderr.write("from-handler-err")  # no trailing newline
+
+        status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["run"]}, handler, resolved=resolved)  # type: ignore[arg-type]
+        self.assertEqual(status, 0)
+        self.assertIs(sys.stdout, orig_out)
+        self.assertIs(sys.stderr, orig_err)
+        self.assertEqual(
+            fake.captures,
+            [
+                {"contract": "stdout_v1", "text": "from-resolver\n"},
+                {"contract": "stdout_v1", "text": "from-handler-out\n"},
+                {"contract": "stderr_v1", "text": "from-handler-err"},
+            ],
+        )
+
+    def test_resolver_unencodable_result_becomes_argument_failure(self) -> None:
+        fake = FakeCoreBridge()
+        status = conduct_core_writer(
+            fake,  # type: ignore[arg-type]
+            SAMPLE_SPEC,
+            {"argv": ["run"]},
+            lambda run, args: None,
+            resolved=lambda args, cmd: {"limit": float("nan")},
+        )
+        self.assertEqual(status, 0)
+        self.assertIn("argumentFailure", fake.last_resolution)
+        self.assertNotIn("resolved", fake.last_resolution)
+
+    def test_bridge_invoke_discards_and_releases_handles_on_base_exception(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_tmp = os.path.realpath(tmp)
+            ports = PosixPorts(cwd=real_tmp, env={}, home=real_tmp)
+            tracked = _TrackedPorts(ports)
+            opened = tracked.open_dir_to_read(real_tmp)
+            self.assertIsInstance(opened, Ok)
+
+            def boom(*args: Any, **kwargs: Any) -> int:
+                raise KeyboardInterrupt("host interrupted")
+
+            bridge = object.__new__(Bridge)
+            bridge._store = None
+            bridge._exports = {"parley-vous:core/bridge#identity": boom}
+            bridge._discarded = False
+            bridge._active = False
+            bridge._tracked_ports = tracked
+
+            with self.assertRaises(KeyboardInterrupt):
+                bridge.identity()
+            self.assertTrue(bridge._discarded)
+            self.assertIsNone(bridge._exports)
+            self.assertFalse(bridge._active)
+            self.assertIsInstance(ports.list_dir_in(opened.value, ""), Err)
 
     @unittest.skipUnless(
         __import__("importlib.util").util.find_spec("wasmtime") is not None,

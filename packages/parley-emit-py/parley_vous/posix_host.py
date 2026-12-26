@@ -112,6 +112,18 @@ def _unicode(names: List[str]) -> bool:
     return True
 
 
+def _open_regular_path(path: str) -> int:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise _other(f"{path} is not a regular file")
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def _open_regular(name: str, flags: int, parent: int, relative: str) -> int:
     try:
         fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK | CLOEXEC, dir_fd=parent)
@@ -321,14 +333,18 @@ class PosixPorts:
 
     def read(self, path: str) -> Any:
         def act() -> Any:
-            with open(path, "rb") as file:
+            fd = _open_regular_path(path)
+            with os.fdopen(fd, "rb") as file:
                 return Ok(file.read())
         return self._by_path(path, act)
 
     def read_at(self, path: str, window: Any) -> Any:
         def act() -> Any:
-            with open(path, "rb") as file:
-                return Ok(_read_window(file.fileno(), window.offset, window.max_len))
+            fd = _open_regular_path(path)
+            try:
+                return Ok(_read_window(fd, window.offset, window.max_len))
+            finally:
+                os.close(fd)
         return self._by_path(path, act)
 
     def metadata(self, path: str) -> Any:
@@ -343,7 +359,12 @@ class PosixPorts:
     def canonicalize(self, path: str) -> Any:
         def act() -> Any:
             os.stat(path)
-            return Ok(os.path.realpath(path))
+            resolved = os.path.realpath(path)
+            try:
+                resolved.encode("utf-8", errors="strict")
+            except UnicodeEncodeError as error:
+                return Err(FsError("not-unicode", str(error)))
+            return Ok(resolved)
         return self._by_path(path, act)
 
     def create_dir_all(self, path: str, access: str) -> Any:
@@ -354,8 +375,11 @@ class PosixPorts:
                 try:
                     os.lstat(at)
                 except FileNotFoundError:
-                    os.mkdir(at, MODES[access][1])
-                    continue
+                    try:
+                        os.mkdir(at, MODES[access][1])
+                        continue
+                    except FileExistsError:
+                        pass
                 if not stat.S_ISDIR(os.stat(at).st_mode):
                     raise _other(f"{at} is not a directory")
             return Ok(None)

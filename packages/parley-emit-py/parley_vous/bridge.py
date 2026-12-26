@@ -101,7 +101,7 @@ class Bridge:
                 return self._mem.bytes_at(ret)
             finally:
                 exports[f"cabi_post_{symbol}"](self._store, ret)
-        except Exception:
+        except BaseException:
             self._discarded = True
             self._exports = None
             self._tracked_ports.release_all()

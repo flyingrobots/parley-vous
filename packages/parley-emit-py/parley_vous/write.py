@@ -7,10 +7,14 @@ closed with no fallback to ``parley_emit.py``.
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
+import sys
+import threading
 import traceback
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -72,12 +76,21 @@ class RedactionUncheckedError(RuntimeError):
         self.construct = construct
 
 
+_MAX_SAFE_INTEGER = (1 << 53) - 1
+
+
 def _check_json_value(value: Any) -> None:
     if value is None or isinstance(value, (bool, int, str)):
         return
     if isinstance(value, float):
         if not math.isfinite(value):
-            raise TypeError("non-finite float cannot be encoded for the core")
+            raise TypeError("bridge.number_not_finite: non-finite float cannot be encoded for the core")
+        if value.is_integer() and abs(value) > _MAX_SAFE_INTEGER:
+            raise TypeError("bridge.number_unsafe: integral float outside ±(2^53 - 1) must be passed as int")
+        return
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise TypeError("bridge.number_not_finite: non-finite Decimal cannot be encoded for the core")
         return
     if isinstance(value, (list, tuple)):
         for item in value:
@@ -92,18 +105,52 @@ def _check_json_value(value: Any) -> None:
     raise TypeError(f"value of type {type(value).__name__} cannot be encoded for the core")
 
 
+def _dump_exact(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TypeError("bridge.number_not_finite: non-finite float cannot be encoded for the core")
+        if value.is_integer() and abs(value) > _MAX_SAFE_INTEGER:
+            raise TypeError("bridge.number_unsafe: integral float outside ±(2^53 - 1) must be passed as int")
+        return json.dumps(value, allow_nan=False)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise TypeError("bridge.number_not_finite: non-finite Decimal cannot be encoded for the core")
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_dump_exact(item) for item in value) + "]"
+    if isinstance(value, dict):
+        parts: List[str] = []
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"object key must be str, got {type(key).__name__}")
+            parts.append(f"{json.dumps(key, ensure_ascii=False)}:{_dump_exact(item)}")
+        return "{" + ",".join(parts) + "}"
+    raise TypeError(f"value of type {type(value).__name__} cannot be encoded for the core")
+
+
 def encode_exact(value: Any) -> bytes:
-    """Encode a JSON value to UTF-8 bytes without coercing non-finite numbers or non-string keys."""
-    _check_json_value(value)
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    """Encode a JSON value to UTF-8 bytes, keeping exact ints/Decimals and rejecting unsafe floats."""
+    return _dump_exact(value).encode("utf-8")
 
 
 def decode_exact(raw: bytes) -> Dict[str, Any]:
-    """Decode a UTF-8 JSON object from the core, preserving exact arbitrary-precision integers."""
+    """Decode a UTF-8 JSON object from the core, preserving exact integers and Decimals."""
     def _reject_constant(token: str) -> Any:
         raise ValueError(f"non-finite JSON constant in core response: {token}")
 
-    parsed = json.loads(raw.decode("utf-8", errors="strict"), parse_constant=_reject_constant)
+    parsed = json.loads(
+        raw.decode("utf-8", errors="strict"),
+        parse_float=Decimal,
+        parse_constant=_reject_constant,
+    )
     if not isinstance(parsed, dict):
         raise TypeError("core response is not a JSON object")
     return parsed
@@ -420,6 +467,95 @@ class OpenedRun:
         self._released = True
 
 
+class _StreamCapture(io.TextIOBase):
+    """Captures text writes to sys.stdout/sys.stderr and forwards them to the core capture API."""
+
+    def __init__(self, capture: "_CallbackCapture", name: str) -> None:
+        self._capture = capture
+        self._name = name
+
+    @property
+    def encoding(self) -> str:  # type: ignore[override]
+        return "utf-8"
+
+    @property
+    def errors(self) -> str:  # type: ignore[override]
+        return "strict"
+
+    def writable(self) -> bool:
+        return True
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        raise io.UnsupportedOperation("parley_vous is capturing this stream; it has no descriptor to write around the capture")
+
+    def write(self, s: Any) -> int:
+        if not isinstance(s, str):
+            raise TypeError(f"write() argument must be str, not {type(s).__name__}")
+        self._capture.take(self._name, s)
+        return len(s)
+
+    def flush(self) -> None:
+        pass
+
+
+class _CallbackCapture:
+    """Temporarily replaces sys.stdout and sys.stderr around resolver and handler callbacks."""
+
+    def __init__(self) -> None:
+        self._run: Optional[OpenedRun] = None
+        self._pending: List[Tuple[str, str]] = []
+        self._partial: Dict[str, str] = {"stdout": "", "stderr": ""}
+        self._released = False
+        self._lock = threading.RLock()
+        self._saved = (sys.stdout, sys.stderr)
+        sys.stdout = _StreamCapture(self, "stdout")  # type: ignore[assignment]
+        sys.stderr = _StreamCapture(self, "stderr")  # type: ignore[assignment]
+
+    def take(self, name: str, s: str) -> None:
+        with self._lock:
+            if self._released:
+                return
+            text = self._partial[name] + s
+            cut = text.rfind("\n")
+            if cut < 0:
+                self._partial[name] = text
+                return
+            self._partial[name] = text[cut + 1:]
+            self._record(name, text[:cut + 1])
+
+    def _record(self, name: str, text: str) -> None:
+        if self._run is None:
+            self._pending.append((name, text))
+            return
+        if self._run.ended:
+            return
+        try:
+            self._run.capture(f"{name}_v1", text)
+        except Exception:
+            pass
+
+    def attach(self, run: OpenedRun) -> None:
+        with self._lock:
+            self._run = run
+            held, self._pending = self._pending, []
+            for name, text in held:
+                self._record(name, text)
+
+    def release(self) -> None:
+        with self._lock:
+            if self._released:
+                return
+            for name in ("stdout", "stderr"):
+                if self._partial[name]:
+                    rest, self._partial[name] = self._partial[name], ""
+                    self._record(name, rest)
+            self._released = True
+            sys.stdout, sys.stderr = self._saved
+
+
 def conduct_core_writer(
     bridge: Bridge,
     spec: Mapping[str, Any],
@@ -450,6 +586,7 @@ def conduct_core_writer(
 
     run: Optional[OpenedRun] = None
     pending_start: Optional[int] = None
+    capture: Optional[_CallbackCapture] = None
     try:
         identified = decode_exact(bridge.identify_start(declaration, encode_exact(config)))
         id_outcome = identified.get("outcome") or {}
@@ -466,6 +603,7 @@ def conduct_core_writer(
                 return reserved["status"]
             raise RefusalError(res_outcome)
 
+        capture = _CallbackCapture()
         resolution: Dict[str, Any] = {}
         command = selection.get("command")
         args = list(selection.get("args") or [])
@@ -475,12 +613,14 @@ def conduct_core_writer(
                     resolution["resolved"] = resolved(args, command)
                 if inputs is not None:
                     resolution["inputs"] = inputs(args, command)
+                resolution_bytes = encode_exact(resolution)
             except Exception as exc:
-                resolution.pop("resolved", None)
-                resolution.pop("inputs", None)
-                resolution["argumentFailure"] = str(exc)
+                resolution = {"argumentFailure": str(exc)}
+                resolution_bytes = encode_exact(resolution)
+        else:
+            resolution_bytes = encode_exact(resolution)
 
-        started = decode_exact(bridge.complete_start(pending_start, encode_exact(resolution)))
+        started = decode_exact(bridge.complete_start(pending_start, resolution_bytes))
         start_outcome = started.get("outcome") or {}
         if start_outcome.get("code") != "run.started":
             if isinstance(started.get("status"), int) and not isinstance(started.get("status"), bool):
@@ -489,7 +629,9 @@ def conduct_core_writer(
 
         run = OpenedRun(bridge, started)
         pending_start = None
+        capture.attach(run)
         if run.sink_failed:
+            capture.release()
             return run.end()
 
         try:
@@ -522,6 +664,7 @@ def conduct_core_writer(
                 })
             except Exception:
                 run.report({"contract": "unreported_v1"})
+        capture.release()
         return run.end()
     except Exception:
         if run is None:
@@ -529,6 +672,8 @@ def conduct_core_writer(
         if run.ended:
             return 4
         try:
+            if capture is not None:
+                capture.release()
             run.report({
                 "contract": "writer_failure_v1",
                 "problem": "the writer itself failed",
@@ -538,6 +683,8 @@ def conduct_core_writer(
         except Exception:
             return 4
     finally:
+        if capture is not None:
+            capture.release()
         try:
             if run is not None and run.ended:
                 run.close()
