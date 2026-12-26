@@ -1026,3 +1026,51 @@ type ScrubOutcome @parley_vous_payload @parley_vous_closed {
   valueJson: String @parley_vous_optional
   found: [String!] @parley_vous_optional
 }
+
+"Validate a record, check schema availability, or find integer places using the core's shipped schemas."
+type ValidateRecordRequest @parley_vous_payload @parley_vous_closed {
+  "validate, has, or integer-places."
+  operation: String!
+  "Exact JSON text of the record to validate or inspect (for validate and integer-places)."
+  recordJson: String @parley_vous_optional
+  "Schema id (for has)."
+  id: String @parley_vous_optional
+  "Schema version (for has)."
+  version: String @parley_vous_optional
+  "Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places)."
+  places: [String!] @parley_vous_optional
+}
+
+"The result of a standalone validator operation."
+type ValidateRecordOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  "For validate: the validation verdict object (state, schema, and optional errors, missing, why)."
+  validation: ProtocolMessage @parley_vous_optional
+  "For has: whether the core ships a schema for the exact (id, version) pair."
+  has: Boolean @parley_vous_optional
+  "For integer-places: the subset of requested pointers whose schema requires an integer."
+  integerPlaces: [String!] @parley_vous_optional
+}
+
+"Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port."
+type OpenStandaloneRequest @parley_vous_payload @parley_vous_closed {
+  "open-one, open-in-order, or apply-budget."
+  operation: String!
+  "The drill-down's own run id, excluded from answers (for open-one and open-in-order)."
+  ownRun: String @parley_vous_optional
+  "Record ids to open in order (for open-one and open-in-order)."
+  ids: [OpenedId!] @parley_vous_optional
+  "Exact JSON text of the array of loaded bundles (for open-one and open-in-order)."
+  bundlesJson: String @parley_vous_optional
+  "Exact JSON text of the array of opened outcomes (for apply-budget)."
+  outcomesJson: String @parley_vous_optional
+  "Optional inclusive byte bound for open-in-order and apply-budget."
+  budgetBytes: Int @parley_vous_optional @parley_vous_minimum(value: 0)
+}
+
+"The result of a standalone open or byte-budget operation."
+type OpenStandaloneOutcome @parley_vous_payload @parley_vous_closed {
+  outcome: Outcome!
+  "Exact JSON text of the array of OpenedRecord-shaped outcome objects."
+  openedJson: String @parley_vous_optional
+}
