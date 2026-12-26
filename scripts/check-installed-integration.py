@@ -226,6 +226,7 @@ writer_bridge = load_writer_bridge(ports)
 holder = {}
 
 def handler(run, args):
+    assert args == [], f"expected no extra command args, got {args!r}"
     holder["runId"] = run.id
     holder["receiptPath"] = run.receipt_path
     run.result({"id": "sample.result", "version": "1.0.0"}, {"event": "result", "value": 9007199254740993, "note": None})
@@ -234,7 +235,7 @@ def handler(run, args):
 status = conduct_core_writer(
     writer_bridge,
     spec,
-    {"argv": ["sample", "count"]},
+    {"argv": ["count"]},
     handler,
     cwd=str(work_dir),
 )
