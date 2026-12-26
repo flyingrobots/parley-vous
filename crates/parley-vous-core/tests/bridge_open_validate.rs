@@ -160,6 +160,31 @@ fn validate_integer_places_identifies_integer_fields() {
 }
 
 #[test]
+fn validate_integer_places_includes_absent_integer_candidates() {
+    let rec = json!({
+        "event": "end",
+        "t": 1_700_000_000_000_u64,
+        "seq": 1,
+        "run": "r1",
+        "producer": {
+            "tool": "demo",
+            "v": "1.0.0",
+            "hostname": "host"
+        },
+        "receipt": "/work/.parley-vous/receipts/r1.jsonl",
+        "redacted": false,
+        "_schema": { "id": "parley-vous.end", "version": "1.0.0" }
+    });
+    let out = call_validate(&json!({
+        "operation": "integer-places",
+        "recordJson": rec.to_string(),
+        "places": ["/seq", "/t", "/status", "/run", "/redacted", "/missing"]
+    }));
+    assert_eq!(out["outcome"]["code"], "read.validated");
+    assert_eq!(out["integerPlaces"], json!(["/seq", "/t", "/status"]));
+}
+
+#[test]
 fn validate_refuses_invalid_operations_and_missing_fields() {
     let bad_op = call_validate(&json!({ "operation": "nope" }));
     assert_eq!(bad_op["outcome"]["code"], "bridge.payload_invalid");
@@ -330,6 +355,36 @@ fn open_apply_budget_is_inclusive_and_keeps_smaller_later_records() {
     assert_eq!(arr[1]["outcome"], "opened");
     assert_eq!(arr[1]["record"], small);
     assert_eq!(arr[2]["outcome"], "seq_not_found");
+}
+
+#[test]
+fn open_apply_budget_validates_outcomes_without_budget() {
+    for bad in [
+        json!([123]),
+        json!([{ "id": { "run": "r1", "seq": 1 } }]),
+        json!([{ "id": { "run": "r1", "seq": 1 }, "outcome": "opened", "record": "nope" }]),
+        json!([{ "id": { "run": "r1", "seq": 1 }, "outcome": "opened", "held": 42 }]),
+    ] {
+        let out = call_open(&json!({
+            "operation": "apply-budget",
+            "outcomesJson": bad.to_string()
+        }));
+        assert_eq!(out["outcome"]["code"], "bridge.payload_invalid");
+        assert_eq!(out["outcome"]["pointers"], json!(["/outcomesJson"]));
+    }
+
+    let valid = json!([{
+        "id": { "run": "r1", "seq": 1 },
+        "outcome": "opened",
+        "record": end_record("r1", 1, 0)
+    }]);
+    let ok = call_open(&json!({
+        "operation": "apply-budget",
+        "outcomesJson": valid.to_string()
+    }));
+    assert_eq!(ok["outcome"]["code"], "read.opened");
+    let arr: Value = serde_json::from_str(ok["openedJson"].as_str().unwrap()).unwrap();
+    assert_eq!(arr, valid);
 }
 
 #[test]

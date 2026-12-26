@@ -256,7 +256,11 @@ fn with_fraction(value: &Value, path: &[String]) -> Option<Value> {
     match value {
         Value::Object(map) => {
             let mut copy = map.clone();
-            let next = with_fraction(copy.get(head)?, rest)?;
+            let next = match copy.get(head) {
+                Some(child) => with_fraction(child, rest)?,
+                None if rest.is_empty() => json!(0.5),
+                None => with_fraction(&Value::Object(Map::new()), rest)?,
+            };
             copy.insert(head.clone(), next);
             Some(Value::Object(copy))
         }
@@ -362,9 +366,6 @@ fn run_open(req: &OpenStandaloneRequest) -> OpenStandaloneOutcome {
 }
 
 fn apply_budget_json(items: Vec<Value>, budget_bytes: Option<u64>) -> Option<Vec<Value>> {
-    let Some(bound) = budget_bytes else {
-        return Some(items);
-    };
     let mut used: u64 = 0;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -374,6 +375,15 @@ fn apply_budget_json(items: Vec<Value>, budget_bytes: Option<u64>) -> Option<Vec
             out.push(item);
             continue;
         }
+        let Some(bound) = budget_bytes else {
+            if obj.get("record").is_some_and(|v| !v.is_object())
+                || obj.get("held").is_some_and(|v| !v.is_object())
+            {
+                return None;
+            }
+            out.push(item);
+            continue;
+        };
         let rec_cost = match obj.get("record") {
             Some(v) => record_object_bytes(v)?,
             None => 0,
