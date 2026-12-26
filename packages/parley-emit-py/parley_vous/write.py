@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from .abi import MissingCapabilityError
 from .bridge import Bridge, instantiate_bridge
 from .core_loader import CoreIdentityError, load_bundled_core
-from .ports import Ports
+from .ports import Ok, Ports
 
 DEFAULT_CORE_DIR = Path(__file__).resolve().parent / "core"
 
@@ -654,7 +654,16 @@ def conduct_core_writer(
     argv = list(config.get("argv", []))
     config["argv"] = argv
     config["sourceMemberOrder"] = True
-    run_cwd = cwd if cwd is not None else str(getattr(getattr(bridge, "_tracked_ports", None), "cwd", ""))
+    if cwd is not None:
+        run_cwd = cwd
+    else:
+        tracked = getattr(bridge, "_tracked_ports", None)
+        current_dir = getattr(tracked, "current_dir", None)
+        if callable(current_dir):
+            resolved_cwd = current_dir()
+            run_cwd = resolved_cwd.value if isinstance(resolved_cwd, Ok) else ""
+        else:
+            run_cwd = ""
 
     plan = decode_exact(bridge.plan_invocation(declaration, encode_exact({"argv": argv})))
     plan_outcome = plan.get("outcome") or {}

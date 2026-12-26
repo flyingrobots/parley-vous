@@ -1740,6 +1740,115 @@ pub struct ReaderValidationRequest {
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
 }
+/// The result of a standalone secret-helper operation.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedactSecretsOutcome {
+    pub outcome: Outcome,
+    /// For classify: declared flags.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_flags",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub flags: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For classify: declared environment variables.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_env",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For classify: declared credential sources.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sources: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For collect: collected secret values in replacement order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub values: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For redact-argv: redacted argv elements.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_argv",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub argv: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// For redact-argv: sorted indexes of changed argv elements.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_outcome_indexes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub indexes: ::core::option::Option<::alloc::vec::Vec<i64>>,
+}
+/// Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedactSecretsRequest {
+    /// classify, collect, or redact-argv.
+    pub operation: ::alloc::string::String,
+    /// Declared secret names (for classify).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_secrets",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub secrets: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Raw argv elements (for collect and redact-argv).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_argv",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub argv: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared flag names (for collect and redact-argv).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_flags",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub flags: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared environment variable names (for collect).
+    #[serde(rename = "envNames")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_env_names",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env_names: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Declared logical credential source names (for collect).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sources: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Exact JSON text of an object mapping variable name to string value (for collect).
+    #[serde(rename = "envJson")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_env_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env_json: ::core::option::Option<::alloc::string::String>,
+    /// Known secret values to replace (for redact-argv).
+    #[serde(rename = "secretValues")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_redact_secrets_request_secret_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub secret_values: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+}
 /// The names of removed or planned history segments.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3219,6 +3328,104 @@ fn deserialize_reader_validation_request_source<'de, D: ::serde::Deserializer<'d
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "source")
+}
+fn deserialize_redact_secrets_outcome_argv<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "argv")
+}
+fn deserialize_redact_secrets_outcome_env<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "env")
+}
+fn deserialize_redact_secrets_outcome_flags<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "flags")
+}
+fn deserialize_redact_secrets_outcome_indexes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::vec::Vec<i64>>, D::Error> {
+    refuse_null_field(deserializer, "indexes")
+}
+fn deserialize_redact_secrets_outcome_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "sources")
+}
+fn deserialize_redact_secrets_outcome_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "values")
+}
+fn deserialize_redact_secrets_request_argv<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "argv")
+}
+fn deserialize_redact_secrets_request_env_json<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "envJson")
+}
+fn deserialize_redact_secrets_request_env_names<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "envNames")
+}
+fn deserialize_redact_secrets_request_flags<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "flags")
+}
+fn deserialize_redact_secrets_request_secret_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "secretValues")
+}
+fn deserialize_redact_secrets_request_secrets<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "secrets")
+}
+fn deserialize_redact_secrets_request_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "sources")
 }
 fn deserialize_retain_history_outcome_names<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

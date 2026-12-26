@@ -61,6 +61,10 @@ impl Guest for Exports {
         Bridge::scrub(&request)
     }
 
+    fn redact_secrets(request: Vec<u8>) -> Vec<u8> {
+        Bridge::redact_secrets(&request)
+    }
+
     fn validate_record(request: Vec<u8>) -> Vec<u8> {
         Bridge::validate_record(&request)
     }

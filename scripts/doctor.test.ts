@@ -1,7 +1,7 @@
 import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { doctor, inspectSegment, type SegmentVerdict, type Verdict } from "./doctor.ts";
@@ -46,11 +46,19 @@ describe("parley doctor", () => {
     const receipt = JSON.parse(lines(p.stdout)[0] ?? "{}").paths.receipt as string;
     return { stdout: p.stdout, stderr: p.stderr, receipt: readFileSync(receipt, "utf8") };
   };
+  const pythonCoreDir = () =>
+    process.env.PARLEY_VOUS_CORE_DIR ?? join(import.meta.dir, "..", "packages", "parley-emit-py", "parley_vous", "core");
+  const pythonCoreAvailable = () => {
+    const coreDir = pythonCoreDir();
+    if (!existsSync(join(coreDir, "parley-vous.wasm")) || !existsSync(join(coreDir, "identity.json"))) return false;
+    const probe = spawnSync(process.env.PARLEY_VOUS_PYTHON ?? "python3", ["-c", "import wasmtime"], { encoding: "utf8" });
+    return probe.status === 0;
+  };
   const withoutStartupSchema = (s: string) => lines(s).filter((l) => { const o = JSON.parse(l); return !(o.event === "schema" && o.id === "parley-vous.startup.failed"); }).join("\n") + "\n";
-  test("a --help run that lists parley-vous.startup.failed conforms", () => {
+  test.skipIf(!pythonCoreAvailable())("a --help run that lists parley-vous.startup.failed conforms", () => {
     expect(rules(doctor(helpRun()))).toEqual([]);
   });
-  test("detects: a discovery run with no schema line for parley-vous.startup.failed (flyingrobots/parley#92)", () => {
+  test.skipIf(!pythonCoreAvailable())("detects: a discovery run with no schema line for parley-vous.startup.failed (flyingrobots/parley#92)", () => {
     const c = helpRun();
     const vs = doctor({ ...c, stdout: withoutStartupSchema(c.stdout), receipt: withoutStartupSchema(c.receipt) });
     expect(rules(vs)).toEqual(["R10.help_startup_failed"]);

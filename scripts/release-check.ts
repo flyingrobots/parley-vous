@@ -394,7 +394,7 @@ function readPyFile(file: string, as: Pick<Inventory, "name" | "source" | "path"
  * `shipped` names what a consumer receives. In a tarball that is everything; in a source package
  * it is the manifest's `files`, so a test that stamps a wrong pair on purpose is not a declaration.
  */
-function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sha256">, everything: boolean, wanted: readonly string[] = []): Inventory {
+function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sha256">, everything: boolean, wanted: readonly string[] = [], treeSet: Context["treeSet"] = null): Inventory {
   const manifest = parseJson(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown; files?: unknown; parleyVousCore?: unknown } | undefined;
   const name = typeof manifest?.name === "string" ? manifest.name : basename(as.path);
   const version = typeof manifest?.version === "string" ? manifest.version : null;
@@ -424,6 +424,28 @@ function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sh
   for (const f of py) {
     const inv = readPyFile(join(dir, f), { ...as, name });
     if (!inv.unreadable) return inv;
+  }
+  // Thin Python adapter (parley_vous/) backed by the Rust/Wasm core rather than an embedded
+  // schema block in a single-file writer. Its schema set is the repository's top-level `schemas/`
+  // (matching what the core embeds and what `generated/manifest.json` records).
+  const adapterDir = join(dir, "parley_vous");
+  if (!everything && existsSync(adapterDir) && statSync(adapterDir).isDirectory()) {
+    const modules = modulesIn(dir, wanted);
+    const declared = new Map<string, Pair>();
+    for (const f of [...py.map((n) => join(dir, n)), ...codeFiles(adapterDir, /\.py$/)]) {
+      for (const p of declaredIn(readFileSync(f, "utf8"))) declared.set(key(p), p);
+    }
+    const identity = join(dir, WHEEL_CORE, "identity.json");
+    let core: string | undefined;
+    if (existsSync(identity) || existsSync(join(dir, WHEEL_CORE, "parley-vous.wasm"))) {
+      const stated = (parseJson(readRegular(identity) ?? "") as { schemaSetDigest?: unknown } | undefined)?.schemaSetDigest;
+      if (!hex64(stated)) return { ...as, name, version, pin: null, bundled: [], declared: [...declared.values()], modules, unreadable: { code: "inventory.unreadable", problem: `the package ships a core, and ${WHEEL_CORE}/identity.json states no schemaSetDigest, so the schema set the core embeds cannot be compared with the package's inventory` } };
+      core = stated;
+    }
+    if (!treeSet) return { ...as, name, version, pin: null, bundled: [], declared: [...declared.values()], modules, unreadable: { code: "inventory.unreadable", problem: "the thin Python adapter's set is the one its core embeds, and there is no repository schema set to read it from" } };
+    const problem = treeSetProblem(treeSet);
+    if (problem) return { ...as, name, version, pin: null, bundled: [], declared: [...declared.values()], modules, unreadable: { code: "inventory.unreadable", problem } };
+    return { ...as, name, version, pin: null, bundled: treeSet.bundled, declared: [...declared.values()], setDigest: treeSet.digest, modules, ...(core === undefined ? {} : { core }) };
   }
   return { ...as, name, version, pin: null, bundled: [], declared: [], unreadable: { code: "inventory.unreadable", problem: "the package holds neither src/schemas.ts nor a .py file with an embedded schema block, so it has no schema inventory to read" } };
 }
@@ -862,10 +884,11 @@ export function checkRelease(o: Options): Line[] {
   const wanted = [...new Set((generated?.modules ?? []).map((m) => inPackage(m.path)))];
   const { phase } = o;
 
-  const ctx: Context | null = o.artifacts?.length ? { wanted, treeSet: treeSetOf(repo), ...cratesOf(repo) } : null;
+  const treeSet = treeSetOf(repo);
+  const ctx: Context | null = o.artifacts?.length ? { wanted, treeSet, ...cratesOf(repo) } : null;
   const inventories: Inventory[] = o.artifacts?.length && ctx
     ? o.artifacts.map((a) => readArtifact(resolve(a), ctx))
-    : dirs.map((d) => readPackageDir(join(repo, "packages", d), { source: "tree", path: relative(repo, join(repo, "packages", d)), sha256: null }, false, wanted));
+    : dirs.map((d) => readPackageDir(join(repo, "packages", d), { source: "tree", path: relative(repo, join(repo, "packages", d)), sha256: null }, false, wanted, treeSet));
 
   const refuses = (f: Finding) => phase !== "development" || INCONSISTENT.has(f.code);
   const lines: Line[] = [{ event: "release.baseline", phase, base: baseLabel, commit: baseCommit, resolved: baseCommit !== null, snapshots: base?.snapshots().length ?? 0,
