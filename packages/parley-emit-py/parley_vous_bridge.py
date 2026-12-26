@@ -602,7 +602,7 @@ _ScrubOutcomeOptional = TypedDict('_ScrubOutcomeOptional', {'valueJson': str, 'f
 class ScrubOutcome(_ScrubOutcomeRequired, _ScrubOutcomeOptional):
     """The scrubbed JSON text and the RFC 6901 pointers of every place changed."""
 _ScrubRequestRequired = TypedDict('_ScrubRequestRequired', {'valueJson': str, 'secretValues': List[str]})
-_ScrubRequestOptional = TypedDict('_ScrubRequestOptional', {'mode': str, 'skipKeys': List[str], 'preserveEnvelope': bool}, total=False)
+_ScrubRequestOptional = TypedDict('_ScrubRequestOptional', {'mode': str, 'skipKeys': List[str], 'preserveEnvelope': bool, 'includePointers': bool}, total=False)
 
 class ScrubRequest(_ScrubRequestRequired, _ScrubRequestOptional):
     """Scrub declared secret values from an arbitrary JSON value using the core's redaction rules.
@@ -611,6 +611,7 @@ class ScrubRequest(_ScrubRequestRequired, _ScrubRequestOptional):
     mode: tool (default) scrubs strings, numbers, booleans and member names; writer scrubs strings only and exempts writer identity positions.
     skipKeys: Optional member names whose string values are left untouched.
     preserveEnvelope: When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched.
+    includePointers: When false, omit diagnostic pointers and skip pointer-publication checks (for callers that discard pointers).
     """
 _StandaloneRankOutcomeRequired = TypedDict('_StandaloneRankOutcomeRequired', {'outcome': Outcome})
 _StandaloneRankOutcomeOptional = TypedDict('_StandaloneRankOutcomeOptional', {'ranking': Dict[str, Any], 'outcomes': Dict[str, Any], 'folding': Dict[str, Any], 'matches': bool}, total=False)

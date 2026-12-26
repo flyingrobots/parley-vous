@@ -316,20 +316,26 @@ fn scrub_request(req: &ScrubRequest) -> ScrubOutcome {
     } else {
         scrub_value_with_skip(&value, &secrets, &how, &skip_keys)
     };
+    let include_pointers = req.include_pointers.unwrap_or(true);
     match scrubbed_result {
         Ok((out, pointers)) => {
-            if let Err(err) = check_publishable(&secrets, &pointers) {
-                return ScrubOutcome {
-                    outcome: outcome::code(refusal_code(&err)),
-                    value_json: None,
-                    found: None,
-                };
-            }
+            let found = if include_pointers {
+                if let Err(err) = check_publishable(&secrets, &pointers) {
+                    return ScrubOutcome {
+                        outcome: outcome::code(refusal_code(&err)),
+                        value_json: None,
+                        found: None,
+                    };
+                }
+                pointers.into_iter().map(Pointer::into_text).collect()
+            } else {
+                Vec::new()
+            };
             match render_value(&out) {
                 Ok(text) => ScrubOutcome {
                     outcome: outcome::code("value.scrubbed"),
                     value_json: Some(text),
-                    found: Some(pointers.into_iter().map(Pointer::into_text).collect()),
+                    found: Some(found),
                 },
                 Err(err) => ScrubOutcome {
                     outcome: outcome::code(refusal_code(&err)),

@@ -129,6 +129,12 @@ export interface ScrubOptions {
    * record was built.
    */
   readonly keys?: boolean;
+  /**
+   * Include diagnostic RFC 6901 pointers in `found` and enforce pointer-publication checks
+   * (default true). Callers that discard `found` pass false so a declared value occurring across
+   * a generated pointer does not fail the scrub.
+   */
+  readonly includePointers?: boolean;
 }
 
 /**
@@ -166,6 +172,7 @@ export function scrubPlain(value: unknown, values: ReadonlySet<string>, pointer 
     secretValues: [...values],
     mode,
     ...(opts.skipKeys && opts.skipKeys.size > 0 ? { skipKeys: [...opts.skipKeys] } : {}),
+    ...(opts.includePointers === false ? { includePointers: false } : {}),
   };
   const reply = response<ScrubOutcome>(
     callStandaloneBridge((bridge) => bridge.scrub(utf8.encode(exactNoHooks(request)))),
@@ -175,8 +182,10 @@ export function scrubPlain(value: unknown, values: ReadonlySet<string>, pointer 
   }
   const parsed = parseExact(reply.valueJson);
   if (!parsed.ok) throw new TypeError("unrepresentable number in the core scrub response");
-  for (const p of reply.found) {
-    found.push(pointer ? `${pointer}${p === "/" ? "" : p}` : p);
+  if (opts.includePointers !== false) {
+    for (const p of reply.found) {
+      found.push(pointer ? `${pointer}${p === "/" ? "" : p}` : p);
+    }
   }
   return parsed.value;
 }

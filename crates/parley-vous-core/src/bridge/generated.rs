@@ -1969,6 +1969,14 @@ pub struct ScrubRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub preserve_envelope: ::core::option::Option<bool>,
+    /// When false, omit diagnostic pointers and skip pointer-publication checks (for callers that discard pointers).
+    #[serde(rename = "includePointers")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scrub_request_include_pointers",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub include_pointers: ::core::option::Option<bool>,
 }
 /// Pure reader results refer to positions in the input so the caller can return its original records.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -3467,6 +3475,11 @@ fn deserialize_scrub_outcome_value_json<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "valueJson")
+}
+fn deserialize_scrub_request_include_pointers<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "includePointers")
 }
 fn deserialize_scrub_request_mode<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
