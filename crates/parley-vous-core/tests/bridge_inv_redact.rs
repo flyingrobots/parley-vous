@@ -123,7 +123,8 @@ fn scrub_merges_overlapping_secrets_and_does_not_corrupt_marker() {
 
 #[test]
 fn scrub_handles_keys_vs_values_and_large_numeric_secrets() {
-    let input = r#"{"secretKey":"hello","num":9007199254740993,"keepNum":42,"nested":{"flag":true}}"#;
+    let input =
+        r#"{"secretKey":"hello","num":9007199254740993,"keepNum":42,"nested":{"flag":true}}"#;
     let tool_out = call_scrub(&json!({
         "valueJson": input,
         "secretValues": ["secretKey", "9007199254740993", "true"],
@@ -142,7 +143,8 @@ fn scrub_handles_keys_vs_values_and_large_numeric_secrets() {
         "mode": "writer"
     }));
     assert_eq!(writer_out["outcome"]["code"], "value.scrubbed");
-    let writer_val: Value = serde_json::from_str(writer_out["valueJson"].as_str().unwrap()).unwrap();
+    let writer_val: Value =
+        serde_json::from_str(writer_out["valueJson"].as_str().unwrap()).unwrap();
     assert_eq!(writer_val["secretKey"], "hello");
     assert_eq!(writer_val["num"].to_string(), "9007199254740993");
     assert_eq!(writer_val["nested"]["flag"], true);
@@ -171,7 +173,10 @@ fn scrub_preserves_envelope_and_skip_keys_for_declared_projection() {
     assert_eq!(val["t"], 1234);
     assert_eq!(val["seq"], 5);
     assert_eq!(val["run"], "run-secret-value");
-    assert_eq!(val["_schema"], json!({ "id": "secret.schema", "version": "1.0.0" }));
+    assert_eq!(
+        val["_schema"],
+        json!({ "id": "secret.schema", "version": "1.0.0" })
+    );
     assert_eq!(val["tool"], "secret-tool");
     assert_eq!(val["note"], "contains [redacted] and [redacted]");
     assert_eq!(out["found"], json!(["/note"]));

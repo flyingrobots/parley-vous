@@ -53,50 +53,50 @@ impl Bridge {
 
     /// Computes the §2.2 invocation identity (`inv`) using `Question::inv`.
     pub fn compute_inv(request: &[u8]) -> Vec<u8> {
-        let reply =
-            match payload::read::<ComputeInvRequest>(request, &payload::COMPUTE_INV_REQUEST) {
-                Ok(req) => {
-                    let inputs: Vec<InputDescriptor> = req
-                        .inputs
-                        .into_iter()
-                        .map(|input| InputDescriptor {
-                            path: input.path,
-                            role: input.role,
-                            sha256: input.sha256,
-                            error: input.error,
-                            from: None,
-                            origin: None,
-                            extra: Map::new(),
-                        })
-                        .collect();
-                    let secrets = SecretSet::new(
-                        req.secret_values
-                            .iter()
-                            .flat_map(|values| values.iter().map(String::as_str)),
-                    );
-                    let question = Question {
-                        tool: &req.tool,
-                        version: &req.v,
-                        command: &req.command,
-                        resolved: &req.resolved,
-                    };
-                    match question.inv(&secrets, &inputs) {
-                        Ok(Some(inv)) => ComputeInvOutcome {
-                            outcome: outcome::code("inv.computed"),
-                            inv: Some(inv),
-                        },
-                        Ok(None) => ComputeInvOutcome {
-                            outcome: outcome::code("inv.unavailable"),
-                            inv: None,
-                        },
-                        Err(err) => ComputeInvOutcome {
-                            outcome: outcome::code(refusal_code(&err)),
-                            inv: None,
-                        },
-                    }
+        let reply = match payload::read::<ComputeInvRequest>(request, &payload::COMPUTE_INV_REQUEST)
+        {
+            Ok(req) => {
+                let inputs: Vec<InputDescriptor> = req
+                    .inputs
+                    .into_iter()
+                    .map(|input| InputDescriptor {
+                        path: input.path,
+                        role: input.role,
+                        sha256: input.sha256,
+                        error: input.error,
+                        from: None,
+                        origin: None,
+                        extra: Map::new(),
+                    })
+                    .collect();
+                let secrets = SecretSet::new(
+                    req.secret_values
+                        .iter()
+                        .flat_map(|values| values.iter().map(String::as_str)),
+                );
+                let question = Question {
+                    tool: &req.tool,
+                    version: &req.v,
+                    command: &req.command,
+                    resolved: &req.resolved,
+                };
+                match question.inv(&secrets, &inputs) {
+                    Ok(Some(inv)) => ComputeInvOutcome {
+                        outcome: outcome::code("inv.computed"),
+                        inv: Some(inv),
+                    },
+                    Ok(None) => ComputeInvOutcome {
+                        outcome: outcome::code("inv.unavailable"),
+                        inv: None,
+                    },
+                    Err(err) => ComputeInvOutcome {
+                        outcome: outcome::code(refusal_code(&err)),
+                        inv: None,
+                    },
                 }
-                Err(outcome) => ComputeInvOutcome { outcome, inv: None },
-            };
+            }
+            Err(outcome) => ComputeInvOutcome { outcome, inv: None },
+        };
         payload::write(&reply, &[])
     }
 
