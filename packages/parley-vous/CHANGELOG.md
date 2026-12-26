@@ -10,6 +10,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-04
+
 ### Added
 
 - Reader tests load runner receipts placed in an explicit project directory, including `parley_runner.*` records, and report missing history, truncated history lines and conflicting `(run, seq)` copies without changing native `.parley-vous/` placement. A truncated line and conflicting copies still leave `loss.bound` at `none` when the budget cuts nothing; that coverage claim is recorded for the Phase 0 ruling (flyingrobots/parley-vous#630).
