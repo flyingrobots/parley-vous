@@ -1,0 +1,489 @@
+"""Focused tests for the Parley-vous Python adapter writer slice (#218).
+
+Covers ABI enum bounds (#473), POSIX filesystem safety (normalised paths, symlink refusal,
+trailing-slash removal refusal, fail-closed retention capabilities), exact JSON transport,
+fail-closed core loading, writer hook dispatch, error mapping, and full writer lifecycle.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, Dict, List
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from parley_vous.abi import (
+    _case,
+    _handle_bits,
+    _if_absent,
+    _unsigned,
+    create_engine,
+)
+from parley_vous.bridge import Bridge, BridgeError, instantiate_bridge
+from parley_vous.core_loader import CoreIdentityError
+from parley_vous.ports import (
+    ACCESSES,
+    ENTRY_KINDS,
+    ENTRY_METADATA_TAGS,
+    ENV_ERROR_KINDS,
+    FS_ERROR_TAGS,
+    STREAM_NAMES,
+    Err,
+    IfAbsent,
+    Ok,
+)
+from parley_vous.posix_host import PosixPorts
+from parley_vous.write import (
+    OpenedRun,
+    RedactionConflictError,
+    RedactionUncheckedError,
+    RefusalError,
+    RunClosedError,
+    conduct_core_writer,
+    declare_tool,
+    decode_exact,
+    encode_exact,
+    invoke_writer_hook,
+    load_writer_bridge,
+)
+
+SAMPLE_SPEC: Dict[str, Any] = {
+    "name": "sample-tool",
+    "version": "1.0.0",
+    "retention": {"count": 5},
+    "commands": {
+        "run": {
+            "intent": "Run sample operation",
+            "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+            "secrets": ["TOKEN"],
+            "emits": [{"id": "sample.result", "version": "1.0.0", "schema": {"type": "object"}}],
+        }
+    },
+}
+
+
+class AbiBoundsTests(unittest.TestCase):
+    def test_case_accepts_valid_indices_and_rejects_invalid_ones(self) -> None:
+        tables = [
+            (FS_ERROR_TAGS, "fs-error"),
+            (ENV_ERROR_KINDS, "env-error"),
+            (STREAM_NAMES, "stream"),
+            (ACCESSES, "access"),
+            (ENTRY_KINDS, "entry-kind"),
+            (ENTRY_METADATA_TAGS, "entry-metadata"),
+        ]
+        for table, name in tables:
+            for idx, expected in enumerate(table):
+                self.assertEqual(_case(table, idx, name), expected)
+            for bad in (-1, -2, len(table), len(table) + 100, True, False, "0", None):
+                with self.subTest(table=name, bad=bad):
+                    with self.assertRaises(ValueError):
+                        _case(table, bad, name)  # type: ignore[arg-type]
+
+    def test_if_absent_rejects_out_of_range_and_bool(self) -> None:
+        self.assertEqual(_if_absent(0, 0), IfAbsent("fail"))
+        self.assertEqual(_if_absent(1, 0), IfAbsent("create", "default"))
+        self.assertEqual(_if_absent(1, 1), IfAbsent("create", "owner-only"))
+        for tag, payload in [(-1, 0), (2, 0), (1, -1), (1, 2), (True, 0), (1, False)]:
+            with self.subTest(tag=tag, payload=payload):
+                with self.assertRaises(ValueError):
+                    _if_absent(tag, payload)  # type: ignore[arg-type]
+
+    def test_unsigned_and_handle_bits(self) -> None:
+        self.assertEqual(_unsigned(0, 8, "exit status"), 0)
+        self.assertEqual(_unsigned(255, 8, "exit status"), 255)
+        self.assertEqual(_handle_bits(1), 1)
+        self.assertEqual(_handle_bits(0xFFFF_FFFF), 0xFFFF_FFFF)
+        for bad in (-1, 256, True, False, 1.5, "1"):
+            with self.assertRaises(ValueError):
+                _unsigned(bad, 8, "exit status")  # type: ignore[arg-type]
+        for bad in (-1, 1 << 32, True):
+            with self.assertRaises(ValueError):
+                _handle_bits(bad)  # type: ignore[arg-type]
+
+
+class PosixPortsSafetyTests(unittest.TestCase):
+    def test_refuses_non_normalised_paths_before_acting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            target = os.path.join(tmp, "file.txt")
+            with open(target, "wb") as f:
+                f.write(b"ok")
+            bad_paths = [
+                "",
+                "relative/path",
+                f"{tmp}/",
+                f"{tmp}//file.txt",
+                f"{tmp}/./file.txt",
+                f"{tmp}/../{os.path.basename(tmp)}/file.txt",
+                f"{tmp}/file.txt\x00",
+            ]
+            for bad in bad_paths:
+                with self.subTest(path=bad):
+                    for res in (
+                        ports.read(bad),
+                        ports.metadata(bad),
+                        ports.list_dir(bad),
+                        ports.create_new(bad, b"x", "default"),
+                        ports.remove_file(bad),
+                        ports.remove_dir_all(bad),
+                    ):
+                        self.assertIsInstance(res, Err)
+                        self.assertEqual(res.error.tag, "invalid-path")
+
+    def test_remove_dir_all_trailing_slash_on_symlink_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_dir = os.path.join(tmp, "real")
+            os.mkdir(real_dir)
+            keep = os.path.join(real_dir, "keep.txt")
+            with open(keep, "wb") as f:
+                f.write(b"precious")
+            link = os.path.join(tmp, "link")
+            os.symlink(real_dir, link)
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+
+            res_trailing = ports.remove_dir_all(link + "/")
+            self.assertIsInstance(res_trailing, Err)
+            self.assertEqual(res_trailing.error.tag, "invalid-path")
+            self.assertTrue(os.path.exists(keep))
+            self.assertTrue(os.path.islink(link))
+
+            res_link = ports.remove_dir_all(link)
+            self.assertIsInstance(res_link, Ok)
+            self.assertFalse(os.path.lexists(link))
+            self.assertTrue(os.path.exists(keep))
+
+    def test_create_new_never_follows_final_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            victim = os.path.join(tmp, "victim.txt")
+            with open(victim, "wb") as f:
+                f.write(b"original")
+            link = os.path.join(tmp, "link.txt")
+            os.symlink(victim, link)
+            dangling = os.path.join(tmp, "dangling.txt")
+            os.symlink(os.path.join(tmp, "nonexistent.txt"), dangling)
+
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            for p in (link, dangling):
+                res = ports.create_new(p, b"overwrite", "owner-only")
+                self.assertIsInstance(res, Err)
+                self.assertEqual(res.error.tag, "already-exists")
+            with open(victim, "rb") as f:
+                self.assertEqual(f.read(), b"original")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "nonexistent.txt")))
+
+            app_dangling = ports.append(dangling, b"x", IfAbsent("create", "default"))
+            self.assertIsInstance(app_dangling, Err)
+            self.assertEqual(app_dangling.error.tag, "already-exists")
+
+    def test_fail_closed_on_missing_retention_capabilities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_tmp = os.path.realpath(tmp)
+            src = os.path.join(real_tmp, "a.txt")
+            with open(src, "wb") as f:
+                f.write(b"data")
+            ports = PosixPorts(cwd=real_tmp, env={}, home=real_tmp, rename=None, contained_removal=False)
+            self.assertFalse(ports.supports_rename_in())
+            self.assertFalse(ports.supports_remove_dir_all_in())
+            opened = ports.open_dir(real_tmp)
+            self.assertIsInstance(opened, Ok)
+            handle = opened.value
+            try:
+                ren = ports.rename_in(handle, "a.txt", "b.txt")
+                self.assertIsInstance(ren, Err)
+                self.assertEqual(ren.error.tag, "other")
+                rem = ports.remove_dir_all_in(handle, "sub")
+                self.assertIsInstance(rem, Err)
+                self.assertEqual(rem.error.tag, "other")
+            finally:
+                ports.close_dir(handle)
+            self.assertTrue(os.path.exists(src))
+
+    def test_read_handle_refuses_writes_and_streams_write_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = io.BytesIO()
+            err = io.BytesIO()
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=out, stderr=err)
+            self.assertIsInstance(ports.write("stdout", b"hello\n"), Ok)
+            self.assertIsInstance(ports.write("stderr", b"warn\n"), Ok)
+            self.assertEqual(out.getvalue(), b"hello\n")
+            self.assertEqual(err.getvalue(), b"warn\n")
+
+            opened = ports.open_dir_to_read(tmp)
+            self.assertIsInstance(opened, Ok)
+            try:
+                res = ports.create_new_in(opened.value, "x.txt", b"no", "default")
+                self.assertIsInstance(res, Err)
+                self.assertEqual(res.error.tag, "other")
+            finally:
+                ports.close_dir(opened.value)
+
+
+class ExactJsonAndCoreLoaderTests(unittest.TestCase):
+    def test_exact_json_preserves_big_ints_and_rejects_nonfinite(self) -> None:
+        big = 9007199254740993123
+        raw = encode_exact({"n": big, "ok": True})
+        decoded = decode_exact(raw)
+        self.assertEqual(decoded["n"], big)
+        self.assertIs(decoded["ok"], True)
+
+        for bad in ({"x": float("nan")}, {"x": float("inf")}, {1: "a"}, {"x": object()}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    encode_exact(bad)
+        with self.assertRaises(ValueError):
+            decode_exact(b'{"x":NaN}')
+
+    def test_load_writer_bridge_fails_closed_when_core_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            with self.assertRaises(CoreIdentityError) as ctx:
+                load_writer_bridge(ports, core_dir=Path(tmp))
+            self.assertEqual(ctx.exception.code, "bridge.core_digest_mismatch")
+
+    def test_declare_tool_marks_unreadable_schema(self) -> None:
+        spec = {
+            "name": "t",
+            "version": "1.0.0",
+            "retention": {"count": 1},
+            "commands": {
+                "run": {
+                    "intent": "i",
+                    "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+                    "emits": [{"id": "t.r", "version": "1.0.0", "schema": {"bad": float("nan")}}],
+                }
+            },
+        }
+        parsed = decode_exact(declare_tool(spec))
+        self.assertTrue(parsed["commands"][0]["emits"][0]["schemaUnreadable"])
+
+
+class FakeCoreBridge:
+    """In-process fake bridge exercising OpenedRun, error mapping, and lifecycle orchestration."""
+
+    def __init__(self, emit_outcome: Dict[str, Any] = None, input_outcome: Dict[str, Any] = None) -> None:
+        self.calls: List[str] = []
+        self.last_emit: Dict[str, Any] = {}
+        self._emit_outcome = emit_outcome
+        self._input_outcome = input_outcome
+        self.ended = False
+        self.closed = False
+        self.aborted = False
+
+    def plan_invocation(self, declaration: bytes, configuration: bytes) -> bytes:
+        self.calls.append("plan_invocation")
+        cfg = decode_exact(configuration)
+        return encode_exact({
+            "outcome": {"code": "invocation.planned"},
+            "selection": {"command": "run", "args": cfg["argv"][1:], "sources": [], "dryRun": False},
+        })
+
+    def identify_start(self, declaration: bytes, configuration: bytes) -> bytes:
+        self.calls.append("identify_start")
+        return encode_exact({"outcome": {"code": "run.identified"}, "run": 1})
+
+    def reserve_start(self, run: int) -> bytes:
+        self.calls.append("reserve_start")
+        return encode_exact({"outcome": {"code": "run.reserved"}})
+
+    def complete_start(self, run: int, resolution: bytes) -> bytes:
+        self.calls.append("complete_start")
+        return encode_exact({
+            "outcome": {"code": "run.started"},
+            "run": 1,
+            "runId": "01JTEST0000000000000000000",
+            "receiptPath": "/tmp/fake/receipt.jsonl",
+        })
+
+    def run_state(self, run: int) -> bytes:
+        return encode_exact({
+            "outcome": {"code": "run.state"},
+            "sinkFailed": False,
+            "redactionRefused": False,
+            "withheldFromHistory": 0,
+        })
+
+    def input(self, run: int, request: bytes) -> bytes:
+        self.calls.append("input")
+        if self._input_outcome is not None:
+            return encode_exact(self._input_outcome)
+        req = decode_exact(request)
+        if req["action"] == "finalise":
+            return encode_exact({"outcome": {"code": "input.finalised"}, "inputs": []})
+        return encode_exact({"outcome": {"code": "input.marked_at_end"}})
+
+    def emit(self, run: int, request: bytes) -> bytes:
+        self.calls.append("emit")
+        self.last_emit = decode_exact(request)
+        if self._emit_outcome is not None:
+            return encode_exact(self._emit_outcome)
+        return encode_exact({"outcome": {"code": "write.written"}, "line": {"seq": 2}})
+
+    def capture(self, run: int, request: bytes) -> bytes:
+        self.calls.append("capture")
+        return encode_exact({"outcome": {"code": "write.written"}})
+
+    def uncaught(self, run: int, request: bytes) -> bytes:
+        self.calls.append("uncaught")
+        return encode_exact({"outcome": {"code": "write.written"}})
+
+    def end(self, run: int, status: int) -> bytes:
+        self.calls.append("end")
+        self.ended = True
+        return encode_exact({"outcome": {"code": "run.ended"}, "status": status})
+
+    def abort(self, run: int) -> bytes:
+        self.calls.append("abort")
+        self.aborted = True
+        return encode_exact({"outcome": {"code": "run.aborted"}, "left": []})
+
+    def close(self, run: int) -> bytes:
+        self.calls.append("close")
+        self.closed = True
+        return encode_exact({"outcome": {"code": "run.closed"}})
+
+
+class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
+    def test_conduct_core_writer_full_lifecycle_and_big_int(self) -> None:
+        fake = FakeCoreBridge()
+        seen_args: List[str] = []
+
+        def handler(run: OpenedRun, args: List[str]) -> None:
+            seen_args.extend(args)
+            run.digest_at_end("/tmp/input.bin")
+            seq = run.result({"id": "sample.result", "version": "1.0.0"}, {"n": 9007199254740993123})
+            self.assertEqual(seq, 2)
+
+        status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["run", "a"]}, handler)  # type: ignore[arg-type]
+        self.assertEqual(status, 0)
+        self.assertEqual(seen_args, ["a"])
+        self.assertEqual(fake.last_emit["record"]["n"], 9007199254740993123)
+        self.assertEqual(fake.last_emit["record"]["_schema"], {"id": "sample.result", "version": "1.0.0"})
+        self.assertTrue(fake.ended)
+        self.assertTrue(fake.closed)
+        self.assertFalse(fake.aborted)
+
+    def test_error_mapping_for_copies_disagree_redaction_and_input_read_failed(self) -> None:
+        # write.copies_disagree (pre-scrub comparison per #218 comment)
+        disagree = FakeCoreBridge(emit_outcome={"outcome": {"code": "write.copies_disagree"}})
+        run = OpenedRun(disagree, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(RefusalError) as ctx:
+            run.result({"id": "s", "version": "1.0.0"}, {"k": "v"}, receipt_extra={"k": "other"})
+        self.assertEqual(ctx.exception.code, "write.copies_disagree")
+
+        # write.redaction_conflict
+        conflict = FakeCoreBridge(emit_outcome={
+            "outcome": {"code": "write.redaction_conflict"},
+            "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "at": ["/k"], "problem": "conflict"},
+        })
+        run2 = OpenedRun(conflict, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(RedactionConflictError):
+            run2.result({"id": "s", "version": "1.0.0"}, {"k": "secret"})
+
+        # write.redaction_unchecked
+        unchecked = FakeCoreBridge(emit_outcome={
+            "outcome": {"code": "write.redaction_unchecked"},
+            "withheld": {"schema": {"id": "s", "version": "1.0.0"}, "redacted": ["/k"], "construct": "oneOf", "problem": "unchecked"},
+        })
+        run3 = OpenedRun(unchecked, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(RedactionUncheckedError) as uctx:
+            run3.result({"id": "s", "version": "1.0.0"}, {"k": "secret"})
+        self.assertEqual(uctx.exception.construct, "oneOf")
+
+        # input.read_failed
+        bad_input = FakeCoreBridge(input_outcome={"outcome": {"code": "input.read_failed"}, "readError": "not-found"})
+        run4 = OpenedRun(bad_input, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(OSError):
+            run4.read_input("/tmp/missing")
+
+        # RunClosedError after end()
+        self.assertEqual(run.end(0), 0)
+        with self.assertRaises(RunClosedError):
+            run.result({"id": "s", "version": "1.0.0"}, {"k": "after"})
+
+    def test_invoke_writer_hook_contracts(self) -> None:
+        # human_v1
+        rendered = decode_exact(invoke_writer_hook(
+            1,
+            encode_exact({"contract": "human_v1", "record": {"msg": "hi"}}),
+            human=lambda rec: f"MSG:{rec['msg']}",
+        ))
+        self.assertEqual(rendered, {"contract": "human_v1", "action": "render", "text": "MSG:hi"})
+
+        default = decode_exact(invoke_writer_hook(
+            1,
+            encode_exact({"contract": "human_v1", "record": {}}),
+            human=lambda rec: None,
+        ))
+        self.assertEqual(default, {"contract": "human_v1", "action": "default_prose"})
+
+        # history_v1 strips envelope fields
+        projected = decode_exact(invoke_writer_hook(
+            2,
+            encode_exact({"contract": "history_v1", "record": {"event": "result", "n": 1}}),
+            history_transform=lambda rec: {"event": "evil", "t": "bad", "seq": 99, "run": "fake", "_schema": {}, "n": 2},
+        ))
+        self.assertEqual(projected, {"contract": "history_v1", "action": "project", "record": {"n": 2}})
+
+        withheld = decode_exact(invoke_writer_hook(
+            2,
+            encode_exact({"contract": "history_v1", "record": {"event": "result"}}),
+            history_transform=lambda rec: None,
+        ))
+        self.assertEqual(withheld, {"contract": "history_v1", "action": "withhold"})
+
+        nonfinite = decode_exact(invoke_writer_hook(
+            2,
+            encode_exact({"contract": "history_v1", "record": {"event": "result"}}),
+            history_transform=lambda rec: {"x": float("inf")},
+        ))
+        self.assertEqual(nonfinite, {"contract": "history_v1", "action": "nonfinite_number"})
+
+        # history_append_v1 and history_close_v1
+        appended: List[Any] = []
+        closed: List[bool] = []
+        self.assertEqual(
+            decode_exact(invoke_writer_hook(
+                3,
+                encode_exact({"contract": "history_append_v1", "record": {"line": "{}\n", "path": "/a", "create": True}}),
+                history_append=lambda line, path, create: appended.append((line, path, create)),
+            )),
+            {"contract": "history_append_v1", "action": "accepted"},
+        )
+        self.assertEqual(appended, [("{}\n", "/a", True)])
+        self.assertEqual(
+            decode_exact(invoke_writer_hook(
+                3,
+                encode_exact({"contract": "history_close_v1", "record": {}}),
+                history_close=lambda: closed.append(True),
+            )),
+            {"contract": "history_close_v1", "action": "accepted"},
+        )
+        self.assertEqual(closed, [True])
+
+    def test_bridge_engine_creation_on_wasmtime(self) -> None:
+        engine = create_engine()
+        self.assertIsNotNone(engine)
+
+    @unittest.skipUnless(os.environ.get("PARLEY_VOUS_WASM_MODULE"), "PARLEY_VOUS_WASM_MODULE not set")
+    def test_real_wasm_core_identity_and_plan(self) -> None:
+        wasm_bytes = Path(os.environ["PARLEY_VOUS_WASM_MODULE"]).read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=io.BytesIO(), stderr=io.BytesIO())
+            bridge = instantiate_bridge(wasm_bytes, ports)
+            identity = decode_exact(bridge.identity())
+            self.assertIn("core", identity)
+            self.assertIn("schemaSetDigest", identity)
+            self.assertIn("bridgeSetDigest", identity)
+            plan = decode_exact(bridge.plan_invocation(declare_tool(SAMPLE_SPEC), encode_exact({"argv": ["run"]})))
+            self.assertEqual(plan["outcome"]["code"], "invocation.planned")
+
+
+if __name__ == "__main__":
+    unittest.main()
