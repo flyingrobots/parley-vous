@@ -111,6 +111,14 @@ pub(super) const SCRUB_REQUEST: Shape = Shape {
     name: "ScrubRequest",
     schema: include_str!("../../schema-data/generated/bridge/ScrubRequest.schema.json"),
 };
+pub(super) const VALIDATE_RECORD_REQUEST: Shape = Shape {
+    name: "ValidateRecordRequest",
+    schema: include_str!("../../schema-data/generated/bridge/ValidateRecordRequest.schema.json"),
+};
+pub(super) const OPEN_STANDALONE_REQUEST: Shape = Shape {
+    name: "OpenStandaloneRequest",
+    schema: include_str!("../../schema-data/generated/bridge/OpenStandaloneRequest.schema.json"),
+};
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),

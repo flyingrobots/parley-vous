@@ -298,6 +298,12 @@ interface bridge {
   /// Scrub declared secret values from a JSON value using §5.3 redaction without touching any port.
   scrub: func(request: list<u8>) -> list<u8>;
 
+  /// Validate a record against shipped schemas, check schema availability, or find integer places without touching any port.
+  validate-record: func(request: list<u8>) -> list<u8>;
+
+  /// Open records from already-loaded bundles or apply a byte budget without touching any port.
+  open-standalone: func(request: list<u8>) -> list<u8>;
+
   /// Digest the included tree entries relative to a held directory.
   digest-tree: func(request: list<u8>) -> list<u8>;
 

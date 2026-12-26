@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenStandaloneRequest",
+  "description": "Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port.",
+  "type": "object",
+  "required": [
+    "operation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "type": "string",
+      "description": "open-one, open-in-order, or apply-budget."
+    },
+    "ownRun": {
+      "type": "string",
+      "description": "The drill-down's own run id, excluded from answers (for open-one and open-in-order)."
+    },
+    "ids": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "run",
+          "seq"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The requested run."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The requested sequence number, including zero for bootstrap."
+          }
+        }
+      },
+      "description": "Record ids to open in order (for open-one and open-in-order)."
+    },
+    "bundlesJson": {
+      "type": "string",
+      "description": "Exact JSON text of the array of loaded bundles (for open-one and open-in-order)."
+    },
+    "outcomesJson": {
+      "type": "string",
+      "description": "Exact JSON text of the array of opened outcomes (for apply-budget)."
+    },
+    "budgetBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Optional inclusive byte bound for open-in-order and apply-budget."
+    }
+  }
+}

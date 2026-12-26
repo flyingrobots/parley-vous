@@ -222,6 +222,8 @@ Table 1e lists the exports: three interfaces. `bridge` is the core's API, which 
 | `parley-vous:core/bridge#canonical` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#canonical` |
 | `parley-vous:core/bridge#compute-inv` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#compute-inv` |
 | `parley-vous:core/bridge#scrub` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#scrub` |
+| `parley-vous:core/bridge#validate-record` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#validate-record` |
+| `parley-vous:core/bridge#open-standalone` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#open-standalone` |
 | `parley-vous:core/bridge#digest-tree` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#digest-tree` |
 | `parley-vous:core/bridge#retain-history` | `(request, request_len) -> ret` | `cabi_post_parley-vous:core/bridge#retain-history` |
 | `parley-vous:core/bridge#identity` | `() -> ret` | `cabi_post_parley-vous:core/bridge#identity` |

@@ -332,6 +332,27 @@ class OpenPlanRequest(_OpenPlanRequestRequired):
 
     request: The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing.
     """
+_OpenStandaloneOutcomeRequired = TypedDict('_OpenStandaloneOutcomeRequired', {'outcome': 'Outcome'})
+_OpenStandaloneOutcomeOptional = TypedDict('_OpenStandaloneOutcomeOptional', {'openedJson': str}, total=False)
+
+class OpenStandaloneOutcome(_OpenStandaloneOutcomeRequired, _OpenStandaloneOutcomeOptional):
+    """The result of a standalone open or byte-budget operation.
+
+    openedJson: Exact JSON text of the array of OpenedRecord-shaped outcome objects.
+    """
+_OpenStandaloneRequestRequired = TypedDict('_OpenStandaloneRequestRequired', {'operation': str})
+_OpenStandaloneRequestOptional = TypedDict('_OpenStandaloneRequestOptional', {'ownRun': str, 'ids': List['OpenedId'], 'bundlesJson': str, 'outcomesJson': str, 'budgetBytes': int}, total=False)
+
+class OpenStandaloneRequest(_OpenStandaloneRequestRequired, _OpenStandaloneRequestOptional):
+    """Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port.
+
+    operation: open-one, open-in-order, or apply-budget.
+    ownRun: The drill-down's own run id, excluded from answers (for open-one and open-in-order).
+    ids: Record ids to open in order (for open-one and open-in-order).
+    bundlesJson: Exact JSON text of the array of loaded bundles (for open-one and open-in-order).
+    outcomesJson: Exact JSON text of the array of opened outcomes (for apply-budget).
+    budgetBytes: Optional inclusive byte bound for open-in-order and apply-budget.
+    """
 _OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'reuse': 'OpenedReuseEligibility'})
 _OpenedBundleOptional = TypedDict('_OpenedBundleOptional', {'status': int}, total=False)
 
@@ -659,6 +680,28 @@ class UncaughtRequest(_UncaughtRequestRequired, _UncaughtRequestOptional):
     remedy: Optional remediation, scrubbed as diagnostic text.
     stack: Optional receipt-only detail.stack. Mutually exclusive with traceback.
     traceback: Optional receipt-only detail.traceback. Mutually exclusive with stack.
+    """
+_ValidateRecordOutcomeRequired = TypedDict('_ValidateRecordOutcomeRequired', {'outcome': Outcome})
+_ValidateRecordOutcomeOptional = TypedDict('_ValidateRecordOutcomeOptional', {'validation': Dict[str, Any], 'has': bool, 'integerPlaces': List[str]}, total=False)
+
+class ValidateRecordOutcome(_ValidateRecordOutcomeRequired, _ValidateRecordOutcomeOptional):
+    """The result of a standalone validator operation.
+
+    validation: For validate: the validation verdict object (state, schema, and optional errors, missing, why).
+    has: For has: whether the core ships a schema for the exact (id, version) pair.
+    integerPlaces: For integer-places: the subset of requested pointers whose schema requires an integer.
+    """
+_ValidateRecordRequestRequired = TypedDict('_ValidateRecordRequestRequired', {'operation': str})
+_ValidateRecordRequestOptional = TypedDict('_ValidateRecordRequestOptional', {'recordJson': str, 'id': str, 'version': str, 'places': List[str]}, total=False)
+
+class ValidateRecordRequest(_ValidateRecordRequestRequired, _ValidateRecordRequestOptional):
+    """Validate a record, check schema availability, or find integer places using the core's shipped schemas.
+
+    operation: validate, has, or integer-places.
+    recordJson: Exact JSON text of the record to validate or inspect (for validate and integer-places).
+    id: Schema id (for has).
+    version: Schema version (for has).
+    places: Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places).
     """
 _WithheldDiagnosticRequired = TypedDict('_WithheldDiagnosticRequired', {'schema': SchemaPair, 'problem': str, 'at': List[str], 'redacted': List[str]})
 _WithheldDiagnosticOptional = TypedDict('_WithheldDiagnosticOptional', {'construct': str}, total=False)

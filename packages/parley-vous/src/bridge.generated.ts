@@ -373,6 +373,27 @@ export interface OpenPlanRequest {
     /** The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing. */
     request: Record<string, unknown>;
 }
+/** The result of a standalone open or byte-budget operation. */
+export interface OpenStandaloneOutcome {
+    outcome: Outcome;
+    /** Exact JSON text of the array of OpenedRecord-shaped outcome objects. */
+    openedJson?: string;
+}
+/** Open records from already-loaded bundles or apply a byte budget to already-opened outcomes, without touching any port. */
+export interface OpenStandaloneRequest {
+    /** open-one, open-in-order, or apply-budget. */
+    operation: string;
+    /** The drill-down's own run id, excluded from answers (for open-one and open-in-order). */
+    ownRun?: string;
+    /** Record ids to open in order (for open-one and open-in-order). */
+    ids?: OpenedId[];
+    /** Exact JSON text of the array of loaded bundles (for open-one and open-in-order). */
+    bundlesJson?: string;
+    /** Exact JSON text of the array of opened outcomes (for apply-budget). */
+    outcomesJson?: string;
+    /** Optional inclusive byte bound for open-in-order and apply-budget. */
+    budgetBytes?: number | bigint;
+}
 export interface OpenedBundle {
     /** A newline-terminated end was read. */
     terminated: boolean;
@@ -758,6 +779,29 @@ export interface UncaughtRequest {
     stack?: string;
     /** Optional receipt-only detail.traceback. Mutually exclusive with stack. */
     traceback?: string;
+}
+/** The result of a standalone validator operation. */
+export interface ValidateRecordOutcome {
+    outcome: Outcome;
+    /** For validate: the validation verdict object (state, schema, and optional errors, missing, why). */
+    validation?: Record<string, unknown>;
+    /** For has: whether the core ships a schema for the exact (id, version) pair. */
+    has?: boolean;
+    /** For integer-places: the subset of requested pointers whose schema requires an integer. */
+    integerPlaces?: string[];
+}
+/** Validate a record, check schema availability, or find integer places using the core's shipped schemas. */
+export interface ValidateRecordRequest {
+    /** validate, has, or integer-places. */
+    operation: string;
+    /** Exact JSON text of the record to validate or inspect (for validate and integer-places). */
+    recordJson?: string;
+    /** Schema id (for has). */
+    id?: string;
+    /** Schema version (for has). */
+    version?: string;
+    /** Candidate RFC 6901 JSON Pointers to test for integer typing (for integer-places). */
+    places?: string[];
 }
 export interface WithheldDiagnostic {
     /** The withheld record's schema identity with declared secrets replaced. */
