@@ -3,6 +3,8 @@
 import type { InputDescriptor, SchemaRef } from "../messages.generated.ts";
 import type { LoadedRecord, Load, Defect } from "../read/load.ts";
 import type { Outcome } from "../read/rank.ts";
+import type { Validation, Validator } from "../read/validate.ts";
+import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, OpenRequest } from "../read/open.ts";
 
 export type { InputDescriptor, SchemaRef };
 
@@ -57,17 +59,7 @@ export interface LocateOptions {
   readonly env?: Record<string, string | undefined>;
 }
 
-export interface Validation {
-  readonly ok: boolean;
-  readonly violations: readonly { readonly path: string; readonly message: string }[];
-  readonly unchecked?: boolean;
-  readonly reason?: string;
-}
-
-export interface Validator {
-  check(record: Record<string, unknown>): Validation;
-  has?(id: string, version: string): boolean;
-}
+export type { Validation, Validator, OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, OpenRequest };
 
 export interface RecordRef {
   readonly run: string;
@@ -83,43 +75,6 @@ export interface Digest {
   readonly [key: string]: unknown;
 }
 
-export interface OpenRequest {
-  readonly run?: string;
-  readonly seq?: number;
-  readonly refs?: readonly RecordRef[];
-  readonly bytes?: number;
-  readonly budget?: number;
-  readonly [key: string]: unknown;
-}
 
-export interface OpenOptions extends LocateOptions {
-  readonly history?: readonly string[];
-  readonly validator?: Validator;
-  readonly deadlineMs?: number;
-  readonly [key: string]: unknown;
-}
-
-export interface OpenPlan {
-  readonly [key: string]: unknown;
-}
-
-export interface Opened {
-  readonly record: LoadedRecord;
-  readonly bytes: number;
-  readonly [key: string]: unknown;
-}
-
-export interface OpenAnswer {
-  readonly kind: "opened";
-  readonly records: readonly Opened[];
-  readonly [key: string]: unknown;
-}
-
-export interface OpenDeclined {
-  readonly kind: "declined";
-  readonly code: string;
-  readonly message: string;
-  readonly [key: string]: unknown;
-}
 
 export type { LoadedRecord, Load, Defect, Outcome };
