@@ -294,7 +294,14 @@ class PosixPorts:
         if target is None:
             return Err(f"{stream} has no binary stream")
         try:
-            target.write(data)
+            view = memoryview(data)
+            while view:
+                written = target.write(view)
+                if written is None:
+                    return Err(f"{stream} write did not report byte count")
+                if written <= 0:
+                    return Err(f"{stream} write made no progress")
+                view = view[written:]
             target.flush()
             return Ok(None)
         except OSError as error:
@@ -321,8 +328,7 @@ class PosixPorts:
     def read_at(self, path: str, window: Any) -> Any:
         def act() -> Any:
             with open(path, "rb") as file:
-                file.seek(window.offset)
-                return Ok(file.read(window.max_len))
+                return Ok(_read_window(file.fileno(), window.offset, window.max_len))
         return self._by_path(path, act)
 
     def metadata(self, path: str) -> Any:

@@ -6,14 +6,49 @@ out of a call so a poisoned linear memory is never reused.
 
 from __future__ import annotations
 
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Set
 
 from .abi import PREFIX, GuestMemory, _i32, _require_wasmtime, _u32, _unsigned, create_engine, define_imports
-from .ports import Ports
+from .ports import Ok, Ports
 
 
 class BridgeError(RuntimeError):
     """Raised when the WebAssembly bridge instance cannot be entered or was discarded."""
+
+
+class _TrackedPorts:
+    """Tracks directory handles opened by a single Bridge instance for safe cleanup on discard."""
+
+    def __init__(self, ports: Ports) -> None:
+        self._ports = ports
+        self._held: Set[int] = set()
+
+    def open_dir(self, path: str) -> Any:
+        res = self._ports.open_dir(path)
+        if isinstance(res, Ok) and isinstance(res.value, int) and not isinstance(res.value, bool):
+            self._held.add(res.value)
+        return res
+
+    def open_dir_to_read(self, path: str) -> Any:
+        res = self._ports.open_dir_to_read(path)
+        if isinstance(res, Ok) and isinstance(res.value, int) and not isinstance(res.value, bool):
+            self._held.add(res.value)
+        return res
+
+    def close_dir(self, dir_: int) -> None:
+        self._held.discard(dir_)
+        self._ports.close_dir(dir_)
+
+    def release_all(self) -> None:
+        for handle in list(self._held):
+            self._held.discard(handle)
+            try:
+                self._ports.close_dir(handle)
+            except OSError:
+                pass
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ports, name)
 
 
 class Bridge:
@@ -26,6 +61,7 @@ class Bridge:
         self._exports: Optional[Any] = None
         self._discarded = False
         self._active = False
+        self._tracked_ports = _TrackedPorts(ports)
 
         def memory() -> Any:
             live = self._live()
@@ -40,7 +76,7 @@ class Bridge:
             lambda align, size: self._live()["cabi_realloc"](self._store, 0, 0, align, size),
         )
         linker = wt.Linker(self._engine)
-        define_imports(linker, self._mem, ports)
+        define_imports(linker, self._mem, self._tracked_ports)  # type: ignore[arg-type]
         module = wt.Module(self._engine, bytes(module_bytes))
         instance = linker.instantiate(self._store, module)
         self._exports = instance.exports(self._store)
@@ -68,6 +104,7 @@ class Bridge:
         except Exception:
             self._discarded = True
             self._exports = None
+            self._tracked_ports.release_all()
             raise
         finally:
             self._active = False

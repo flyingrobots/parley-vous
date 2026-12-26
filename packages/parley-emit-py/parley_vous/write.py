@@ -26,8 +26,7 @@ REDACTION_UNCHECKED_CODE = "write.redaction_unchecked"
 
 SCHEMA_ERROR = {"id": "parley-vous.error", "version": "1.0.0"}
 SCHEMA_WARNING = {"id": "parley-vous.warning", "version": "1.0.0"}
-SCHEMA_STEP = {"id": "parley-vous.step", "version": "1.0.0"}
-SCHEMA_PROGRESS = {"id": "parley-vous.progress", "version": "1.0.0"}
+SCHEMA_STEP = {"id": "parley-vous.receipt.step", "version": "1.0.0"}
 
 
 class RefusalError(RuntimeError):
@@ -124,12 +123,12 @@ def declare_tool(spec: Mapping[str, Any]) -> bytes:
             pair: Dict[str, Any] = {"id": entry["id"], "version": entry["version"]}
             if "schema" in entry and entry["schema"] is not None:
                 try:
-                    _check_json_value(entry["schema"])
                     if isinstance(entry["schema"], dict):
+                        encode_exact(entry["schema"])
                         pair["schema"] = entry["schema"]
                     else:
                         pair["schemaUnreadable"] = True
-                except TypeError:
+                except (TypeError, ValueError, RecursionError, UnicodeEncodeError):
                     pair["schemaUnreadable"] = True
             out.append(pair)
         return out
@@ -355,7 +354,7 @@ class OpenedRun:
              receipt_extra: Optional[Mapping[str, Any]] = None) -> int:
         return self._emit("receipt", schema, record, receipt_extra)
 
-    def progress(self, record: Mapping[str, Any], schema: Mapping[str, str] = SCHEMA_PROGRESS,
+    def progress(self, record: Mapping[str, Any], schema: Mapping[str, str] = SCHEMA_STEP,
                  receipt_extra: Optional[Mapping[str, Any]] = None) -> int:
         return self._emit("receipt", schema, record, receipt_extra)
 
@@ -375,7 +374,7 @@ class OpenedRun:
         res = decode_exact(self._bridge.uncaught(self._handle, encode_exact(request)))
         self._delivery = self._observe_delivery()
         outcome = res.get("outcome") or {}
-        if outcome.get("code") not in ("write.written", "write.unconfirmed"):
+        if outcome.get("code") not in ("write.written", "write.unconfirmed", "write.failure_recorded"):
             raise RefusalError(outcome)
 
     def end(self, requested_status: Optional[int] = None) -> int:
@@ -387,6 +386,14 @@ class OpenedRun:
         res = decode_exact(self._bridge.end(self._handle, status))
         self._delivery = self._observe_delivery()
         outcome = res.get("outcome") or {}
+        if (
+            requested_status is None
+            and status == 0
+            and outcome.get("code") == "write.status_contradicts_error"
+        ):
+            res = decode_exact(self._bridge.end(self._handle, 2))
+            self._delivery = self._observe_delivery()
+            outcome = res.get("outcome") or {}
         if outcome.get("code") not in ("run.ended", "write.unconfirmed"):
             raise RefusalError(outcome)
         final = res.get("status")
@@ -406,8 +413,11 @@ class OpenedRun:
     def close(self) -> None:
         if self._released:
             return
+        res = decode_exact(self._bridge.close(self._handle))
+        outcome = res.get("outcome") or {}
+        if outcome.get("code") not in ("run.closed", "bridge.unknown_handle"):
+            raise RefusalError(outcome)
         self._released = True
-        decode_exact(self._bridge.close(self._handle))
 
 
 def conduct_core_writer(
@@ -428,8 +438,12 @@ def conduct_core_writer(
     plan = decode_exact(bridge.plan_invocation(declaration, encode_exact({"argv": argv})))
     plan_outcome = plan.get("outcome") or {}
     plan_code = plan_outcome.get("code")
-    if plan_code == "startup.unknown_command" and "humanOnFailure" in plan:
-        return int(plan.get("status", 2))
+    if plan_code == "startup.unknown_command":
+        started = decode_exact(bridge.start(declaration, encode_exact(config)))
+        start_outcome = started.get("outcome") or {}
+        if isinstance(started.get("status"), int) and not isinstance(started.get("status"), bool):
+            return started["status"]
+        raise RefusalError(start_outcome)
     if plan_code != "invocation.planned" or not plan.get("selection"):
         raise RefusalError(plan_outcome)
     selection = plan["selection"]
@@ -480,9 +494,22 @@ def conduct_core_writer(
 
         try:
             handler(run, list(args))
+        except SystemExit as exc:
+            if run.ended:
+                return run.status if run.status is not None else 4
+            code = exc.code
+            if code not in (None, 0):
+                try:
+                    run.report({
+                        "contract": "exit_v1",
+                        "problem": f"the tool called sys.exit({code!r}) inside its handler instead of returning or calling run.end",
+                        "remedy": "end the run with run.end(status) and return; the writer owns the exit status (spec section 3.4)",
+                    })
+                except Exception:
+                    run.report({"contract": "unreported_v1"})
         except RedactionConflictError:
             pass
-        except Exception as exc:
+        except BaseException as exc:
             if run.ended:
                 return 4
             remedy = f"this is a defect in the tool; report it with the receipt at {run.receipt_path}"
@@ -532,7 +559,6 @@ __all__ = [
     "RefusalError",
     "RunClosedError",
     "SCHEMA_ERROR",
-    "SCHEMA_PROGRESS",
     "SCHEMA_STEP",
     "SCHEMA_WARNING",
     "conduct_core_writer",

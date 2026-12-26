@@ -25,7 +25,7 @@ from parley_vous.abi import (
     _unsigned,
     create_engine,
 )
-from parley_vous.bridge import Bridge, BridgeError, instantiate_bridge
+from parley_vous.bridge import Bridge, BridgeError, _TrackedPorts, instantiate_bridge
 from parley_vous.core_loader import CoreIdentityError
 from parley_vous.ports import (
     ACCESSES,
@@ -34,12 +34,14 @@ from parley_vous.ports import (
     ENV_ERROR_KINDS,
     FS_ERROR_TAGS,
     STREAM_NAMES,
+    ByteWindow,
     Err,
     IfAbsent,
     Ok,
 )
 from parley_vous.posix_host import PosixPorts
 from parley_vous.write import (
+    SCHEMA_STEP,
     OpenedRun,
     RedactionConflictError,
     RedactionUncheckedError,
@@ -224,6 +226,70 @@ class PosixPortsSafetyTests(unittest.TestCase):
             finally:
                 ports.close_dir(opened.value)
 
+    def test_partial_stream_writes_complete_and_no_progress_errors(self) -> None:
+        class ShortWriter:
+            def __init__(self, chunk: int) -> None:
+                self.chunk = chunk
+                self.buf = bytearray()
+                self.flushed = False
+
+            def write(self, data: Any) -> int:
+                piece = bytes(data)[: self.chunk]
+                self.buf.extend(piece)
+                return len(piece)
+
+            def flush(self) -> None:
+                self.flushed = True
+
+        class NoneWriter:
+            def write(self, data: Any) -> None:
+                return None
+
+            def flush(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            short = ShortWriter(2)
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=short)  # type: ignore[arg-type]
+            self.assertIsInstance(ports.write("stdout", b"abcdefg"), Ok)
+            self.assertEqual(bytes(short.buf), b"abcdefg")
+            self.assertTrue(short.flushed)
+
+            stalled = ShortWriter(0)
+            ports_zero = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=stalled)  # type: ignore[arg-type]
+            self.assertIsInstance(ports_zero.write("stdout", b"abc"), Err)
+            self.assertFalse(stalled.flushed)
+
+            ports_none = PosixPorts(cwd=tmp, env={}, home=tmp, stdout=NoneWriter())  # type: ignore[arg-type]
+            self.assertIsInstance(ports_none.write("stdout", b"abc"), Err)
+
+    def test_read_at_past_eof_with_max_u64_offset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = os.path.join(tmp, "empty.bin")
+            with open(empty, "wb"):
+                pass
+            ports = PosixPorts(cwd=tmp, env={}, home=tmp)
+            res = ports.read_at(empty, ByteWindow((1 << 64) - 1, 1))
+            self.assertIsInstance(res, Ok)
+            self.assertEqual(res.value, b"")
+
+    def test_tracked_ports_releases_only_its_own_handles(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_tmp = os.path.realpath(tmp)
+            ports = PosixPorts(cwd=real_tmp, env={}, home=real_tmp)
+            t1 = _TrackedPorts(ports)
+            t2 = _TrackedPorts(ports)
+            h1 = t1.open_dir_to_read(real_tmp)
+            h2 = t2.open_dir_to_read(real_tmp)
+            self.assertIsInstance(h1, Ok)
+            self.assertIsInstance(h2, Ok)
+            try:
+                t1.release_all()
+                self.assertIsInstance(ports.list_dir_in(h1.value, ""), Err)
+                self.assertIsInstance(ports.list_dir_in(h2.value, ""), Ok)
+            finally:
+                t2.release_all()
+
 
 class ExactJsonAndCoreLoaderTests(unittest.TestCase):
     def test_exact_json_preserves_big_ints_and_rejects_nonfinite(self) -> None:
@@ -263,26 +329,77 @@ class ExactJsonAndCoreLoaderTests(unittest.TestCase):
         parsed = decode_exact(declare_tool(spec))
         self.assertTrue(parsed["commands"][0]["emits"][0]["schemaUnreadable"])
 
+    def test_declare_tool_marks_circular_and_surrogate_schemas_unreadable(self) -> None:
+        circular: Dict[str, Any] = {}
+        circular["not"] = circular
+        spec = {
+            "name": "t",
+            "version": "1.0.0",
+            "retention": {"count": 1},
+            "commands": {
+                "run": {
+                    "intent": "i",
+                    "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+                    "emits": [
+                        {"id": "t.cyc", "version": "1.0.0", "schema": circular},
+                        {"id": "t.sur", "version": "1.0.0", "schema": {"description": "\ud800"}},
+                    ],
+                }
+            },
+        }
+        parsed = decode_exact(declare_tool(spec))
+        emits = parsed["commands"][0]["emits"]
+        self.assertTrue(emits[0]["schemaUnreadable"])
+        self.assertNotIn("schema", emits[0])
+        self.assertTrue(emits[1]["schemaUnreadable"])
+        self.assertNotIn("schema", emits[1])
+
 
 class FakeCoreBridge:
     """In-process fake bridge exercising OpenedRun, error mapping, and lifecycle orchestration."""
 
-    def __init__(self, emit_outcome: Dict[str, Any] = None, input_outcome: Dict[str, Any] = None) -> None:
+    def __init__(
+        self,
+        emit_outcome: Dict[str, Any] = None,
+        input_outcome: Dict[str, Any] = None,
+        plan_outcome: Dict[str, Any] = None,
+        start_outcome: Dict[str, Any] = None,
+        close_outcome: Dict[str, Any] = None,
+        uncaught_outcome: Dict[str, Any] = None,
+        capture_outcome: Dict[str, Any] = None,
+        contradict_zero: bool = False,
+    ) -> None:
         self.calls: List[str] = []
         self.last_emit: Dict[str, Any] = {}
+        self.last_uncaught: Dict[str, Any] = {}
+        self.end_statuses: List[int] = []
         self._emit_outcome = emit_outcome
         self._input_outcome = input_outcome
+        self._plan_outcome = plan_outcome
+        self._start_outcome = start_outcome
+        self._close_outcome = close_outcome
+        self._uncaught_outcome = uncaught_outcome
+        self._capture_outcome = capture_outcome
+        self._contradict_zero = contradict_zero
         self.ended = False
         self.closed = False
         self.aborted = False
 
     def plan_invocation(self, declaration: bytes, configuration: bytes) -> bytes:
         self.calls.append("plan_invocation")
+        if self._plan_outcome is not None:
+            return encode_exact(self._plan_outcome)
         cfg = decode_exact(configuration)
         return encode_exact({
             "outcome": {"code": "invocation.planned"},
             "selection": {"command": "run", "args": cfg["argv"][1:], "sources": [], "dryRun": False},
         })
+
+    def start(self, declaration: bytes, configuration: bytes) -> bytes:
+        self.calls.append("start")
+        if self._start_outcome is not None:
+            return encode_exact(self._start_outcome)
+        return encode_exact({"outcome": {"code": "startup.unknown_command"}, "status": 3})
 
     def identify_start(self, declaration: bytes, configuration: bytes) -> bytes:
         self.calls.append("identify_start")
@@ -327,14 +444,22 @@ class FakeCoreBridge:
 
     def capture(self, run: int, request: bytes) -> bytes:
         self.calls.append("capture")
+        if self._capture_outcome is not None:
+            return encode_exact(self._capture_outcome)
         return encode_exact({"outcome": {"code": "write.written"}})
 
     def uncaught(self, run: int, request: bytes) -> bytes:
         self.calls.append("uncaught")
+        self.last_uncaught = decode_exact(request)
+        if self._uncaught_outcome is not None:
+            return encode_exact(self._uncaught_outcome)
         return encode_exact({"outcome": {"code": "write.written"}})
 
     def end(self, run: int, status: int) -> bytes:
         self.calls.append("end")
+        self.end_statuses.append(status)
+        if self._contradict_zero and status == 0:
+            return encode_exact({"outcome": {"code": "write.status_contradicts_error"}})
         self.ended = True
         return encode_exact({"outcome": {"code": "run.ended"}, "status": status})
 
@@ -345,6 +470,8 @@ class FakeCoreBridge:
 
     def close(self, run: int) -> bytes:
         self.calls.append("close")
+        if self._close_outcome is not None:
+            return encode_exact(self._close_outcome)
         self.closed = True
         return encode_exact({"outcome": {"code": "run.closed"}})
 
@@ -407,6 +534,91 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
         with self.assertRaises(RunClosedError):
             run.result({"id": "s", "version": "1.0.0"}, {"k": "after"})
 
+    def test_default_step_and_progress_use_registered_receipt_step_schema(self) -> None:
+        self.assertEqual(SCHEMA_STEP, {"id": "parley-vous.receipt.step", "version": "1.0.0"})
+        fake = FakeCoreBridge()
+        run = OpenedRun(fake, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        run.step({"event": "receipt.step", "decision": "d", "because": "b"})
+        self.assertEqual(fake.last_emit["record"]["_schema"], {"id": "parley-vous.receipt.step", "version": "1.0.0"})
+        run.progress({"event": "receipt.step", "decision": "p", "because": "b"})
+        self.assertEqual(fake.last_emit["record"]["_schema"], {"id": "parley-vous.receipt.step", "version": "1.0.0"})
+
+    def test_unknown_command_goes_through_bridge_start(self) -> None:
+        fake = FakeCoreBridge(
+            plan_outcome={"outcome": {"code": "startup.unknown_command"}, "humanOnFailure": False},
+            start_outcome={"outcome": {"code": "startup.unknown_command"}, "status": 3},
+        )
+        status = conduct_core_writer(fake, SAMPLE_SPEC, {"argv": ["nope"]}, lambda r, a: None)  # type: ignore[arg-type]
+        self.assertEqual(status, 3)
+        self.assertIn("start", fake.calls)
+        self.assertNotIn("identify_start", fake.calls)
+
+    def test_report_accepts_failure_recorded_but_capture_rejects_it(self) -> None:
+        fake = FakeCoreBridge(
+            uncaught_outcome={"outcome": {"code": "write.failure_recorded"}},
+            capture_outcome={"outcome": {"code": "write.failure_recorded"}},
+        )
+        run = OpenedRun(fake, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        run.report({"contract": "unreported_v1"})
+        with self.assertRaises(RefusalError) as ctx:
+            run.capture("stderr_v1", "boom")
+        self.assertEqual(ctx.exception.code, "write.failure_recorded")
+
+    def test_implicit_end_retries_with_status_2_while_explicit_zero_refuses(self) -> None:
+        fake = FakeCoreBridge(contradict_zero=True)
+        run = OpenedRun(fake, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(RefusalError) as ctx:
+            run.end(0)
+        self.assertEqual(ctx.exception.code, "write.status_contradicts_error")
+        self.assertFalse(run.ended)
+        self.assertEqual(run.end(), 2)
+        self.assertEqual(fake.end_statuses, [0, 0, 2])
+
+    def test_close_checks_outcome_and_keeps_abort_available_when_open(self) -> None:
+        fake = FakeCoreBridge(close_outcome={"outcome": {"code": "bridge.run_open"}})
+        run = OpenedRun(fake, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        with self.assertRaises(RefusalError) as ctx:
+            run.close()
+        self.assertEqual(ctx.exception.code, "bridge.run_open")
+        self.assertEqual(run.abort(), [])
+        self.assertTrue(fake.aborted)
+
+        fake_unknown = FakeCoreBridge(close_outcome={"outcome": {"code": "bridge.unknown_handle"}})
+        run_unknown = OpenedRun(fake_unknown, {"run": 1, "runId": "01J", "receiptPath": "/tmp/r.jsonl"})  # type: ignore[arg-type]
+        run_unknown.close()
+        self.assertTrue(run_unknown._released)
+
+    def test_handler_system_exit_and_keyboard_interrupt_finalize_run(self) -> None:
+        # SystemExit(0): no uncaught report, finalized via end()
+        f0 = FakeCoreBridge()
+        def h_exit0(run: OpenedRun, args: List[str]) -> None:
+            raise SystemExit(0)
+        self.assertEqual(conduct_core_writer(f0, SAMPLE_SPEC, {"argv": ["run"]}, h_exit0), 0)  # type: ignore[arg-type]
+        self.assertTrue(f0.ended)
+        self.assertTrue(f0.closed)
+        self.assertFalse(f0.aborted)
+        self.assertNotIn("uncaught", f0.calls)
+
+        # SystemExit(1): reported via exit_v1, retried end() -> 2
+        f1 = FakeCoreBridge(contradict_zero=True)
+        def h_exit1(run: OpenedRun, args: List[str]) -> None:
+            raise SystemExit(1)
+        self.assertEqual(conduct_core_writer(f1, SAMPLE_SPEC, {"argv": ["run"]}, h_exit1), 2)  # type: ignore[arg-type]
+        self.assertEqual(f1.last_uncaught["contract"], "exit_v1")
+        self.assertTrue(f1.ended)
+        self.assertTrue(f1.closed)
+        self.assertFalse(f1.aborted)
+
+        # KeyboardInterrupt: reported via uncaught_v1, retried end() -> 2
+        fk = FakeCoreBridge(contradict_zero=True)
+        def h_kbd(run: OpenedRun, args: List[str]) -> None:
+            raise KeyboardInterrupt()
+        self.assertEqual(conduct_core_writer(fk, SAMPLE_SPEC, {"argv": ["run"]}, h_kbd), 2)  # type: ignore[arg-type]
+        self.assertEqual(fk.last_uncaught["contract"], "uncaught_v1")
+        self.assertTrue(fk.ended)
+        self.assertTrue(fk.closed)
+        self.assertFalse(fk.aborted)
+
     def test_invoke_writer_hook_contracts(self) -> None:
         # human_v1
         rendered = decode_exact(invoke_writer_hook(
@@ -467,6 +679,10 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
         )
         self.assertEqual(closed, [True])
 
+    @unittest.skipUnless(
+        __import__("importlib.util").util.find_spec("wasmtime") is not None,
+        "wasmtime is not installed",
+    )
     def test_bridge_engine_creation_on_wasmtime(self) -> None:
         engine = create_engine()
         self.assertIsNotNone(engine)
