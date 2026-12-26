@@ -35,7 +35,7 @@ import { openWithCore } from "../core/reader-open.ts";
 import { restoredBy, sidecarMatch } from "../core/reader-order.ts";
 import { planWithCore } from "../core/reader-plan.ts";
 import { exactText } from "../write/index.ts";
-import type { RecordRef } from "./digest.ts";
+import type { RecordRef } from "../core/contracts.ts";
 import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, type Bundle, type Load, type LoadedRecord, type ReuseEligibility, type SidecarResolution } from "./load.ts";
 import {
   MONOTONIC,

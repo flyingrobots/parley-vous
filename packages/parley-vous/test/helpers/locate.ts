@@ -13,7 +13,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { repoRoot, sha256, stateBase } from "../write/index.ts";
+import { sha256 } from "../../../../scripts/lib/inv.ts";
+import { repoRoot, stateBase } from "../../../../scripts/lib/location.ts";
 
 /**
  * Which of the spec's two locations a bundle came from; `history` is a segment of the shared

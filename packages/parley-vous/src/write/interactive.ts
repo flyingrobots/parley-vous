@@ -5,7 +5,7 @@ import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, open
 import { join, parse, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { isatty } from "node:tty";
-import { carriesSecret } from "./redact.ts";
+import { hasSecretValue as carriesSecret } from "../core/host-helpers.ts";
 import type { Run } from "../core/opened-run.ts";
 import type { Sink } from "./run.ts";
 import { mainWithCoreRouting } from "./core-main.ts";

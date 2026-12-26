@@ -2,7 +2,7 @@
 // admitted value but uses sorted maps. Keep the source's member names as the real ports read
 // them so materialising a merged record can reproduce that order without reopening its file.
 import { createHash } from "node:crypto";
-import { LineBuffer } from "../read/lines.ts";
+import { ChunkLineAccumulator as LineBuffer } from "./host-helpers.ts";
 import type { Load, LoadedRecord, SidecarResolution } from "../read/load.ts";
 import type { Ports } from "./ports.ts";
 

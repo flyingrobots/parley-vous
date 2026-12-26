@@ -14,7 +14,7 @@
 // fails when they are stale. The Rust core's writer reads the same files.
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { negationReachesReceipts } from "../packages/parley-vous/src/write/location.ts";
+import { negationReachesReceipts } from "./lib/location.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 export const NEGATIONS = "conformance/ignore/negations.jsonl";

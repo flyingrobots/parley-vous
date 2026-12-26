@@ -91,12 +91,12 @@
 // so the count still accounts for every record not named, and `excluded − folded` is what the
 // budget cut. A read that states `fold: false` skips all of it: the lens echoes `fold`, and
 // `loss.folded` is 0.
-import { exactText } from "../write/index.ts";
-import { foldRuns, type RunFold } from "./fold.ts";
-import type { LoadedRecord } from "./load.ts";
-import type { AcceptedQuery, Asker, Budget, QueryWindow } from "./query.ts";
-import type { Outcome } from "./rank.ts";
-import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../messages.generated.ts";
+import { exactText } from "../../src/write/index.ts";
+import { foldRuns, type RunFold } from "../../src/read/fold.ts";
+import type { LoadedRecord } from "../../src/read/load.ts";
+import type { AcceptedQuery, Asker, Budget, QueryWindow } from "../../src/read/query.ts";
+import type { Outcome } from "../../src/read/rank.ts";
+import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../../src/messages.generated.ts";
 
 /** The `parley-vous.lens` pair a digest is emitted as; a change to the message moves this version. */
 export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;

@@ -20,7 +20,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { checkRecord, schemaSubsetGap, PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
+import { checkRecord, schemaSubsetGap, PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 import { readSchemaText } from "./json-value.ts";
 
 interface ProvenanceFixture {
