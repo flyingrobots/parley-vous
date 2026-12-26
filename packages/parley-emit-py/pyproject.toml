@@ -16,9 +16,18 @@ dependencies = [
     "wasmtime",
 ]
 
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
 [project.urls]
 Repository = "https://github.com/flyingrobots/parley-vous"
 
+# Generated top-level TypedDict modules stay at the paths recorded in generated/manifest.json.
+# Release wheel builds (scripts/build-py-wheel.ts) stage parley_vous/core/{parley-vous.wasm,
+# identity.json} and inject byte-identical PEP 561 sibling stubs (*.pyi) for both py-modules.
 [tool.setuptools]
 packages = ["parley_vous"]
 py-modules = [
