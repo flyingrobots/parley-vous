@@ -12,6 +12,9 @@ export interface Bridge {
   directRun(request: Uint8Array): Uint8Array;
   writerOperation(run: number, request: Uint8Array): Uint8Array;
   rankStandalone(request: Uint8Array): Uint8Array;
+  canonical(request: Uint8Array): Uint8Array;
+  computeInv(request: Uint8Array): Uint8Array;
+  scrub(request: Uint8Array): Uint8Array;
   validateRecord(request: Uint8Array): Uint8Array;
   openStandalone(request: Uint8Array): Uint8Array;
   digestTree(request: Uint8Array): Uint8Array;
@@ -102,6 +105,9 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
       return invoke("writer-operation", () => [id, ...mem.putBytes(request)]);
     },
     rankStandalone: (request) => invoke("rank-standalone", () => mem.putBytes(request)),
+    canonical: (request) => invoke("canonical", () => mem.putBytes(request)),
+    computeInv: (request) => invoke("compute-inv", () => mem.putBytes(request)),
+    scrub: (request) => invoke("scrub", () => mem.putBytes(request)),
     validateRecord: (request) => invoke("validate-record", () => mem.putBytes(request)),
     openStandalone: (request) => invoke("open-standalone", () => mem.putBytes(request)),
     digestTree: (request) => invoke("digest-tree", () => mem.putBytes(request)),

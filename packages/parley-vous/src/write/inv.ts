@@ -16,14 +16,16 @@
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
-import { canonicalNumber, exactNoHooks, plain } from "./exact.ts";
+import { exactNoHooks, plain, unwritableClause, unwritablePlain } from "./exact.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import type { DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
+import type { CanonicalOutcome, CanonicalRequest, ComputeInvOutcome, ComputeInvRequest, DigestTreeOutcome, DigestTreeRequest } from "../bridge.generated.ts";
 import { nodePorts } from "../core/node-host.ts";
 import { response } from "../core/opened-run.ts";
-import { loadWriterBridge } from "../core/writer-plan.ts";
+import { callStandaloneBridge, loadWriterBridge } from "../core/writer-plan.ts";
 import type { InputDescriptor } from "../messages.generated.ts";
+
+const utf8 = new TextEncoder();
 
 /**
  * The canonical JSON of a value as the serialiser would write it (`plain`): a `Date` is its
@@ -35,14 +37,16 @@ export function canonical(v: unknown, key = ""): string { return canonicalPlain(
 
 /** `canonical` for a value that is plain data already (`plain`'s result): no hook is called. */
 export function canonicalPlain(v: unknown): string {
-  if (Array.isArray(v)) return "[" + v.map(canonicalPlain).join(",") + "]";
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    return "{" + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalPlain(o[k])).join(",") + "}";
+  const fault = unwritablePlain(v, false);
+  if (fault !== undefined) throw new TypeError(unwritableClause(fault));
+  const request: CanonicalRequest = { valueJson: exactNoHooks(v) };
+  const reply = response<CanonicalOutcome>(
+    callStandaloneBridge((bridge) => bridge.canonical(utf8.encode(exactNoHooks(request)))),
+  );
+  if (reply.outcome.code !== "inv.canonicalized" || typeof reply.text !== "string") {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
   }
-  if (typeof v === "bigint") return String(v); // `String` asks no method of `BigInt.prototype`
-  if (typeof v === "number") return canonicalNumber(v);
-  return JSON.stringify(v) ?? "null";
+  return reply.text;
 }
 
 export function sha256(bytes: Uint8Array | string): string { return createHash("sha256").update(bytes).digest("hex"); }
@@ -60,13 +64,32 @@ export type { InputDescriptor };
 
 export function computeInv(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
-  return sha256(canonical({ tool: pre.tool, v: pre.v, command: pre.command, resolved: pre.resolved, inputs: pre.inputs.map((i) => ({ path: i.path, role: i.role, sha256: i.sha256 })) }));
+  return computeInvPlain({ ...pre, resolved: plain(pre.resolved, "resolved") });
 }
 
 /** `computeInv` for a preimage whose `resolved` is plain data already; the writer's own call. */
 export function computeInvPlain(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
-  return sha256(canonicalPlain({ tool: pre.tool, v: pre.v, command: pre.command, resolved: pre.resolved, inputs: pre.inputs.map((i) => ({ path: i.path, role: i.role, sha256: i.sha256 })) }));
+  const fault = unwritablePlain(pre.resolved, false);
+  if (fault !== undefined) throw new TypeError(unwritableClause(fault));
+  const request: ComputeInvRequest = {
+    tool: pre.tool,
+    v: pre.v,
+    command: pre.command,
+    resolved: pre.resolved as Record<string, unknown>,
+    inputs: pre.inputs.map((i) => ({
+      path: i.path,
+      ...(i.role !== undefined ? { role: i.role } : {}),
+      ...(i.sha256 !== undefined ? { sha256: i.sha256 } : {}),
+      ...(i.error !== undefined ? { error: i.error } : {}),
+    })),
+  };
+  const reply = response<ComputeInvOutcome>(
+    callStandaloneBridge((bridge) => bridge.computeInv(utf8.encode(exactNoHooks(request)))),
+  );
+  if (reply.outcome.code === "inv.computed" && typeof reply.inv === "string") return reply.inv;
+  if (reply.outcome.code === "inv.unavailable") return undefined;
+  throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
 }
 
 /** Digest a directory through the core's held-directory walk, with no symbolic links followed. */

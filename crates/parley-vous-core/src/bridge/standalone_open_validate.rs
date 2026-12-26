@@ -822,13 +822,21 @@ fn sidecar_to_value(s: SidecarResolution) -> Value {
         SidecarState::Unchecked => "unchecked",
     };
     let mut map = Map::new();
-    map.insert(String::from("source"), json!(s.source));
+    if let Some(source) = s.source {
+        map.insert(String::from("source"), json!(source));
+    }
     map.insert(String::from("seq"), json!(s.seq));
     map.insert(String::from("path"), json!(s.path));
-    map.insert(String::from("resolved"), json!(s.resolved));
+    if let Some(resolved) = s.resolved {
+        map.insert(String::from("resolved"), json!(resolved));
+    }
     map.insert(String::from("state"), json!(state));
-    map.insert(String::from("declaredBytes"), json!(s.declared_bytes));
-    map.insert(String::from("declaredSha256"), json!(s.declared_sha256));
+    if let Some(declared_bytes) = s.declared_bytes {
+        map.insert(String::from("declaredBytes"), json!(declared_bytes));
+    }
+    if let Some(declared_sha256) = s.declared_sha256 {
+        map.insert(String::from("declaredSha256"), json!(declared_sha256));
+    }
     if let Some((actual_bytes, actual_sha256)) = s.actual {
         map.insert(String::from("actualBytes"), json!(actual_bytes));
         map.insert(String::from("actualSha256"), json!(actual_sha256));
@@ -839,13 +847,18 @@ fn sidecar_to_value(s: SidecarResolution) -> Value {
 }
 
 fn ruling_to_value(r: Ruling) -> Value {
-    json!({
-        "terminated": r.terminated,
-        "status": r.status,
-        "redacted": r.redacted,
-        "reuse": {
+    let mut map = Map::new();
+    map.insert(String::from("terminated"), json!(r.terminated));
+    if let Some(status) = r.status {
+        map.insert(String::from("status"), json!(status));
+    }
+    map.insert(String::from("redacted"), json!(r.redacted));
+    map.insert(
+        String::from("reuse"),
+        json!({
             "unavailable": r.reuse.unavailable,
             "reasons": r.reuse.reasons.into_iter().map(ReuseReason::as_str).collect::<Vec<_>>(),
-        }
-    })
+        }),
+    );
+    Value::Object(map)
 }
