@@ -100,6 +100,14 @@ pub(crate) fn quarantined_stem(name: &str) -> Option<&str> {
     parse(name).map(|part| part.stem)
 }
 
+/// The run id of a receipt set aside under the quarantine name `name` (`.held`), or `None` for
+/// any other name, sidecars included. A read that lists `<stem>.jsonl` and then finds it gone
+/// looks for it under such a name (`read::read_receipt_file`): a retention pass may have moved it
+/// aside to check it, and may give it back.
+pub(crate) fn quarantined_receipt_stem(name: &str) -> Option<&str> {
+    parse(name).filter(|part| part.held).map(|part| part.stem)
+}
+
 impl Part<'_> {
     /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
     pub(super) fn original(&self) -> String {
