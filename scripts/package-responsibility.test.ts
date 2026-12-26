@@ -35,6 +35,64 @@ test("a wrapper named openOne that decides locally without calling the core fail
   }
 });
 
+test("variable-bound arrow functions and function expressions are inspected as wrappers", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-expr-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "export const openOne = (id: string) => ({ id, outcome: 'run_not_found' });",
+        "export const computeInv = function (pre: string) { return createHash(pre); };",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+    expect(findings.some((finding) => finding.rule === "inv")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("local require('./...') calls are followed when walking production modules", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-req-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", main: "./index.js" }));
+    writeFileSync(join(dir, "index.js"), "const helper = require('./helper');\nmodule.exports = { helper };\n");
+    writeFileSync(join(dir, "helper.js"), "function chooseLocation() { return 'local'; }\nmodule.exports = { chooseLocation };\n");
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "placement" && finding.file === "helper.js")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a bridge export call inside try fails when the bridge was loaded before try and catch falls back locally", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-bridge-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "export async function run(pre: string, loadWriterBridge: () => Promise<{ computeInv(p: string): string }>) {",
+        "  const bridge = await loadWriterBridge();",
+        "  try {",
+        "    return bridge.computeInv(pre);",
+        "  } catch {",
+        "    return localInv(pre);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a planted Python local function and core fallback fail the check", () => {
   const dir = mkdtempSync(join(tmpdir(), "pv-resp-py-"));
   try {

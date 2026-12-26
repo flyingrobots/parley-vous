@@ -23,6 +23,14 @@ interface LanguageSpec {
   readonly callNodeTypes: readonly string[];
   readonly newNodeTypes: readonly string[];
   readonly identifierNodeTypes: readonly string[];
+  readonly bindingNodeTypes: readonly string[];
+  readonly bindingNameField: string;
+  readonly bindingValueField: string;
+  readonly functionValueNodeTypes: readonly string[];
+  readonly assignmentNodeTypes: readonly string[];
+  readonly assignmentLeftField: string;
+  readonly assignmentRightField: string;
+  readonly wrapperNodeTypes: readonly string[];
 }
 
 // Language registry keyed by file extension. Adding C (.c, .h), C++ (.cpp, .hpp), C# (.cs),
@@ -37,6 +45,14 @@ const TS_SPEC: LanguageSpec = {
   callNodeTypes: ["call_expression"],
   newNodeTypes: ["new_expression"],
   identifierNodeTypes: ["identifier"],
+  bindingNodeTypes: ["variable_declarator"],
+  bindingNameField: "name",
+  bindingValueField: "value",
+  functionValueNodeTypes: ["arrow_function", "function_expression"],
+  assignmentNodeTypes: ["assignment_expression", "augmented_assignment_expression"],
+  assignmentLeftField: "left",
+  assignmentRightField: "right",
+  wrapperNodeTypes: ["await_expression", "parenthesized_expression"],
 };
 
 const TSX_SPEC: LanguageSpec = {
@@ -55,6 +71,14 @@ const PYTHON_SPEC: LanguageSpec = {
   callNodeTypes: ["call"],
   newNodeTypes: [],
   identifierNodeTypes: ["identifier"],
+  bindingNodeTypes: ["assignment"],
+  bindingNameField: "left",
+  bindingValueField: "right",
+  functionValueNodeTypes: ["lambda"],
+  assignmentNodeTypes: ["assignment"],
+  assignmentLeftField: "left",
+  assignmentRightField: "right",
+  wrapperNodeTypes: ["await", "parenthesized_expression"],
 };
 
 const LANGUAGE_BY_EXT: Readonly<Record<string, LanguageSpec>> = {
@@ -74,6 +98,10 @@ interface LoadedLanguage {
   readonly callTypes: ReadonlySet<string>;
   readonly newTypes: ReadonlySet<string>;
   readonly identifierTypes: ReadonlySet<string>;
+  readonly bindingTypes: ReadonlySet<string>;
+  readonly functionValueTypes: ReadonlySet<string>;
+  readonly assignmentTypes: ReadonlySet<string>;
+  readonly wrapperTypes: ReadonlySet<string>;
 }
 
 const require = createRequire(import.meta.url);
@@ -91,6 +119,10 @@ for (const spec of new Set(Object.values(LANGUAGE_BY_EXT))) {
     callTypes: new Set(spec.callNodeTypes),
     newTypes: new Set(spec.newNodeTypes),
     identifierTypes: new Set(spec.identifierNodeTypes),
+    bindingTypes: new Set(spec.bindingNodeTypes),
+    functionValueTypes: new Set(spec.functionValueNodeTypes),
+    assignmentTypes: new Set(spec.assignmentNodeTypes),
+    wrapperTypes: new Set(spec.wrapperNodeTypes),
   });
 }
 
@@ -225,7 +257,7 @@ export function checkPackage(packageRoot: string): Finding[] {
     const tree = parser.parse(source);
     if (tree === null) continue;
     try {
-      const { functions, classes, tryCatches } = inspectTree(tree.rootNode, lang);
+      const { functions, classes, tryCatches, bridgeBindings } = inspectTree(tree.rootNode, lang);
 
       for (const decl of DISALLOWED_DECLS) {
         const hit =
@@ -250,9 +282,15 @@ export function checkPackage(packageRoot: string): Finding[] {
       for (const block of tryCatches) {
         const trySignals = collectSignals(block.tryBody, lang);
         const catchSignals = collectSignals(block.catchBody, lang);
+        const callsPreloadedBridge = bridgeBindings.some(
+          (binding) =>
+            binding.endIndex <= block.tryBody.startIndex &&
+            hasReceiverCall(trySignals.calls, binding.name),
+        );
         const triesCore =
           CORE_CALL_MARKERS.some((marker) => matchesCallee(trySignals.calls, marker)) ||
-          CORE_IDENTIFIER_MARKERS.some((marker) => trySignals.identifiers.has(marker));
+          CORE_IDENTIFIER_MARKERS.some((marker) => trySignals.identifiers.has(marker)) ||
+          callsPreloadedBridge;
         const fallsBackLocally =
           LOCAL_FALLBACK_CALL_MARKERS.some((marker) => matchesCallee(catchSignals.calls, marker)) ||
           LOCAL_FALLBACK_NEW_MARKERS.some((marker) => matchesCallee(catchSignals.constructors, marker));
@@ -281,16 +319,23 @@ interface ParsedTryCatchNode {
   readonly catchBody: SyntaxNode;
 }
 
+interface ParsedBridgeBinding {
+  readonly name: string;
+  readonly endIndex: number;
+}
+
 interface TreeDeclarations {
   readonly functions: ParsedFunctionNode[];
   readonly classes: Set<string>;
   readonly tryCatches: ParsedTryCatchNode[];
+  readonly bridgeBindings: ParsedBridgeBinding[];
 }
 
 function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
   const functions: ParsedFunctionNode[] = [];
   const classes = new Set<string>();
   const tryCatches: ParsedTryCatchNode[] = [];
+  const bridgeBindings: ParsedBridgeBinding[] = [];
   const stack: SyntaxNode[] = [root];
 
   while (stack.length > 0) {
@@ -300,6 +345,30 @@ function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
       const bodyNode = node.childForFieldName("body");
       if (nameNode !== null && bodyNode !== null) {
         functions.push({ name: nameNode.text, body: bodyNode });
+      }
+    } else if (lang.bindingTypes.has(node.type)) {
+      const nameNode = node.childForFieldName(lang.spec.bindingNameField);
+      const valueNode = node.childForFieldName(lang.spec.bindingValueField);
+      if (nameNode !== null && valueNode !== null && lang.identifierTypes.has(nameNode.type)) {
+        const unwrapped = unwrapExpression(valueNode, lang);
+        if (lang.functionValueTypes.has(unwrapped.type)) {
+          const bodyNode = unwrapped.childForFieldName("body");
+          if (bodyNode !== null) {
+            functions.push({ name: nameNode.text, body: bodyNode });
+          }
+        }
+        if (isCoreCall(unwrapped, lang)) {
+          bridgeBindings.push({ name: nameNode.text, endIndex: node.endIndex });
+        }
+      }
+    } else if (lang.assignmentTypes.has(node.type)) {
+      const leftNode = node.childForFieldName(lang.spec.assignmentLeftField);
+      const rightNode = node.childForFieldName(lang.spec.assignmentRightField);
+      if (leftNode !== null && rightNode !== null && lang.identifierTypes.has(leftNode.type)) {
+        const unwrapped = unwrapExpression(rightNode, lang);
+        if (isCoreCall(unwrapped, lang)) {
+          bridgeBindings.push({ name: leftNode.text, endIndex: node.endIndex });
+        }
       }
     } else if (lang.classTypes.has(node.type)) {
       const nameNode = node.childForFieldName("name");
@@ -325,7 +394,25 @@ function inspectTree(root: SyntaxNode, lang: LoadedLanguage): TreeDeclarations {
     }
   }
 
-  return { functions, classes, tryCatches };
+  return { functions, classes, tryCatches, bridgeBindings };
+}
+
+function unwrapExpression(node: SyntaxNode, lang: LoadedLanguage): SyntaxNode {
+  let current = node;
+  while (lang.wrapperTypes.has(current.type)) {
+    const inner = current.namedChild(0);
+    if (inner === null) break;
+    current = inner;
+  }
+  return current;
+}
+
+function isCoreCall(node: SyntaxNode, lang: LoadedLanguage): boolean {
+  if (!lang.callTypes.has(node.type)) return false;
+  const callee = node.childForFieldName("function");
+  if (callee === null) return false;
+  const normalized = normalizeCallee(callee.text);
+  return CORE_CALL_MARKERS.some((marker) => normalized === marker || normalized.endsWith(`.${marker}`));
 }
 
 interface NodeSignals {
@@ -382,6 +469,13 @@ function normalizeCallee(text: string): string {
 function matchesCallee(callees: ReadonlySet<string>, target: string): boolean {
   for (const callee of callees) {
     if (callee === target || callee.endsWith(`.${target}`)) return true;
+  }
+  return false;
+}
+
+function hasReceiverCall(callees: ReadonlySet<string>, bindingName: string): boolean {
+  for (const callee of callees) {
+    if (callee === bindingName || callee.startsWith(`${bindingName}.`)) return true;
   }
   return false;
 }
@@ -448,7 +542,7 @@ function sourceFiles(directory: string): string[] {
 
 function importsOf(source: string): string[] {
   const found: string[] = [];
-  const pattern = /(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g;
+  const pattern = /(?:from|import|require)\s*\(?\s*["'](\.[^"']+)["']/g;
   for (const match of source.matchAll(pattern)) {
     const specifier = match[1];
     if (specifier !== undefined) found.push(specifier);
