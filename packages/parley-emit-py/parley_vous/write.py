@@ -268,6 +268,7 @@ class OpenedRun:
         self.receipt_path = receipt_path
         self.receipt_dir = os.path.dirname(receipt_path)
         self._delivery = self._observe_delivery()
+        self._before_end: Optional[Callable[[], None]] = None
 
     def _observe_delivery(self) -> Dict[str, Any]:
         state = decode_exact(self._bridge.run_state(self._handle))
@@ -427,6 +428,8 @@ class OpenedRun:
     def end(self, requested_status: Optional[int] = None) -> int:
         if self._final_status is not None:
             return self._final_status
+        if self._before_end is not None:
+            self._before_end()
         status = 0 if requested_status is None else requested_status
         if isinstance(status, bool) or not isinstance(status, int) or not 0 <= status <= 255:
             raise ValueError(f"exit status must be a u8, got {status!r}")
@@ -498,7 +501,7 @@ class _StreamCapture(io.TextIOBase):
         return len(s)
 
     def flush(self) -> None:
-        pass
+        self._capture.flush_partial()
 
 
 class _CallbackCapture:
@@ -537,9 +540,19 @@ class _CallbackCapture:
         except Exception:
             pass
 
+    def flush_partial(self) -> None:
+        with self._lock:
+            if self._released or self._run is None or self._run.ended:
+                return
+            for name in ("stdout", "stderr"):
+                if self._partial[name]:
+                    rest, self._partial[name] = self._partial[name], ""
+                    self._record(name, rest)
+
     def attach(self, run: OpenedRun) -> None:
         with self._lock:
             self._run = run
+            run._before_end = self.flush_partial
             held, self._pending = self._pending, []
             for name, text in held:
                 self._record(name, text)

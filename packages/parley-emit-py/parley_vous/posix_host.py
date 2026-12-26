@@ -242,8 +242,8 @@ class PosixPorts:
         self._env = dict(env) if env is not None else None
         self._home = home
         self._home_explicit = home is not None
-        self._stdout = stdout
-        self._stderr = stderr
+        self._stdout = stdout if stdout is not None else getattr(sys.stdout, "buffer", None)
+        self._stderr = stderr if stderr is not None else getattr(sys.stderr, "buffer", None)
         self._rename = rename
         self._contained_removal = contained_removal
         self.invoke_callback = invoke_callback
