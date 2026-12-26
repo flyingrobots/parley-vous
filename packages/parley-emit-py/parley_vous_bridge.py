@@ -537,6 +537,34 @@ class ReaderValidationRequest(_ReaderValidationRequestRequired, _ReaderValidatio
     sidecarSha256: For a base restored from a verified sidecar, the digest identifying that source's member order.
     record: For validate_v1, the merged record, including exact integer values.
     """
+_RedactSecretsOutcomeRequired = TypedDict('_RedactSecretsOutcomeRequired', {'outcome': Outcome})
+_RedactSecretsOutcomeOptional = TypedDict('_RedactSecretsOutcomeOptional', {'flags': List[str], 'env': List[str], 'sources': List[str], 'values': List[str], 'argv': List[str], 'indexes': List[int]}, total=False)
+
+class RedactSecretsOutcome(_RedactSecretsOutcomeRequired, _RedactSecretsOutcomeOptional):
+    """The result of a standalone secret-helper operation.
+
+    flags: For classify: declared flags.
+    env: For classify: declared environment variables.
+    sources: For classify: declared credential sources.
+    values: For collect: collected secret values in replacement order.
+    argv: For redact-argv: redacted argv elements.
+    indexes: For redact-argv: sorted indexes of changed argv elements.
+    """
+_RedactSecretsRequestRequired = TypedDict('_RedactSecretsRequestRequired', {'operation': str})
+_RedactSecretsRequestOptional = TypedDict('_RedactSecretsRequestOptional', {'secrets': List[str], 'argv': List[str], 'flags': List[str], 'envNames': List[str], 'sources': List[str], 'envJson': str, 'secretValues': List[str]}, total=False)
+
+class RedactSecretsRequest(_RedactSecretsRequestRequired, _RedactSecretsRequestOptional):
+    """Classify declared secret names, collect secret values from argv and environment, or redact argv using the core's §5.3 rules without touching any port.
+
+    operation: classify, collect, or redact-argv.
+    secrets: Declared secret names (for classify).
+    argv: Raw argv elements (for collect and redact-argv).
+    flags: Declared flag names (for collect and redact-argv).
+    envNames: Declared environment variable names (for collect).
+    sources: Declared logical credential source names (for collect).
+    envJson: Exact JSON text of an object mapping variable name to string value (for collect).
+    secretValues: Known secret values to replace (for redact-argv).
+    """
 _RetainHistoryOutcomeRequired = TypedDict('_RetainHistoryOutcomeRequired', {'outcome': Outcome})
 _RetainHistoryOutcomeOptional = TypedDict('_RetainHistoryOutcomeOptional', {'names': List[str]}, total=False)
 

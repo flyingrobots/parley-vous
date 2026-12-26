@@ -4,7 +4,7 @@
 // process, and the head records where. The envelope and the writer's own identifiers are never
 // scrubbed: the writer refuses, at startup, to choose a run id or receipt path that carries a
 // secret (location.ts, tool.ts), so there is nothing in them to replace.
-import type { ScrubOutcome, ScrubRequest } from "../bridge.generated.ts";
+import type { RedactSecretsOutcome, RedactSecretsRequest, ScrubOutcome, ScrubRequest } from "../bridge.generated.ts";
 import { response } from "../core/opened-run.ts";
 import { callStandaloneBridge } from "../core/writer-plan.ts";
 import { exactNoHooks, exactText, parseExact, plain } from "./exact.ts";
@@ -15,35 +15,47 @@ export const REDACTED = "[redacted]";
 
 export interface SecretNames { readonly flags: string[]; readonly env: string[]; readonly sources: string[] }
 
+function callRedactSecrets(request: RedactSecretsRequest, expectedCode: string): RedactSecretsOutcome {
+  const reply = response<RedactSecretsOutcome>(
+    callStandaloneBridge((bridge) => bridge.redactSecrets(utf8.encode(exactNoHooks(request)))),
+  );
+  if (reply.outcome.code !== expectedCode) {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
+  }
+  return reply;
+}
+
 /** A name starting with `-` is a flag; an upper-case identifier is an environment variable; anything else is a logical source. */
 export function classifySecrets(secrets: readonly string[]): SecretNames {
-  const flags: string[] = [], env: string[] = [], sources: string[] = [];
-  for (const s of new Set(secrets)) {
-    if (s.startsWith("-")) flags.push(s);
-    else if (/^[A-Z_][A-Z0-9_]*$/.test(s)) env.push(s);
-    else sources.push(s);
+  const reply = callRedactSecrets({ operation: "classify", secrets: [...secrets] }, "secrets.classified");
+  if (!Array.isArray(reply.flags) || !Array.isArray(reply.env) || !Array.isArray(reply.sources)) {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
   }
-  return { flags, env, sources };
+  return { flags: reply.flags, env: reply.env, sources: reply.sources };
 }
 
 /** The secret values an invocation carries: declared flag values from argv and declared variables from the environment. Empty values are supplied but carry nothing to replace. */
 export function collectSecretValues(argv: readonly string[], names: SecretNames, env: Record<string, string | undefined>): Set<string> {
-  const values = new Set<string>();
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    for (const flag of names.flags) {
-      if (a === flag && i + 1 < argv.length) values.add(argv[i + 1]!);
-      else if (a.startsWith(flag + "=")) values.add(a.slice(flag.length + 1));
-    }
+  const envMap: Record<string, string> = {};
+  for (const name of [...names.env, ...names.sources]) {
+    const value = env[name];
+    if (value !== undefined) envMap[name] = value;
   }
-  for (const name of names.env) { const v = env[name]; if (v !== undefined) values.add(v); }
-  values.delete("");
-  // A secret holding a character JSON escapes (a quote, a backslash, a newline) has a second
-  // spelling: the one it takes inside JSON text. The writer itself encodes some values as text
-  // before they are scrubbed as text (captured console output of an object, a refusal quoted in
-  // a warning), so that spelling is a declared value too.
-  for (const v of [...values]) { const escaped = JSON.stringify(v).slice(1, -1); if (escaped !== v) values.add(escaped); }
-  return values;
+  const reply = callRedactSecrets(
+    {
+      operation: "collect",
+      argv: [...argv],
+      flags: [...names.flags],
+      envNames: [...names.env],
+      sources: [...names.sources],
+      envJson: exactNoHooks(envMap),
+    },
+    "secrets.collected",
+  );
+  if (!Array.isArray(reply.values)) {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
+  }
+  return new Set(reply.values);
 }
 
 /** Longest value first, so a secret that contains another is replaced whole rather than leaving its tail behind. */
@@ -67,16 +79,26 @@ export function carriesSecret(s: string, values: ReadonlySet<string>): boolean {
  * is replaced within it.
  */
 export function redactArgv(argv: readonly string[], values: ReadonlySet<string>, flags: readonly string[] = []): { argv: string[]; indexes: number[] } {
-  const out = argv.map((a) => replaceSecrets(a, values));
-  const changed = new Set<number>();
-  out.forEach((a, i) => { if (a !== argv[i]) changed.add(i); });
-  for (let i = 0; i < argv.length; i++) {
-    for (const flag of flags) {
-      if (argv[i] === flag && i + 1 < argv.length) { out[i + 1] = REDACTED; changed.add(i + 1); }
-      else if (argv[i]!.startsWith(flag + "=")) { out[i] = flag + "=" + REDACTED; changed.add(i); }
-    }
+  const reply = callRedactSecrets(
+    {
+      operation: "redact-argv",
+      argv: [...argv],
+      secretValues: [...values],
+      flags: [...flags],
+    },
+    "argv.redacted",
+  );
+  if (!Array.isArray(reply.argv) || !Array.isArray(reply.indexes)) {
+    throw Object.assign(new TypeError(reply.outcome.code), { outcome: reply.outcome });
   }
-  return { argv: out, indexes: [...changed].sort((a, b) => a - b) };
+  const indexes = reply.indexes.map((index) => {
+    const n = Number(index);
+    if (!Number.isSafeInteger(n) || n < 0) {
+      throw new TypeError("invalid argv index in core redact-secrets response");
+    }
+    return n;
+  });
+  return { argv: reply.argv, indexes };
 }
 
 function escapePointer(key: string): string { return key.replace(/~/g, "~0").replace(/\//g, "~1"); }
