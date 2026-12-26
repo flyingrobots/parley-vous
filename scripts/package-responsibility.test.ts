@@ -3,7 +3,8 @@
 // protocol rule fails. The migrated TypeScript package passes. Unmigrated packages are out of
 // scope.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPackage } from "./package-responsibility.ts";
 
@@ -20,6 +21,18 @@ test("a planted fallback to a local rule after the core cannot be loaded fails t
   const findings = checkPackage(join(FIXTURES, "planted-fallback"));
   expect(findings.length).toBeGreaterThan(0);
   expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+});
+
+test("a wrapper named openOne that decides locally without calling the core fails the check", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(join(dir, "index.ts"), "export function openOne(id: string) { return { id, outcome: 'run_not_found' }; }\n");
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the migrated TypeScript package passes the responsibility check", () => {
