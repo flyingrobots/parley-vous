@@ -55,7 +55,7 @@
   "bridge": {
     "sdl": {
       "path": "spec/parley-vous-bridge.graphql",
-      "sha256": "a572ded0a6387cc124827f12bc930a36d568288473b1a58e51dbf88b7524fed0"
+      "sha256": "01bca79a7ae0c56bb11d12e6d498734222f9693b0fc0e3d54b834f2440f7867a"
     },
     "schemas": {
       "generated/bridge/AbortOutcome.schema.json": "291ffae5bbd0c0a9d80399cf68037e76955a408a3c5167152f2bc650a0f90fa2",
@@ -95,7 +95,7 @@
       "generated/bridge/RetainHistoryRequest.schema.json": "b427c6a1f5a1c0882dab1fc7c5d61889aadd9ddcbbad92b237190705e7282c3b",
       "generated/bridge/RunState.schema.json": "3e7e43a4ee789f849d309ad90bf32bbeaf361162cf1c20bb8beae9247184739d",
       "generated/bridge/ScrubOutcome.schema.json": "9f4de00dc2570afffeae237f2f25f1ba9500808f535066bcc9f868aa575eb0e3",
-      "generated/bridge/ScrubRequest.schema.json": "c8125ce38fe0193e02b755ecd4d1ee14ccf6d88307db287bb552cba6c518ec06",
+      "generated/bridge/ScrubRequest.schema.json": "444874f10f9b36952579e86e1a774889bc6957e92e923383bbba161a490a2a1a",
       "generated/bridge/StandaloneRankOutcome.schema.json": "349e0f993365bfe275607cc6edac9341cc9a8fe1cdfe4a3140021c28c1fa44d8",
       "generated/bridge/StandaloneRankRequest.schema.json": "f32c36fd3f295c9ea71035a9e802a3a3bf56fe14dd7655524c84895bf53ef86d",
       "generated/bridge/StartConfiguration.schema.json": "1c8763145dc8f8396bc1c7f145f6e68014d1490f8bc43d50cdc3126e0e5e1f35",
@@ -107,18 +107,18 @@
       "generated/bridge/ValidateRecordRequest.schema.json": "d53f2645c6ab2a6c69326dca28e4c1cf00831c9c066a5c4e8a084943a6891737",
       "generated/bridge/WriterOperationRequest.schema.json": "3557e68afc3b517b9c6ba19ffd24355b8d34b56a6707586537fb8b29070eba35"
     },
-    "bridgeSetDigest": "0ab9df7464ec24294529a8b81feeb292d1bfcda3a9840dcdcbbcdefa50eecfc2",
+    "bridgeSetDigest": "5ec2e843ce3e1806f5b3a943d866c1a56f1462fa4309e1bf1a52b9f63c76704a",
     "rust": {
       "path": "crates/parley-vous-core/src/bridge/generated.rs",
-      "sha256": "a391f12d58a600c7385944e9089bb80afd86b68304daba2ae331664a2f22f44f"
+      "sha256": "54ca53a2978d59ed57a5122da5df045d8b99630e7fcad9c139aeafaaf17aa0dc"
     },
     "typescript": {
       "path": "packages/parley-vous/src/bridge.generated.ts",
-      "sha256": "521f29a66e045fc5afb5db19a25caa7cb05590570fb4d82869d44ff3b2a3e160"
+      "sha256": "ee9f233f9b29f06f2e7a672aca458d9c90cd70b11283447723d8b80c307437d1"
     },
     "python": {
       "path": "packages/parley-emit-py/parley_vous_bridge.py",
-      "sha256": "1ab741512d856e89310f3fde951f8e0348c4c7dba88d0a4c1c4f42a3e37f2955"
+      "sha256": "d131e501b92fca62284361de2c28753057a7a104fe8063be5bf8a40ca66d829a"
     }
   }
 }

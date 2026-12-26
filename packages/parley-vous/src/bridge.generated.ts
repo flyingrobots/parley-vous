@@ -690,6 +690,8 @@ export interface ScrubRequest {
     skipKeys?: string[];
     /** When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched. */
     preserveEnvelope?: boolean;
+    /** When false, omit diagnostic pointers and skip pointer-publication checks (for callers that discard pointers). */
+    includePointers?: boolean;
 }
 /** Pure reader results refer to positions in the input so the caller can return its original records. */
 export interface StandaloneRankOutcome {

@@ -67,16 +67,33 @@ export function computeInv(pre: { tool: string; v: string; command: string; reso
   return computeInvPlain({ ...pre, resolved: plain(pre.resolved, "resolved") });
 }
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
 /** `computeInv` for a preimage whose `resolved` is plain data already; the writer's own call. */
 export function computeInvPlain(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
   const fault = unwritablePlain(pre.resolved, false);
   if (fault !== undefined) throw new TypeError(unwritableClause(fault));
+  if (!isPlainObject(pre.resolved)) {
+    const inputs = pre.inputs.map((i) => ({
+      path: i.path,
+      ...(i.role !== undefined ? { role: i.role } : {}),
+      ...(i.sha256 !== undefined ? { sha256: i.sha256 } : {}),
+    }));
+    return sha256(canonicalPlain({
+      tool: pre.tool,
+      v: pre.v,
+      command: pre.command,
+      ...(pre.resolved !== undefined ? { resolved: pre.resolved } : {}),
+      inputs,
+    }));
+  }
   const request: ComputeInvRequest = {
     tool: pre.tool,
     v: pre.v,
     command: pre.command,
-    resolved: pre.resolved as Record<string, unknown>,
+    resolved: pre.resolved,
     inputs: pre.inputs.map((i) => ({
       path: i.path,
       ...(i.role !== undefined ? { role: i.role } : {}),

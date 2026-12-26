@@ -33,6 +33,10 @@
     "preserveEnvelope": {
       "type": "boolean",
       "description": "When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched."
+    },
+    "includePointers": {
+      "type": "boolean",
+      "description": "When false, omit diagnostic pointers and skip pointer-publication checks (for callers that discard pointers)."
     }
   }
 }
