@@ -12,7 +12,9 @@
 // nothing is fetched.
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import { validateWithCore } from "../core/reader-open.ts";
 import { decider } from "./decide.ts";
+import { exactNoHooks } from "../write/exact.ts";
 import { holdsExact } from "../write/index.ts";
 import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
@@ -132,6 +134,24 @@ export function schemaRef(record: Record<string, unknown>): SchemaRef | null {
  * thousand receipts compiles each schema once.
  */
 export function validator(schemas: ReadonlyArray<{ id: string; version: string; schema: Record<string, unknown> }> = SCHEMAS): Validator {
+  const pointerOf = (path: Path): string => path.length === 0 ? "" : "/" + path.map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
+  if (schemas === SCHEMAS) {
+    return {
+      has: (id, version) => validateWithCore({ operation: "has", id, version }).has === true,
+      validate(record) {
+        const res = validateWithCore({ operation: "validate", recordJson: exactNoHooks(record) });
+        if (!res.validation) throw new TypeError("Core returned no validation verdict");
+        return res.validation as unknown as Validation;
+      },
+      integerPlaces(record, places) {
+        if (places.length === 0) return [];
+        const pointers = places.map(pointerOf);
+        const res = validateWithCore({ operation: "integer-places", recordJson: exactNoHooks(record), places: pointers });
+        const matched = new Set(res.integerPlaces ?? []);
+        return places.filter((_, i) => matched.has(pointers[i]!));
+      },
+    };
+  }
   const byPair = new Map<string, Record<string, unknown>>();
   for (const s of schemas) byPair.set(`${s.id}@${s.version}`, s.schema);
   const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -152,7 +172,6 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
     if (!fn) { fn = ajv.compile(sub); parts.set(sub, fn); }
     return fn;
   });
-  const pointerOf = (path: Path): string => "/" + path.map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
   /** The record with a number that is not an integer put in place of the value at `path`; the path's containers are copied, nothing else. */
   const withFraction = (value: unknown, path: Path): unknown => {
     if (path.length === 0) return 0.5;
