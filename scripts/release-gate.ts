@@ -21,6 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { stageNpmCore } from "./pack-core.ts";
+import { buildPyWheel, verifyPyWheel } from "./build-py-wheel.ts";
 import { checkCoreArchive, checkNativeDirectoryBindings } from "./core-artifact.ts";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
 import { whyNotReleasable } from "./changelog-heading.ts";
@@ -124,7 +125,7 @@ const digest = (algorithm: string, bytes: Uint8Array, encoding: "hex" | "base64"
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 
 interface Manifest { parleyVousCore?: unknown; name?: unknown; version?: unknown; exports?: Record<string, unknown>; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
-interface Package { dir: string; path: string; name: string; version: string | null; kind: "npm" | "py"; manifest: Manifest; manifestText: string; /** For `py`: the file that is the package. */ file: string | null }
+interface Package { dir: string; path: string; name: string; version: string | null; kind: "npm" | "py" | "wheel"; manifest: Manifest; manifestText: string; /** For `py`: the file that is the package. */ file: string | null }
 
 export function packagesOf(repo: string): Package[] {
   const root = join(repo, "packages");
@@ -132,6 +133,13 @@ export function packagesOf(repo: string): Package[] {
   return readdirSync(root).sort().filter((d) => existsSync(join(root, d, "package.json"))).map((d) => {
     const path = join(root, d), manifestText = readFileSync(join(path, "package.json"), "utf8"), manifest = (parse(manifestText) ?? {}) as Manifest;
     const npm = existsSync(join(path, "src/schemas.ts"));
+    const wheel = !npm && existsSync(join(path, "pyproject.toml"));
+    if (wheel) {
+      const pyproj = Bun.TOML.parse(readFileSync(join(path, "pyproject.toml"), "utf8")) as { project?: { name?: unknown; version?: unknown } };
+      const name = typeof pyproj.project?.name === "string" ? pyproj.project.name : (typeof manifest.name === "string" ? manifest.name : d);
+      const version = typeof pyproj.project?.version === "string" ? pyproj.project.version : (typeof manifest.version === "string" ? manifest.version : null);
+      return { dir: d, path, name, version, kind: "wheel" as const, manifest, manifestText, file: null };
+    }
     const py = npm ? [] : readdirSync(path).filter((f) => f.endsWith(".py")).sort();
     return { dir: d, path, name: typeof manifest.name === "string" ? manifest.name : d, version: typeof manifest.version === "string" ? manifest.version : null, kind: npm ? "npm" as const : "py" as const, manifest, manifestText, file: py.length === 1 ? py[0]! : null };
   });
@@ -203,7 +211,16 @@ export function runGate(o: GateOptions): Gate {
   try {
     let path: string, packed = false;
     if (o.artifact !== undefined) path = resolve(o.artifact);
-    else if (pkg.kind === "py") {
+    else if (pkg.kind === "wheel") {
+      const dest = out ?? join(scratch, "wheel");
+      mkdirSync(dest, { recursive: true });
+      try {
+        path = buildPyWheel(repo, dest);
+        packed = true;
+      } catch (error) {
+        throw new GateError("release_gate.pack_failed", `wheel build in packages/${pkg.dir} failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    } else if (pkg.kind === "py") {
       path = join(pkg.path, pkg.file!);
       if (out) { copyFileSync(path, join(out, pkg.file!)); path = join(out, pkg.file!); }
     } else {
@@ -232,11 +249,30 @@ export function runGate(o: GateOptions): Gate {
     const inventory = artifactInventory(path);
     lines.push({ event: "gate.artifact", package: pkg.name, version: inventory.version ?? pkg.version, file: basename(path), path, sha256, packed });
 
-    const expected = pkg.kind === "npm" ? pkg.name : pkg.file!;
+    const expected = pkg.kind === "py" ? pkg.file! : pkg.name;
     const files: { path: string; sha256: string }[] = [];
     if (bytes && (inventory.name !== expected || inventory.version !== pkg.version)) {
       refuse("gate.artifact_mismatch", `${basename(path)} is ${inventory.name}@${inventory.version ?? "?"}, and the package being released is ${expected}@${pkg.version ?? "?"}`);
     } else if (bytes && pkg.kind === "py") files.push({ path: basename(path), sha256: sha256! });
+    else if (bytes && pkg.kind === "wheel") {
+      try {
+        verifyPyWheel(path, { requireCore: true });
+      } catch (error) {
+        refuse("gate.artifact_mismatch", `${basename(path)} failed wheel verification: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      const wheelDir = join(scratch, "wheel-unpacked");
+      mkdirSync(wheelDir, { recursive: true });
+      if (spawnSync("python3", ["-I", "-m", "zipfile", "-e", path, wheelDir]).status === 0) {
+        for (const f of filesUnder(wheelDir)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(wheelDir, f))) });
+        if (existsSync(join(repo, pkg.dir === "parley-emit-py" ? "packages/parley-emit-py/parley_vous/core/identity.json" : ""))) {
+          try {
+            checkCoreArchive(repo, path);
+          } catch (error) {
+            refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      }
+    }
     else if (bytes && spawnSync("tar", ["-xzf", path, "-C", scratch]).status === 0 && existsSync(join(scratch, "package/package.json"))) {
       const root = join(scratch, "package");
       for (const f of filesUnder(root)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(root, f))) });

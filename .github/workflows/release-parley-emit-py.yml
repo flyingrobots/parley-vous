@@ -1,14 +1,18 @@
 name: Release parley-emit-py
 
-# A tag `parley-emit-py-vX.Y.Z` on main releases packages/parley-emit-py/parley_emit.py, the
-# vendorable Python writer. It goes to no registry: a tool copies the file and pins its SHA-256, so
-# the release is a GitHub release carrying the file, its digest and the release report.
+# A tag `parley-emit-py-vX.Y.Z` on main releases the `parley_vous_py` wheel built from
+# `packages/parley-emit-py/pyproject.toml`, bundling the verified `parley-vous.wasm` core,
+# `parley_vous/core/identity.json`, generated TypedDict modules (`parley_vous_messages`,
+# `parley_vous_bridge`), and PEP 561 typing markers/stubs (`parley_vous/py.typed`, `*.pyi`).
+# It goes to no registry: the release is a GitHub release carrying the wheel, its SHA-256, and
+# the release report.
 #
-#   gate     the file's own tests, then the release gate on the file (scripts/release-gate.ts): the
-#            tag is this version's, the changelog has its dated heading, the commit is on main, and
-#            the publication phase of the release-eligibility check passes against the previous
-#            release tag. Nothing public exists before it passes.
-#   release  the GitHub release, with the changelog section and the digest `--vendor-info` prints
+#   gate     builds the parley-vous-wasm core, runs the Python adapter tests, builds and verifies
+#            the `parley_vous_py` wheel via scripts/build-py-wheel.ts (staging parley_vous/core
+#            and PEP 561 sibling stubs), and runs the release gate on that wheel
+#            (scripts/release-gate.ts). Nothing public exists before it passes.
+#   release  verifies the wheel digest, archive integrity, and bundled core identity, then creates
+#            the GitHub release with the changelog section and SHA-256.
 #
 # What the workflow cannot verify (tag protection, who may push a tag) is in
 # docs/workflows/release-parley-emit-py.
@@ -47,19 +51,34 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - uses: astral-sh/setup-uv@v5
+      - run: rustup toolchain install
       - run: bun install --frozen-lockfile
 
-      # The file ships a copy of the schemas, which are generated from the SDL: what is released is
-      # what the SDL generates. The hermetic image runs and its output is compared with the
-      # committed schemas and bundle byte for byte (scripts/generate.ts).
+      # Generated schemas and Python TypedDict modules must match the SDL byte for byte.
       - name: The schemas are what the SDL generates
         run: bun run generate:check
 
-      - name: The file's own tests
-        run: cd "$PACKAGE_DIR" && python3 -m unittest discover -s tests
+      - name: Build the parley-vous WebAssembly core
+        run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+
+      - name: Stage core resources for Python tests
+        run: bun scripts/pack-core.ts target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm "$RUNNER_TEMP/py-core"
+
+      - name: The package's own tests
+        env:
+          PARLEY_VOUS_CORE_DIR: ${{ runner.temp }}/py-core
+        run: cd "$PACKAGE_DIR" && uv run --no-project --with wasmtime python -m unittest discover -s tests
+
+      - name: Build and verify the parley_vous_py wheel
+        env:
+          PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+        run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release" --wasm "$PARLEY_VOUS_WASM_MODULE"
 
       # Exit 1 stops the workflow here: the release job does not run.
-      - name: Run the release gate on the file
+      - name: Run the release gate on the wheel
+        env:
+          PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-emit-py --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release"
 
       - name: Print the release report
@@ -71,7 +90,7 @@ jobs:
             echo 'The gate wrote no release report.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Record the file's digest
+      - name: Record the wheel's digest
         id: digest
         run: |
           cd "$RUNNER_TEMP/release"
@@ -79,7 +98,7 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
           echo "file=$(cut -d' ' -f3 SHA256SUMS)" >> "$GITHUB_OUTPUT"
 
-      # A workflow artifact, to carry the file to the job below. Uploaded only after the gate passed.
+      # A workflow artifact, to carry the wheel to the job below. Uploaded only after the gate passed.
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -94,22 +113,28 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - uses: actions/download-artifact@v4
         with:
           name: release
           path: release-assets
 
-      # Three statements of one digest must agree: the gate's output, the bytes here, and what the
-      # file says of itself, which is the number a vendoring tool pins.
-      - name: Verify the file is the one the gate judged
+      # Two statements of one digest must agree: the gate's output and the downloaded bytes.
+      - name: Verify the wheel is the one the gate judged
         env:
           SHA256: ${{ needs.gate.outputs.sha256 }}
           FILE: ${{ needs.gate.outputs.file }}
         run: |
           cd release-assets
           echo "${{ needs.gate.outputs.sha256 }}  ${{ needs.gate.outputs.file }}" | sha256sum -c -
-          SAID=$(python3 -I "$FILE" --vendor-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["sha256"])')
-          [ "$SAID" = "$SHA256" ] || { echo "::error::--vendor-info prints $SAID and the gate judged $SHA256"; exit 1; }
+
+      - name: Verify the wheel archive and PEP 561 typing metadata
+        env:
+          FILE: ${{ needs.gate.outputs.file }}
+        run: |
+          bun scripts/build-py-wheel.ts --verify "release-assets/$FILE" --require-core
 
       - name: Write the release notes
         id: meta
@@ -120,12 +145,12 @@ jobs:
           VERSION="${GITHUB_REF_NAME#parley-emit-py-v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           awk "/^## \[${VERSION}\]/{found=1; next} /^## \[/{if(found) exit} found{print}" "$PACKAGE_DIR/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
-          [ -s "$RUNNER_TEMP/release-notes.md" ] || echo "Release parley_emit.py $VERSION" > "$RUNNER_TEMP/release-notes.md"
+          [ -s "$RUNNER_TEMP/release-notes.md" ] || echo "Release parley-vous-py $VERSION" > "$RUNNER_TEMP/release-notes.md"
           {
             echo
-            echo "## Vendoring"
+            echo "## Wheel verification"
             echo
-            echo "SHA-256 of \`$FILE\`, as \`python3 $FILE --vendor-info\` prints it:"
+            echo "SHA-256 of \`$FILE\`:"
             echo
             echo '```text'
             echo "$SHA256"
@@ -139,7 +164,7 @@ jobs:
           } >> "$RUNNER_TEMP/release-notes.md"
 
       # A re-run after a partial release finds the release already there. It is left as it is,
-      # and only if the file it carries is this one, byte for byte.
+      # and only if the wheel it carries is this one, byte for byte.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -150,20 +175,21 @@ jobs:
             mkdir -p "$RUNNER_TEMP/existing"
             gh release download "$GITHUB_REF_NAME" --pattern "$FILE" --dir "$RUNNER_TEMP/existing"
             cmp "$RUNNER_TEMP/existing/$FILE" "$FILE" || { echo "::error::the release $GITHUB_REF_NAME exists and carries a different $FILE than the tag holds"; exit 1; }
-            echo "the release $GITHUB_REF_NAME exists and carries this file"
+            echo "the release $GITHUB_REF_NAME exists and carries this wheel"
           else
             gh release create "$GITHUB_REF_NAME" \
-              --title "parley_emit.py ${{ steps.meta.outputs.version }}" \
+              --title "parley-vous-py ${{ steps.meta.outputs.version }}" \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               --verify-tag \
               "$FILE" SHA256SUMS release-report.json
           fi
 
   # ---- the dry run (flyingrobots/parley#156) -----------------------------------------------------
-  # Started by hand from the Actions page, on any branch. It packs once, runs the release gate as a
-  # tagger does before the tag exists (no --tag), and hands the artifact to a second job that checks
-  # its digest. It creates no GitHub release, stages nothing and uses no protected environment. A
-  # pushed tag cannot be taken back, so this is how the workflow is seen to work before one is pushed.
+  # Started by hand from the Actions page, on any branch. It builds and verifies the wheel once,
+  # runs the release gate as a tagger does before the tag exists (no --tag), and hands the artifact
+  # to a second job that checks its digest. It creates no GitHub release, stages nothing and uses no
+  # protected environment. A pushed tag cannot be taken back, so this is how the workflow is seen to
+  # work before one is pushed.
   dry-run:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -177,18 +203,33 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - uses: astral-sh/setup-uv@v5
+      - run: rustup toolchain install
       - run: bun install --frozen-lockfile
 
-      # The file ships a copy of the schemas, which are generated from the SDL: what is released is
-      # what the SDL generates. The hermetic image runs and its output is compared with the
-      # committed schemas and bundle byte for byte (scripts/generate.ts).
+      # Generated schemas and Python TypedDict modules must match the SDL byte for byte.
       - name: The schemas are what the SDL generates
         run: bun run generate:check
 
-      - name: The file's own tests
-        run: cd "$PACKAGE_DIR" && python3 -m unittest discover -s tests
+      - name: Build the parley-vous WebAssembly core
+        run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+
+      - name: Stage core resources for Python tests
+        run: bun scripts/pack-core.ts target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm "$RUNNER_TEMP/py-core"
+
+      - name: The package's own tests
+        env:
+          PARLEY_VOUS_CORE_DIR: ${{ runner.temp }}/py-core
+        run: cd "$PACKAGE_DIR" && uv run --no-project --with wasmtime python -m unittest discover -s tests
+
+      - name: Build and verify the parley_vous_py wheel
+        env:
+          PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+        run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release" --wasm "$PARLEY_VOUS_WASM_MODULE"
 
       - name: Run the release gate with no tag
+        env:
+          PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-emit-py --out "$RUNNER_TEMP/release"
 
       - name: Print the release report

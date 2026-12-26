@@ -15,7 +15,7 @@ export function packCore(repo: string, input: string, directory: string): void {
 
 // A caller may supply the exact Wasm produced by the release build. From a source
 // checkout, Cargo reports the artifact path even when it uses a custom target directory.
-function npmModule(repo: string): string {
+export function wasmModule(repo: string): string {
   const supplied = process.env.PARLEY_VOUS_WASM_MODULE;
   if (supplied) return resolve(supplied);
   const output = execFileSync("cargo", [
@@ -38,9 +38,15 @@ export function stageNpmCore(repo: string): void {
   const pins = join(directory, "identity.json");
   const destination = join(directory, "parley-vous.wasm");
   const staged = !process.env.PARLEY_VOUS_WASM_MODULE && existsSync(destination);
-  const bytes = readFileSync(staged ? destination : npmModule(repo));
+  const bytes = readFileSync(staged ? destination : wasmModule(repo));
   checkCoreMembers(repo, pins, readFileSync(pins), bytes);
   if (!staged) writeFileSync(destination, bytes);
+}
+
+/** Stage and verify the Python wheel's bundled Wasm module and identity.json. */
+export function stagePythonCore(repo: string, destination = join(repo, "packages/parley-emit-py/parley_vous/core"), input?: string): void {
+  const source = input ? resolve(input) : wasmModule(repo);
+  packCore(repo, source, destination);
 }
 
 if (import.meta.main) {
