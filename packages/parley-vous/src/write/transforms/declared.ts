@@ -43,7 +43,7 @@ export function declaredProjection(values: readonly string[]): HistoryTransform 
   if (declared.size === 0) return undefined;
   return function declaredProjection(record: Record<string, unknown>): Record<string, unknown> {
     const { event, t, seq, run, _schema, ...body } = record;
-    const scrubbed = scrub(body, declared, "", [], { skipKeys: DIGEST_KEYS }) as Record<string, unknown>;
+    const scrubbed = scrub(body, declared, "", [], { skipKeys: DIGEST_KEYS, includePointers: false }) as Record<string, unknown>;
     return { event, t, seq, run, ...scrubbed, _schema };
   };
 }

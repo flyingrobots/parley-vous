@@ -42,4 +42,14 @@ describe("inv: RFC 8785 property ordering (conformance/inv/key-order.jsonl)", ()
     const inv = (name: string) => computeInv(preimageOf(cases.find((c) => c.name === name)!));
     expect(inv("array-order-1-2")).not.toBe(inv("array-order-2-1"));
   });
+
+  test("computeInv handles non-object resolved values via canonical + sha256", () => {
+    const date = new Date("2026-01-02T03:04:05.678Z");
+    const inputs = [{ path: "in.txt", role: "file", sha256: "a".repeat(64) }];
+    const nonObjects: unknown[] = ["hello", 42, true, 9007199254740993n, null, undefined, [1, { b: 2, a: 3 }], date];
+    for (const resolved of nonObjects) {
+      const pre = { tool: "non-obj", v: "1.0.0", command: "run", resolved, inputs };
+      expect(computeInv(pre)).toBe(sha256(canonical(pre)));
+    }
+  });
 });

@@ -224,6 +224,30 @@ fn scrub_refuses_pointers_that_carry_a_declared_secret() {
 }
 
 #[test]
+fn scrub_skips_pointer_check_and_omits_pointers_when_include_pointers_false() {
+    let out = call_scrub(&json!({
+        "valueJson": r#"{"note":"/note"}"#,
+        "secretValues": ["/note"],
+        "includePointers": false
+    }));
+    assert_eq!(out["outcome"]["code"], "value.scrubbed");
+    assert_eq!(out["found"], json!([]));
+    let val: Value = serde_json::from_str(out["valueJson"].as_str().unwrap()).unwrap();
+    assert_eq!(val["note"], "[redacted]");
+
+    let split_secret = call_scrub(&json!({
+        "valueJson": r#"{"note":"credential"}"#,
+        "secretValues": ["/note", "credential"],
+        "includePointers": false
+    }));
+    assert_eq!(split_secret["outcome"]["code"], "value.scrubbed");
+    assert_eq!(split_secret["found"], json!([]));
+    let split_val: Value =
+        serde_json::from_str(split_secret["valueJson"].as_str().unwrap()).unwrap();
+    assert_eq!(split_val["note"], "[redacted]");
+}
+
+#[test]
 fn redact_secrets_classifies_names_in_order_without_duplicates() {
     let out = call_redact_secrets(&json!({
         "operation": "classify",

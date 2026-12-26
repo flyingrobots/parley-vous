@@ -1018,6 +1018,8 @@ type ScrubRequest @parley_vous_payload @parley_vous_closed {
   skipKeys: [String!] @parley_vous_optional
   "When true and valueJson is an object, keep top-level envelope members (event, t, seq, run, _schema) untouched."
   preserveEnvelope: Boolean @parley_vous_optional
+  "When false, omit diagnostic pointers and skip pointer-publication checks (for callers that discard pointers)."
+  includePointers: Boolean @parley_vous_optional
 }
 
 "The scrubbed JSON text and the RFC 6901 pointers of every place changed."
