@@ -727,7 +727,7 @@ fn every_conformance_format_case_is_decided_by_the_validation_of_a_real_record_f
             match validate_against(&schema, &json!(text)) {
                 Verdict::Valid => Vec::new(),
                 Verdict::Invalid(errors) => errors,
-                other => panic!("{}: {other:?}", case["name"]),
+                other @ Verdict::Undecided(_) => panic!("{}: {other:?}", case["name"]),
             }
         } else {
             match validator.validate(&record_with(format, text)) {
