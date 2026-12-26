@@ -13,3 +13,4 @@ export { findSuspectedSecret, refuseSuspectedSecrets, SUSPECTED_SECRET_CODE, typ
 export { mainInteractive, type InteractiveCapturePaths, type InteractiveDisplay, type InteractiveInput, type InteractiveOptions, type InteractiveTerminal } from "./interactive.ts";
 export { isHistorySink, writeWholeLine } from "../core/host-helpers.ts";
 export type { Bookkeeping, HistoryConfig, HistoryProjection, HistorySink, HistoryTransform, InputDescriptor } from "../core/contracts.ts";
+export { canonical, computeInv, digestTree, sha256 } from "./inv.ts";
