@@ -1,4 +1,4 @@
-//! The seven formats of spec §4.7, run against `conformance/formats/cases.jsonl`.
+//! The eight formats of spec §4.7, run against `conformance/formats/cases.jsonl`.
 
 #![allow(
     clippy::unwrap_used,
@@ -10,8 +10,9 @@
 use parley_vous_core::format;
 use serde_json::Value;
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "parley-vous-sha256",
+    "parley-vous-hex",
     "parley-vous-code",
     "parley-vous-startup-code",
     "parley-vous-semver",
@@ -87,8 +88,9 @@ fn names_are_unique_and_a_name_outside_the_seven_is_unknown() {
 
 #[test]
 fn each_function_agrees_with_check() {
-    let funcs: [(&str, Decide); 7] = [
+    let funcs: [(&str, Decide); 8] = [
         ("parley-vous-sha256", format::sha256),
+        ("parley-vous-hex", format::hex),
         ("parley-vous-code", format::code),
         ("parley-vous-startup-code", format::startup_code),
         ("parley-vous-semver", format::semver),
