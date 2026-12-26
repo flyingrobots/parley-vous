@@ -539,8 +539,10 @@ class _CallbackCapture:
             return
         self._draining = True
         try:
-            while self._pending and not self._run.ended and not self._is_bridge_active():
-                name, text = self._pending.pop(0)
+            batch, self._pending = self._pending, []
+            for name, text in batch:
+                if self._run.ended or self._is_bridge_active():
+                    break
                 try:
                     self._run.capture(f"{name}_v1", text)
                 except Exception:
@@ -556,7 +558,7 @@ class _CallbackCapture:
 
     def take(self, name: str, s: str) -> None:
         with self._lock:
-            if self._released:
+            if self._released or self._draining:
                 return
             text = self._partial[name] + s
             cut = text.rfind("\n")
