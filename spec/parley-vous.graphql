@@ -30,6 +30,8 @@
 
 # A message type: its schema id, version and title. flyingrobots/wesley#856
 directive @parley_vous_message(id: String!, version: String!, title: String!) on OBJECT
+# A bridge payload: no `event`, no `_schema`, no id, no version, in no `Line`. flyingrobots/wesley-parley-vous#35
+directive @parley_vous_payload on OBJECT
 # A signed 64-bit integer scalar: JSON integer. flyingrobots/wesley#850
 directive @parley_vous_int64 on SCALAR
 # A custom scalar's JSON kind: "any" (any JSON value) or "object" (any JSON object). flyingrobots/wesley#851
@@ -70,7 +72,7 @@ directive @parley_vous_any_non_empty(fields: [String!]!) on OBJECT
 # required (`require`) or hold the given values (`set`); with `forbidOtherwise`, the required
 # fields are forbidden when it does not. `guarded`: the rule fires only when every field on the
 # path is present. flyingrobots/wesley#857
-directive @parley_vous_when(path: [String!]!, equals: JSON!, guarded: Boolean!, require: [String!], forbidOtherwise: Boolean, set: JSON) on OBJECT
+directive @parley_vous_when(path: [String!]!, equals: JSON!, guarded: Boolean!, require: [String!], forbidOtherwise: Boolean, set: JSON) repeatable on OBJECT
 
 # ---------------------------------------------------------------------------------------------
 # Scalars
@@ -825,4 +827,53 @@ type DoctorLineCounts @parley_vous_open {
   stdout: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
   stderr: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
   receipt: Int! @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+}
+
+# ---------------------------------------------------------------------------------------------
+# Non-message types (RFC 0001 C2, C9; flyingrobots/parley-vous#562)
+# ---------------------------------------------------------------------------------------------
+
+type Commitment @parley_vous_open {
+  "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+  over: String! @parley_vous_minLength(value: 1)
+  "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+  alg: String! @parley_vous_minLength(value: 1)
+  "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+  hex: String! @parley_vous_format(name: "parley-vous-hex")
+}
+
+"The evidence manifest (RFC 0001 C2, C9). Never written to a stream: its canonical bytes, by the rules of this contract, are hashed under evidence-set/1. No @parley_vous_message, so no schema id and no envelope."
+type EvidenceManifest @parley_vous_payload @parley_vous_closed {
+  "Always evidence-set/1."
+  manifest: String! @parley_vous_const(string: "evidence-set/1")
+  "The authorized sources the read listed."
+  sources: [EvidenceSource!]! @parley_vous_minItems(value: 1)
+  inventory: String! @parley_vous_enum(values: ["established", "unknown"])
+  stable: String! @parley_vous_enum(values: ["stable", "unstable", "unknown"])
+  "The units a listing showed, or sidecars that a loaded receipt names and that failed to resolve. One shape for the three kinds, so that no union is needed."
+  entries: [ManifestEntry!]!
+}
+
+type EvidenceSource @parley_vous_closed {
+  "A label unique within the manifest, assigned by the host configuration, that names no path: repository, state, configured-1, configured-2 and so on."
+  key: String! @parley_vous_minLength(value: 1)
+  kind: String! @parley_vous_minLength(value: 1)
+  location: String! @parley_vous_minLength(value: 1)
+}
+
+type ManifestEntry @parley_vous_closed
+  @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["id"])
+  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["copy", "id"])
+  @parley_vous_when(path: ["kind"], equals: "defect", guarded: true, require: ["code"]) {
+  kind: String! @parley_vous_enum(values: ["receipt", "artifact", "defect"])
+  "The key of the source it was listed in."
+  source: String! @parley_vous_minLength(value: 1)
+  "For a failed sidecar only: the unit, within that source, of the receipt that names the sidecar. Required on a sidecar's defect entry and forbidden on every other entry."
+  receipt_unit: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Its name within that source, relative, as listed; for a failed sidecar, the path its sidecar record states, relative to its receipt's directory. Not an absolute path."
+  unit: String! @parley_vous_minLength(value: 1)
+  copy: String @parley_vous_optional @parley_vous_enum(values: ["incomplete", "segment", "projected"])
+  code: String @parley_vous_optional @parley_vous_enum(values: ["unavailable", "invalid"])
+  "A typed commitment to bytes (RFC 0001 C9). Compared as the whole tuple (over, alg, hex), never by hex alone."
+  id: Commitment @parley_vous_optional
 }
