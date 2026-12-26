@@ -984,6 +984,41 @@ class WriterLifecycleAndErrorMappingTests(unittest.TestCase):
             plan = decode_exact(bridge.plan_invocation(declare_tool(SAMPLE_SPEC), encode_exact({"argv": ["run"]})))
             self.assertEqual(plan["outcome"]["code"], "invocation.planned")
 
+    def test_stream_capture_preserves_binary_buffer_writes(self) -> None:
+        from parley_vous.write import _CallbackCapture
+
+        captured: list[tuple[str, str]] = []
+
+        class _FakeRun:
+            ended = False
+            _bridge = type("_B", (), {"_active": False})()
+
+        class _CaptureForTest(_CallbackCapture):
+            def take(self, stream: str, text: str) -> None:
+                captured.append((stream, text))
+
+            def flush_partial(self) -> None:
+                captured.append(("flush", ""))
+
+        cap = _CaptureForTest()
+        try:
+            cap._run = _FakeRun()  # type: ignore[assignment]
+            self.assertEqual(sys.stdout.buffer.write(b"diag\n"), 5)  # type: ignore[attr-defined]
+            self.assertEqual(sys.stderr.buffer.write(b"err-\xff\n"), 6)  # type: ignore[attr-defined]
+            sys.stdout.buffer.flush()  # type: ignore[attr-defined]
+            sys.stderr.buffer.flush()  # type: ignore[attr-defined]
+        finally:
+            cap.release()
+        self.assertEqual(
+            captured,
+            [
+                ("stdout", "diag\n"),
+                ("stderr", "err-\ufffd\n"),
+                ("flush", ""),
+                ("flush", ""),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

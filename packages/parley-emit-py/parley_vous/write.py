@@ -483,12 +483,29 @@ class OpenedRun:
         self._released = True
 
 
+class _BufferCapture:
+    """Captures binary writes to sys.stdout.buffer/sys.stderr.buffer via the owning text capture."""
+
+    def __init__(self, owner: "_StreamCapture") -> None:
+        self._owner = owner
+
+    def write(self, b: Any) -> int:
+        data = bytes(b)
+        self._owner.write(data.decode("utf-8", errors="replace"))
+        return len(data)
+
+    def flush(self) -> None:
+        self._owner.flush()
+
+
 class _StreamCapture(io.TextIOBase):
     """Captures text writes to sys.stdout/sys.stderr and forwards them to the core capture API."""
 
     def __init__(self, capture: "_CallbackCapture", name: str) -> None:
+        super().__init__()
         self._capture = capture
         self._name = name
+        self.buffer = _BufferCapture(self)
 
     @property
     def encoding(self) -> str:  # type: ignore[override]
