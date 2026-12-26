@@ -193,17 +193,9 @@
             "then": {
               "type": "object",
               "required": [
-                "copy",
                 "id"
               ],
               "properties": {
-                "copy": {
-                  "enum": [
-                    "incomplete",
-                    "segment",
-                    "projected"
-                  ]
-                },
                 "id": {
                   "type": "object",
                   "required": [
@@ -240,6 +232,51 @@
               ],
               "properties": {
                 "kind": {
+                  "const": "artifact"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "copy"
+              ],
+              "properties": {
+                "copy": {
+                  "enum": [
+                    "incomplete",
+                    "segment",
+                    "projected"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "type": "object",
+                "required": [
+                  "copy"
+                ],
+                "properties": {
+                  "copy": {
+                    "enum": [
+                      "incomplete",
+                      "segment",
+                      "projected"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
                   "const": "defect"
                 }
               }
@@ -255,6 +292,22 @@
                     "unavailable",
                     "invalid"
                   ]
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "unavailable",
+                      "invalid"
+                    ]
+                  }
                 }
               }
             }

@@ -31,8 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
-    CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens,
-    MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep,
+    CacheHit, Command, Commitment, DoctorSummary, DoctorViolation, End, Error, HistoryTransform,
+    Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep,
     Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -497,6 +497,16 @@ fn an_unknown_field_is_kept_in_every_type_that_has_extra() {
             .unwrap_or_else(|e| panic!("{id}: {e}\n{widened}"));
         reached.extend(type_names(&read.debug));
     }
+    // Non-message open types aren't in the `_schema` message corpus; check them directly.
+    let mut commitment = parse(
+        r#"{"over":"receipt-bytes/1","alg":"sha256","hex":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}"#,
+    )
+    .expect("the oracle reads the commitment");
+    with_unknown_everywhere(&mut commitment);
+    let widened = write(&commitment);
+    let read = check(read_as::<Commitment>, &widened, None)
+        .unwrap_or_else(|e| panic!("Commitment: {e}\n{widened}"));
+    reached.extend(type_names(&read.debug));
     // Checked here too, not only inside the scan: a test that requires nothing proves nothing.
     let with_extra = types_with_extra();
     assert!(

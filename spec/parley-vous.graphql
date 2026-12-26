@@ -863,8 +863,9 @@ type EvidenceSource @parley_vous_closed {
 
 type ManifestEntry @parley_vous_closed
   @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["id"])
-  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["copy", "id"])
-  @parley_vous_when(path: ["kind"], equals: "defect", guarded: true, require: ["code"]) {
+  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["id"])
+  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["copy"], forbidOtherwise: true)
+  @parley_vous_when(path: ["kind"], equals: "defect", guarded: true, require: ["code"], forbidOtherwise: true) {
   kind: String! @parley_vous_enum(values: ["receipt", "artifact", "defect"])
   "The key of the source it was listed in."
   source: String! @parley_vous_minLength(value: 1)
