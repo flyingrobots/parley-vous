@@ -198,3 +198,22 @@ fn scrub_rejects_invalid_mode_and_key_collisions() {
     }));
     assert_eq!(collision["outcome"]["code"], "write.invalid");
 }
+
+#[test]
+fn scrub_refuses_pointers_that_carry_a_declared_secret() {
+    let out = call_scrub(&json!({
+        "valueJson": r#"{"note":"/note"}"#,
+        "secretValues": ["/note"]
+    }));
+    assert_eq!(out["outcome"]["code"], "write.invalid");
+    assert!(out.get("valueJson").is_none() || out["valueJson"].is_null());
+    assert!(out.get("found").is_none() || out["found"].is_null());
+
+    let split_secret = call_scrub(&json!({
+        "valueJson": r#"{"note":"credential"}"#,
+        "secretValues": ["/note", "credential"]
+    }));
+    assert_eq!(split_secret["outcome"]["code"], "write.invalid");
+    assert!(split_secret.get("valueJson").is_none() || split_secret["valueJson"].is_null());
+    assert!(split_secret.get("found").is_none() || split_secret["found"].is_null());
+}

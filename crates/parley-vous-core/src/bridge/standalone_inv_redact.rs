@@ -13,7 +13,7 @@ use super::generated::{
 use super::{Bridge, outcome, payload};
 use crate::messages::{InputDescriptor, from_ordered_line};
 use crate::write::{
-    Pointer, Question, Refusal, Scrub, SecretSet, render_preimage, render_value,
+    Pointer, Question, Refusal, Scrub, SecretSet, check_publishable, render_preimage, render_value,
     scrub_value_with_skip,
 };
 
@@ -167,18 +167,27 @@ fn scrub_request(req: &ScrubRequest) -> ScrubOutcome {
         scrub_value_with_skip(&value, &secrets, &how, &skip_keys)
     };
     match scrubbed_result {
-        Ok((out, pointers)) => match render_value(&out) {
-            Ok(text) => ScrubOutcome {
-                outcome: outcome::code("value.scrubbed"),
-                value_json: Some(text),
-                found: Some(pointers.into_iter().map(Pointer::into_text).collect()),
-            },
-            Err(err) => ScrubOutcome {
-                outcome: outcome::code(refusal_code(&err)),
-                value_json: None,
-                found: None,
-            },
-        },
+        Ok((out, pointers)) => {
+            if let Err(err) = check_publishable(&secrets, &pointers) {
+                return ScrubOutcome {
+                    outcome: outcome::code(refusal_code(&err)),
+                    value_json: None,
+                    found: None,
+                };
+            }
+            match render_value(&out) {
+                Ok(text) => ScrubOutcome {
+                    outcome: outcome::code("value.scrubbed"),
+                    value_json: Some(text),
+                    found: Some(pointers.into_iter().map(Pointer::into_text).collect()),
+                },
+                Err(err) => ScrubOutcome {
+                    outcome: outcome::code(refusal_code(&err)),
+                    value_json: None,
+                    found: None,
+                },
+            }
+        }
         Err(err) => ScrubOutcome {
             outcome: outcome::code(refusal_code(&err)),
             value_json: None,

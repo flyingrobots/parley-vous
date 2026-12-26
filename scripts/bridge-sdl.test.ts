@@ -136,7 +136,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
         "CompleteRankedRead." + field, {outcome,ranked:{run:"run-1",receipt:"receipt.jsonl",query:opened.id,question:{},load:{},[field]:lens}},
       ])),
       "QueryPlanRequest.request": {request:lens},
-      "ComputeInvRequest.resolved": { resolved: lens, inputs: [] },
+      "ComputeInvRequest.resolved": { tool: "tool", v: "1.0.0", command: "run", resolved: lens, inputs: [] },
       "QueryPlanOutcome.query": {outcome,query:lens},
       "OpenPlanRequest.request": { request: lens },
       "OpenPlanOutcome.query": { outcome, query: lens },

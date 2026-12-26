@@ -290,7 +290,7 @@ pub use retain::{
 pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
-pub(crate) use scrub::{Pointer, scrub_value_with_skip};
+pub(crate) use scrub::{Pointer, check_publishable, scrub_value_with_skip};
 pub use secrets::{REDACTED, SecretSet};
 pub(crate) use start::{DirectBootstrap, Identified, identify_run_with_producer};
 pub use start::{
