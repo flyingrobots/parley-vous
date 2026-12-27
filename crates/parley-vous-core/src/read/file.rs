@@ -229,7 +229,7 @@ pub(super) fn defect(
         problem,
         run: None,
         seq: None,
-        raw: raw.to_vec(),
+        raw: alloc::sync::Arc::from(raw),
         run_is_escaped: false,
     }
 }

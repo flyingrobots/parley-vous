@@ -1462,6 +1462,87 @@ fn a_quarantined_line_or_fragment_naming_no_run_refuses_every_run_of_its_file() 
 }
 
 #[test]
+fn flyingrobots_parley_vous_453_unattributed_defect_bytes_are_shared_across_runs() {
+    let runs: Vec<String> = (0..8)
+        .map(|i| format!("00000000-0000-4000-8000-00000000000{i}"))
+        .collect();
+    let payload = "x".repeat(4096);
+    let malformed_line = format!("not-json-{payload}\n");
+    let unterminated = format!("{{\"event\":\"x\",\"pad\":\"{payload}\"");
+
+    let (mut fs, env) = world_with_home();
+    let mut bytes = lines(&runs.iter().map(|r| rec(r, 1, 1, "")).collect::<Vec<_>>());
+    bytes.extend_from_slice(malformed_line.as_bytes());
+    bytes.extend_from_slice(unterminated.as_bytes());
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+
+    let l = load(&fs, &env);
+    assert_eq!(l.bundles.len(), runs.len());
+    assert_eq!(l.quarantined.len(), 2);
+
+    let q_line = l
+        .quarantined
+        .iter()
+        .find(|d| d.code == DefectCode::Quarantined)
+        .expect("quarantined line");
+    let q_tail = l
+        .quarantined
+        .iter()
+        .find(|d| d.code == DefectCode::Unterminated)
+        .expect("unterminated tail");
+    assert_eq!(q_line.run, None);
+    assert_eq!(q_tail.run, None);
+    assert_eq!(&*q_line.raw, malformed_line.trim_end().as_bytes());
+    assert_eq!(&*q_tail.raw, unterminated.as_bytes());
+
+    let line_ptr = q_line.raw.as_ptr();
+    let tail_ptr = q_tail.raw.as_ptr();
+    let expected_line_len = q_line.raw.len();
+    let expected_tail_len = q_tail.raw.len();
+
+    for b in &l.bundles {
+        assert!(!b.foldable(), "bundle {} must refuse fold", b.run);
+        let b_line = b
+            .defects
+            .iter()
+            .find(|d| d.code == DefectCode::Quarantined)
+            .expect("bundle quarantined defect");
+        let b_tail = b
+            .defects
+            .iter()
+            .find(|d| d.code == DefectCode::Unterminated)
+            .expect("bundle unterminated defect");
+        assert_eq!(b_line.run, None);
+        assert_eq!(b_tail.run, None);
+        assert_eq!(b_line.section, "§1.4");
+        assert_eq!(b_tail.section, "§5.4");
+        assert_eq!(b_line.line, runs.len() + 1);
+        assert_eq!(b_tail.line, runs.len() + 2);
+        assert_eq!(b_line.raw.as_ptr(), line_ptr, "shared raw bytes for line");
+        assert_eq!(b_line.raw.len(), expected_line_len);
+        assert_eq!(b_tail.raw.as_ptr(), tail_ptr, "shared raw bytes for tail");
+        assert_eq!(b_tail.raw.len(), expected_tail_len);
+    }
+
+    // Payload remains readable after dropping load.quarantined and all other bundles.
+    let Load { mut bundles, .. } = l;
+    let last = bundles.pop().expect("at least one bundle");
+    drop(bundles);
+    let kept_line = last
+        .defects
+        .iter()
+        .find(|d| d.code == DefectCode::Quarantined)
+        .expect("kept quarantined defect");
+    let kept_tail = last
+        .defects
+        .iter()
+        .find(|d| d.code == DefectCode::Unterminated)
+        .expect("kept unterminated defect");
+    assert_eq!(&*kept_line.raw, malformed_line.trim_end().as_bytes());
+    assert_eq!(&*kept_tail.raw, unterminated.as_bytes());
+}
+
+#[test]
 fn a_torn_tail_that_names_its_run_refuses_that_run_alone() {
     let (mut fs, env) = world_with_home();
     let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);

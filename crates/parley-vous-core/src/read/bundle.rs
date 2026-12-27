@@ -311,7 +311,7 @@ fn defect(
         problem,
         run: Some(run.to_owned()),
         seq: None,
-        raw: Vec::new(),
+        raw: alloc::sync::Arc::from([]),
         run_is_escaped: false,
     }
 }
