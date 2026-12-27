@@ -189,11 +189,11 @@ pub(super) fn assemble(
         for d in &read.defects {
             load.quarantined.push(d.clone());
             match &d.run {
-                Some(run) => defects_by_run
+                Some(run) if !d.run_is_escaped => defects_by_run
                     .entry(run.clone())
                     .or_default()
                     .push(d.clone()),
-                None if d.code.is_held_back()
+                _ if d.code.is_held_back()
                     || (d.code.is_quarantine() && d.code != DefectCode::Blank) =>
                 {
                     for run in &read.runs {
@@ -203,7 +203,7 @@ pub(super) fn assemble(
                             .push(d.clone());
                     }
                 }
-                None => {}
+                _ => {}
             }
         }
     }

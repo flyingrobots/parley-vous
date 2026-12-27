@@ -684,8 +684,9 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
 }
 
 /// The string value of the top-level member `key` of a line that may be torn or not JSON, read as
-/// far as it goes: `None` unless the line shows exactly one such member with a complete string
-/// value. One pass with a depth counter and no recursion, so a torn tail of a line names the run
+/// far as it goes: `None` unless the line begins with a root object and shows exactly one root
+/// object member named `key` with a complete, unescaped-surrogate-free string value. One pass with
+/// a depth counter and member-key state and no recursion, so a torn tail of a line names the run
 /// it was writing when it can (spec §1.4, §1.5: "attributed to the run when it can be").
 pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> {
     let mut s = Scanner {
@@ -694,33 +695,50 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
         at: 0,
         lone_surrogate: false,
     };
-    let mut depth = 0_usize;
+    s.skip_whitespace();
+    if s.peek() != Some(b'{') {
+        return None;
+    }
+    s.at += 1;
+    let mut depth = 1_usize;
+    let mut expecting_key = true;
     let mut found: Option<String> = None;
     let mut seen = 0_usize;
     while let Some(byte) = s.peek() {
         match byte {
             b'{' | b'[' => {
                 depth += 1;
+                expecting_key = false;
                 s.at += 1;
             }
             b'}' | b']' => {
-                depth = depth.saturating_sub(1);
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+                s.at += 1;
+            }
+            b',' => {
+                if depth == 1 {
+                    expecting_key = true;
+                }
                 s.at += 1;
             }
             b'"' => {
                 let Ok(name) = s.string(true) else {
                     break;
                 };
-                if depth != 1 {
+                if depth != 1 || !expecting_key {
                     continue;
                 }
+                expecting_key = false;
                 s.skip_whitespace();
                 if s.peek() != Some(b':') {
                     continue;
                 }
                 s.at += 1;
                 s.skip_whitespace();
-                if name.text == key {
+                if !name.lone && name.text == key {
                     seen += 1;
                     if s.peek() == Some(b'"')
                         && let Ok(value) = s.string(true)
@@ -740,7 +758,7 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
 mod tests {
     #![allow(clippy::expect_used, reason = "test code fails loudly")]
 
-    use super::{DeepPaths, READER_DEPTH_LIMIT, Seg, inspect};
+    use super::{DeepPaths, READER_DEPTH_LIMIT, Seg, inspect, lenient_top_level_string};
     use alloc::string::String;
 
     /// An object nested `levels` deep, with a fractional number at every level.
@@ -825,5 +843,41 @@ mod tests {
                 .any(|hit| hit.path.len() == READER_DEPTH_LIMIT && hit.token == "0.5"),
             "the fraction at the reader limit was not kept"
         );
+    }
+
+    #[test]
+    fn lenient_top_level_string_requires_a_unique_root_object_member() {
+        // Valid recoverable names from torn or malformed root objects.
+        assert_eq!(
+            lenient_top_level_string(r#"{"run":"A","#, "run").as_deref(),
+            Some("A")
+        );
+        assert_eq!(
+            lenient_top_level_string(r#"  { "seq": 1, "run" : "A" ,"#, "run").as_deref(),
+            Some("A")
+        );
+        assert_eq!(
+            lenient_top_level_string(r#"{"a":broken,"run":"A"}"#, "run").as_deref(),
+            Some("A")
+        );
+        // Reject non-object roots and non-member tokens.
+        for rejected in [
+            r#"["run":"A""#,
+            r#"["run":"A"]"#,
+            r#""run":"A""#,
+            r#"{"a":"run":"A"}"#,
+            r#"{"a":{"run":"A"}}"#,
+            r#"{"a":["run":"A"]}"#,
+            r#"{"a":1}{"run":"A"}"#,
+            r#"{"run":"A","run":"B","#,
+            r#"{"run":"A","run":"#,
+            r#"{"run":"A\ud800B","#,
+        ] {
+            assert_eq!(
+                lenient_top_level_string(rejected, "run"),
+                None,
+                "must not recover run from {rejected}"
+            );
+        }
     }
 }
