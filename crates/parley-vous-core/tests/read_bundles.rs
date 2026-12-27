@@ -2059,3 +2059,71 @@ fn a_later_projection_keeps_its_integer_violation_when_the_receipt_copy_stands()
         "the projection's /t violation must stay with the folded record"
     );
 }
+
+#[test]
+fn an_unterminated_array_fragment_does_not_attribute_to_a_single_run() {
+    // Regression for flyingrobots/parley-vous#464 (PR #261 review r4778087973):
+    // `["run":"A"` is not a root object member, so it must not single out RUN while leaving RUN2
+    // foldable. Because its run is unknown, conservative attribution holds back both runs in the
+    // history segment.
+    let (mut fs, env) = world_with_home();
+    let mut seg = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    seg.extend_from_slice(format!(r#"["run":"{RUN}""#).as_bytes());
+    let dir = "/home/u/.parley/history";
+    let seg_path = format!("{dir}/seg.jsonl");
+    put(&mut fs, &seg_path, &seg);
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![seg_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+    let a = bundle(&l, RUN);
+    let b = bundle(&l, RUN2);
+    assert!(
+        !a.foldable(),
+        "RUN shares a segment with an unattributed defect"
+    );
+    assert!(!b.foldable(), "RUN2 must also be held back conservatively");
+    assert!(l.quarantined.iter().all(|d| d.run.is_none()));
+}
+
+#[test]
+fn an_escaped_lone_surrogate_run_does_not_poison_a_literal_run_in_another_file() {
+    // Regression for flyingrobots/parley-vous#464 (PR #261 review r4778087964):
+    // A held-back line with JSON `"run":"A\ud800B"` keeps its undecoded spelling with
+    // `run_is_escaped = true`. It must not match a readable run whose decoded id is literally
+    // `A\ud800B` (written in JSON as `"A\\ud800B"`).
+    let (mut fs, env) = world_with_home();
+    let literal_id = r"A\ud800B";
+    let dir = "/home/u/.parley/history";
+    let good_path = format!("{dir}/good.jsonl");
+    let escaped_path = format!("{dir}/escaped.jsonl");
+    put(&mut fs, &good_path, &lines(&[rec(r"A\\ud800B", 1, 1, "")]));
+    put(
+        &mut fs,
+        &escaped_path,
+        b"{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"A\\ud800B\"}\n",
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![good_path, escaped_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+    let good = bundle(&l, literal_id);
+    assert!(
+        good.foldable(),
+        "an undecoded surrogate spelling in another file must not poison the readable run"
+    );
+    assert!(
+        l.quarantined
+            .iter()
+            .any(|d| d.run.as_deref() == Some(literal_id) && d.run_is_escaped),
+        "the held-back defect must still retain its escaped spelling and flag"
+    );
+}
