@@ -631,11 +631,28 @@ fn parse_stored(bytes: &[u8]) -> Option<Map<String, Value>> {
 /// The canonical path and bytes of the sidecar file at `target`, which must lie strictly inside
 /// the canonical `dir` once every symbolic link is resolved. The error is the state and the path
 /// to report; a file outside is refused before any byte of it is read.
-fn read_inside(
+/// Result of reading a sidecar's verified-contained bytes.
+type SidecarRead = Result<(String, Vec<u8>), (SidecarState, Option<String>)>;
+
+/// Reads a sidecar inside `dir`, falling back to a quarantined sidecar directory matching the
+/// receipt's quarantine token when the original `<stem>/<file>` is absent.
+fn read_sidecar_bytes(
     fs: &impl Filesystem,
     dir: &str,
+    run: &str,
     target: &str,
-) -> Result<(String, Vec<u8>), (SidecarState, Option<String>)> {
+    quarantine_token: Option<&str>,
+) -> SidecarRead {
+    match read_inside(fs, dir, target) {
+        Ok(found) => Ok(found),
+        Err((SidecarState::Missing, resolved)) => quarantine_token
+            .and_then(|tok| read_quarantined_sidecar(fs, dir, tok, run, target))
+            .unwrap_or(Err((SidecarState::Missing, resolved))),
+        Err(err) => Err(err),
+    }
+}
+
+fn read_inside(fs: &impl Filesystem, dir: &str, target: &str) -> SidecarRead {
     let state_of = |e: &crate::port::FsError| {
         if e.kind() == FsErrorKind::NotFound {
             SidecarState::Missing
@@ -713,6 +730,7 @@ fn resolve_sidecar(
     run: &str,
     event: &SidecarEvent,
     (read, numbers): (bool, super::NumberProfile<'_>),
+    quarantine_token: Option<&str>,
 ) -> (SidecarResolution, Option<StoredRecord>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
@@ -759,7 +777,7 @@ fn resolve_sidecar(
     let Some(target) = within(dir, path) else {
         return (at(SidecarState::EscapesBundle, None, None), None);
     };
-    let (canonical, stored) = match read_inside(fs, dir, &target) {
+    let (canonical, stored) = match read_sidecar_bytes(fs, dir, run, &target, quarantine_token) {
         Ok(found) => found,
         Err((state, resolved)) => return (at(state, resolved, None), None),
     };
@@ -985,6 +1003,39 @@ type Verified = (usize, u64, usize, bool);
 /// at the `seq` it names (§5), and returns the resolutions and verification state. Run after receipt
 /// copies and before plain history and projections: a restored record is the receipt's own, and
 /// neither plain history nor a projection ever beats it.
+fn read_quarantined_sidecar(
+    fs: &impl Filesystem,
+    dir: &str,
+    token: &str,
+    stem: &str,
+    target: &str,
+) -> Option<SidecarRead> {
+    let prefix = if dir == "/" {
+        format!("/{stem}/")
+    } else {
+        format!("{dir}/{stem}/")
+    };
+    let rest = target.strip_prefix(&prefix)?;
+    let mut names = fs.list_dir(dir).ok()?;
+    names.sort_unstable();
+    for entry in names {
+        if !crate::write::quarantined_sidecars_matches(&entry, token, stem, None) {
+            continue;
+        }
+        let quarantined = if dir == "/" {
+            format!("/{entry}/{rest}")
+        } else {
+            format!("{dir}/{entry}/{rest}")
+        };
+        match read_inside(fs, dir, &quarantined) {
+            Ok(found) => return Some(Ok(found)),
+            Err((SidecarState::Missing, _)) => {}
+            Err(err) => return Some(Err(err)),
+        }
+    }
+    None
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -992,6 +1043,7 @@ fn restore_sidecars(
     plain_history: &[&Raw<'_>],
     defects: &mut Vec<Defect>,
     read: (bool, super::NumberProfile<'_>),
+    quarantine_tokens: &BTreeMap<&str, &str>,
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
     let mut by_seq: BTreeMap<u64, SidecarEvent> = held
         .iter()
@@ -1024,7 +1076,8 @@ fn restore_sidecars(
     let mut sidecars = Vec::new();
     let mut verified = Vec::new();
     for event in events {
-        let (resolution, stored) = resolve_sidecar(fs, run, &event, read);
+        let token = quarantine_tokens.get(event.file.as_str()).copied();
+        let (resolution, stored) = resolve_sidecar(fs, run, &event, read, token);
         let state = resolution.state;
         let source = resolution.source;
         let problem = sidecar_problem(&resolution);
@@ -1260,6 +1313,15 @@ pub(super) fn build_bundle(
         }
         fold_raw(&mut held, run, &mut defects, r);
     }
+    let quarantine_tokens: BTreeMap<&str, &str> = sources
+        .iter()
+        .filter_map(|s| {
+            s.read
+                .quarantine_token
+                .as_deref()
+                .map(|tok| (s.read.path.as_str(), tok))
+        })
+        .collect();
     let (mut sidecars, verified) = restore_sidecars(
         fs,
         run,
@@ -1267,6 +1329,7 @@ pub(super) fn build_bundle(
         &plain_history,
         &mut defects,
         read_sidecars,
+        &quarantine_tokens,
     );
     let restored = verified.len();
     for r in plain_history {

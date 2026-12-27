@@ -12,6 +12,7 @@ use super::file::{FileRead, ReadError, ReadOptions, Source, defect, run_of_file_
 pub use crate::location::{LocateError, Where, repo_receipt_dir, resolve_cwd, state_receipt_dir};
 use crate::location::{join, normalise};
 use crate::port::{EntryKind, Environment, Filesystem, FsError, FsErrorKind};
+use crate::write::quarantined_receipt_stem;
 
 /// Whether a location's directory exists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,28 +226,70 @@ fn list_receipts(
     };
     names.sort();
     let mut files = Vec::new();
-    for name in names
-        .into_iter()
-        .filter(|n| n.ends_with(".jsonl") && wanted.is_none_or(|w| w.contains(n)))
-    {
-        let path = join(dir, &name);
-        match fs.metadata(&path) {
-            Ok(m) if m.kind() == EntryKind::File => files.push(path),
+    let mut seen = BTreeSet::new();
+    let mut quarantined = Vec::new();
+    for name in names {
+        if name.ends_with(".jsonl") {
+            if wanted.is_none_or(|w| w.contains(&name)) {
+                let path = join(dir, &name);
+                match fs.metadata(&path) {
+                    Ok(m) if m.kind() == EntryKind::File => {
+                        seen.insert(name);
+                        files.push(path);
+                    }
+                    Ok(_) => {
+                        seen.insert(name);
+                    }
+                    Err(e) if e.kind() == FsErrorKind::NotFound => {}
+                    Err(e) => {
+                        seen.insert(name);
+                        let what = format!("the file could not be inspected ({:?})", e.kind());
+                        let run = run_of_file_name(&path);
+                        problems.push(problem(
+                            DefectCode::ReceiptUnreadable,
+                            "§5",
+                            &path,
+                            run,
+                            what,
+                        ));
+                    }
+                }
+            }
+        } else if let Some(stem) = quarantined_receipt_stem(&name) {
+            let logical = format!("{stem}.jsonl");
+            if wanted.is_none_or(|w| w.contains(&logical)) {
+                quarantined.push((logical, name));
+            }
+        }
+    }
+    for (logical, held) in quarantined {
+        if seen.contains(&logical) {
+            continue;
+        }
+        let held_path = join(dir, &held);
+        let logical_path = join(dir, &logical);
+        match fs.metadata(&held_path) {
+            Ok(m) if m.kind() == EntryKind::File => {
+                seen.insert(logical);
+                files.push(logical_path);
+            }
             Ok(_) => {}
             Err(e) if e.kind() == FsErrorKind::NotFound => {}
             Err(e) => {
+                seen.insert(logical);
                 let what = format!("the file could not be inspected ({:?})", e.kind());
-                let run = run_of_file_name(&path);
+                let run = run_of_file_name(&logical_path);
                 problems.push(problem(
                     DefectCode::ReceiptUnreadable,
                     "§5",
-                    &path,
+                    &logical_path,
                     run,
                     what,
                 ));
             }
         }
     }
+    files.sort();
     files
 }
 

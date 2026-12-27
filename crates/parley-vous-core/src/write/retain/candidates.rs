@@ -2,6 +2,7 @@
 //! and head must be for it to be this tool's, how a candidate is looked at again at the
 //! decision, and whether it may be deleted.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -85,35 +86,83 @@ pub(super) fn scan<F: Filesystem>(
     }
 }
 
-/// The receipts of the reads in flight in the held directory, other than `own`, in byte order
-/// (the parent module's rule 15): each a receipt whose head is a recorded read of any reader
-/// (`read::is_recorded_read`) and which is not eligible by rule 6, judged against `reference`, the
-/// filesystem's time of the run's own receipt. A read that crashed and has gone unmodified for
-/// more than the grace period is not in flight. A host error is returned.
-pub(super) fn reads_in_flight<F: Filesystem>(
+/// Per-pass cache of unchanged receipts confirmed not to be active reads, keyed by
+/// filename and validated by `(len, modified)` so catch-up passes do not re-read every
+/// unchanged receipt's head and tail on each deletion.
+#[derive(Default)]
+pub(super) struct ReadScanCache {
+    primary: BTreeMap<String, (u64, UnixNanos)>,
+    peer: BTreeMap<String, (u64, UnixNanos)>,
+}
+
+/// The receipts of the reads in flight in `dir` (other than `own`) and optional `peer` receipt
+/// directory, in byte order (the parent module's rule 15): each a receipt whose head is a
+/// recorded read of any reader (`read::is_recorded_read`) — or an oversized head whose read
+/// status could not be checked whole — and which is not eligible by rule 6, judged against
+/// `reference`, the filesystem's time of the run's own receipt. A read that crashed and has gone
+/// unmodified for more than the grace period is not in flight. A host error is returned.
+pub(super) fn reads_in_flight_in_dirs<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     own: &str,
+    peer: Option<DirHandle>,
     reference: Option<UnixNanos>,
+    cache: &mut ReadScanCache,
 ) -> Checked<Vec<String>> {
-    let names = fs.list_dir_in(dir, "").map_err(|e| unexpected(&e))?;
     let mut active = Vec::new();
-    for name in names
-        .into_iter()
-        .filter(|name| is_receipt_name(name) && name != own)
-    {
-        let Some(seen) = observe(fs, dir, &name)? else {
-            continue;
-        };
-        let HeadRead::Head(head) = read_head(fs, dir, &name)? else {
-            continue;
-        };
-        if head.read && eligible(fs, dir, &seen, &head.run, reference)?.is_none() {
-            active.push(name);
-        }
+    collect_reads_in_flight(
+        fs,
+        dir,
+        Some(own),
+        reference,
+        &mut cache.primary,
+        &mut active,
+    )?;
+    if let Some(other) = peer {
+        collect_reads_in_flight(fs, other, None, reference, &mut cache.peer, &mut active)?;
     }
     active.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     Ok(active)
+}
+
+fn collect_reads_in_flight<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    own: Option<&str>,
+    reference: Option<UnixNanos>,
+    not_active: &mut BTreeMap<String, (u64, UnixNanos)>,
+    active: &mut Vec<String>,
+) -> Checked<()> {
+    let names = fs.list_dir_in(dir, "").map_err(|e| unexpected(&e))?;
+    for name in names
+        .into_iter()
+        .filter(|name| is_receipt_name(name) && own != Some(name.as_str()))
+    {
+        let Some(seen) = observe(fs, dir, &name)? else {
+            not_active.remove(&name);
+            continue;
+        };
+        let stamp = (seen.len, seen.modified);
+        if not_active.get(&name) == Some(&stamp) {
+            continue;
+        }
+        match read_head(fs, dir, &name)? {
+            HeadRead::Head(head) => {
+                if (head.read || head.read_unverified)
+                    && eligible(fs, dir, &seen, &head.run, reference)?.is_none()
+                {
+                    active.push(name);
+                } else {
+                    not_active.insert(name, stamp);
+                }
+            }
+            HeadRead::NotHead => {
+                not_active.insert(name, stamp);
+            }
+            HeadRead::Unjudged => {}
+        }
+    }
+    Ok(())
 }
 
 /// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.

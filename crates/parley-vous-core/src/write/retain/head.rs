@@ -64,8 +64,11 @@ pub(super) struct HeadIdentity {
     /// sidecars to this receipt and no other, a run of the same tool and run id included.
     pub(super) digest: String,
     /// Whether the head is a recorded read's, of any reader (`read::is_recorded_read`): a long
-    /// head, of which only the leading members are kept, is never one.
+    /// head, of which only the leading members are kept, is never proven one for deletion.
     pub(super) read: bool,
+    /// Whether the head was too long to check whole against `read::is_recorded_read`, so
+    /// active-read protection treats it as potentially a read in flight (never for deletion).
+    pub(super) read_unverified: bool,
 }
 
 /// What retention can say of a receipt's first line.
@@ -133,6 +136,7 @@ pub(super) fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Ch
     }
     let field = |key: &str| fields.get(key).and_then(Value::as_str).map(String::from);
     let read = crate::read::is_recorded_read(&fields);
+    let read_unverified = !line.whole;
     Ok(field("tool")
         .zip(field("run").filter(|run| !run.is_empty()))
         .map_or(HeadRead::NotHead, |(tool, run)| {
@@ -141,6 +145,7 @@ pub(super) fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Ch
                 run,
                 digest: line.digest,
                 read,
+                read_unverified,
             })
         }))
 }

@@ -203,10 +203,13 @@ mod overlay;
 mod recovery;
 mod step;
 mod witnessed;
-pub(crate) use delete::{quarantined_receipt_stem, quarantined_stem};
+pub(crate) use delete::{
+    quarantined_receipt_parts, quarantined_receipt_stem, quarantined_sidecars_matches,
+    quarantined_stem,
+};
 pub(crate) use step::unjudged_step;
 
-use candidates::{Scan, Seen, observe, reads_in_flight, scan};
+use candidates::{ReadScanCache, Scan, Seen, observe, reads_in_flight_in_dirs, scan};
 use delete::Deleting;
 use overlay::Overlay;
 
@@ -689,12 +692,13 @@ impl Pass {
 /// first what it recovered of an interrupted pass, then what it decided. A pass that may act
 /// holds the lock throughout and removes it on every path; a dry run takes no lock and moves
 /// nothing.
-pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
+pub(crate) fn retain_bundles_with_peer<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
     place: &Place,
     declared: &Declared,
     policy: Retention,
+    peer: Option<DirHandle>,
 ) -> Pass {
     let Some(dir) = place.handle else {
         return Pass::not_performed(NotRetained::NoHeldDirectory);
@@ -711,9 +715,10 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
         // The overlay answers the host's capabilities as the host does, so a host without an
         // atomic rename (say) deletes nothing in the dry run either.
         let mut overlay = Overlay::new(&*fs);
-        return live_pass(&mut overlay, randomness, place, declared, policy, dir).into_dry_run();
+        return live_pass(&mut overlay, randomness, place, declared, policy, dir, peer)
+            .into_dry_run();
     }
-    live_pass(fs, randomness, place, declared, policy, dir)
+    live_pass(fs, randomness, place, declared, policy, dir, peer)
 }
 
 /// One pass that acts: the lock, recovery, the decision and the deletions, and the lock let go
@@ -725,6 +730,7 @@ fn live_pass<F: Filesystem, R: Randomness>(
     declared: &Declared,
     policy: Retention,
     dir: DirHandle,
+    peer: Option<DirHandle>,
 ) -> Pass {
     // Without an atomic rename and a contained directory removal beneath the handle, retention
     // cannot delete only what it checked: it does nothing.
@@ -761,7 +767,15 @@ fn live_pass<F: Filesystem, R: Randomness>(
                     String::from(stem)
                 })
                 .collect();
-            let outcome = decide(fs, randomness, place, declared, policy, dir, &conflicts);
+            let outcome = decide(
+                fs,
+                randomness,
+                place,
+                declared,
+                policy,
+                (dir, peer),
+                &conflicts,
+            );
             (recovery, outcome)
         }
         Err((recovery, stop)) => (
@@ -826,7 +840,7 @@ fn decide<F: Filesystem, R: Randomness>(
     place: &Place,
     declared: &Declared,
     policy: Retention,
-    dir: DirHandle,
+    (dir, peer): (DirHandle, Option<DirHandle>),
     conflicts: &[String],
 ) -> (RetentionOutcome, Unjudged) {
     let own = place.path.rsplit('/').next().unwrap_or_default();
@@ -859,9 +873,11 @@ fn decide<F: Filesystem, R: Randomness>(
         Ok(seen) => seen.map(|seen| seen.modified),
         Err(kind) => return (scan_stop(kind), at_scan(unjudged)),
     };
-    // Rule 15: a reader's pass defers while another read is in flight here.
+    // Rule 15: a reader's pass defers while another read is in flight here or in the other
+    // receipt location of the working directory.
+    let mut read_cache = ReadScanCache::default();
     if owner.reads {
-        match reads_in_flight(fs, dir, own, reference) {
+        match reads_in_flight_in_dirs(fs, dir, own, peer, reference, &mut read_cache) {
             Ok(active) if active.is_empty() => {}
             Ok(active) => {
                 let outcome = RetentionOutcome::Deferred {
@@ -885,12 +901,20 @@ fn decide<F: Filesystem, R: Randomness>(
         dir_path: &place.dir,
         owner,
         own,
+        peer,
         reference,
         conflicts,
     };
     // Those the decision or the check could no longer judge still count: they are kept apart
     // from those the scan could not judge, which never did.
-    let (outcome, mut later) = deleting.delete(fs, randomness, &candidates, excess, counted);
+    let (outcome, mut later) = deleting.delete(
+        fs,
+        randomness,
+        &candidates,
+        excess,
+        counted,
+        &mut read_cache,
+    );
     later.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     later.dedup();
     (
