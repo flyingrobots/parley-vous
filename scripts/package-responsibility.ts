@@ -289,10 +289,10 @@ export function checkPackage(packageRoot: string): Finding[] {
                 if (normalized.slice(dot + 1) !== method) return false;
                 const receiver = normalized.slice(0, dot);
                 if (receiver.length === 0 || receiver.includes(".")) return false;
-                return isReceiverBoundToBridge(receiver, callNode, lang);
+                return isReceiverBoundToBridge(receiver, callNode, lang, undefined, true);
               }
               if (dot === -1 && lang.identifierTypes.has(calleeNode.type)) {
-                return isReceiverBoundToBridge(normalized, callNode, lang, method);
+                return isReceiverBoundToBridge(normalized, callNode, lang, method, true);
               }
               return false;
             });
@@ -465,6 +465,26 @@ const NESTED_SCOPE_BARRIER_TYPES = new Set([
   "class_definition",
 ]);
 
+const CONDITIONAL_FLOW_TYPES = new Set([
+  "if_statement",
+  "else_clause",
+  "switch_statement",
+  "switch_case",
+  "switch_default",
+  "for_statement",
+  "for_in_statement",
+  "while_statement",
+  "do_statement",
+  "try_statement",
+  "catch_clause",
+  "except_clause",
+  "conditional_expression",
+  "binary_expression",
+  "elif_clause",
+  "match_statement",
+  "case_clause",
+]);
+
 function extractBindingNames(pattern: SyntaxNode | null, lang: LoadedLanguage): string[] {
   if (pattern === null) return [];
   if (lang.identifierTypes.has(pattern.type) || pattern.type === "shorthand_property_identifier_pattern") {
@@ -611,6 +631,7 @@ function isReceiverBoundToBridge(
   callNode: SyntaxNode,
   lang: LoadedLanguage,
   expectedMethod?: string,
+  requireUnconditional = false,
 ): boolean {
   let scope: SyntaxNode | null = callNode.parent;
   let crossedFunctionScope = false;
@@ -636,12 +657,16 @@ function isReceiverBoundToBridge(
       if (loopDeclaresBinding(scope, receiverName, lang)) return false;
     } else if (BLOCK_SCOPE_TYPES.has(scope.type)) {
       const beforeIndex = crossedFunctionScope ? Number.POSITIVE_INFINITY : callNode.startIndex;
-      const verdict = resolveBindingInBlock(scope, receiverName, beforeIndex, lang, expectedMethod);
+      const verdict = resolveBindingInBlock(scope, receiverName, beforeIndex, lang, expectedMethod, requireUnconditional);
       if (verdict !== undefined) return verdict;
     }
     scope = scope.parent;
   }
   return false;
+}
+
+function isFunctionOrProgramBlock(block: SyntaxNode): boolean {
+  return block.type === "program" || (block.parent !== null && FUNCTION_SCOPE_TYPES.has(block.parent.type));
 }
 
 function resolveBindingInBlock(
@@ -650,8 +675,10 @@ function resolveBindingInBlock(
   beforeIndex: number,
   lang: LoadedLanguage,
   expectedMethod?: string,
+  requireUnconditional = false,
 ): boolean | undefined {
   let verdict: boolean | undefined;
+  const inFunctionScope = isFunctionOrProgramBlock(block);
   for (let i = 0; i < block.namedChildCount; i++) {
     let stmt = block.namedChild(i);
     if (stmt === null) continue;
@@ -692,7 +719,16 @@ function resolveBindingInBlock(
         }
       }
     } else if (stmt.endIndex <= beforeIndex) {
-      const nestedReassignment = findLatestReassignment(stmt, receiverName, beforeIndex, lang, expectedMethod);
+      const nestedReassignment = findLatestReassignment(
+        stmt,
+        receiverName,
+        beforeIndex,
+        lang,
+        expectedMethod,
+        inFunctionScope,
+        false,
+        requireUnconditional,
+      );
       if (nestedReassignment !== undefined) verdict = nestedReassignment;
     }
   }
@@ -704,13 +740,48 @@ function findLatestReassignment(
   receiverName: string,
   beforeIndex: number,
   lang: LoadedLanguage,
-  expectedMethod?: string,
+  expectedMethod: string | undefined,
+  inFunctionScope: boolean,
+  inConditional: boolean,
+  requireUnconditional: boolean,
 ): boolean | undefined {
   if (NESTED_SCOPE_BARRIER_TYPES.has(root.type)) return undefined;
   if (blockShadowsBinding(root, receiverName, lang)) return undefined;
+  if (inFunctionScope && root.type === "variable_declaration" && root.endIndex <= beforeIndex) {
+    let varVerdict: boolean | undefined;
+    for (let i = 0; i < root.namedChildCount; i++) {
+      const declarator = root.namedChild(i);
+      if (declarator === null || !lang.bindingTypes.has(declarator.type)) continue;
+      if (declarator.endIndex > beforeIndex) continue;
+      const nameNode = declarator.childForFieldName(lang.spec.bindingNameField);
+      if (!extractBindingNames(nameNode, lang).includes(receiverName)) continue;
+      if (requireUnconditional && inConditional) {
+        varVerdict = false;
+        continue;
+      }
+      const valueNode = declarator.childForFieldName(lang.spec.bindingValueField);
+      const isLoader = valueNode !== null && isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
+      varVerdict =
+        expectedMethod === undefined
+          ? isLoader
+          : isLoader && matchesDestructuredProperty(nameNode, receiverName, expectedMethod, lang);
+    }
+    if (varVerdict !== undefined) return varVerdict;
+  }
+  if (
+    inFunctionScope &&
+    root.type === "for_in_statement" &&
+    root.childForFieldName("kind")?.text === "var" &&
+    root.endIndex <= beforeIndex
+  ) {
+    if (extractBindingNames(root.childForFieldName("left"), lang).includes(receiverName)) {
+      return false;
+    }
+  }
   if (lang.assignmentTypes.has(root.type) && root.endIndex <= beforeIndex) {
     const leftNode = root.childForFieldName(lang.spec.assignmentLeftField);
     if (extractBindingNames(leftNode, lang).includes(receiverName)) {
+      if (requireUnconditional && inConditional) return false;
       const rightNode = root.childForFieldName(lang.spec.assignmentRightField);
       const isLoader = rightNode !== null && isBridgeLoaderCall(unwrapExpression(rightNode, lang), lang);
       return expectedMethod === undefined
@@ -718,11 +789,21 @@ function findLatestReassignment(
         : isLoader && matchesDestructuredProperty(leftNode, receiverName, expectedMethod, lang);
     }
   }
+  const nextConditional = inConditional || CONDITIONAL_FLOW_TYPES.has(root.type);
   let verdict: boolean | undefined;
   for (let i = 0; i < root.namedChildCount; i++) {
     const child = root.namedChild(i);
     if (child === null) continue;
-    const nested = findLatestReassignment(child, receiverName, beforeIndex, lang, expectedMethod);
+    const nested = findLatestReassignment(
+      child,
+      receiverName,
+      beforeIndex,
+      lang,
+      expectedMethod,
+      inFunctionScope,
+      nextConditional,
+      requireUnconditional,
+    );
     if (nested !== undefined) verdict = nested;
   }
   return verdict;
