@@ -524,8 +524,8 @@ fn pe_19a_the_tree_digest_is_the_sorted_listing_whatever_order_the_port_lists() 
         put(&mut a, &format!("/work/t/{name}"), name);
     }
     let mut expected = Vec::new();
-    // The tree walk is depth first over each directory's sorted names: Z, a, a.txt, b.
-    for name in ["Z", "a/x", "a/y", "a.txt", "b"] {
+    // Full relative paths sorted by UTF-16 code unit: Z, a.txt, a/x, a/y, b ('.' < '/').
+    for name in ["Z", "a.txt", "a/x", "a/y", "b"] {
         expected.extend_from_slice(name.as_bytes());
         expected.push(0);
         expected.extend_from_slice(sha256_hex(name.as_bytes()).as_bytes());
@@ -832,14 +832,14 @@ fn a_regular_file_named_like_the_state_directory_is_content() {
 
 #[test]
 fn the_traversal_order_is_pinned_by_a_literal_digest() {
-    // Depth first, each directory's names sorted by UTF-16 code unit: `a/x` comes before
-    // `a.txt`, though sorting whole paths puts `a.txt` first ('.' is below '/'). An astral name
-    // (U+10000, surrogates D800 DC00) sorts below U+FF5E in UTF-16 and above it in UTF-8.
+    // Full relative paths sorted by UTF-16 code unit: `a.txt` comes before `a/x` ('.' is below
+    // '/'). An astral name (U+10000, surrogates D800 DC00) sorts below U+FF5E in UTF-16 and above
+    // it in UTF-8.
     let mut a = fs();
     for name in ["a.txt", "a/x", "b", "\u{ff5e}", "\u{10000}"] {
         put(&mut a, &format!("/work/o/{name}"), name);
     }
-    let order = ["a/x", "a.txt", "b", "\u{10000}", "\u{ff5e}"];
+    let order = ["a.txt", "a/x", "b", "\u{10000}", "\u{ff5e}"];
     let mut expected = Vec::new();
     for name in order {
         expected.extend_from_slice(name.as_bytes());
@@ -849,9 +849,12 @@ fn the_traversal_order_is_pinned_by_a_literal_digest() {
     }
     let got = digest_tree(&mut a, "/work/o", &[], &SecretSet::none()).unwrap();
     assert_eq!(got, sha256_hex(&expected));
+    // Note: previously 135a79f3f84f3c29406309fb96d1bd0a2d39669fdf97bdf5016e80735bfb850c under
+    // component-by-component depth-first order. Full-path order changes tree digests (and thus
+    // `inv` values) for any tree with interleaved directory and file names.
     assert_eq!(
         got,
-        "135a79f3f84f3c29406309fb96d1bd0a2d39669fdf97bdf5016e80735bfb850c"
+        "95c901cf4260533e9989ac1228c15e7c7e40e587fc29d82596bbff12b493c814"
     );
 }
 
@@ -918,6 +921,69 @@ fn entries_are_ordered_by_their_scrubbed_paths_so_directories_with_equal_scrubbe
         expected.push(b'\n');
     }
     assert_eq!(got, sha256_hex(&expected));
+}
+
+#[test]
+fn tree_digest_follows_normalised_exclusions_and_full_path_order() {
+    // Independent fixture covering interleaved directory and file names (UTF-16 full-path order:
+    // '-' (0x2D) < '.' (0x2E) < '/' (0x2F) < '0' (0x30)), equivalent admitted exclusion spellings,
+    // and directory-prefix boundaries (`b` excludes `b` and `b/...`, not `b.txt` or `bar`).
+    let mut a = fs();
+    for name in [
+        "a0",
+        "a/x",
+        "a.txt",
+        "a-b/x",
+        "b.txt",
+        "bar/keep",
+        "b/drop",
+        "src/secret.pem",
+        "nested/dir/skip",
+    ] {
+        put(&mut a, &format!("/work/t/{name}"), name);
+    }
+    let expected_order = ["a-b/x", "a.txt", "a/x", "a0", "b.txt", "bar/keep"];
+    let mut expected = Vec::new();
+    for name in expected_order {
+        expected.extend_from_slice(name.as_bytes());
+        expected.push(0);
+        expected.extend_from_slice(sha256_hex(name.as_bytes()).as_bytes());
+        expected.push(b'\n');
+    }
+    let expected_digest = sha256_hex(&expected);
+
+    let canonical_excl: Vec<String> = ["b", "src/secret.pem", "nested/dir"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let equivalent_excl: Vec<String> = ["./b/", "././src/./secret.pem", "nested//dir///"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+    assert_eq!(
+        digest_tree(&mut a, "/work/t", &canonical_excl, &SecretSet::none()).unwrap(),
+        expected_digest
+    );
+    assert_eq!(
+        digest_tree(&mut a, "/work/t", &equivalent_excl, &SecretSet::none()).unwrap(),
+        expected_digest
+    );
+    // An absolute exclusion spelling is not treated as a root-relative path.
+    assert_ne!(
+        digest_tree(
+            &mut a,
+            "/work/t",
+            &[
+                String::from("/b"),
+                String::from("/src/secret.pem"),
+                String::from("/nested/dir")
+            ],
+            &SecretSet::none(),
+        )
+        .unwrap(),
+        expected_digest
+    );
 }
 
 // Codex review of flyingrobots/parley-vous#293, round 2, finding 2: a link put in place between
