@@ -307,7 +307,15 @@ export function pathPorts(options: {
         }
         return { ok: names };
       }),
-    canonicalize: (path) => byPath(path, () => ({ ok: realpathSync(path) })),
+    canonicalize: (path) =>
+      byPath<string>(path, () => {
+        const raw = realpathSync(path, { encoding: "buffer" });
+        try {
+          return { ok: strictUtf8.decode(raw) };
+        } catch {
+          return { err: { kind: { tag: "not-unicode" }, message: path } };
+        }
+      }),
     createDirAll: (path, access) =>
       byPath(path, () => {
         // Anything in the way, a dangling link included, is `other`: `already-exists` would read
