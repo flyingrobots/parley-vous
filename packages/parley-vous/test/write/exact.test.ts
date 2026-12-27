@@ -322,11 +322,11 @@ describe("PE-35 the exact parser and serialiser are the writer's, and exported",
   });
 
   // The writer was released as @flyingrobots/parley-emit 0.5.0 with these changes; it is now
-  // parley-vous/write (flyingrobots/parley-vous#216), whose package starts at 0.1.0 and keeps that
+  // parley-vous/write (flyingrobots/parley-vous#216), released in lockstep at 0.4.0, and keeps that
   // entry in its changelog's history of the former packages.
   test("the writer's 0.5.0 entry is kept in the changelog of the package it became", () => {
     const manifest = JSON.parse(readFileSync(join(ROOT, "packages/parley-vous/package.json"), "utf8")) as { name: string; version: string };
-    expect([manifest.name, manifest.version]).toEqual(["parley-vous", "0.1.0"]);
+    expect([manifest.name, manifest.version]).toEqual(["parley-vous", "0.4.0"]);
     expect(readFileSync(join(ROOT, "packages/parley-vous/CHANGELOG.md"), "utf8")).toMatch(/^#### \[0\.5\.0\] — 2026-11-24$/m);
   });
 });

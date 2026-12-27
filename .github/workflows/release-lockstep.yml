@@ -43,6 +43,10 @@ name: Release lockstep
 #   2. Flip `publish = true` in crates/parley-vous-core/Cargo.toml and crates/parley-vous/Cargo.toml.
 #   3. Configure GitHub environment `release` with required reviewers and OIDC trusted publishers
 #      for npm, PyPI, and crates.io.
+#   4. Supply the verified release evidence report bound to the release commit and artifact
+#      SHA-256 digests — either committed/placed at `release-evidence.json` (or the path given
+#      by `workflow_dispatch` input `evidence_report_path`), or uploaded as workflow artifact
+#      `release-evidence` containing `release-evidence.json` before `publish` runs.
 
 on:
   push:
@@ -54,6 +58,10 @@ on:
         description: "Build, gate, and verify artifacts without publishing or creating a GitHub release"
         type: boolean
         default: true
+      evidence_report_path:
+        description: "Path to the verified release evidence report JSON (default: release-evidence.json)"
+        type: string
+        default: "release-evidence.json"
 
 permissions:
   contents: read
@@ -192,6 +200,11 @@ jobs:
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release-npm"
+      - name: Verify npm tarball inventory
+        run: |
+          tarball="$(cut -d' ' -f3 "$RUNNER_TEMP/release-npm/SHA256SUMS")"
+          bun run release-gate -- check-inventory "$RUNNER_TEMP/release-npm/$tarball" \
+            --manifest scripts/inventories/parley-vous.npm.json --human
       - name: Record npm tarball digest
         id: digest
         run: |
@@ -233,6 +246,11 @@ jobs:
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous-py --out "$RUNNER_TEMP/release-py"
+      - name: Verify Python wheel inventory
+        run: |
+          wheel="$(cut -d' ' -f3 "$RUNNER_TEMP/release-py/SHA256SUMS")"
+          bun run release-gate -- check-inventory "$RUNNER_TEMP/release-py/$wheel" \
+            --manifest scripts/inventories/parley-vous-py.whl.json --human
       - name: Record Python wheel digest
         id: digest
         run: |
@@ -254,6 +272,10 @@ jobs:
       packaged: ${{ steps.pack.outputs.packaged }}
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
       - run: rustup toolchain install
       - name: Package crates (or check when publish = false in dry run)
         id: pack
@@ -277,6 +299,15 @@ jobs:
             (cd "$RUNNER_TEMP/release-crates" && sha256sum *.crate > SHA256SUMS)
             echo "packaged=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Verify crate archive inventories
+        if: steps.pack.outputs.packaged == 'true'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          bun run release-gate -- check-inventory "$RUNNER_TEMP/release-crates/parley-vous-core-${VERSION}.crate" \
+            --manifest scripts/inventories/parley-vous-core.crate.json --human
+          bun run release-gate -- check-inventory "$RUNNER_TEMP/release-crates/parley-vous-${VERSION}.crate" \
+            --manifest scripts/inventories/parley-vous.crate.json --human
       - uses: actions/upload-artifact@v4
         with:
           name: lockstep-crates
@@ -353,6 +384,32 @@ jobs:
         run: |
           bun scripts/lockstep-publish.ts preflight \
             --manifest release-meta/artifacts.json
+
+      - name: Locate release evidence report artifact (if uploaded)
+        id: evidence
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: release-assets/evidence
+
+      - name: Verify release evidence report bound to commit and artifact digests
+        env:
+          EVIDENCE_REPORT_PATH: ${{ inputs.evidence_report_path || 'release-evidence.json' }}
+        run: |
+          if [ -f "release-assets/evidence/release-evidence.json" ]; then
+            REPORT_PATH="release-assets/evidence/release-evidence.json"
+          else
+            REPORT_PATH="$EVIDENCE_REPORT_PATH"
+          fi
+          echo "Checking release evidence report at: $REPORT_PATH"
+          bun run release-gate -- check-evidence \
+            --report "$REPORT_PATH" \
+            --commit "${{ github.sha }}" \
+            --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)"
 
       - name: Publish all 4 surfaces in order with receipts and digest-verified resume
         env:

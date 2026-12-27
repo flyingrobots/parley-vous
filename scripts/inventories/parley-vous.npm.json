@@ -1,0 +1,24 @@
+{
+  "artifact": "parley-vous",
+  "format": "npm-tgz",
+  "standard": "FlyingRobots Engineering Standard Draft 1 §2",
+  "entries": [
+    { "pattern": "package.json", "reason": "package_metadata", "required": true, "note": "Published npm manifest" },
+    { "pattern": "README.md", "reason": "documentation", "required": true, "note": "Package README" },
+    { "pattern": "CHANGELOG.md", "reason": "documentation", "required": false, "note": "Package changelog" },
+    { "pattern": "LICENSE", "reason": "legal_notice", "required": true, "note": "Apache-2.0 license text" },
+    { "pattern": "NOTICE", "reason": "legal_notice", "required": false, "note": "Attribution notice" },
+    { "pattern": "core/parley-vous.wasm", "reason": "runtime_asset", "required": true, "note": "Pinned WebAssembly core module" },
+    { "pattern": "core/identity.json", "reason": "runtime_asset", "required": true, "note": "Pinned core identity and digests" },
+    { "pattern": "dist/write.js", "reason": "public_api", "required": false, "note": "Bundled Node writer entrypoint" },
+    { "pattern": "native/directories.mjs", "reason": "runtime_asset", "required": false, "note": "Native directory binding loader" },
+    { "pattern": "native/directories.d.mts", "reason": "type_definition", "required": false, "note": "TypeScript declarations for native loader" },
+    { "pattern": "native/*.node", "reason": "runtime_asset", "required": false, "note": "Platform-specific Node-API directory binding" },
+    { "pattern": "native/*.node.sha256", "reason": "build_provenance", "required": false, "note": "SHA-256 digest file for native directory binding" },
+    { "pattern": "src/index.ts", "reason": "public_api", "required": true, "note": "Package root entrypoint" },
+    { "pattern": "src/write/index.ts", "reason": "public_api", "required": false, "note": "Writer subpath entrypoint" },
+    { "pattern": "src/read/index.ts", "reason": "public_api", "required": false, "note": "Reader subpath entrypoint" },
+    { "pattern": "src/schemas.ts", "reason": "runtime_dependency", "required": true, "note": "Synced protocol schema bundle" },
+    { "pattern": "src/**/*.ts", "reason": "runtime_dependency", "required": false, "note": "Adapter runtime TypeScript modules" }
+  ]
+}

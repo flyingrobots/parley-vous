@@ -1,0 +1,24 @@
+{
+  "artifact": "parley-vous-py",
+  "format": "python-wheel",
+  "standard": "FlyingRobots Engineering Standard Draft 1 §2",
+  "entries": [
+    { "pattern": "parley_vous/__init__.py", "reason": "public_api", "required": true, "note": "Package entrypoint" },
+    { "pattern": "parley_vous/py.typed", "reason": "runtime_asset", "required": true, "note": "PEP 561 typing marker" },
+    { "pattern": "parley_vous/core/parley-vous.wasm", "reason": "runtime_asset", "required": true, "note": "Pinned WebAssembly core module" },
+    { "pattern": "parley_vous/core/identity.json", "reason": "runtime_asset", "required": true, "note": "Pinned core identity and digests" },
+    { "pattern": "parley_vous/*.py", "reason": "runtime_dependency", "required": false, "note": "Thin Python adapter modules" },
+    { "pattern": "parley_vous/*.pyi", "reason": "type_definition", "required": false, "note": "PEP 561 sibling type stubs" },
+    { "pattern": "parley_vous_messages.py", "reason": "public_api", "required": true, "note": "Generated message TypedDict module" },
+    { "pattern": "parley_vous_messages.pyi", "reason": "type_definition", "required": false, "note": "PEP 561 stub for message TypedDicts" },
+    { "pattern": "parley_vous_bridge.py", "reason": "public_api", "required": true, "note": "Generated bridge TypedDict module" },
+    { "pattern": "parley_vous_bridge.pyi", "reason": "type_definition", "required": false, "note": "PEP 561 stub for bridge TypedDicts" },
+    { "pattern": "*.dist-info/METADATA", "reason": "package_metadata", "required": true, "note": "Wheel core metadata" },
+    { "pattern": "*.dist-info/WHEEL", "reason": "package_metadata", "required": true, "note": "Wheel tag metadata" },
+    { "pattern": "*.dist-info/RECORD", "reason": "build_provenance", "required": true, "note": "Wheel member digest record" },
+    { "pattern": "*.dist-info/top_level.txt", "reason": "package_metadata", "required": false, "note": "Top-level import names" },
+    { "pattern": "*.dist-info/licenses/*", "reason": "legal_notice", "required": false, "note": "Bundled license and notice files" },
+    { "pattern": "*.dist-info/LICENSE*", "reason": "legal_notice", "required": false, "note": "Wheel license file" },
+    { "pattern": "*.dist-info/NOTICE*", "reason": "legal_notice", "required": false, "note": "Wheel notice file" }
+  ]
+}
