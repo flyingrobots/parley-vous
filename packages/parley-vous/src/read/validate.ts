@@ -200,6 +200,163 @@ function analyzeSchema(root: Record<string, unknown>): SchemaAnalysis {
   return result;
 }
 
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asNumericBigInt(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
+  return null;
+}
+
+/**
+ * Checks legal-combinations rules for `parley-vous.lens` 1.0.0 that the SDL's JSON Schema
+ * directives cannot state (issue #566, OG-46). Matches `check_lens_rules` in the Rust core.
+ */
+function checkLensRules(record: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const coverage = asObject(record["coverage"]);
+  const inventory = typeof coverage?.["inventory"] === "string" ? coverage["inventory"] : undefined;
+  const examined = typeof coverage?.["examined"] === "string" ? coverage["examined"] : undefined;
+
+  const loss = asObject(record["loss"]);
+  if (loss) {
+    const bound = typeof loss["bound"] === "string" ? loss["bound"] : undefined;
+    if (bound === "none_in_scope") {
+      if (Array.isArray(loss["by"]) && loss["by"].length > 0) {
+        errors.push('/loss/by must be empty when /loss/bound is "none_in_scope"');
+      }
+      if (examined !== "whole") {
+        errors.push('/coverage/examined must be "whole" when /loss/bound is "none_in_scope"');
+      }
+      if (inventory !== "established") {
+        errors.push('/coverage/inventory must be "established" when /loss/bound is "none_in_scope"');
+      }
+    }
+
+    if (inventory === "unknown" && bound !== undefined && bound !== "unknown") {
+      errors.push('/loss/bound must be "unknown" when /coverage/inventory is "unknown"');
+    }
+
+    const folded = asNumericBigInt(loss["folded"]);
+    const excluded = asNumericBigInt(loss["excluded"]);
+    if (folded !== null && excluded !== null && folded > excluded) {
+      errors.push("/loss/folded must be <= /loss/excluded");
+    }
+
+    if (Array.isArray(loss["by"])) {
+      for (let i = 0; i < loss["by"].length; i++) {
+        const entry = asObject(loss["by"][i]);
+        if (!entry) continue;
+        const kind = typeof entry["kind"] === "string" ? entry["kind"] : undefined;
+        const quantity = typeof entry["quantity"] === "string" ? entry["quantity"] : undefined;
+        const hasCount = "count" in entry;
+
+        if (quantity === "unknown" && hasCount) {
+          errors.push(`/loss/by/${i}/count is forbidden when quantity is "unknown"`);
+        }
+        if (kind === "not_permitted") {
+          if (quantity !== "unknown") {
+            errors.push(`/loss/by/${i}/quantity must be "unknown" when kind is "not_permitted"`);
+          }
+          if (hasCount) {
+            errors.push(`/loss/by/${i}/count is forbidden when kind is "not_permitted"`);
+          }
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record["runs"])) {
+    for (let i = 0; i < record["runs"].length; i++) {
+      const runEntry = asObject(record["runs"][i]);
+      if (!runEntry) continue;
+      const reported = asObject(runEntry["reported"]);
+      if (reported) {
+        const terminal = typeof reported["terminal"] === "string" ? reported["terminal"] : undefined;
+        const hasCode = "code" in reported;
+        const hasCodes = "codes" in reported;
+        const hasSource = "source" in reported;
+        const hasUnread = "unread" in reported;
+
+        if (terminal === "end") {
+          if (!hasCode) {
+            errors.push(`/runs/${i}/reported/code is required when terminal is "end"`);
+          } else if (asNumericBigInt(reported["code"]) === 3n) {
+            errors.push(`/runs/${i}/reported/code must not be 3 (spec §3.4)`);
+          }
+          if (!hasSource) {
+            errors.push(`/runs/${i}/reported/source is required when terminal is "end"`);
+          }
+          if (hasCodes) {
+            errors.push(`/runs/${i}/reported/codes is forbidden when terminal is "end"`);
+          }
+        } else if (terminal === "conflicting") {
+          if (!Array.isArray(reported["codes"])) {
+            errors.push(`/runs/${i}/reported/codes is required when terminal is "conflicting"`);
+          } else {
+            let prev: bigint | null = null;
+            for (let j = 0; j < reported["codes"].length; j++) {
+              const cur = asNumericBigInt(reported["codes"][j]);
+              if (cur === null) continue;
+              if (prev !== null && cur <= prev) {
+                errors.push(`/runs/${i}/reported/codes/${j} must be strictly ascending and distinct`);
+              }
+              prev = cur;
+            }
+          }
+          if (hasCode) {
+            errors.push(`/runs/${i}/reported/code is forbidden when terminal is "conflicting"`);
+          }
+          if (hasSource) {
+            errors.push(`/runs/${i}/reported/source is forbidden when terminal is "conflicting"`);
+          }
+        } else if (terminal === "end_unusable" || terminal === "startup_failed") {
+          if (!hasSource) {
+            errors.push(`/runs/${i}/reported/source is required when terminal is "${terminal}"`);
+          }
+          if (hasCode) {
+            errors.push(`/runs/${i}/reported/code is forbidden when terminal is "${terminal}"`);
+          }
+          if (hasCodes) {
+            errors.push(`/runs/${i}/reported/codes is forbidden when terminal is "${terminal}"`);
+          }
+        } else if (terminal === "not_interpreted" || terminal === "none_in_window") {
+          if (terminal === "not_interpreted" && !hasUnread) {
+            errors.push(`/runs/${i}/reported/unread is required when terminal is "not_interpreted"`);
+          }
+          if (hasCode) {
+            errors.push(`/runs/${i}/reported/code is forbidden when terminal is "${terminal}"`);
+          }
+          if (hasCodes) {
+            errors.push(`/runs/${i}/reported/codes is forbidden when terminal is "${terminal}"`);
+          }
+          if (hasSource) {
+            errors.push(`/runs/${i}/reported/source is forbidden when terminal is "${terminal}"`);
+          }
+        }
+      }
+
+      const assessment = asObject(runEntry["assessment"]);
+      if (assessment && assessment["status"] === "not_assessed" && "support" in assessment) {
+        errors.push(`/runs/${i}/assessment/support is forbidden when status is "not_assessed"`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+function checkRecordRules(schema: SchemaRef, record: Record<string, unknown>): string[] {
+  if (schema.id === "parley-vous.lens" && schema.version === "1.0.0") {
+    return checkLensRules(record);
+  }
+  return [];
+}
+
 /**
  * A validator over the schemas this package ships. Compilation is lazy and cached, so a load of a
  * thousand receipts compiles each schema once.
@@ -360,11 +517,16 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
       if (holdsExact(record)) {
         const { verdict, errors } = decideExact(byPair.get(pair), record);
         if (verdict === "invalid") return { state: "invalid", schema, errors };
-        if (verdict === "valid") return { state: "validated", schema };
+        if (verdict === "valid") {
+          const ruleErrors = checkRecordRules(schema, record);
+          return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
+        }
         return { state: "partial", schema, missing: envelopeGaps(record), why: "number_undecided" };
       }
       const fn = compile(pair);
-      return fn(record) ? { state: "validated", schema } : { state: "invalid", schema, errors: describe(fn.errors) };
+      if (!fn(record)) return { state: "invalid", schema, errors: describe(fn.errors) };
+      const ruleErrors = checkRecordRules(schema, record);
+      return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
     },
   };
 }

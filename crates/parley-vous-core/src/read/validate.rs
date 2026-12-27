@@ -181,6 +181,215 @@ fn envelope_bound(record: &Value) -> Vec<String> {
     errors
 }
 
+/// Checks `loss` and `coverage` legal-combinations rules for `parley-vous.lens` 1.0.0.
+fn check_lens_loss_rules(root: &serde_json::Map<String, Value>, errors: &mut Vec<String>) {
+    let coverage = root.get("coverage").and_then(Value::as_object);
+    let inventory = coverage
+        .and_then(|c| c.get("inventory"))
+        .and_then(Value::as_str);
+    let examined = coverage
+        .and_then(|c| c.get("examined"))
+        .and_then(Value::as_str);
+    let Some(loss) = root.get("loss").and_then(Value::as_object) else {
+        return;
+    };
+    let bound = loss.get("bound").and_then(Value::as_str);
+
+    if bound == Some("none_in_scope") {
+        if let Some(by) = loss.get("by").and_then(Value::as_array)
+            && !by.is_empty()
+        {
+            errors.push(String::from(
+                "/loss/by must be empty when /loss/bound is \"none_in_scope\"",
+            ));
+        }
+        if examined != Some("whole") {
+            errors.push(String::from(
+                "/coverage/examined must be \"whole\" when /loss/bound is \"none_in_scope\"",
+            ));
+        }
+        if inventory != Some("established") {
+            errors.push(String::from(
+                "/coverage/inventory must be \"established\" when /loss/bound is \"none_in_scope\"",
+            ));
+        }
+    }
+
+    if inventory == Some("unknown") && bound.is_some_and(|b| b != "unknown") {
+        errors.push(String::from(
+            "/loss/bound must be \"unknown\" when /coverage/inventory is \"unknown\"",
+        ));
+    }
+
+    if let (Some(Value::Number(folded)), Some(Value::Number(excluded))) =
+        (loss.get("folded"), loss.get("excluded"))
+        && compare(&folded.to_string(), &excluded.to_string()) == Some(core::cmp::Ordering::Greater)
+    {
+        errors.push(String::from("/loss/folded must be <= /loss/excluded"));
+    }
+
+    if let Some(by) = loss.get("by").and_then(Value::as_array) {
+        for (i, entry) in by.iter().enumerate() {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let kind = obj.get("kind").and_then(Value::as_str);
+            let quantity = obj.get("quantity").and_then(Value::as_str);
+            let has_count = obj.contains_key("count");
+
+            if quantity == Some("unknown") && has_count {
+                errors.push(format!(
+                    "/loss/by/{i}/count is forbidden when quantity is \"unknown\""
+                ));
+            }
+            if kind == Some("not_permitted") {
+                if quantity != Some("unknown") {
+                    errors.push(format!(
+                        "/loss/by/{i}/quantity must be \"unknown\" when kind is \"not_permitted\""
+                    ));
+                }
+                if has_count {
+                    errors.push(format!(
+                        "/loss/by/{i}/count is forbidden when kind is \"not_permitted\""
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn forbid_members(
+    prefix: &str,
+    obj: &serde_json::Map<String, Value>,
+    terminal: &str,
+    keys: &[&str],
+    errors: &mut Vec<String>,
+) {
+    for key in keys {
+        if obj.contains_key(*key) {
+            errors.push(format!(
+                "{prefix}/{key} is forbidden when terminal is \"{terminal}\""
+            ));
+        }
+    }
+}
+
+/// Checks `runs[].reported` legal-combinations rules for `parley-vous.lens` 1.0.0.
+fn check_lens_reported_rules(
+    i: usize,
+    reported: &serde_json::Map<String, Value>,
+    errors: &mut Vec<String>,
+) {
+    let prefix = format!("/runs/{i}/reported");
+    let terminal = reported.get("terminal").and_then(Value::as_str);
+    let require_source = |errs: &mut Vec<String>, t: &str| {
+        if !reported.contains_key("source") {
+            errs.push(format!(
+                "{prefix}/source is required when terminal is \"{t}\""
+            ));
+        }
+    };
+
+    match terminal {
+        Some("end") => {
+            match reported.get("code") {
+                None => errors.push(format!(
+                    "{prefix}/code is required when terminal is \"end\""
+                )),
+                Some(Value::Number(n))
+                    if compare(&n.to_string(), "3") == Some(core::cmp::Ordering::Equal) =>
+                {
+                    errors.push(format!("{prefix}/code must not be 3 (spec §3.4)"));
+                }
+                _ => {}
+            }
+            require_source(errors, "end");
+            forbid_members(&prefix, reported, "end", &["codes"], errors);
+        }
+        Some("conflicting") => {
+            match reported.get("codes").and_then(Value::as_array) {
+                None => errors.push(format!(
+                    "{prefix}/codes is required when terminal is \"conflicting\""
+                )),
+                Some(codes) => {
+                    let mut prev: Option<String> = None;
+                    for (j, code_val) in codes.iter().enumerate() {
+                        let Some(n) = code_val.as_number() else {
+                            continue;
+                        };
+                        let cur = n.to_string();
+                        if let Some(p) = prev.as_deref()
+                            && compare(&cur, p).is_none_or(|o| o != core::cmp::Ordering::Greater)
+                        {
+                            errors.push(format!(
+                                "{prefix}/codes/{j} must be strictly ascending and distinct"
+                            ));
+                        }
+                        prev = Some(cur);
+                    }
+                }
+            }
+            forbid_members(
+                &prefix,
+                reported,
+                "conflicting",
+                &["code", "source"],
+                errors,
+            );
+        }
+        Some(t @ ("end_unusable" | "startup_failed")) => {
+            require_source(errors, t);
+            forbid_members(&prefix, reported, t, &["code", "codes"], errors);
+        }
+        Some(t @ ("not_interpreted" | "none_in_window")) => {
+            if t == "not_interpreted" && !reported.contains_key("unread") {
+                errors.push(format!(
+                    "{prefix}/unread is required when terminal is \"not_interpreted\""
+                ));
+            }
+            forbid_members(&prefix, reported, t, &["code", "codes", "source"], errors);
+        }
+        _ => {}
+    }
+}
+
+/// Checks legal-combinations rules for `parley-vous.lens` 1.0.0 that the SDL's JSON Schema
+/// directives cannot state (issue #566, OG-46).
+fn check_lens_rules(record: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    let Some(root) = record.as_object() else {
+        return errors;
+    };
+    check_lens_loss_rules(root, &mut errors);
+    if let Some(runs) = root.get("runs").and_then(Value::as_array) {
+        for (i, run_entry) in runs.iter().enumerate() {
+            let Some(obj) = run_entry.as_object() else {
+                continue;
+            };
+            if let Some(reported) = obj.get("reported").and_then(Value::as_object) {
+                check_lens_reported_rules(i, reported, &mut errors);
+            }
+            if let Some(assessment) = obj.get("assessment").and_then(Value::as_object)
+                && assessment.get("status").and_then(Value::as_str) == Some("not_assessed")
+                && assessment.contains_key("support")
+            {
+                errors.push(format!(
+                    "/runs/{i}/assessment/support is forbidden when status is \"not_assessed\""
+                ));
+            }
+        }
+    }
+    errors
+}
+
+fn check_record_rules(schema: &SchemaRef, record: &Value) -> Vec<String> {
+    if schema.id == "parley-vous.lens" && schema.version == "1.0.0" {
+        check_lens_rules(record)
+    } else {
+        Vec::new()
+    }
+}
+
 impl Validator {
     /// A validator over the schemas the core ships.
     pub fn shipped() -> Self {
@@ -279,7 +488,17 @@ impl Validator {
             };
         };
         match validate_against(document, record) {
-            Verdict::Valid => Validation::Validated { schema },
+            Verdict::Valid => {
+                let rule_errors = check_record_rules(&schema, record);
+                if rule_errors.is_empty() {
+                    Validation::Validated { schema }
+                } else {
+                    Validation::Invalid {
+                        schema,
+                        errors: rule_errors,
+                    }
+                }
+            }
             Verdict::Invalid(errors) => Validation::Invalid { schema, errors },
             Verdict::Undecided(undecided) => Validation::Partial {
                 missing: envelope_gaps(record),
