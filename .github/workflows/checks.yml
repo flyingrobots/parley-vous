@@ -8,7 +8,7 @@ jobs:
   # Fail-safe: push to main, missing diff, workflow/manifest changes, and unknown
   # paths set every output to true.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     outputs:
       rust: ${{ steps.radius.outputs.rust }}
       wasm: ${{ steps.radius.outputs.wasm }}
@@ -38,7 +38,7 @@ jobs:
   wasm-build:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.wasm != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -81,10 +81,24 @@ jobs:
       # the tests hold docs/ARCHITECTURE.md's Tables 1f and 1g to it.
       - name: Install wasm-tools
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/wasm-tools.tar.gz" https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz
-          echo "21c036c1740a0552124c79c6e2170cb61c5b016005671a6d5bc06cf642165431  $RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum -c -
+          case "$(uname -m)" in
+            aarch64|arm64)
+              arch="aarch64-linux"
+              sha="773b5e6bf957f0d93a9a337c9c5fc4c35509706301a80799f57a76fa367fd1ca"
+              ;;
+            x86_64)
+              arch="x86_64-linux"
+              sha="21c036c1740a0552124c79c6e2170cb61c5b016005671a6d5bc06cf642165431"
+              ;;
+            *)
+              echo "Unsupported architecture for wasm-tools: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          curl -sSfL -o "$RUNNER_TEMP/wasm-tools.tar.gz" "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-${arch}.tar.gz"
+          echo "${sha}  $RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/wasm-tools-1.263.0-x86_64-linux" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/wasm-tools-1.263.0-${arch}" >> "$GITHUB_PATH"
       - name: Check the module against wit/parley-vous.wit
         env:
           MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
@@ -102,6 +116,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Stays on ubuntu-latest: scripts/build-native-filesystem.mjs and
+  # packages/parley-vous/native/directories.mjs only support darwin-arm64 and linux-x64.
   directory-build:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.native_dir != 'false' }}
@@ -122,7 +138,7 @@ jobs:
   directory-package:
     needs: [plan, wasm-build, directory-build]
     if: ${{ !cancelled() && needs.plan.outputs.ts != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - name: Verify prerequisite builds succeeded
         run: |
@@ -156,6 +172,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Stays on ubuntu-latest: verifies loading the linux-x64 native binding built above.
   installed-directories:
     needs: directory-package
     strategy:
@@ -200,7 +217,7 @@ jobs:
   checks:
     needs: [plan, wasm-build, directory-build]
     if: ${{ !cancelled() && needs.plan.outputs.ts != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - name: Verify prerequisite builds succeeded
         run: |
@@ -256,11 +273,8 @@ jobs:
   packed-node-writer:
     needs: [plan, wasm-build, directory-build]
     if: ${{ !cancelled() && needs.plan.outputs.ts != 'false' }}
-    name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    name: packed-node-writer
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - name: Verify prerequisite builds succeeded
         run: |
@@ -312,7 +326,7 @@ jobs:
   generate:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.spec_gen != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -344,11 +358,8 @@ jobs:
   oldest-bun:
     needs: [plan, wasm-build, directory-build]
     if: ${{ !cancelled() && needs.plan.outputs.oldest_bun != 'false' }}
-    name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    name: oldest-bun
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - name: Verify prerequisite builds succeeded
         run: |
@@ -389,7 +400,7 @@ jobs:
   wasm-host-tests:
     needs: [plan, wasm-build, directory-build]
     if: ${{ !cancelled() && needs.plan.outputs.installed_integration != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - name: Verify prerequisite builds succeeded
         run: |
@@ -457,7 +468,7 @@ jobs:
   cargo:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.rust != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -471,7 +482,7 @@ jobs:
   cargo-lint-doc:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.rust != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -490,7 +501,7 @@ jobs:
   cargo-matrix:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.rust != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
