@@ -65,6 +65,8 @@ mod lens_order;
 mod lines;
 mod load;
 mod locate;
+#[cfg(test)]
+mod noninterference_tests;
 mod number;
 mod open;
 mod path;
@@ -86,8 +88,9 @@ pub use crate::schema::{
 };
 pub use accounting::{
     ConsumerReading, DefectDisposition, EntryGroup, LensLedger, LoadAccounting, account_load,
-    compute_examined, compute_loss_bound, consumer_reading, defect_disposition, drilldown_ledger,
-    drilldown_loss_entries, entry_group,
+    account_load_admitted, compute_examined, compute_loss_bound, consumer_reading,
+    defect_disposition, drilldown_ledger, drilldown_ledger_admitted, drilldown_loss_entries,
+    entry_group,
 };
 pub(crate) use answer::query_with_profile;
 pub use answer::{

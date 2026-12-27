@@ -1535,6 +1535,7 @@ mod tests {
             records: Vec::new(),
             defects,
             quarantine_token: None,
+            identity: None,
         };
         let mut expected = runs;
         expected.push(String::from("run-absent"));

@@ -1174,9 +1174,15 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         validate: opts.validate,
     };
     let own_run = String::from(run.started().writer.id());
-    // The runs the ids name, each once; the drill-down's own run is never answered from a load.
-    let runs: BTreeSet<String> = accepted
+    // Table 3d rows 1 & 3: withheld runs are excluded before loading, probing, or reporting.
+    let visible_records: Vec<RecordKey> = accepted
         .records
+        .iter()
+        .filter(|k| !admitted.is_some_and(|a| a.is_run_withheld(&k.run)))
+        .cloned()
+        .collect();
+    // The runs the ids name, each once; the drill-down's own run is never answered from a load.
+    let runs: BTreeSet<String> = visible_records
         .iter()
         .filter(|k| k.run != own_run)
         .map(|k| k.run.clone())
@@ -1211,7 +1217,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         );
     }
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
-    let opened = open_in_order_for(&load, &own_run, &accepted.records, bytes, numbers);
+    let opened = open_in_order_for(&load, &own_run, &visible_records, bytes, numbers);
     let reading = deadline.check(ports.clock);
     if reading.passed {
         drop(opened);

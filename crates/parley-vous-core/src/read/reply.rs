@@ -11,13 +11,13 @@ use alloc::vec::Vec;
 
 use serde_json::json;
 
-use super::accounting::account_load;
+use super::accounting::account_load_admitted;
 use super::answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
 };
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::LoadedRecord;
-use super::evidence::{IdentityMode, build_load_evidence};
+use super::evidence::build_load_evidence;
 use super::lens::{DigestSpec, digest_for_with_evidence, sufficient_bytes_with_evidence};
 use super::load::{Load, LoadOptions, load_for_admitted};
 use super::locate::LocateOptions;
@@ -142,14 +142,14 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         return declined(ports, run, asked, (BudgetPhase::Load, over), load);
     }
     // A line the reader could not hold is said, not passed over (flyingrobots/parley-vous#198).
-    warn_held_back(ports, run, &load)?;
+    warn_held_back(ports, run, &load, admitted)?;
     if javascript {
-        super::respond::warn_numbers(ports, run, &load)?;
+        super::respond::warn_numbers(ports, run, &load, admitted)?;
     }
     // A source the load could not read may hold records in the window: the lens says `count-only`
     // for it, which cannot say why, so the read warns as well (flyingrobots/parley-vous#532).
-    warn_unread(ports, run, &load)?;
-    let (inside, counts) = window_of(&load, &asked.run, asked.accepted.window());
+    warn_unread(ports, run, &load, admitted)?;
+    let (inside, counts) = window_of(&load, &asked.run, asked.accepted.window(), admitted);
     let ranking = rank_records(asked.accepted.view(), &inside);
     ranking_step(ports, run, &asked.accepted, &ranking, &counts)?;
     if let Some(over) = past(ports, &asked) {
@@ -337,19 +337,24 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         build_load_evidence(
             &load,
             admitted,
-            IdentityMode::Disclose,
+            admitted.identity_mode(),
             Some(&asked.receipt),
         )
     });
     let lens_evidence = evidence.as_ref().map(|e| &e.evidence);
+    let authority = admitted.map(super::AdmittedSources::to_effective_authority);
+    let unread = load
+        .defects
+        .iter()
+        .any(|d| !admitted.is_some_and(|a| a.is_defect_withheld(d)));
     let spec = DigestSpec {
         query: &asked.accepted,
         answers: &asked.query,
         session: asked.opts.session.as_deref(),
         envelope: &envelope,
-        unread: !load.defects.is_empty(),
+        unread,
     };
-    let accounting = account_load(&load, &asked.run, asked.accepted.window());
+    let accounting = account_load_admitted(&load, &asked.run, asked.accepted.window(), admitted);
     let producer = run.producer().clone();
     let ranked = ranking.records();
     let digested = digest_for_with_evidence(
@@ -360,6 +365,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         Some(&ranking.outcomes),
         never,
         lens_evidence,
+        authority.as_ref(),
     )
     .map_err(QueryError::Write)?;
     // The last check: the digest is built and only writing it is left. A byte bound that even an
@@ -376,6 +382,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
                 total,
                 digested.folded,
                 lens_evidence,
+                authority.as_ref(),
             )
             .map_err(QueryError::Write)
         };
@@ -516,16 +523,21 @@ fn declined<F: Filesystem, C: Clock, S: Streams>(
 }
 
 /// The records of other runs the window holds, and the counts of what it was drawn from: a read
-/// does not answer itself, and a record with no usable `t` is in no window.
+/// does not answer itself, a record with no usable `t` is in no window, and a withheld run
+/// (contracts Table 3d rows 1 to 4, 7) is excluded before counting, ranking, folding, or cutting.
 fn window_of<'l>(
     load: &'l Load,
     own_run: &str,
     window: &QueryWindow,
+    admitted: Option<&super::AdmittedSources>,
 ) -> (Vec<&'l LoadedRecord>, AnswerCounts) {
     let (from, to) = bounds(window);
     let mut counts = AnswerCounts::default();
     let mut inside: Vec<&LoadedRecord> = Vec::new();
     for record in load.bundles.iter().flat_map(|b| b.records.iter()) {
+        if admitted.is_some_and(|a| a.is_run_withheld(&record.run)) {
+            continue;
+        }
         counts.scanned += 1;
         if record.run == own_run {
             counts.own += 1;

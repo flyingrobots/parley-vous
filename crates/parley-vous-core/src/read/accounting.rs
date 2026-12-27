@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use serde_json::Map;
 
+use super::authority::AdmittedSources;
 use super::bundle::LoadedRecord;
 use super::defect::DefectCode;
 use super::load::Load;
@@ -269,6 +270,10 @@ pub struct LoadAccounting {
     pub unvalidated: usize,
     /// Exact defect counts keyed by `(kind, unit)`.
     pub defect_counts: BTreeMap<(&'static str, &'static str), u64>,
+    /// Whether the effective policy withholds runs (contracts Table 3d row 6).
+    /// When `true`, [`LoadAccounting::finish`] emits the fixed Table 3a-iv row 4 marker
+    /// (`kind: "unknown"`, `unit: "run"`, `quantity: "unknown"`, no count) in every answer.
+    pub withholds_runs: bool,
 }
 
 impl LoadAccounting {
@@ -283,6 +288,7 @@ impl LoadAccounting {
             },
             unvalidated: 0,
             defect_counts: BTreeMap::new(),
+            withholds_runs: false,
         }
     }
 
@@ -298,7 +304,13 @@ impl LoadAccounting {
         if budget_cut > 0 {
             add_count(&mut counts, ("budget", "record"), to_u64(budget_cut));
         }
-        let by = loss_entries_from_counts(counts);
+        let mut by = loss_entries_from_counts(counts);
+        if self.withholds_runs {
+            by.push(withheld_runs_marker());
+            by.sort_by(|a, b| {
+                (a.kind.as_str(), a.unit.as_str()).cmp(&(b.kind.as_str(), b.unit.as_str()))
+            });
+        }
         let examined = compute_examined(self.inventory, &by);
         let bound = compute_loss_bound(self.inventory, &by);
         LensLedger {
@@ -326,11 +338,28 @@ impl LoadAccounting {
 /// `Load::defects` / `Load::quarantined` and `Bundle::defects`.
 #[must_use]
 pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAccounting {
+    account_load_admitted(load, own_run, window, None)
+}
+
+/// Computes load-stage coverage, validation, and loss accounting under `admitted`, enforcing
+/// contracts Table 3d rows 3, 4, and 6 through the single admission boundary
+/// [`AdmittedSources::is_run_withheld`].
+#[must_use]
+pub fn account_load_admitted(
+    load: &Load,
+    own_run: &str,
+    window: &QueryWindow,
+    admitted: Option<&AdmittedSources>,
+) -> LoadAccounting {
+    let withholds_runs = admitted.is_some_and(AdmittedSources::withholds_runs);
     let mut inventory = LensCoverageInventory::Established;
     let mut defect_counts: BTreeMap<(&'static str, &'static str), u64> = BTreeMap::new();
 
     // Load-level defects (location failures and unreadable receipts/history segments).
     for defect in &load.defects {
+        if admitted.is_some_and(|a| a.is_defect_withheld(defect)) {
+            continue;
+        }
         match defect_disposition(defect.code) {
             DefectDisposition::InventoryUnknown => {
                 inventory = LensCoverageInventory::Unknown;
@@ -344,6 +373,9 @@ pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAcc
 
     // Line-level defects (quarantined, blank, no_envelope, unterminated, held-back).
     for defect in &load.quarantined {
+        if admitted.is_some_and(|a| a.is_defect_withheld(defect)) {
+            continue;
+        }
         if let DefectDisposition::Loss { kind, unit } = defect_disposition(defect.code) {
             add_count(&mut defect_counts, (kind, unit), 1);
         }
@@ -352,10 +384,13 @@ pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAcc
     // Bundle-level defects that are NOT copies of `load.defects` or `load.quarantined`:
     // sidecar defects, copy disagreements, and record validation failures.
     for bundle in &load.bundles {
-        if bundle.run == own_run {
+        if bundle.run == own_run || admitted.is_some_and(|a| a.is_run_withheld(&bundle.run)) {
             continue;
         }
         for defect in &bundle.defects {
+            if admitted.is_some_and(|a| a.is_defect_withheld(defect)) {
+                continue;
+            }
             if matches!(
                 defect.code,
                 DefectCode::ReceiptUnreadable
@@ -381,7 +416,7 @@ pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAcc
     let to = window.to.and_then(|v| u64::try_from(v).ok()).unwrap_or(0);
     let mut unvalidated_occurrences: BTreeSet<(&str, u64)> = BTreeSet::new();
     for record in load.bundles.iter().flat_map(|b| b.records.iter()) {
-        if record.run == own_run {
+        if record.run == own_run || admitted.is_some_and(|a| a.is_run_withheld(&record.run)) {
             continue;
         }
         let Some(t) = record.t else {
@@ -404,6 +439,7 @@ pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAcc
         inventory,
         unvalidated: unvalidated_occurrences.len(),
         defect_counts,
+        withholds_runs,
     }
 }
 
@@ -436,7 +472,24 @@ pub fn drilldown_ledger(
     inventory: LensCoverageInventory,
     outcomes: &[OpenOutcomeKind],
 ) -> LensLedger {
-    let by = drilldown_loss_entries(outcomes);
+    drilldown_ledger_admitted(inventory, outcomes, None)
+}
+
+/// Computes `coverage`, `validation`, `loss.bound`, and `loss.by` for a drill-down under
+/// `admitted`, emitting the Table 3d row 6 marker when the policy withholds runs.
+#[must_use]
+pub fn drilldown_ledger_admitted(
+    inventory: LensCoverageInventory,
+    outcomes: &[OpenOutcomeKind],
+    admitted: Option<&AdmittedSources>,
+) -> LensLedger {
+    let mut by = drilldown_loss_entries(outcomes);
+    if admitted.is_some_and(AdmittedSources::withholds_runs) {
+        by.push(withheld_runs_marker());
+        by.sort_by(|a, b| {
+            (a.kind.as_str(), a.unit.as_str()).cmp(&(b.kind.as_str(), b.unit.as_str()))
+        });
+    }
     let examined = compute_examined(inventory, &by);
     let bound = compute_loss_bound(inventory, &by);
     LensLedger {
@@ -453,6 +506,20 @@ pub fn drilldown_ledger(
         },
         bound,
         by,
+    }
+}
+
+/// The fixed Table 3a-iv row 4 / Table 3d row 6 marker for a policy that withholds runs.
+///
+/// Carries no count and asserts no affected unit; its presence ensures `coverage.examined` is
+/// never `whole` and `loss.bound` is never `none_in_scope`.
+fn withheld_runs_marker() -> LossEntry {
+    LossEntry {
+        kind: String::from("unknown"),
+        unit: String::from("run"),
+        quantity: String::from("unknown"),
+        count: None,
+        extra: Map::new(),
     }
 }
 

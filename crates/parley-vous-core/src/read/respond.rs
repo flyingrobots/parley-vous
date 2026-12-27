@@ -39,22 +39,25 @@ const NAMED_RUNS: usize = 20;
 /// A run is its name and whether that name is a spelling kept escaped (`Defect::run_is_escaped`:
 /// it holds a surrogate escape with no partner), so an escaped run is never one with the run
 /// whose id is that spelling's text.
-pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<(String, bool)>) {
+pub(super) fn held_back(
+    load: &Load,
+    admitted: Option<&super::AdmittedSources>,
+) -> (usize, BTreeSet<(String, bool)>) {
     let mut runs: BTreeSet<(String, bool)> = load
         .bundles
         .iter()
         .filter(|b| {
-            b.held_back()
-                .any(|d| d.code == DefectCode::BeyondReaderLimit)
+            !admitted.is_some_and(|a| a.is_run_withheld(&b.run))
+                && b.held_back()
+                    .any(|d| d.code == DefectCode::BeyondReaderLimit)
         })
         .map(|b| (b.run.clone(), false))
         .collect();
     let mut lines = 0;
-    for defect in load
-        .quarantined
-        .iter()
-        .filter(|d| d.code == DefectCode::BeyondReaderLimit)
-    {
+    for defect in load.quarantined.iter().filter(|d| {
+        d.code == DefectCode::BeyondReaderLimit
+            && !admitted.is_some_and(|a| a.is_defect_withheld(d))
+    }) {
         lines += 1;
         if let Some(run) = &defect.run {
             runs.insert((run.clone(), defect.run_is_escaped));
@@ -95,8 +98,9 @@ pub(super) fn warn_held_back<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
     load: &Load,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<(), QueryError> {
-    let (lines, runs) = held_back(load);
+    let (lines, runs) = held_back(load, admitted);
     if lines == 0 {
         return Ok(());
     }
@@ -130,11 +134,15 @@ pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
     load: &Load,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<(), QueryError> {
     let lines = load
         .quarantined
         .iter()
-        .filter(|d| d.code == DefectCode::NumberUnrepresentable)
+        .filter(|d| {
+            d.code == DefectCode::NumberUnrepresentable
+                && !admitted.is_some_and(|a| a.is_defect_withheld(d))
+        })
         .count();
     if lines == 0 {
         return Ok(());
@@ -145,15 +153,19 @@ pub(super) fn warn_numbers<F: Filesystem, C: Clock, S: Streams>(
         .bundles
         .iter()
         .filter(|b| {
-            b.held_back()
-                .any(|d| d.code == DefectCode::NumberUnrepresentable)
+            !admitted.is_some_and(|a| a.is_run_withheld(&b.run))
+                && b.held_back()
+                    .any(|d| d.code == DefectCode::NumberUnrepresentable)
         })
         .map(|b| b.run.as_str())
         .collect();
     runs.extend(
         load.quarantined
             .iter()
-            .filter(|d| d.code == DefectCode::NumberUnrepresentable)
+            .filter(|d| {
+                d.code == DefectCode::NumberUnrepresentable
+                    && !admitted.is_some_and(|a| a.is_defect_withheld(d))
+            })
             .filter_map(|d| d.run.as_deref()),
     );
     let record=Record::from_map(object(json!({
@@ -174,13 +186,19 @@ pub(super) fn warn_unread<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
     load: &Load,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<(), QueryError> {
-    let sources = load.defects.len();
+    let defects: Vec<_> = load
+        .defects
+        .iter()
+        .filter(|d| !admitted.is_some_and(|a| a.is_defect_withheld(d)))
+        .collect();
+    let sources = defects.len();
     if sources == 0 {
         return Ok(());
     }
-    let codes: BTreeSet<&str> = load.defects.iter().map(|d| d.code.as_str()).collect();
-    let runs: BTreeSet<&String> = load.defects.iter().filter_map(|d| d.run.as_ref()).collect();
+    let codes: BTreeSet<&str> = defects.iter().map(|d| d.code.as_str()).collect();
+    let runs: BTreeSet<&String> = defects.iter().filter_map(|d| d.run.as_ref()).collect();
     let named: Vec<&&String> = runs.iter().take(NAMED_RUNS).collect();
     let record = Record::from_map(object(json!({
         "event": "warning",
