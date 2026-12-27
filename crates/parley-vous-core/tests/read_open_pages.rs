@@ -145,7 +145,7 @@ fn golden_two_opened_records_emit_two_page_lines_with_nested_originals() {
     let cursor = pages[0]["cursor"]
         .as_str()
         .expect("cursor required when has_more is true");
-    assert!(!cursor.is_empty());
+    assert_ne!(cursor, "");
     assert!(
         cursor.contains('1'),
         "cursor should point to next index: {cursor}"
@@ -434,5 +434,5 @@ fn invalid_record_id_is_refused_with_no_page_lines() {
             .any(|r| r.code == OpenRefusalCode::RecordsInvalid),
         "{refusals:?}"
     );
-    assert!(stdout_lines(&w).is_empty());
+    assert_eq!(stdout_lines(&w).len(), 0);
 }

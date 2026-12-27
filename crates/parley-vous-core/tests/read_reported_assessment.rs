@@ -1,6 +1,12 @@
 //! Tests for contracts Tables 3b-i to 3b-iii, `support` disclosure, and cases OG-15, OG-36,
 //! OG-59, OG-63 (flyingrobots/parley-vous#584).
 
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "integration test assertions"
+)]
+
 mod read_common;
 
 use parley_vous_core::messages::{OutcomeAssessmentStatus, ReportedOutcomeTerminal};
@@ -25,7 +31,7 @@ fn make_record(
         event: Some(event.to_owned()),
         t: Some(1_000 + seq),
         file: "r.jsonl".to_owned(),
-        line: seq as usize,
+        line: usize::try_from(seq).unwrap_or(usize::MAX),
         copies: if copies_disagree { 2 } else { 1 },
         from_sidecar: false,
         restored_by: Vec::new(),
@@ -71,6 +77,10 @@ fn partial(id: &str, version: &str) -> Validation {
     }
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "test helper mirrors json!(...) literals at every call site"
+)]
 fn end_rec(seq: u64, status: Value, validation: Validation, disagree: bool) -> LoadedRecord {
     let val = json!({
         "event": "end",
@@ -135,8 +145,11 @@ fn warn_rec(seq: u64) -> LoadedRecord {
 }
 
 fn section_for(recs: &[LoadedRecord]) -> parley_vous_core::messages::RunSection {
-    let refs: Vec<&LoadedRecord> = recs.iter().collect();
-    run_section(RUN, &refs, Some(Outcome::Undetermined), None).unwrap()
+    let ptrs: Vec<&LoadedRecord> = recs.iter().collect();
+    match run_section(RUN, &ptrs, Some(Outcome::Undetermined), None) {
+        Ok(section) => section,
+        Err(err) => panic!("run_section failed: {err:?}"),
+    }
 }
 
 fn seqs(refs: Option<&[parley_vous_core::messages::RecordRef]>) -> Vec<i64> {
@@ -458,8 +471,10 @@ fn not_assessed_still_transcribes_reported() {
         validated("parley-vous.end", "1.0.0"),
         false,
     )];
-    let refs: Vec<&LoadedRecord> = recs.iter().collect();
-    let s = run_section(RUN, &refs, None, None).unwrap();
+    let ptrs: Vec<&LoadedRecord> = recs.iter().collect();
+    let Ok(s) = run_section(RUN, &ptrs, None, None) else {
+        panic!("run_section failed");
+    };
     assert_eq!(s.reported.terminal, ReportedOutcomeTerminal::End);
     assert_eq!(s.reported.code, Some(0));
     assert_eq!(s.reported.source.as_ref().map(|r| r.seq), Some(2));

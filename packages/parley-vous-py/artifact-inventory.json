@@ -3,7 +3,9 @@
   "kind": "wheel",
   "exact": {
     "parley_vous_bridge.py": "runtime-module",
+    "parley_vous_bridge.pyi": "type-declaration",
     "parley_vous_messages.py": "runtime-module",
+    "parley_vous_messages.pyi": "type-declaration",
     "parley_vous/__init__.py": "entrypoint",
     "parley_vous/abi.py": "runtime-module",
     "parley_vous/bridge.py": "runtime-module",

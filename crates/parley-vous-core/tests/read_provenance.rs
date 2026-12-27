@@ -86,10 +86,9 @@ fn load_from_records(records: &[Value]) -> Load {
         })
         .collect();
 
-    Load {
-        bundles,
-        ..Load::default()
-    }
+    let mut load = Load::default();
+    load.bundles = bundles;
+    load
 }
 
 fn assert_scenarios(rel_path: &str) {

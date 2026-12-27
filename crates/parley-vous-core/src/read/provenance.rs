@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::bundle::{Bundle, LoadedRecord};
+use super::defect::DefectCode;
 use super::load::Load;
 use super::validate::Validation;
 use crate::schema::values_equal;
@@ -161,12 +162,12 @@ enum SlotBinding {
 struct PendingFrom {
     consumer_run: String,
     consumer_seq: u64,
+    consumer_is_head: bool,
     input_index: usize,
     target_run: String,
     target_slot: String,
     corroborating_seq: Option<u64>,
     consumer_sha256: Option<String>,
-    consumer_bytes: Option<u64>,
     consumer_has_error: bool,
 }
 
@@ -191,6 +192,14 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
         if has_conflicting_heads(bundle) {
             conflicting_runs.insert(bundle.run.clone());
         }
+        let conflicting_output_seqs: BTreeSet<u64> = bundle
+            .defects
+            .iter()
+            .filter(|d| {
+                d.code == DefectCode::CopiesDisagree && d.problem.contains("disagree on outputs:")
+            })
+            .filter_map(|d| d.seq)
+            .collect();
         for record in &bundle.records {
             held_records.insert((record.run.clone(), record.seq));
             let Some(obj) = record.value.as_object() else {
@@ -199,6 +208,7 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
             index_record(
                 record,
                 obj,
+                conflicting_output_seqs.contains(&record.seq),
                 &mut bindings,
                 &mut uninterpreted_outputs_runs,
                 &mut output_seqs_by_run,
@@ -246,10 +256,7 @@ fn has_conflicting_heads(bundle: &Bundle) -> bool {
         if record.event.as_deref() != Some("receipt.head") {
             continue;
         }
-        if matches!(
-            record.validation,
-            Validation::Invalid { .. } | Validation::Unvalidated { .. }
-        ) {
+        if !matches!(record.validation, Validation::Validated { .. }) {
             continue;
         }
         let tool = record.value.get("tool").and_then(Value::as_str);
@@ -286,6 +293,7 @@ fn is_schema_id(record: &LoadedRecord, obj: &Map<String, Value>, expected: &str)
 fn index_record<'a>(
     record: &'a LoadedRecord,
     obj: &'a Map<String, Value>,
+    outputs_copy_disagreed: bool,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -300,6 +308,7 @@ fn index_record<'a>(
         index_outputs(
             record,
             obj,
+            outputs_copy_disagreed,
             bindings,
             uninterpreted_outputs_runs,
             output_seqs_by_run,
@@ -326,6 +335,7 @@ fn index_record<'a>(
 fn index_outputs(
     record: &LoadedRecord,
     obj: &Map<String, Value>,
+    outputs_copy_disagreed: bool,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -343,7 +353,17 @@ fn index_outputs(
                 let Some(slot) = entry.get("slot").and_then(Value::as_str) else {
                     continue;
                 };
+                // Contracts Table 5a: `op: "delete"` must not carry `sha256`.
+                if entry.get("op").and_then(Value::as_str) == Some("delete")
+                    && entry.get("sha256").is_some()
+                {
+                    continue;
+                }
                 let key = (record.run.clone(), slot.to_owned());
+                if outputs_copy_disagreed {
+                    bindings.insert(key, SlotBinding::Conflicting);
+                    continue;
+                }
                 match bindings.get_mut(&key) {
                     None => {
                         bindings.insert(
@@ -391,6 +411,7 @@ fn index_inputs(
         pending_from.push(PendingFrom {
             consumer_run: record.run.clone(),
             consumer_seq: record.seq,
+            consumer_is_head: record.event.as_deref() == Some("receipt.head"),
             input_index,
             target_run: target_run.to_owned(),
             target_slot: target_slot.to_owned(),
@@ -399,7 +420,6 @@ fn index_inputs(
                 .get("sha256")
                 .and_then(Value::as_str)
                 .map(String::from),
-            consumer_bytes: input.get("bytes").and_then(Value::as_u64),
             consumer_has_error: input.get("error").is_some(),
         });
     }
@@ -413,6 +433,14 @@ fn index_retention<'a>(
 ) {
     match obj.get("phase").and_then(Value::as_str) {
         Some("intended") => {
+            if let Some(custody) = obj.get("custody").and_then(Value::as_str)
+                && !matches!(
+                    custody,
+                    "repository-receipts" | "state-receipts" | "history"
+                )
+            {
+                return;
+            }
             let mut slots = BTreeMap::new();
             if let Some(subjects) = obj.get("subjects").and_then(Value::as_array) {
                 for subject in subjects {
@@ -499,8 +527,11 @@ fn build_causal_edges(
         }
         let consumer = (req.consumer_run.clone(), req.consumer_seq);
 
-        // Intra-run causal ordering: outputs emitted strictly after this input record depend on it.
-        if let Some(out_seqs) = output_seqs_by_run.get(&req.consumer_run) {
+        // Intra-run causal ordering applies to `receipt.head` inputs (declared before outputs),
+        // not to `receipt.inputs` reports whose `seq` need not order effects (spec §1.3).
+        if req.consumer_is_head
+            && let Some(out_seqs) = output_seqs_by_run.get(&req.consumer_run)
+        {
             for &out_seq in out_seqs {
                 if req.consumer_seq < out_seq {
                     edges
@@ -524,14 +555,14 @@ fn build_causal_edges(
     edges
 }
 
-fn in_cycle(start: &Node, edges: &BTreeMap<Node, Vec<Node>>) -> bool {
+fn can_reach(start: &Node, target: &Node, edges: &BTreeMap<Node, Vec<Node>>) -> bool {
     let mut stack: Vec<&Node> = match edges.get(start) {
         Some(nexts) => nexts.iter().collect(),
         None => return false,
     };
     let mut visited: BTreeSet<&Node> = BTreeSet::new();
     while let Some(node) = stack.pop() {
-        if node == start {
+        if node == target {
             return true;
         }
         if !visited.insert(node) {
@@ -567,7 +598,11 @@ fn resolve_one_from(
                 if req.corroborating_seq.is_some_and(|s| s != *seq) {
                     invalid_reason = Some(FromInvalidReason::SeqMismatch);
                     FromStatus::Invalid
-                } else if in_cycle(&(req.consumer_run.clone(), req.consumer_seq), edges) {
+                } else if can_reach(
+                    &(req.consumer_run.clone(), req.consumer_seq),
+                    &(req.target_run.clone(), *seq),
+                    edges,
+                ) {
                     cycle = true;
                     invalid_reason = Some(FromInvalidReason::Cycle);
                     FromStatus::Invalid
@@ -603,18 +638,13 @@ fn resolve_one_from(
 
 fn compare_content(req: &PendingFrom, entry: &Value) -> FromStatus {
     let prod_sha = entry.get("sha256").and_then(Value::as_str);
-    let prod_bytes = entry.get("bytes").and_then(Value::as_u64);
     let prod_state = entry.get("state").and_then(Value::as_str);
 
     let sha_mismatch = match (req.consumer_sha256.as_deref(), prod_sha) {
         (Some(c), Some(p)) => c != p,
         _ => false,
     };
-    let bytes_mismatch = match (req.consumer_bytes, prod_bytes) {
-        (Some(c), Some(p)) => c != p,
-        _ => false,
-    };
-    if sha_mismatch || bytes_mismatch {
+    if sha_mismatch {
         return FromStatus::ContentMismatch;
     }
 
@@ -637,6 +667,7 @@ fn resolve_triggered_by(
     held_records: &BTreeSet<(String, u64)>,
 ) -> Option<TriggeredByResolution> {
     let mut values: BTreeSet<(String, u64)> = BTreeSet::new();
+    let mut copy_disagreed = false;
 
     for record in &bundle.records {
         let is_carrier = matches!(record.event.as_deref(), Some("run" | "receipt.head"))
@@ -651,11 +682,15 @@ fn resolve_triggered_by(
         if !is_carrier {
             continue;
         }
-        if matches!(
-            record.validation,
-            Validation::Invalid { .. } | Validation::Unvalidated { .. }
-        ) {
+        if !matches!(record.validation, Validation::Validated { .. }) {
             continue;
+        }
+        if bundle.defects.iter().any(|d| {
+            d.code == DefectCode::CopiesDisagree
+                && d.seq == Some(record.seq)
+                && d.problem.contains("disagree on triggered_by:")
+        }) {
+            copy_disagreed = true;
         }
         let Some(tb) = record.value.get("triggered_by").and_then(Value::as_object) else {
             continue;
@@ -669,17 +704,17 @@ fn resolve_triggered_by(
         values.insert((run.to_owned(), seq));
     }
 
-    if values.is_empty() {
-        return None;
-    }
-
-    if values.len() > 1 {
+    if copy_disagreed || values.len() > 1 {
         return Some(TriggeredByResolution {
             run: bundle.run.clone(),
             target_run: None,
             target_seq: None,
             status: TriggeredByStatus::Conflicting,
         });
+    }
+
+    if values.is_empty() {
+        return None;
     }
 
     let (target_run, target_seq) = values.into_iter().next()?;

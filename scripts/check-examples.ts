@@ -44,7 +44,7 @@ interface Block { file: string; line: number; kind: "json" | "jsonl"; labels: Se
 interface OpenFence { marker: "`" | "~"; fenceLength: number; block: Block | null }
 
 function fencedBlocks(file: string, text: string): Block[] {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const blocks: Block[] = [];
   let open: OpenFence | null = null;
   for (let i = 0; i < lines.length; i++) {

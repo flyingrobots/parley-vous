@@ -1,8 +1,8 @@
 [package]
 name = "parley-vous-core"
-version = "0.0.0"
+version = "0.4.0"
 description = "The Parley-vous core: every protocol rule, written once; it reaches the outside world only through its ports."
-publish = false
+publish = true
 # Integration tests exercise the full workspace documentation and conformance corpora.
 exclude = ["/tests/"]
 edition.workspace = true

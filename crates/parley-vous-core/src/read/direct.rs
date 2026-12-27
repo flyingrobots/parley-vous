@@ -161,6 +161,11 @@ pub(super) fn load_runs_admitted(
     }
     let receipts = located.files.len();
     locate_history(env, &opts.locate.history, &mut located);
+    if let Some(admitted) = admitted {
+        let mut kept = located.files.split_off(receipts);
+        kept.retain(|f| admitted.admits(&f.path));
+        located.files.extend(kept);
+    }
     let segments = located.files.get(receipts..).unwrap_or_default();
     let (segment_reads, segment_unreadable) = read_files_for(fs, env, segments, numbers);
     reads.extend(segment_reads);

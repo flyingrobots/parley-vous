@@ -1,6 +1,14 @@
 //! Conformance tests for contracts Tables 1a, 1d, and the line-level invocation-pair rule
 //! (OG-28, OG-59/table-1d, flyingrobots/parley-vous#587).
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration test assertions on static conformance fixtures"
+)]
+
 use std::path::PathBuf;
 
 use parley_vous_core::read::{UnvalidatedWhy, Validation, Validator};
@@ -38,7 +46,7 @@ fn state_name(validation: &Validation) -> &'static str {
 fn og28_table_1a_and_invocation_pair_scenarios() {
     let validator = Validator::shipped();
     let scenarios = load_jsonl("conformance/og/OG-28/scenarios.jsonl");
-    assert!(!scenarios.is_empty());
+    assert_ne!(scenarios.len(), 0);
 
     let mut inv_pair_neg_count = 0;
     let mut table_1a_count = 0;

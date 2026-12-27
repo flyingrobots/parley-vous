@@ -128,6 +128,10 @@ impl Filesystem for RecordingFs {
     }
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "helper consumes the Result::unwrap_err() value directly"
+)]
 fn assert_refused_unsupported(label: &str, err: AuthorityRefusal, fs: &RecordingFs) {
     assert_eq!(
         err.code,
@@ -142,6 +146,10 @@ fn assert_refused_unsupported(label: &str, err: AuthorityRefusal, fs: &Recording
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "exercises every released entry point under the withholding policy"
+)]
 fn test_withholding_policy_is_refused_at_every_released_entry_point() {
     let selection = AuthoritySelection::Named {
         id: String::from(TEST_POLICY_ID),

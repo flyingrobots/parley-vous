@@ -7,11 +7,11 @@ This page runs the minimal Python 3.9+ hello-world tool built on `parley_vous` (
 - `schema/hello.graphql`: Wesley SDL declaring `hello.greeting@1.0.0`.
 - `greeting.schema.json`: JSON Schema 2020-12 contract matching `schema/hello.graphql`, advertised by `--schema` and checked by the writer.
 - `hello.py`: minimal `greet` command emitting one `hello.greeting@1.0.0` result.
-- `pyproject.toml`: declares `parley-vous-py` as a normal package dependency (no local path link) and requires Python 3.9 or later.
+- `pyproject.toml`: declares `parley-vous` as a normal package dependency (no local path link) and requires Python 3.9 or later.
 
 ## Run
 
-Install the `parley-vous-py` wheel built by `bun scripts/build-py-wheel.ts --out <dir>` (or run from a checkout with `PYTHONPATH=packages/parley-vous-py` and `PARLEY_VOUS_CORE_DIR` pointing at a directory containing the pinned `parley-vous.wasm` and `identity.json`), then run:
+Install the `parley-vous` wheel built by `bun scripts/build-py-wheel.ts --out <dir>` (or run from a checkout with `PYTHONPATH=packages/parley-vous-py` and `PARLEY_VOUS_CORE_DIR` pointing at a directory containing the pinned `parley-vous.wasm` and `identity.json`), then run:
 
 ```sh
 python3 hello.py greet --name world \

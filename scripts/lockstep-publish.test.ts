@@ -36,7 +36,7 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
   mkdirSync(join(artifactsDir, "crates"), { recursive: true });
 
   const npmFile = join(artifactsDir, "npm", `parley-vous-${version}.tgz`);
-  const pyFile = join(artifactsDir, "python", `parley_vous_py-${version}-py3-none-any.whl`);
+  const pyFile = join(artifactsDir, "python", `parley_vous-${version}-py3-none-any.whl`);
   const coreFile = join(artifactsDir, "crates", `parley-vous-core-${version}.crate`);
   const mainFile = join(artifactsDir, "crates", `parley-vous-${version}.crate`);
 
@@ -50,7 +50,7 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
     version,
     files: {
       "npm-parley-vous": npmFile,
-      "pypi-parley-vous-py": pyFile,
+      "pypi-parley-vous": pyFile,
       "crates-parley-vous-core": coreFile,
       "crates-parley-vous": mainFile,
     },
@@ -153,7 +153,7 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     expect(run1.verdict.status).toBe("incomplete");
     expect(JSON.parse(readFileSync(verdict1, "utf8")).status).toBe("incomplete");
     expect(readReceipt(receipts1, "npm-parley-vous").status).toBe("published");
-    expect(readReceipt(receipts1, "pypi-parley-vous-py").status).toBe("published");
+    expect(readReceipt(receipts1, "pypi-parley-vous").status).toBe("published");
     expect(readReceipt(receipts1, "crates-parley-vous-core").status).toBe("failed");
     // parley-vous MUST NOT be attempted before parley-vous-core is verified available.
     expect(fake1.events).not.toContain("publish:crates-parley-vous");
@@ -178,9 +178,9 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
 
     // Skipped npm & PyPI because their observed digests matched artifacts.json.
     expect(fake2.events).not.toContain("publish:npm-parley-vous");
-    expect(fake2.events).not.toContain("publish:pypi-parley-vous-py");
+    expect(fake2.events).not.toContain("publish:pypi-parley-vous");
     expect(readReceipt(receipts2, "npm-parley-vous").status).toBe("skipped_matching");
-    expect(readReceipt(receipts2, "pypi-parley-vous-py").status).toBe("skipped_matching");
+    expect(readReceipt(receipts2, "pypi-parley-vous").status).toBe("skipped_matching");
 
     // Published core and verified it BEFORE publishing parley-vous.
     const pubCoreIdx = fake2.events.indexOf("publish:crates-parley-vous-core");

@@ -289,6 +289,10 @@ fn sample_open() -> OpenRequest {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "single helper exercises every authorized entry point against the same fixture"
+)]
 fn assert_all_entry_points_refuse(
     selection: &AuthoritySelection,
     host: &HostAuthorityState,
@@ -672,7 +676,7 @@ fn og38_reduced_two_stores_differing_outside_admitted_sources_match_and_stay_sco
     )
     .unwrap_err();
     assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
-    assert!(fs_a.calls().is_empty());
+    assert_eq!(fs_a.calls(), []);
 }
 
 #[test]

@@ -403,11 +403,19 @@ fn scan_string(
                 buf.push(u32::from(b));
             }
         } else {
-            let Some(rest) = bytes.get(*pos..) else {
+            let end = bytes.len().min(pos.saturating_add(4));
+            let Some(window) = bytes.get(*pos..end) else {
                 return Err(LineScanError::NotObject);
             };
-            let Ok(s) = core::str::from_utf8(rest) else {
-                return Err(LineScanError::NotObject);
+            let s = match core::str::from_utf8(window) {
+                Ok(s) => s,
+                Err(err) if err.valid_up_to() > 0 => {
+                    let valid = window
+                        .get(..err.valid_up_to())
+                        .ok_or(LineScanError::NotObject)?;
+                    core::str::from_utf8(valid).map_err(|_| LineScanError::NotObject)?
+                }
+                Err(_) => return Err(LineScanError::NotObject),
             };
             let Some(ch) = s.chars().next() else {
                 return Err(LineScanError::NotObject);
@@ -927,6 +935,8 @@ pub enum ManifestRefusal {
     UnitNotUtf8,
     /// At least one inventory unit was never covered by an inventory entry.
     InventoryUnitUnopened,
+    /// A non-sidecar manifest entry named a `(source, unit)` not in `inventory_units`.
+    UnlistedInventoryUnit,
     /// An inventory, receipt, or artifact entry illegally carried `receipt_unit`.
     InventoryEntryForbidsReceiptUnit,
     /// A sidecar `path` was absolute, contained NUL, or escaped the receipt directory.
@@ -953,6 +963,7 @@ impl ManifestRefusal {
             Self::DuplicateEntryBytes => "duplicate_entry_bytes",
             Self::UnitNotUtf8 => "unit_not_utf8",
             Self::InventoryUnitUnopened => "inventory_unit_unopened",
+            Self::UnlistedInventoryUnit => "unlisted_inventory_unit",
             Self::InventoryEntryForbidsReceiptUnit => "inventory_entry_forbids_receipt_unit",
             Self::SidecarPathEscapes => "sidecar_path_escapes",
             Self::SidecarPathMissing => "sidecar_path_missing",
@@ -1206,6 +1217,12 @@ pub fn build_manifest(input: &ManifestInput) -> Result<BuiltManifest, ManifestRe
     for key in &required_inventory {
         if !covered_inventory.contains(key) {
             return Err(ManifestRefusal::InventoryUnitUnopened);
+        }
+    }
+    let required_set: BTreeSet<&(String, String)> = required_inventory.iter().collect();
+    for key in &covered_inventory {
+        if !required_set.contains(key) {
+            return Err(ManifestRefusal::UnlistedInventoryUnit);
         }
     }
 
