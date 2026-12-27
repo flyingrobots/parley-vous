@@ -71,7 +71,7 @@ take one kind of evidence for another):
 | `validated` | The line validated against the schema for its exact advertised `(id, version)` pair |
 | `invalid` | That schema rejected it; the validator's messages come with it |
 | `partial` | The `_schema.id` is `parley-vous.*` but this reader ships no schema for that version. The §1.3 envelope was checked and the contract was not, and the §1.3 gaps are listed. With `why: "number_undecided"` the schema is shipped, the record holds an integer beyond the safe range, nothing was found to fail, and a constraint that applies to that integer [could not be decided](#validating-a-record-that-holds-one) |
-| `unvalidated` | Not validated at all: `tool_owned` when the id belongs to a tool, `no_schema_ref` when the line advertises no pair |
+| `unvalidated` | Not validated at all: `tool_owned` when the id belongs to a tool and no schema was supplied for its exact `(id, version)` pair, `no_schema_ref` when the line advertises no pair |
 
 ## Locating receipts
 

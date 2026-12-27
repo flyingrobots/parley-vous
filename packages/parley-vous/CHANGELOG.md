@@ -32,6 +32,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- `validator(schemas)` now checks the caller-supplied `schemas` for a record's exact `(id, version)` pair before falling back to `unvalidated` with `why: "tool_owned"`, so tool-owned records are validated with the same format and big-integer handling as protocol records when their schema is supplied (flyingrobots/parley-vous#624). Tool records without a supplied schema for that exact pair still return `unvalidated` with `why: "tool_owned"`.
+
 - `src/schemas.ts` is re-synced from the repository drafts: the package now ships nineteen, adding `parley-vous.doctor.violation` 1.0.0 and `parley-vous.doctor.summary` 1.0.0 (flyingrobots/parley-vous#436). Both are drafts under Unreleased.
 
 - The minimum supported Bun version (`engines.bun`) is now `>=1.2.5`. Earlier 1.2.x releases hit upstream runtime regressions when running the package: Linux x64 JSC WebAssembly out-of-bounds traps in 1.2.0–1.2.2 (`oven-sh/bun#17146`), a `Buffer.prototype.indexOf(number, byteOffset)` regression in 1.2.3 (`oven-sh/bun#17555`), and a JSC RegExp alternation regression in 1.2.4 (`oven-sh/bun#17766`) (flyingrobots/parley-vous#243).

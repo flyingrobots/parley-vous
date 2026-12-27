@@ -76,7 +76,7 @@ export type Validation =
    * (flyingrobots/parley#159, flyingrobots/parley#172).
    */
   | { readonly state: "partial"; readonly schema: SchemaRef; readonly missing: readonly string[]; readonly why?: "number_undecided" }
-  /** Not validated at all: a tool's own type, or a line that advertises no pair. */
+  /** Not validated at all: a tool's own type with no supplied schema, or a line that advertises no pair. */
   | { readonly state: "unvalidated"; readonly schema: SchemaRef | null; readonly why: "tool_owned" | "no_schema_ref" };
 
 export interface Validator {
@@ -348,9 +348,12 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
       const schema = schemaRef(record);
       const outside = envelopeBound(record);
       if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
-      if (!schema.id.startsWith(PROTOCOL_PREFIX)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "unvalidated", schema, why: "tool_owned" };
       const pair = `${schema.id}@${schema.version}`;
-      if (!byPair.has(pair)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "partial", schema, missing: envelopeGaps(record) };
+      if (!byPair.has(pair)) {
+        if (outside.length) return { state: "invalid", schema, errors: outside };
+        if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
+        return { state: "partial", schema, missing: envelopeGaps(record) };
+      }
       // A record holding an integer beyond the safe range is decided by `decide.ts`: its ordinary
       // parts by this same validator, the integer exactly, and what cannot be decided not at all.
       // Never on a rounded stand-in (flyingrobots/parley#159, flyingrobots/parley#172).
