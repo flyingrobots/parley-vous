@@ -190,7 +190,7 @@ A query, asking what failed in the last day:
  "window":{"axis":"writer_t","from":1795240100000,"to":1795326500000},
  "note":"resuming after a crash; which run broke the audit path",
  "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
- "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+ "_schema":{"id":"parley-vous.query","version":"2.0.0"}}
 ```
 
 The lens of the result that answers it, naming the failed run of this specification's examples:
@@ -213,7 +213,7 @@ The lens of the result that answers it, naming the failed run of this specificat
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4,"event":"error","t":1795326412380,"code":"contrast.unsatisfiable"},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9,"event":"end","t":1795326412401}],
  "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
- "_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
+ "_schema":{"id":"parley-vous.lens","version":"2.0.0"}}
 ```
 
 A drill-down is the same `parley-vous.query` message with `records` naming what it opens, by the
@@ -232,7 +232,7 @@ of ids asked, and `budget.bytes`, when stated, bounds the records that open: the
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9}],
  "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
- "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+ "_schema":{"id":"parley-vous.query","version":"2.0.0"}}
 ```
 
 `bun run check` validates all three of these against the schemas on every push, and

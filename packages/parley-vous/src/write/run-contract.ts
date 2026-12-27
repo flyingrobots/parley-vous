@@ -8,14 +8,14 @@ export const SCHEMA_IDS = {
   inputs: { id: "parley-vous.receipt.inputs", version: "1.0.0" },
   error: { id: "parley-vous.error", version: "1.0.0" },
   warning: { id: "parley-vous.warning", version: "1.0.0" },
-  end: { id: "parley-vous.end", version: "1.0.0" },
+  end: { id: "parley-vous.end", version: "1.0.1" },
   startupFailed: { id: "parley-vous.startup.failed", version: "1.0.0" },
   sidecar: { id: "parley-vous.sidecar", version: "1.0.0" },
-  redaction: { id: "parley-vous.redaction", version: "1.0.0" },
+  redaction: { id: "parley-vous.redaction", version: "1.0.1" },
   command: { id: "parley-vous.command", version: "1.0.0" },
   schema: { id: "parley-vous.schema", version: "1.0.0" },
   page: { id: "parley-vous.page", version: "1.0.0" },
-  historyTransform: { id: "parley-vous.history.transform", version: "1.0.0" },
+  historyTransform: { id: "parley-vous.history.transform", version: "2.0.0" },
 } as const;
 
 /** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */

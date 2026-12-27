@@ -36,7 +36,7 @@ from .core_loader import CoreIdentityError, load_bundled_core
 from .ports import Ports
 from .write import DEFAULT_CORE_DIR, RefusalError, decode_exact, encode_exact
 
-QUERY_SCHEMA: Dict[str, str] = {"id": "parley-vous.query", "version": "1.0.0"}
+QUERY_SCHEMA: Dict[str, str] = {"id": "parley-vous.query", "version": "2.0.0"}
 
 ReaderOperation = Literal[
     "rank",

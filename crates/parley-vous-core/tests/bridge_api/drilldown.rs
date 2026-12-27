@@ -228,7 +228,7 @@ fn refused_read_carries_structured_refusals_in_full() {
                     "asker": {"tool": "test"},
                     "view": "no-such-view",
                     "window": {"from": 0, "to": 10},
-                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                    "_schema": {"id": "parley-vous.query", "version": "2.0.0"}
                 }
             }),
             vec![("query.view_unknown", "view", "/query/view")],
@@ -240,7 +240,7 @@ fn refused_read_carries_structured_refusals_in_full() {
                     "asker": {"tool": "test"},
                     "view": "everything",
                     "window": {"from": 10, "to": 5},
-                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                    "_schema": {"id": "parley-vous.query", "version": "2.0.0"}
                 }
             }),
             vec![("query.window_inverted", "window", "/query/window")],
@@ -253,7 +253,7 @@ fn refused_read_carries_structured_refusals_in_full() {
                     "view": "everything",
                     "window": {"from": 0, "to": 10},
                     "budget": {"records": "many"},
-                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                    "_schema": {"id": "parley-vous.query", "version": "2.0.0"}
                 }
             }),
             vec![("query.budget_invalid", "budget", "/query/budget")],
@@ -269,7 +269,7 @@ fn refused_read_carries_structured_refusals_in_full() {
                     "view": "no-such-view",
                     "window": {"from": 10, "to": 5},
                     "budget": {"records": "many"},
-                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                    "_schema": {"id": "parley-vous.query", "version": "2.0.0"}
                 }
             }),
             vec![
