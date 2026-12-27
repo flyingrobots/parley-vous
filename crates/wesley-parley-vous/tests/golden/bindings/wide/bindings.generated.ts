@@ -239,11 +239,12 @@ export const listResultEmits: EmittedType = {
     version: "2.1.0",
     schema: listResultSchema
 };
-export type ListResultFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type ListResultFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitListResult(run: Run, fields: ListResultFields): number {
@@ -375,11 +376,12 @@ export const phaseEmits: EmittedType = {
     version: "1.0.0",
     schema: phaseSchema
 };
-export type PhaseFields = Omit<Message2, "t" | "seq" | "run" | "_schema"> & {
+export type PhaseFields = Omit<Message2, "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
 };
 export function emitPhase(run: Run, fields: PhaseFields): number {
     const field0 = givenField(fields, "event");

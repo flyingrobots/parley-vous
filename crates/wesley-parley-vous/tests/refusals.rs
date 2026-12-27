@@ -667,3 +667,17 @@ fn when_forbid_refusals() {
     let e = refusal(&v);
     assert!(e.contains("forbidOtherwise"), "{e}");
 }
+
+#[test]
+fn case_insensitive_message_id_collision_is_refused() {
+    let mut v = tiny();
+    let mut second = v["types"][1].clone();
+    second["name"] = json!("TinyUpper");
+    second["directives"]["parley_vous_message"]["id"] = json!("parley-vous.TINY");
+    v["types"].as_array_mut().expect("array").push(second);
+    let e = refusal(&v);
+    assert!(
+        e.contains("parley-vous.TINY") && e.contains("parley-vous.tiny") && e.contains("case"),
+        "{e}"
+    );
+}

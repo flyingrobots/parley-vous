@@ -253,6 +253,15 @@ pub fn catalog(ir: &WesleyIR) -> Result<Catalog, Error> {
                 t.name, identity.id
             ));
         }
+        if let Some(other) = messages
+            .iter()
+            .find(|m: &&Message| m.id.eq_ignore_ascii_case(&identity.id))
+        {
+            return fail(format!(
+                "{}: message {}'s schema file {}.schema.json is the message {}'s file but for case, and a case-insensitive volume holds one of them",
+                t.name, identity.id, identity.id, other.id
+            ));
+        }
         let object = object(&mut cx, t, Some(&identity))?;
         cx.objects.insert(t.name.clone(), object);
         messages.push(Message {

@@ -58,6 +58,8 @@ pub(crate) enum Domain {
     Interval(i64, i64),
     /// Any non-empty string.
     NonEmptyString,
+    /// An object identifying the producer (`tool`, `v`, `hostname`, optional `pid` and `instance`).
+    Object,
     /// Whatever the field's declared type admits: the caller's.
     Declared,
 }
@@ -90,6 +92,7 @@ impl Domain {
             Self::Finite(vs) => vs.contains(value),
             Self::Interval(lo, hi) => value.as_i64().is_some_and(|i| i >= *lo && i <= *hi),
             Self::NonEmptyString => value.as_str().is_some_and(|s| !s.is_empty()),
+            Self::Object => value.is_object(),
             Self::Declared => true,
         }
     }
@@ -100,7 +103,7 @@ impl Domain {
             Self::Fixed(v) => v != value,
             Self::Finite(vs) => vs.iter().any(|v| v != value),
             Self::Interval(lo, hi) => lo != hi || !self.can_be(value),
-            Self::NonEmptyString | Self::Declared => true,
+            Self::NonEmptyString | Self::Object | Self::Declared => true,
         }
     }
 }
@@ -127,8 +130,19 @@ impl Production {
 
 /// The writer's contract for a tool line: the keys it adds, in order, and the values it can stamp.
 /// `t` is POSIX milliseconds; `seq` counts from 1 on a tool line (the bootstrap line is 0); `run`
-/// is the run's identifier; `_schema` is the message's own identity.
-pub(crate) const WRITER: [&str; 4] = ["t", "seq", "run", "_schema"];
+/// is the run's identifier; `_schema` is the message's own identity; `producer` is the producer
+/// identity object.
+pub(crate) const WRITER: [&str; 5] = ["t", "seq", "run", "_schema", "producer"];
+
+/// The events the writer owns, each with a method of its own.
+pub(crate) const RESERVED_EVENTS: [&str; 6] = [
+    "run",
+    "startup.failed",
+    "receipt.head",
+    "sidecar",
+    "redaction",
+    "end",
+];
 
 fn writer_domain(name: &str, message: &Message) -> Option<Domain> {
     Some(match name {
@@ -136,6 +150,7 @@ fn writer_domain(name: &str, message: &Message) -> Option<Domain> {
         "seq" => Domain::Interval(1, SAFE_MAX),
         "run" => Domain::NonEmptyString,
         "_schema" => Domain::Fixed(json!({ "id": message.id, "version": message.version })),
+        "producer" => Domain::Object,
         _ => return None,
     })
 }
@@ -310,7 +325,7 @@ pub(crate) fn check(catalog: &Catalog, object: &Object, prods: &[Production]) ->
     // What the writer stamps must be admitted by the declared type of the field.
     for field in &object.fields {
         let Some(p) = get(&field.name) else { continue };
-        if p.supplier == Supplier::Writer && !declared_admits(field, &p.domain) {
+        if p.supplier == Supplier::Writer && !declared_admits(catalog, field, &p.domain) {
             return bad(format!(
                 "field `{}` is stamped by the writer, which may stamp {}, but its declaration excludes some of those values (another type, a constant, or a constraint), so emitted lines would fail the message's schema",
                 field.name,
@@ -408,12 +423,13 @@ fn describe(domain: &Domain) -> String {
             }
         }
         Domain::NonEmptyString => "stamp any non-empty string,".into(),
+        Domain::Object => "stamp an object identifying the producer,".into(),
         _ => "stamp the message reference (@parley_vous_message_ref),".into(),
     }
 }
 
 /// Whether the field's declared type admits every value of the domain.
-fn declared_admits(field: &Field, domain: &Domain) -> bool {
+fn declared_admits(catalog: &Catalog, field: &Field, domain: &Domain) -> bool {
     match (domain, &field.value) {
         (_, Value::Any) => true,
         (Domain::Interval(lo, hi), Value::Integer { constraints, .. }) => {
@@ -424,9 +440,64 @@ fn declared_admits(field: &Field, domain: &Domain) -> bool {
         (Domain::NonEmptyString, Value::String(c)) => {
             c.format.is_none() && c.min_length.is_none_or(|m| m <= 1)
         }
+        (Domain::Object, Value::JsonObject { min_properties }) => {
+            min_properties.is_none_or(|m| m <= 3)
+        }
+        (
+            Domain::Object,
+            Value::Object {
+                name,
+                min_properties,
+            },
+        ) => {
+            min_properties.is_none_or(|m| m <= 3)
+                && catalog.objects.get(name).is_some_and(admits_producer)
+        }
         (Domain::Fixed(_), Value::MessageRef { .. }) => true,
         _ => false,
     }
+}
+
+/// Whether an object type admits the `producer` object the writer stamps: required `tool`, `v`
+/// and `hostname` (non-empty strings), optional `pid` (`0..=SAFE_MAX`) and `instance` (non-empty
+/// string).
+fn admits_producer(object: &Object) -> bool {
+    const ALWAYS: [&str; 3] = ["tool", "v", "hostname"];
+    const ALL: [&str; 5] = ["tool", "v", "hostname", "pid", "instance"];
+    if object.rules != crate::model::Rules::default() {
+        return false;
+    }
+    if !object.open
+        && !ALL
+            .iter()
+            .all(|k| object.fields.iter().any(|f| f.name == *k))
+    {
+        return false;
+    }
+    object.fields.iter().all(|f| {
+        if f.required && !ALWAYS.contains(&f.name.as_str()) {
+            return false;
+        }
+        match f.name.as_str() {
+            "tool" | "v" | "hostname" | "instance" => match &f.value {
+                Value::Any => true,
+                Value::String(c) => c.format.is_none() && c.min_length.is_none_or(|m| m <= 1),
+                _ => false,
+            },
+            "pid" => match &f.value {
+                Value::Any => true,
+                Value::Integer { constraints, .. } => {
+                    constraints.minimum.is_none_or(|m| m <= 0)
+                        && constraints.maximum.is_none_or(|m| m >= SAFE_MAX)
+                        && constraints
+                            .not_equal
+                            .is_none_or(|v| !(0..=SAFE_MAX).contains(&v))
+                }
+                _ => false,
+            },
+            _ => true,
+        }
+    })
 }
 
 fn check_when(when: &When, prods: &[Production]) -> Verdict {

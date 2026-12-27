@@ -102,11 +102,12 @@ export const oddEmits: EmittedType = {
     version: "1.0.0",
     schema: oddSchema
 };
-export type OddFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type OddFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitOdd(run: Run, fields: OddFields): number {
@@ -242,11 +243,12 @@ export const onlyProtoEmits: EmittedType = {
     version: "1.0.0",
     schema: onlyProtoSchema
 };
-export type OnlyProtoFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type OnlyProtoFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitOnlyProto(run: Run, fields: OnlyProtoFields): number {
