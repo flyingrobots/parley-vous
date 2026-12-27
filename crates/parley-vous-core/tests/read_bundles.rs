@@ -1988,6 +1988,78 @@ fn a_sidecar_event_a_projection_carries_has_no_entry_and_accounts_for_its_source
 }
 
 #[test]
+fn a_restored_receipt_sidecar_beats_a_plain_history_copy_and_retains_disagreement() {
+    let receipt = vec![
+        rec(RUN, 1, 1, ""),
+        sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+    ];
+    let history = vec![format!(
+        "{{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"{RUN}\",\"big\":\"history\"}}"
+    )];
+    let (mut fs, env, opts) = with_history(&receipt, &[("a.jsonl", history)]);
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("seq 2");
+    assert_eq!(record.value["big"], "payload");
+    assert!(record.from_sidecar);
+    assert_eq!(record.restored_by, vec![3]);
+    assert_eq!(record.copies, 2);
+    assert_eq!(record.file, format!("{RECEIPTS}/{RUN}.jsonl"));
+    assert_eq!(record.line, 2);
+    let [sidecar] = b.sidecars.as_slice() else {
+        panic!("expected one sidecar, got {:?}", b.sidecars);
+    };
+    assert_eq!(sidecar.state, SidecarState::Intact);
+    assert!(sidecar.matches_record);
+    assert!(!sidecar.disagrees);
+    let [d] = b.defects.as_slice() else {
+        panic!("expected one defect, got {:?}", b.defects);
+    };
+    assert_eq!(
+        (d.code, d.seq, d.file.as_str(), d.line),
+        (DefectCode::CopiesDisagree, Some(2), "/work/h/a.jsonl", 1)
+    );
+    assert!(
+        d.problem.contains(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        "defect must name the receipt file: {}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains("\"payload\"") && d.problem.contains("stands"),
+        "defect must state that the receipt value stands: {}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains("\"history\"") && d.problem.contains("not used"),
+        "defect must state that the history value is not used: {}",
+        d.problem
+    );
+}
+
+#[test]
+fn a_sidecar_event_only_in_plain_history_is_still_recorded_as_unchecked() {
+    let receipt = vec![
+        rec(RUN, 1, 1, ""),
+        sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+    ];
+    let history = vec![
+        rec(RUN, 2, 2, ",\"big\":\"history\""),
+        sidecar_event(RUN, 4, 5, "r/5.json", STORED),
+    ];
+    let (mut fs, env, opts) = with_history(&receipt, &[("a.jsonl", history)]);
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("seq 2");
+    assert_eq!(record.value["big"], "payload");
+    let states: Vec<_> = b.sidecars.iter().map(|s| (s.seq, s.state)).collect();
+    assert_eq!(
+        states,
+        vec![(3, SidecarState::Intact), (4, SidecarState::Unchecked)]
+    );
+    assert_eq!(codes(&b), vec![DefectCode::CopiesDisagree]);
+}
+
+#[test]
 fn an_intact_sidecar_says_whether_the_record_at_its_source_is_exactly_what_it_stores() {
     let (fs, env) = with_sidecar(STORED, "r/2.json");
     assert!(bundle(&load(&fs, &env), RUN).sidecars[0].matches_record);
