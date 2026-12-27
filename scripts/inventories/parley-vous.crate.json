@@ -1,0 +1,17 @@
+{
+  "artifact": "parley-vous",
+  "format": "cargo-crate",
+  "standard": "FlyingRobots Engineering Standard Draft 1 §2",
+  "entries": [
+    { "pattern": "Cargo.toml", "reason": "package_metadata", "required": true, "note": "Normalized crate manifest" },
+    { "pattern": "Cargo.toml.orig", "reason": "build_provenance", "required": false, "note": "Original crate manifest" },
+    { "pattern": "Cargo.lock", "reason": "build_provenance", "required": false, "note": "Locked dependency graph" },
+    { "pattern": ".cargo_vcs_info.json", "reason": "build_provenance", "required": false, "note": "Source VCS commit metadata" },
+    { "pattern": "core-identity.json", "reason": "build_provenance", "required": true, "note": "Pinned core version and schema set digests" },
+    { "pattern": "LICENSE", "reason": "legal_notice", "required": true, "note": "Apache-2.0 license text" },
+    { "pattern": "NOTICE", "reason": "legal_notice", "required": false, "note": "Attribution notice" },
+    { "pattern": "README.md", "reason": "documentation", "required": false, "note": "Crate README" },
+    { "pattern": "src/lib.rs", "reason": "public_api", "required": true, "note": "Host library entrypoint" },
+    { "pattern": "src/**/*.rs", "reason": "runtime_dependency", "required": false, "note": "Host Rust and CLI modules" }
+  ]
+}
