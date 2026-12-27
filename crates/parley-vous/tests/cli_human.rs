@@ -400,3 +400,136 @@ fn discovery_help_with_human_renders_prose_and_exits_0() {
     assert!(!out.stdout.trim_start().starts_with('{'), "{}", out.stdout);
     assert!(out.stdout.contains("query"), "{}", out.stdout);
 }
+
+fn find_tally_step(receipts: &[Vec<Value>]) -> Value {
+    let read_receipt = receipts
+        .iter()
+        .find(|r| r[0]["tool"] == "parley-vous")
+        .expect("read receipt");
+    read_receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.step" && line["detail"].get("loss_bound").is_some())
+        .cloned()
+        .expect("tally receipt.step carrying loss_bound")
+}
+
+#[test]
+fn query_human_states_coverage_coordinates_and_snapshot_limitation() {
+    let scene = Scene::new();
+    scene.seed();
+    let out = scene.cli_raw(&[
+        "query",
+        "--human",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_eq!(out.status, Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let text = &out.stdout;
+    assert!(text.contains("window: writer_t "), "{text}");
+    assert!(text.contains("coverage: whole "), "{text}");
+    assert!(text.contains("scope=window"), "{text}");
+    assert!(text.contains("basis=listing"), "{text}");
+    assert!(text.contains("inventory=established"), "{text}");
+    assert!(text.contains("stable=unknown"), "{text}");
+    assert!(text.contains("sources="), "{text}");
+    assert!(
+        text.contains("every enumerated record was examined"),
+        "{text}"
+    );
+    assert!(
+        text.contains("stable snapshot was not established"),
+        "{text}"
+    );
+    assert!(text.contains("authority:"), "{text}");
+    assert!(text.contains("disclosure=authorized_scope"), "{text}");
+    assert!(
+        text.contains("loss: none_in_scope (scope=window, basis=listing)"),
+        "{text}"
+    );
+    assert!(
+        !text.to_ascii_lowercase().contains("complete history"),
+        "{text}"
+    );
+    assert!(
+        !text.to_ascii_lowercase().contains("nothing lost"),
+        "{text}"
+    );
+    assert!(!text.contains("not validated"), "{text}");
+
+    let step = find_tally_step(&scene.receipts());
+    let detail = &step["detail"];
+    assert_eq!(detail["loss_bound"], "none_in_scope");
+    assert_eq!(detail["coverage"]["scope"], "window");
+    assert_eq!(detail["coverage"]["basis"], "listing");
+    assert_eq!(detail["coverage"]["inventory"], "established");
+    assert_eq!(detail["coverage"]["examined"], "whole");
+    assert_eq!(detail["evidence"]["stable"], "unknown");
+    assert!(detail["evidence"]["sources"].is_array(), "{detail}");
+    assert_eq!(detail["window"]["axis"], "writer_t");
+    assert!(detail["window"]["from"].is_number(), "{detail}");
+    assert!(detail["window"]["to"].is_number(), "{detail}");
+    assert_eq!(detail["authority"]["disclosure"], "authorized_scope");
+    assert!(
+        detail.get("validation").is_none(),
+        "validation should be omitted when unvalidated == 0: {detail}"
+    );
+}
+
+#[test]
+fn query_human_states_unvalidated_count_when_nonzero() {
+    let scene = Scene::new();
+    let receipts_dir = scene.dir("work").join(".parley-vous/receipts");
+    std::fs::create_dir_all(&receipts_dir).unwrap();
+    let run = "01M81NYC9E28S33150VJB61002";
+    let receipt = format!(
+        concat!(
+            "{{\"event\":\"receipt.head\",\"t\":1767225600000,\"seq\":1,\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"tool\":\"t\",\"v\":\"0.0.1\",\"inv\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"inv_derivation\":\"parley-vous/1\",\"argv\":[\"t\",\"count\"],\"resolved\":{{\"command\":\"count\"}},\"inputs\":[],\"effects\":{{\"reads\":[],\"writes\":[],\"network\":false,\"idempotent\":true}},\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}\n",
+            "{{\"event\":\"warning\",\"t\":1767225600005,\"seq\":2,\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"code\":\"tool.notice\",\"problem\":\"future schema version warning\",\"_schema\":{{\"id\":\"parley-vous.warning\",\"version\":\"99.0.0\"}}}}\n",
+            "{{\"event\":\"end\",\"t\":1767225600010,\"seq\":3,\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"status\":0,\"receipt\":\"/work/site/.parley-vous/receipts/{run}.jsonl\",\"redacted\":false,\"_schema\":{{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}}}\n"
+        ),
+        run = run
+    );
+    std::fs::write(receipts_dir.join(format!("{run}.jsonl")), receipt).unwrap();
+
+    let out = scene.cli_raw(&[
+        "query",
+        "--human",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_eq!(out.status, Some(0), "{out:?}");
+    let text = &out.stdout;
+    assert!(text.contains("coverage: whole "), "{text}");
+    assert!(
+        text.contains("every enumerated record was examined"),
+        "{text}"
+    );
+    assert!(
+        text.contains("stable snapshot was not established"),
+        "{text}"
+    );
+    assert!(
+        text.contains("validation: 1 record(s) not validated"),
+        "{text}"
+    );
+    assert!(
+        text.contains("loss: none_in_scope (scope=window, basis=listing)"),
+        "{text}"
+    );
+    assert!(
+        !text.to_ascii_lowercase().contains("complete history"),
+        "{text}"
+    );
+    assert!(
+        !text.to_ascii_lowercase().contains("nothing lost"),
+        "{text}"
+    );
+
+    let step = find_tally_step(&scene.receipts());
+    assert_eq!(step["detail"]["validation"]["unvalidated"], 1);
+}

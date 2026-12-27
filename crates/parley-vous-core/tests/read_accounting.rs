@@ -606,3 +606,27 @@ fn validation_unvalidated_counts_unknown_pair_once_across_two_copies_with_no_los
     assert_eq!(lens.coverage.examined, LensCoverageExamined::Whole);
     assert_eq!(lens.loss.bound, LensLossBound::NoneInScope);
 }
+
+#[test]
+fn og61_consumer_reading_carries_claim_coordinates() {
+    let mut w = World::new();
+    let run = "01M81NYC9E28S33150VJB61001";
+    w.receipt(run, &[head(run, 1, T0), end(run, 2, T0 + 10, 0)]);
+    let lens = w.answer(&request("everything", PAST)).digest;
+    let reading = consumer_reading(&lens);
+    assert_eq!(reading.scope, "window");
+    assert_eq!(reading.basis, "listing");
+    assert_eq!(reading.inventory, LensCoverageInventory::Established);
+    assert_eq!(reading.examined, LensCoverageExamined::Whole);
+    assert_eq!(reading.bound, LensLossBound::NoneInScope);
+    assert_eq!(reading.stable, LensEvidenceStable::Unknown);
+    assert_eq!(reading.sources, lens.evidence.sources);
+    assert_eq!(reading.window, lens.window);
+    assert_eq!(reading.authority, lens.authority);
+    assert_eq!(reading.unvalidated, None);
+
+    let mut nonzero = lens.clone();
+    nonzero.validation.unvalidated = 2;
+    let reading_nonzero = consumer_reading(&nonzero);
+    assert_eq!(reading_nonzero.unvalidated, Some(2));
+}
