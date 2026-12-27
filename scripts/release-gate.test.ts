@@ -562,12 +562,62 @@ describe("the gate's output (flyingrobots/parley#147)", () => {
 // refused with gate.dirty_tree for two __pycache__ directories. The repository ignores them, so
 // running the tests leaves the tree clean wherever git's own configuration does not.
 describe("GATE-11 the tree stays clean after the Python tests", () => {
-  test("git ignores Python bytecode under the Python writer's package, by the repository's own rules", () => {
-    for (const path of ["packages/parley-vous-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-vous-py/tests/__pycache__/x.pyc"]) {
-      // -c core.excludesFile= : the answer must come from the repository, not from this machine.
-      const r = Bun.spawnSync(["git", "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", path]);
-      expect(r.exitCode, `${path} is not ignored by the repository's .gitignore`).toBe(0);
+  const pythonBytecodePaths = [
+    "packages/parley-vous-py/__pycache__/parley_emit.cpython-312.pyc",
+    "packages/parley-vous-py/tests/__pycache__/x.pyc",
+  ] as const;
+
+  function ignoredByTrackedRule(repo: string, path: string): { ok: boolean; source?: string; pattern?: string; reason?: string } {
+    // -c core.excludesFile= : ignore machine-global rules; -v -z --stdin reports the exact winning rule.
+    const r = Bun.spawnSync(
+      ["git", "-C", repo, "-c", "core.excludesFile=", "check-ignore", "-v", "-z", "--no-index", "--stdin"],
+      { stdin: Buffer.from(`${path}\0`) },
+    );
+    if (r.exitCode !== 0) {
+      const stderr = r.stderr.toString("utf8").trim();
+      return { ok: false, reason: r.exitCode === 1 ? "not ignored" : `git check-ignore failed (${r.exitCode})${stderr ? `: ${stderr}` : ""}` };
     }
+    const fields = r.stdout.toString("utf8").split("\0");
+    const source = fields[0] ?? "";
+    const pattern = fields[2] ?? "";
+    if (!source || pattern.startsWith("!")) {
+      return { ok: false, source, pattern, reason: pattern.startsWith("!") ? "negated rule" : "missing ignore source" };
+    }
+    const tracked = Bun.spawnSync(["git", "-C", repo, "ls-files", "--error-unmatch", "--", source]);
+    if (tracked.exitCode !== 0) {
+      return { ok: false, source, pattern, reason: "ignore source is not tracked in repository" };
+    }
+    return { ok: true, source, pattern };
+  }
+
+  test("git ignores Python bytecode under the Python writer's package, by the repository's own rules", () => {
+    for (const path of pythonBytecodePaths) {
+      const check = ignoredByTrackedRule(REPO, path);
+      expect(check.ok, `${path} is not ignored by a tracked rule (${check.reason}${check.source ? `: ${check.source}` : ""})`).toBe(true);
+    }
+  });
+
+  test("rejects a repository-local info/exclude rule when the tracked rule is absent, and accepts a tracked rule", () => {
+    const dir = join(scratch, `repo-${++made}`);
+    mkdirSync(dir, { recursive: true });
+    git(dir, "init", "-q");
+    writeFileSync(join(dir, ".git", "info", "exclude"), "__pycache__/\n");
+
+    const path = pythonBytecodePaths[0];
+    // Raw check-ignore with only core.excludesFile= cleared would be fooled by .git/info/exclude.
+    const raw = Bun.spawnSync(["git", "-C", dir, "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", "--", path]);
+    expect(raw.exitCode).toBe(0);
+    // The tracked-rule check rejects the local exclude alone.
+    const localOnly = ignoredByTrackedRule(dir, path);
+    expect(localOnly.ok).toBe(false);
+    expect(localOnly.reason).toBe("ignore source is not tracked in repository");
+
+    // Once the rule lives in a tracked .gitignore, the check passes.
+    writeFileSync(join(dir, ".gitignore"), "__pycache__/\n");
+    git(dir, "add", ".gitignore");
+    const withTracked = ignoredByTrackedRule(dir, path);
+    expect(withTracked.ok).toBe(true);
+    expect(withTracked.source).toBe(".gitignore");
   });
 });
 
