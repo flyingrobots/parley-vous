@@ -41,7 +41,7 @@ use crate::messages::{
     RetentionOutcomeOutcome, RetentionPartOutcome, RetentionPartOutcomeOutcome, RetentionPolicy,
     RetentionSubject, SchemaRef,
 };
-use crate::port::{Access, DirHandle, EntryKind, Filesystem, FsErrorKind};
+use crate::port::{Access, DirHandle, Filesystem, FsErrorKind};
 use crate::write::RunId;
 
 /// Per-custody eligibility gate for destructive managed retention (T11f).
@@ -200,6 +200,10 @@ pub(crate) enum Table5dError {
     IntendedHasForbiddenMember(&'static str),
     /// An `intended` record must carry exactly one of `subjects` or `subject_count`.
     IntendedSubjectsXorCount,
+    /// An `intended` record carries an empty `subjects` array (`minItems: 1`).
+    EmptySubjects,
+    /// An `observed` record carries an empty `outcomes` array (`minItems: 1`).
+    EmptyOutcomes,
     /// Duplicate `slot` inside `intended.subjects`.
     DuplicateSlot,
     /// A `receipt` subject is missing `run` or `tool`, or a `segment` subject is missing `unit`.
@@ -267,6 +271,9 @@ fn validate_intended(record: &ReceiptRetention) -> Result<(), Table5dError> {
     }
     match (&record.subjects, record.subject_count) {
         (Some(subjects), None) => {
+            if subjects.is_empty() {
+                return Err(Table5dError::EmptySubjects);
+            }
             let mut seen_slots = BTreeSet::new();
             for subject in subjects {
                 if !seen_slots.insert(subject.slot.as_str()) {
@@ -342,6 +349,9 @@ fn validate_observed(
         || record.unknown_count.is_some();
     match (&record.outcomes, has_counts) {
         (Some(outcomes), false) => {
+            if outcomes.is_empty() {
+                return Err(Table5dError::EmptyOutcomes);
+            }
             for outcome in outcomes {
                 if derive_subject_outcome(&outcome.parts) != outcome.outcome {
                     return Err(Table5dError::ObservedDerivedOutcomeMismatch);
@@ -423,20 +433,54 @@ pub(crate) fn derive_subject_outcome(parts: &[RetentionPartOutcome]) -> Retentio
     }
 }
 
-/// Returns `true` when `records` holds an `observed` retention record whose `receipt` part for
-/// `slot` is `observed_absent` (RFC 0001 C8, OG-10).
+/// Returns `true` when `records` holds an `observed` retention record whose `of` resolves to a
+/// held `intended` record with a matching receipt subject and receipt custody, and whose `receipt`
+/// part for `slot` is `observed_absent` (RFC 0001 C8, Table 5d, OG-10).
 pub(crate) fn is_not_retained(slot: &str, records: &[ReceiptRetention]) -> bool {
     records.iter().any(|record| {
-        record.phase == ReceiptRetentionPhase::Observed
-            && record.outcomes.as_ref().is_some_and(|outcomes| {
-                outcomes.iter().any(|outcome| {
-                    outcome.slot == slot
-                        && outcome.parts.iter().any(|part| {
-                            part.part == "receipt"
-                                && part.outcome == RetentionPartOutcomeOutcome::ObservedAbsent
-                        })
-                })
+        if record.phase != ReceiptRetentionPhase::Observed {
+            return false;
+        }
+        let Some(of) = record.of.as_ref() else {
+            return false;
+        };
+        let Some(intent) = records.iter().find(|candidate| {
+            candidate.phase == ReceiptRetentionPhase::Intended
+                && candidate.run == of.run
+                && candidate.seq == of.seq
+        }) else {
+            return false;
+        };
+        let Some(custody) = intent.custody.as_deref() else {
+            return false;
+        };
+        if !matches!(custody, "repository-receipts" | "state-receipts") {
+            return false;
+        }
+        let Some(subjects) = intent.subjects.as_ref() else {
+            return false;
+        };
+        if !subjects.iter().any(|subject| {
+            subject.slot == slot
+                && subject.kind == "receipt"
+                && validate_subject_for_custody(custody, subject).is_ok()
+        }) {
+            return false;
+        }
+        if validate_table5d(intent, None).is_err()
+            || validate_table5d(record, Some(intent)).is_err()
+        {
+            return false;
+        }
+        record.outcomes.as_ref().is_some_and(|outcomes| {
+            outcomes.iter().any(|outcome| {
+                outcome.slot == slot
+                    && outcome.parts.iter().any(|part| {
+                        part.part == "receipt"
+                            && part.outcome == RetentionPartOutcomeOutcome::ObservedAbsent
+                    })
             })
+        })
     })
 }
 
@@ -518,12 +562,12 @@ fn lookup_subject_from_listing<F: Filesystem>(
             vec![
                 RetentionPartOutcome {
                     part: String::from("receipt"),
-                    outcome: evaluate_part(fs, dir, &receipt_names, subject.id.as_ref(), false),
+                    outcome: evaluate_part(fs, dir, &receipt_names, subject.id.as_ref()),
                     extra: Map::default(),
                 },
                 RetentionPartOutcome {
                     part: String::from("sidecars"),
-                    outcome: evaluate_part(fs, dir, &sidecar_names, None, true),
+                    outcome: evaluate_part(fs, dir, &sidecar_names, None),
                     extra: Map::default(),
                 },
             ]
@@ -537,7 +581,7 @@ fn lookup_subject_from_listing<F: Filesystem>(
                 .collect();
             vec![RetentionPartOutcome {
                 part: String::from("segment"),
-                outcome: evaluate_part(fs, dir, &segment_names, subject.id.as_ref(), false),
+                outcome: evaluate_part(fs, dir, &segment_names, subject.id.as_ref()),
                 extra: Map::default(),
             }]
         }
@@ -595,7 +639,6 @@ fn evaluate_part<F: Filesystem>(
     dir: DirHandle,
     names: &[&str],
     commitment: Option<&Commitment>,
-    expect_dir: bool,
 ) -> RetentionPartOutcomeOutcome {
     // Row 2a: a commitment the program cannot check yields unknown whether or not anything is found.
     if let Some(id) = commitment
@@ -609,29 +652,21 @@ fn evaluate_part<F: Filesystem>(
     }
     let mut saw_match = false;
     for name in names {
-        if expect_dir {
-            match fs.metadata_in(dir, name) {
-                Ok(meta) if meta.kind() == EntryKind::Directory => saw_match = true,
-                Err(e) if e.kind() == FsErrorKind::NotFound => {}
-                Ok(_) | Err(_) => return RetentionPartOutcomeOutcome::Unknown,
-            }
-            continue;
-        }
         if let Some(id) = commitment {
             match read_all_in(fs, dir, name) {
                 Ok(bytes) => {
-                    let digest = sha256_hex(&bytes);
+                    let digest = commitment_sha256_hex(&id.over, &bytes);
                     if digest != id.hex {
                         // Row 2b: one differing copy decides, whatever the other copies are.
                         return RetentionPartOutcomeOutcome::Unknown;
                     }
                     saw_match = true;
                 }
-                Err(e) if e.kind() == FsErrorKind::NotFound => {}
-                // Row 1: read needed to compare failed.
+                // Row 1: read needed to compare failed (including NotFound after listing).
                 Err(_) => return RetentionPartOutcomeOutcome::Unknown,
             }
         } else {
+            // Row 4: any file or directory under a part name with no commitment is observed_present.
             match fs.metadata_in(dir, name) {
                 Ok(_) => saw_match = true,
                 Err(e) if e.kind() == FsErrorKind::NotFound => {}
@@ -650,8 +685,14 @@ fn is_supported_commitment(id: &Commitment) -> bool {
     id.alg == "sha256" && matches!(id.over.as_str(), "receipt-bytes/1" | "artifact-bytes/1")
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+/// Computes `lowercase_hex(SHA-256(ASCII("parley-vous:" + over) || 0x00 || bytes))` per spec §2.1 / Table 7.
+fn commitment_sha256_hex(over: &str, bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"parley-vous:");
+    hasher.update(over.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(bytes);
+    let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
     for byte in digest {
         let hi = usize::from(byte >> 4);
@@ -738,6 +779,12 @@ where
     // Table 5e: pass token must be unique within the run.
     if used_passes.contains(input.pass_token) {
         report.status = PassStatus::DuplicatePass;
+        return report;
+    }
+
+    // Schema minItems: 1 for `subjects` / `outcomes`; refuse before creating the anchor.
+    if input.subjects.is_empty() {
+        report.status = PassStatus::Table5dInvalid(Table5dError::EmptySubjects);
         return report;
     }
 

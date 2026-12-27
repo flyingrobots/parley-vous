@@ -595,3 +595,61 @@ test("conditional nested var non-core write retains possible core provenance for
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("for...of var loop binding still inspects body writes for bridge provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-forof-body-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "declare const readers: Array<{ render(): string }>;",
+        "export function run() {",
+        "  var reader;",
+        "  for (var reader of readers) {",
+        "    reader = loadWriterBridge();",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("delegated wrappers preserve unconditional bridge provenance in finally blocks", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-finally-bridge-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function initialize(): void;",
+        "declare function loadWriterBridge(): { openStandalone(req: Uint8Array): Uint8Array };",
+        "let reader: { openStandalone(req: Uint8Array): Uint8Array };",
+        "try {",
+        "  initialize();",
+        "} finally {",
+        "  reader = loadWriterBridge();",
+        "}",
+        "export function openOne(request: Uint8Array) {",
+        "  return reader.openStandalone(request);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

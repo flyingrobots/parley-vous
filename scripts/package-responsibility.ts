@@ -773,14 +773,17 @@ function findLatestReassignment(
     }
     if (varVerdict !== undefined) return varVerdict;
   }
+  const nextConditional = inConditional || CONDITIONAL_FLOW_TYPES.has(root.type);
+  let verdict: boolean | undefined;
   if (
     inFunctionScope &&
     root.type === "for_in_statement" &&
     root.childForFieldName("kind")?.text === "var" &&
-    root.endIndex <= beforeIndex
+    root.endIndex <= beforeIndex &&
+    extractBindingNames(root.childForFieldName("left"), lang).includes(receiverName)
   ) {
-    if (extractBindingNames(root.childForFieldName("left"), lang).includes(receiverName)) {
-      return false;
+    if (!(preserveCoreOnConditional && nextConditional)) {
+      verdict = false;
     }
   }
   if (lang.assignmentTypes.has(root.type) && root.endIndex <= beforeIndex) {
@@ -794,11 +797,13 @@ function findLatestReassignment(
         : isLoader && matchesDestructuredProperty(leftNode, receiverName, expectedMethod, lang);
     }
   }
-  const nextConditional = inConditional || CONDITIONAL_FLOW_TYPES.has(root.type);
-  let verdict: boolean | undefined;
   for (let i = 0; i < root.namedChildCount; i++) {
     const child = root.namedChild(i);
     if (child === null) continue;
+    const childConditional =
+      root.type === lang.spec.tryNodeType && child.type === "finally_clause"
+        ? inConditional
+        : nextConditional;
     const nested = findLatestReassignment(
       child,
       receiverName,
@@ -806,7 +811,7 @@ function findLatestReassignment(
       lang,
       expectedMethod,
       inFunctionScope,
-      nextConditional,
+      childConditional,
       requireUnconditional,
       preserveCoreOnConditional,
     );

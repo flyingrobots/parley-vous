@@ -15,8 +15,9 @@ use core::cell::{Cell, RefCell};
 use super::{
     DESTRUCTIVE_MANAGED_RETENTION_ELIGIBLE, FaultPlan, PassStatus, PassStep, StopPoint,
     Table5dError, WitnessedPassInput, WriteDisposition, derive_subject_outcome, is_not_retained,
-    lookup_subjects, run_witnessed_pass, sha256_hex, validate_table5d,
+    lookup_subjects, run_witnessed_pass, validate_table5d,
 };
+use crate::digest::sha256_hex as raw_sha256_hex;
 use crate::memory::MemoryFilesystem;
 use crate::messages::{
     Commitment, PolicyRef, ReceiptRetention, ReceiptRetentionPhase, RecordId, RetentionOutcome,
@@ -91,6 +92,16 @@ fn commitment(over: &str, alg: &str, hex: &str) -> Commitment {
     }
 }
 
+/// Independently constructs `SHA-256(ASCII("parley-vous:" + over) || 0x00 || bytes)` per spec §2.1.
+fn domain_sha256_hex(over: &str, bytes: &[u8]) -> String {
+    let mut prefixed = Vec::with_capacity(12 + over.len() + 1 + bytes.len());
+    prefixed.extend_from_slice(b"parley-vous:");
+    prefixed.extend_from_slice(over.as_bytes());
+    prefixed.push(0);
+    prefixed.extend_from_slice(bytes);
+    raw_sha256_hex(&prefixed)
+}
+
 fn read_lock(fs: &MemoryFilesystem, dir: DirHandle) -> Option<Vec<u8>> {
     match fs.read_in(dir, LOCK_NAME) {
         Ok(bytes) => Some(bytes),
@@ -118,11 +129,12 @@ fn default_input(
     }
 }
 
-/// Wrapper around `MemoryFilesystem` that counts `list_dir_in` calls and can fail listings.
+/// Wrapper around `MemoryFilesystem` that counts `list_dir_in` calls and can fail listings or reads.
 struct CountingFs<'a> {
     inner: &'a mut MemoryFilesystem,
     listings: Cell<usize>,
     fail_listing: bool,
+    fail_read_not_found: bool,
 }
 
 impl Filesystem for CountingFs<'_> {
@@ -155,6 +167,12 @@ impl Filesystem for CountingFs<'_> {
         self.inner.metadata_in(dir, name)
     }
     fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        if self.fail_read_not_found {
+            return Err(FsError::new(
+                FsErrorKind::NotFound,
+                String::from("disappeared"),
+            ));
+        }
         self.inner.read_in(dir, relative)
     }
     fn read_at_in(
@@ -589,6 +607,7 @@ fn og62_per_part_lookup_uses_single_listing() {
         inner: &mut fs,
         listings: Cell::new(0),
         fail_listing: false,
+        fail_read_not_found: false,
     };
     let (outcomes, count) =
         lookup_subjects(&counting, dir, &[receipt_subject("s1", TARGET_RUN, None)]);
@@ -607,10 +626,12 @@ fn og62_per_part_lookup_uses_single_listing() {
         RetentionPartOutcomeOutcome::ObservedPresent
     );
 
-    // 2. Segment under quarantine name -> observed_present.
+    // 2. Segment under quarantine name with domain-prefixed commitment -> observed_present.
     let (mut fs, dir) = setup_fs();
     let seg_bytes = b"seg-bytes";
-    let seg_hex = sha256_hex(seg_bytes);
+    let seg_hex = domain_sha256_hex("artifact-bytes/1", seg_bytes);
+    let raw_seg_hex = raw_sha256_hex(seg_bytes);
+    assert_ne!(seg_hex, raw_seg_hex);
     fs.create_new_in(
         dir,
         ".history-000102030405060708090a0b0c0d0e0f-2026-01-01.jsonl.held",
@@ -632,11 +653,22 @@ fn og62_per_part_lookup_uses_single_listing() {
         outcomes[0].outcome,
         RetentionOutcomeOutcome::ObservedPresent
     );
+    // Raw (unprefixed) SHA-256 must NOT match the domain-prefixed commitment check.
+    let (outcomes, _) = lookup_subjects(
+        &fs,
+        dir,
+        &[segment_subject(
+            "s1",
+            "2026-01-01.jsonl",
+            Some(commitment("artifact-bytes/1", "sha256", &raw_seg_hex)),
+        )],
+    );
+    assert_eq!(outcomes[0].outcome, RetentionOutcomeOutcome::Unknown);
 
     // 3. One matching + one differing copy -> unknown.
     let (mut fs, dir) = setup_fs();
     let orig = b"orig";
-    let orig_hex = sha256_hex(orig);
+    let orig_hex = domain_sha256_hex("receipt-bytes/1", orig);
     fs.create_new_in(
         dir,
         &alloc::format!("{TARGET_RUN}.jsonl"),
@@ -689,6 +721,7 @@ fn og62_per_part_lookup_uses_single_listing() {
         inner: &mut fs,
         listings: Cell::new(0),
         fail_listing: true,
+        fail_read_not_found: false,
     };
     let (outcomes, _) = lookup_subjects(&counting, dir, &[receipt_subject("s1", TARGET_RUN, None)]);
     assert_eq!(counting.listings.get(), 1);
@@ -699,6 +732,61 @@ fn og62_per_part_lookup_uses_single_listing() {
     );
     assert_eq!(
         outcomes[0].parts[1].outcome,
+        RetentionPartOutcomeOutcome::Unknown
+    );
+
+    // 6. Regular file under a sidecar name (original or quarantined) -> observed_present.
+    for sidecar_name in [
+        TARGET_RUN,
+        &alloc::format!(
+            ".retention-000102030405060708090a0b0c0d0e0f-{TARGET_RUN}-0123456789abcdef.sidecars"
+        ),
+    ] {
+        let (mut fs, dir) = setup_fs();
+        fs.create_new_in(dir, sidecar_name, b"not-a-dir", Access::OwnerOnly)
+            .unwrap();
+        let (outcomes, _) = lookup_subjects(&fs, dir, &[receipt_subject("s1", TARGET_RUN, None)]);
+        assert_eq!(
+            outcomes[0].outcome,
+            RetentionOutcomeOutcome::ObservedPresent,
+            "sidecar_name={sidecar_name}"
+        );
+        assert_eq!(
+            outcomes[0].parts[1].outcome,
+            RetentionPartOutcomeOutcome::ObservedPresent,
+            "sidecar_name={sidecar_name}"
+        );
+    }
+
+    // 7. Listed copy disappears (NotFound) between listing and commitment read -> unknown.
+    let (mut fs, dir) = setup_fs();
+    let bytes = b"vanishing-receipt";
+    let hex = domain_sha256_hex("receipt-bytes/1", bytes);
+    fs.create_new_in(
+        dir,
+        &alloc::format!("{TARGET_RUN}.jsonl"),
+        bytes,
+        Access::OwnerOnly,
+    )
+    .unwrap();
+    let disappearing = CountingFs {
+        inner: &mut fs,
+        listings: Cell::new(0),
+        fail_listing: false,
+        fail_read_not_found: true,
+    };
+    let (outcomes, _) = lookup_subjects(
+        &disappearing,
+        dir,
+        &[receipt_subject(
+            "s1",
+            TARGET_RUN,
+            Some(commitment("receipt-bytes/1", "sha256", &hex)),
+        )],
+    );
+    assert_eq!(outcomes[0].outcome, RetentionOutcomeOutcome::Unknown);
+    assert_eq!(
+        outcomes[0].parts[0].outcome,
         RetentionPartOutcomeOutcome::Unknown
     );
 }
@@ -758,6 +846,30 @@ fn second_pass_requires_unique_pass_token() {
 
 #[test]
 fn og10_not_retained_requires_observed_receipt_absent() {
+    let matching_intent = ReceiptRetention {
+        event: String::from("receipt.retention"),
+        t: 1,
+        seq: 1,
+        run: String::from(RUN_STR),
+        phase: ReceiptRetentionPhase::Intended,
+        pass: Some(String::from("p1")),
+        policy: Some(test_policy()),
+        custody: Some(String::from("repository-receipts")),
+        subjects: Some(vec![receipt_subject("s1", TARGET_RUN, None)]),
+        subject_count: None,
+        persisted: Some(String::from("written")),
+        of: None,
+        outcomes: None,
+        absent_count: None,
+        present_count: None,
+        unknown_count: None,
+        schema: SchemaRef {
+            id: String::from(ReceiptRetention::SCHEMA_ID),
+            version: String::from(ReceiptRetention::SCHEMA_VERSION),
+        },
+        producer: crate::write::placeholder_producer(),
+        extra: Map::new(),
+    };
     let observed_absent = ReceiptRetention {
         event: String::from("receipt.retention"),
         t: 1,
@@ -802,8 +914,30 @@ fn og10_not_retained_requires_observed_receipt_absent() {
         producer: crate::write::placeholder_producer(),
         extra: Map::new(),
     };
+    // Empty records -> false.
     assert!(!is_not_retained("s1", &[]));
-    assert!(is_not_retained("s1", &[observed_absent]));
+    // Observation without a held matching intent must be rejected.
+    assert!(!is_not_retained(
+        "s1",
+        core::slice::from_ref(&observed_absent)
+    ));
+    // Mismatched `of` seq -> false.
+    let mut wrong_seq_intent = matching_intent.clone();
+    wrong_seq_intent.seq = 99;
+    assert!(!is_not_retained(
+        "s1",
+        &[wrong_seq_intent, observed_absent.clone()]
+    ));
+    // Wrong custody (`history`) / subject kind (`segment`) -> false.
+    let mut history_intent = matching_intent.clone();
+    history_intent.custody = Some(String::from("history"));
+    history_intent.subjects = Some(vec![segment_subject("s1", "2026-01-01.jsonl", None)]);
+    assert!(!is_not_retained(
+        "s1",
+        &[history_intent, observed_absent.clone()]
+    ));
+    // Valid matching held intent + observed receipt_absent -> true.
+    assert!(is_not_retained("s1", &[matching_intent, observed_absent]));
     assert_eq!(
         derive_subject_outcome(&[RetentionPartOutcome {
             part: String::from("receipt"),
@@ -812,6 +946,32 @@ fn og10_not_retained_requires_observed_receipt_absent() {
         }]),
         RetentionOutcomeOutcome::Unknown
     );
+}
+
+#[test]
+fn empty_subjects_refused_before_anchor() {
+    let (mut fs, dir) = setup_fs();
+    let mut used = BTreeSet::new();
+    let report = run_witnessed_pass(
+        &mut fs,
+        dir,
+        &mut used,
+        default_input("pass-empty", Vec::new(), FaultPlan::default()),
+        |_, _| panic!("must not transition for empty subjects"),
+        |_| panic!("must not append intent for empty subjects"),
+        |_| panic!("must not append observed for empty subjects"),
+    );
+    assert_eq!(
+        report.status,
+        PassStatus::Table5dInvalid(Table5dError::EmptySubjects)
+    );
+    assert!(!report.anchor_left);
+    assert!(!report.intent_held);
+    assert!(!report.transition_ran);
+    assert!(!report.settled);
+    assert_eq!(report.steps, Vec::new());
+    assert!(read_lock(&fs, dir).is_none());
+    assert!(!used.contains("pass-empty"));
 }
 
 #[test]

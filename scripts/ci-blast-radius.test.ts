@@ -95,8 +95,27 @@ describe("ci-blast-radius", () => {
     }
   });
 
+  test("executable doc contracts trigger cargo and wasm-host-tests", () => {
+    for (const path of ["docs/ARCHITECTURE.md", "docs/rfc/0001-example.md"]) {
+      const { flags } = classifyFiles([path]);
+      expect(flags, path).toEqual({
+        rust: true,
+        wasm: true,
+        ts: true,
+        python: false,
+        spec_gen: false,
+        native_dir: true,
+        installed_integration: true,
+      });
+    }
+    const specDoc = classifyFiles(["spec/parley-vous-v0.3.md"]).flags;
+    expect(specDoc.rust).toBe(true);
+    expect(specDoc.wasm).toBe(true);
+    expect(specDoc.installed_integration).toBe(true);
+  });
+
   test("docs-only changes skip cargo, spec_gen, and installed_integration while keeping checks artifacts", () => {
-    const { flags } = classifyFiles(["README.md", "docs/ARCHITECTURE.md"]);
+    const { flags } = classifyFiles(["README.md", "docs/notes.md"]);
     expect(flags).toEqual({
       rust: false,
       wasm: true,

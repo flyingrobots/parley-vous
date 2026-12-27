@@ -30,7 +30,7 @@ const SCHEMA_PATH = resolve("schemas/parley-vous.receipt.retention.schema.json")
 const FIXTURES_PATH = resolve("conformance/og/OG-64/records.jsonl");
 
 function isEvenLowerHex(text: string): boolean {
-  return text.length >= 2 && text.length % 2 === 0 && /^[0-9a-f]+$/.test(text);
+  return text.length % 2 === 0 && /^[0-9a-f]*$/.test(text);
 }
 
 function makeStrictAjv(): Ajv2020 {
@@ -54,6 +54,14 @@ function requiredPartsForSubjectKind(kind: unknown): readonly string[] | null {
   if (kind === "receipt") return ["receipt", "sidecars"];
   if (kind === "segment") return ["segment"];
   return null;
+}
+
+function deriveSubjectOutcome(
+  partOutcomes: readonly string[],
+): "observed_present" | "observed_absent" | "unknown" {
+  if (partOutcomes.some((outcome) => outcome === "observed_present")) return "observed_present";
+  if (partOutcomes.every((outcome) => outcome === "observed_absent")) return "observed_absent";
+  return "unknown";
 }
 
 /** Semantic check of Table 5d (docs/rfc/0001-contracts.md) beyond what SDL directives encode. */
@@ -90,6 +98,13 @@ function satisfiesTable5d(
         }
         if (s.kind === "receipt" && (!s.run || !s.tool)) return false;
         if (s.kind === "segment" && !s.unit) return false;
+        if (s.id !== undefined) {
+          if (typeof s.id !== "object" || s.id === null || Array.isArray(s.id)) return false;
+          const id = s.id as Record<string, unknown>;
+          if (id.alg === "sha256" && (typeof id.hex !== "string" || !/^[0-9a-f]{64}$/.test(id.hex))) {
+            return false;
+          }
+        }
       }
       return true;
     }
@@ -121,13 +136,16 @@ function satisfiesTable5d(
           return false;
         }
         if (!Array.isArray(o.parts) || o.parts.length === 0) return false;
+        const partOutcomes: string[] = [];
         for (const p of o.parts) {
           if (typeof p !== "object" || p === null || Array.isArray(p)) return false;
           const part = p as Record<string, unknown>;
           if (part.outcome !== "observed_absent" && part.outcome !== "observed_present" && part.outcome !== "unknown") {
             return false;
           }
+          partOutcomes.push(part.outcome);
         }
+        if (o.outcome !== deriveSubjectOutcome(partOutcomes)) return false;
       }
       if (!target) return true;
       if (target.event !== "receipt.retention" || target.phase !== "intended") return false;
