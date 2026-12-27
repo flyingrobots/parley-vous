@@ -531,6 +531,88 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
   });
 });
 
+describe("GATE-12 packed artifact file inventory (flyingrobots/parley-vous#683)", () => {
+  test("passes a clean tarball with inventory metrics, and rejects an unexpected file or missing required file", () => {
+    const dir = fixture("released");
+    const pkgDir = join(dir, "packages/parley-vous");
+    const manifestJson = JSON.stringify({
+      artifact: VOUS,
+      kind: "npm",
+      exact: {
+        "package.json": "manifest",
+        "src/run.ts": "entrypoint",
+        "src/schemas.ts": "runtime-module",
+        "core/parley-vous.wasm": "wasm-core",
+      },
+      patterns: [],
+      required: ["package.json", "src/run.ts", "core/parley-vous.wasm"],
+    }, null, 2) + "\n";
+    put(dir, "packages/parley-vous/artifact-inventory.json", manifestJson);
+    commit(dir, "add artifact inventory manifest");
+    acceptOnMain(dir);
+
+    const makeTarball = (name: string, files: Record<string, string>) => {
+      const stage = join(scratch, `inv-${name}-${++made}`);
+      mkdirSync(join(stage, "package"), { recursive: true });
+      for (const [rel, content] of Object.entries(files)) {
+        mkdirSync(join(stage, "package", rel, ".."), { recursive: true });
+        writeFileSync(join(stage, "package", rel), content);
+      }
+      const out = join(stage, `${VOUS}-0.4.0.tgz`);
+      const r = spawnSync("tar", ["-czf", out, "-C", stage, "package"], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`tar failed: ${r.stderr}`);
+      return out;
+    };
+    const pkgJson = readFileSync(join(pkgDir, "package.json"), "utf8");
+    const runTs = readFileSync(join(pkgDir, "src/run.ts"), "utf8");
+    const schemasTs = readFileSync(join(pkgDir, "src/schemas.ts"), "utf8");
+
+    // 1. Negative control: missing required file (core/parley-vous.wasm).
+    const missingWasm = makeTarball("missing-wasm", {
+      "package.json": pkgJson,
+      "src/run.ts": runTs,
+      "src/schemas.ts": schemasTs,
+    });
+    const gMissing = gate({ package: "parley-vous", repo: dir, artifact: missingWasm });
+    expect(gMissing.passed).toBe(false);
+    expect(refused(gMissing)).toContain("gate.inventory_missing");
+    expect(gMissing.report.artifact?.inventory?.missing).toEqual(["core/parley-vous.wasm"]);
+    expect(gMissing.report.artifact?.compressed_bytes).toBeGreaterThan(0);
+    expect(gMissing.report.artifact?.unpacked_bytes).toBeGreaterThan(0);
+
+    // 2. Negative control: injected unused file (src/unused.ts) causes gate rejection and non-zero CLI exit.
+    const withUnused = makeTarball("unused", {
+      "package.json": pkgJson,
+      "src/run.ts": runTs,
+      "src/schemas.ts": schemasTs,
+      "core/parley-vous.wasm": "wasm",
+      "src/unused.ts": "export const unused = 1;\n",
+    });
+    const gUnused = gate({ package: "parley-vous", repo: dir, artifact: withUnused });
+    expect(gUnused.passed).toBe(false);
+    expect(refused(gUnused)).toContain("gate.inventory_unexpected");
+    expect(gUnused.report.artifact?.inventory?.unexpected).toEqual(["src/unused.ts"]);
+
+    const cliRes = cli(["--", "parley-vous", "--repo", dir, "--artifact", withUnused]);
+    expect(cliRes.status).toBe(1);
+    expect(cliRes.stdout).toContain("gate.inventory_unexpected");
+
+    // 3. Clean inventory passes verification and records hashes, reasons, and sizes.
+    const clean = makeTarball("clean", {
+      "package.json": pkgJson,
+      "src/run.ts": runTs,
+      "src/schemas.ts": schemasTs,
+      "core/parley-vous.wasm": "wasm",
+    });
+    const gClean = gate({ package: "parley-vous", repo: dir, artifact: clean });
+    expect(refused(gClean)).not.toContain("gate.inventory_unexpected");
+    expect(refused(gClean)).not.toContain("gate.inventory_missing");
+    expect(gClean.report.artifact?.inventory?.passed).toBe(true);
+    expect(gClean.report.artifact?.inventory?.entries.find((e) => e.path === "core/parley-vous.wasm")?.reason).toBe("wasm-core");
+    expect(gClean.report.artifact?.dependency_footprint).toEqual({ count: 0, dependencies: [] });
+  }, 2 * SLOW);
+});
+
 describe("the gate's output (flyingrobots/parley#147)", () => {
   // These read what the cases above produced, so they are meaningful only in a whole-file run.
   test("GATE-8: every line the gate emitted validates against the gate's schema or the checker's, and every report against the report's", () => {
