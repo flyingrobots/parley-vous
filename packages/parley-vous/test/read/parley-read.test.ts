@@ -901,7 +901,7 @@ describe("RD-14 a query without an asker, a view or a window is refused", () => 
     if (plan.refused) throw new Error("accepted plan expected");
     expect(plan.query.budget).toEqual({ records: 20 });
     expect(plan.query.budgetDefaulted).toBe(true);
-    expect(plan.query.window).toEqual(WIDE);
+    expect(plan.query.window).toEqual({ axis: "writer_t", ...WIDE });
   });
 });
 

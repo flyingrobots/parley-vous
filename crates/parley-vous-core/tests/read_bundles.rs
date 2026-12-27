@@ -1263,7 +1263,10 @@ fn a_sidecars_stored_record_must_be_the_record_the_event_expects() {
         ("no event", text.replace("\"event\":\"x\",", "")),
         (
             "a sidecar event",
-            text.replace("\"event\":\"x\"", "\"event\":\"sidecar\""),
+            text.replace(
+                "\"event\":\"x\"",
+                "\"event\":\"sidecar\",\"_schema\":{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}",
+            ),
         ),
     ] {
         let (fs, env) = with_sidecar(stored.as_bytes(), "r/2.json");

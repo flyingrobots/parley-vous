@@ -998,7 +998,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     // The same line with a section the schema refuses is still refused, integer or not.
     const line = lensLine(answer);
     const broken = scratch();
-    writeLines(broken.receipts, answer.run, [line.replace(`"outcome":"succeeded"`, `"outcome":"perhaps"`)]);
+    writeLines(broken.receipts, answer.run, [line.replace(`"assessment":{"status":"succeeded"}`, `"assessment":{"status":"perhaps"}`)]);
     const refused = only(broken.dir, broken.env).records[0]!;
     expect(refused.validation.state).toBe("invalid");
   });

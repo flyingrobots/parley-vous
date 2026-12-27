@@ -147,8 +147,16 @@ def check(toolchain: str | None = None) -> None:
         check_distribution(core, toolchain)
         packaged = core.with_suffix("")
         assets = packaged / "schema-data"
+        def released_needed(p: Path) -> bool:
+            schema_id = p.parent.name
+            cur = ROOT / "schemas" / f"{schema_id}.schema.json"
+            if not cur.is_file():
+                return False
+            cur_ver = json.loads(cur.read_text(encoding="utf-8")).get("properties", {}).get("_schema", {}).get("properties", {}).get("version", {}).get("const")
+            rel_ver = p.name.removesuffix(".schema.json")
+            return cur_ver != rel_ver
         canonical = [ROOT / "generated/manifest.json", *(ROOT / "schemas").glob("*.schema.json"),
-                     *(ROOT / "schemas/released").rglob("*.schema.json"),
+                     *(p for p in (ROOT / "schemas/released").rglob("*.schema.json") if released_needed(p)),
                      *(ROOT / "generated/bridge").glob("*.schema.json")]
         expected = {
             (p.relative_to(ROOT / "schemas") if p.is_relative_to(ROOT / "schemas/released") else p.relative_to(ROOT))
