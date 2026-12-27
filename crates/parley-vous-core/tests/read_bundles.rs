@@ -1730,6 +1730,10 @@ fn a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_b
     assert_eq!((seqs(b), b.foldable()), (vec![3], false));
     assert_eq!(codes(b), vec![DefectCode::ReceiptUnreadable]);
     assert_eq!(l.defects.len(), 1, "it is still a defect of the load too");
+    assert_eq!(
+        l.defects, b.defects,
+        "one unreadable receipt observation appears identically in both lists, not as two defects"
+    );
 }
 
 #[test]

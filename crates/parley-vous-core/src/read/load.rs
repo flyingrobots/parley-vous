@@ -59,8 +59,14 @@ pub struct Load {
     pub bundles: Vec<Bundle>,
     /// Every line kept that is not a record, across every file, attributed.
     pub quarantined: Vec<Defect>,
-    /// Defects that belong to no bundle: a file that could not be read, a location that could not
-    /// be worked out.
+    /// Load-level defects: every unreadable receipt and every location that could not be worked
+    /// out.
+    ///
+    /// This list is not disjoint from [`Bundle::defects`]: when an unreadable receipt names a run
+    /// and another readable source provides records for that run, the same defect observation is
+    /// retained in both `Load::defects` and that run's bundle (one failure, not two). When no
+    /// readable source names the run, no bundle is built and the defect appears only here. A
+    /// location failure with no run also stays here only.
     pub defects: Vec<Defect>,
     /// How many of each there are.
     pub counts: Counts,
