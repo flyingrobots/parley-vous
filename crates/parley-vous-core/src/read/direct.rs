@@ -45,7 +45,8 @@ use super::lines::CHUNK_BYTES;
 use super::load::{Load, LoadOptions, assemble};
 use super::locate::{
     Loaded, LocateError, LocateOptions, LocatedFile, Where, locate_history, locate_named_receipts,
-    locate_receipt_files, read_files_for, resolve_cwd,
+    locate_named_receipts_admitted, locate_receipt_files, locate_receipt_files_admitted,
+    read_files_for, resolve_cwd,
 };
 use super::scan::lenient_top_level_string;
 use crate::port::{ByteWindow, Environment, Filesystem};
@@ -120,15 +121,30 @@ pub(super) fn load_runs_writing(
     writing: Option<&str>,
     numbers: super::NumberProfile<'_>,
 ) -> Result<RunsLoad, LocateError> {
+    load_runs_admitted(fs, env, opts, runs, writing, numbers, None)
+}
+
+pub(super) fn load_runs_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LoadOptions,
+    runs: &BTreeSet<String>,
+    writing: Option<&str>,
+    numbers: super::NumberProfile<'_>,
+    admitted: Option<&super::AdmittedSources>,
+) -> Result<RunsLoad, LocateError> {
     let cwd = resolve_cwd(env, opts.locate.cwd.as_deref())?;
-    let mut located = locate_named_receipts(fs, env, Some(&cwd), runs)?;
+    let mut located = match admitted {
+        Some(admitted) => locate_named_receipts_admitted(fs, env, Some(&cwd), runs, admitted)?,
+        None => locate_named_receipts(fs, env, Some(&cwd), runs)?,
+    };
     let (mut reads, mut unreadable) = read_files_for(fs, env, &located.files, numbers);
     let mut unlocated: Vec<Unlocated> = runs
         .iter()
         .filter_map(|run| unlocated(run, &located.files, &reads, &unreadable))
         .collect();
     if unlocated.is_empty() {
-        unlocated = held_elsewhere(fs, env, &cwd, runs, &located.files, writing)?;
+        unlocated = held_elsewhere(fs, env, &cwd, runs, &located.files, writing, admitted)?;
     }
     if !unlocated.is_empty() {
         let whole = LoadOptions {
@@ -139,7 +155,7 @@ pub(super) fn load_runs_writing(
             ..opts.clone()
         };
         return Ok(RunsLoad {
-            load: super::load::load_for(fs, env, &whole, numbers)?,
+            load: super::load::load_for_admitted(fs, env, &whole, numbers, admitted)?,
             resolution: Resolution::Scanned(unlocated),
         });
     }
@@ -210,15 +226,16 @@ fn held_elsewhere(
     runs: &BTreeSet<String>,
     named: &[LocatedFile],
     writing: Option<&str>,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<Vec<Unlocated>, LocateError> {
-    let all = locate_receipt_files(
-        fs,
-        env,
-        &LocateOptions {
-            cwd: Some(String::from(cwd)),
-            history: Vec::new(),
-        },
-    )?;
+    let locate_opts = LocateOptions {
+        cwd: Some(String::from(cwd)),
+        history: Vec::new(),
+    };
+    let all = match admitted {
+        Some(admitted) => locate_receipt_files_admitted(fs, env, &locate_opts, admitted)?,
+        None => locate_receipt_files(fs, env, &locate_opts)?,
+    };
     let mut ids: Vec<Id> = runs.iter().map(|run| Id::new(run)).collect();
     for file in &all.files {
         let file_run = run_of_file_name(&file.path);

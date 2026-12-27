@@ -48,6 +48,7 @@
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
 mod answer;
+mod authority;
 mod bounds;
 mod budget;
 mod bundle;
@@ -85,6 +86,14 @@ pub(crate) use answer::query_with_profile;
 pub use answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
     ReaderIdentity, query_receipts,
+};
+pub use authority::{
+    AdmittedSources, AuthorityRefusal, AuthorityRefusalCode, AuthoritySelection,
+    HostAuthorityState, HostPolicyConfig, LOCAL_USER_DISCLOSURE, LOCAL_USER_NARROWING,
+    LOCAL_USER_POLICY_ID, LOCAL_USER_POLICY_VERSION, SourceSelection, fix_sources,
+    load_receipts_authorized, load_runs_authorized, locate_receipt_files_authorized,
+    open_records_authorized, query_receipts_authorized, read_lines_authorized,
+    read_located_authorized, read_receipt_file_authorized, receipt_locations_authorized,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
 pub(crate) use bounds::{binds, keeps_integer_rules};

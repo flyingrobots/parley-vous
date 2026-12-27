@@ -119,7 +119,18 @@ pub(crate) fn load_for(
     opts: &LoadOptions,
     numbers: super::NumberProfile<'_>,
 ) -> Result<Load, LocateError> {
-    let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
+    load_for_admitted(fs, env, opts, numbers, None)
+}
+
+pub(crate) fn load_for_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+    admitted: Option<&super::AdmittedSources>,
+) -> Result<Load, LocateError> {
+    let loaded =
+        super::locate::read_located_for_admitted(fs, env, &opts.locate, numbers, admitted)?;
     Ok(assemble(fs, &loaded, opts, None, numbers))
 }
 

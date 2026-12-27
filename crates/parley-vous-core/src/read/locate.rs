@@ -116,6 +116,7 @@ fn locations_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     cwd: &str,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<Placed, LocateError> {
     let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, Some(cwd))?)];
     let mut problems = Vec::new();
@@ -137,6 +138,16 @@ fn locations_for(
             None,
             format!("no state directory: {e}; receipts there were not looked for"),
         )),
+    }
+    if let Some(admitted) = admitted
+        && !admitted.allow_builtin_discovery()
+    {
+        dirs.retain(|(_, dir)| admitted.admits(dir));
+        for src in admitted.sources() {
+            if !dirs.iter().any(|(_, existing)| existing == src) {
+                dirs.push((Where::Repo, src.clone()));
+            }
+        }
     }
     let locations = dirs
         .into_iter()
@@ -165,7 +176,17 @@ pub fn receipt_locations(
     cwd: Option<&str>,
 ) -> Result<Placed, LocateError> {
     let cwd = resolve_cwd(env, cwd)?;
-    locations_for(fs, env, &cwd)
+    locations_for(fs, env, &cwd, None)
+}
+
+pub(super) fn receipt_locations_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    cwd: Option<&str>,
+    admitted: &super::AdmittedSources,
+) -> Result<Placed, LocateError> {
+    let cwd = resolve_cwd(env, cwd)?;
+    locations_for(fs, env, &cwd, Some(admitted))
 }
 
 /// The normalised path of a file a caller names (a history segment), resolved against the stated
@@ -310,8 +331,27 @@ pub fn locate_receipt_files(
     env: &impl Environment,
     opts: &LocateOptions,
 ) -> Result<Located, LocateError> {
-    let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None)?;
+    let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None, None)?;
     locate_history(env, &opts.history, &mut located);
+    Ok(located)
+}
+
+pub(super) fn locate_receipt_files_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LocateOptions,
+    admitted: &super::AdmittedSources,
+) -> Result<Located, LocateError> {
+    let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None, Some(admitted))?;
+    let history: Vec<String> = opts
+        .history
+        .iter()
+        .filter(|named| {
+            resolve_named(env, Some(&located.cwd), named).is_ok_and(|path| admitted.admits(&path))
+        })
+        .cloned()
+        .collect();
+    locate_history(env, &history, &mut located);
     Ok(located)
 }
 
@@ -322,13 +362,14 @@ fn locate_receipts(
     env: &impl Environment,
     cwd: Option<&str>,
     wanted: Option<&BTreeSet<String>>,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<Located, LocateError> {
     let cwd = resolve_cwd(env, cwd)?;
     let Placed {
         locations,
         problems: mut placed_problems,
         ..
-    } = locations_for(fs, env, &cwd)?;
+    } = locations_for(fs, env, &cwd, admitted)?;
     let mut files = Vec::new();
     let mut problems = Vec::new();
     problems.append(&mut placed_problems);
@@ -399,7 +440,18 @@ pub(super) fn locate_named_receipts(
     runs: &BTreeSet<String>,
 ) -> Result<Located, LocateError> {
     let wanted: BTreeSet<String> = runs.iter().map(|run| format!("{run}.jsonl")).collect();
-    locate_receipts(fs, env, cwd, Some(&wanted))
+    locate_receipts(fs, env, cwd, Some(&wanted), None)
+}
+
+pub(super) fn locate_named_receipts_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    cwd: Option<&str>,
+    runs: &BTreeSet<String>,
+    admitted: &super::AdmittedSources,
+) -> Result<Located, LocateError> {
+    let wanted: BTreeSet<String> = runs.iter().map(|run| format!("{run}.jsonl")).collect();
+    locate_receipts(fs, env, cwd, Some(&wanted), Some(admitted))
 }
 
 /// [`locate_receipt_files`], then every file read through [`super::read_receipt_file`]. One file that
@@ -416,13 +468,35 @@ pub fn read_located(
     read_located_for(fs, env, opts, super::NumberProfile::Exact)
 }
 
+pub(super) fn read_located_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LocateOptions,
+    admitted: &super::AdmittedSources,
+) -> Result<Loaded, LocateError> {
+    read_located_for_admitted(fs, env, opts, super::NumberProfile::Exact, Some(admitted))
+}
+
 pub(super) fn read_located_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LocateOptions,
     numbers: super::NumberProfile<'_>,
 ) -> Result<Loaded, LocateError> {
-    let located = locate_receipt_files(fs, env, opts)?;
+    read_located_for_admitted(fs, env, opts, numbers, None)
+}
+
+pub(super) fn read_located_for_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LocateOptions,
+    numbers: super::NumberProfile<'_>,
+    admitted: Option<&super::AdmittedSources>,
+) -> Result<Loaded, LocateError> {
+    let located = match admitted {
+        Some(admitted) => locate_receipt_files_admitted(fs, env, opts, admitted)?,
+        None => locate_receipt_files(fs, env, opts)?,
+    };
     let (reads, unreadable) = read_files_for(fs, env, &located.files, numbers);
     Ok(Loaded {
         located,

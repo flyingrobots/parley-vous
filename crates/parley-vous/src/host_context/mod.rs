@@ -132,6 +132,24 @@ impl HostAuthorityContext {
     pub fn is_established(&self) -> bool {
         matches!(self, Self::Established(_))
     }
+
+    /// Converts this host check result into the core reader's [`parley_vous_core::read::HostAuthorityState`].
+    pub fn to_host_authority_state(&self) -> parley_vous_core::read::HostAuthorityState {
+        match self {
+            Self::Established(ctx) => parley_vous_core::read::HostAuthorityState::Established(
+                parley_vous_core::read::HostPolicyConfig {
+                    sources: ctx.config().sources().to_vec(),
+                    allow_env_vars: ctx.config().allow_env_vars().to_vec(),
+                    allow_builtin_discovery: ctx.config().allow_builtin_discovery(),
+                },
+            ),
+            Self::NotEstablished(reason) => {
+                parley_vous_core::read::HostAuthorityState::NotEstablished {
+                    reason: reason.code().to_owned(),
+                }
+            }
+        }
+    }
 }
 
 /// Internal evaluator verdict used by `unix::evaluate` and in-module unit tests.

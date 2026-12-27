@@ -181,6 +181,7 @@ where
         host.streams,
         question,
         (options, numbers, complete),
+        None,
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),

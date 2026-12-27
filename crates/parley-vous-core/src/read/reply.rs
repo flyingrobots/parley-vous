@@ -17,7 +17,7 @@ use super::answer::{
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::LoadedRecord;
 use super::lens::{DigestSpec, digest_for_with_producer, sufficient_bytes_with_producer};
-use super::load::{Load, LoadOptions, load_for};
+use super::load::{Load, LoadOptions, load_for_admitted};
 use super::locate::LocateOptions;
 use super::query::AcceptedQuery;
 use super::rank::{Ranking, rank_records};
@@ -59,9 +59,10 @@ pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Ran
         &Deadline,
         super::NumberProfile<'_>,
         bool,
+        Option<&super::AdmittedSources>,
     ),
 ) -> Result<QueryOutcome, QueryError> {
-    let record = Record::from_message(&query_message(&accepted, read.1.session.as_deref()))
+    let record = Record::from_message(&query_message(&accepted, read.1.session.as_deref(), read.5))
         .map_err(QueryError::Write)?;
     let (seq, recorded) = ports
         .emit_recorded(run, Route::Stdout, &record)
@@ -88,12 +89,13 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedQuery,
-    (cwd, opts, deadline, numbers, package_layout): (
+    (cwd, opts, deadline, numbers, package_layout, admitted): (
         &str,
         &QueryOptions,
         &Deadline,
         super::NumberProfile<'_>,
         bool,
+        Option<&super::AdmittedSources>,
     ),
     (seq, recorded): (u64, bool),
 ) -> Result<QueryOutcome, QueryError> {
@@ -115,7 +117,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
             validator: numbers.validator(),
             order,
         });
-    let load = match load_for(ports.fs, env, &load_options, numbers) {
+    let load = match load_for_admitted(ports.fs, env, &load_options, numbers, admitted) {
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };

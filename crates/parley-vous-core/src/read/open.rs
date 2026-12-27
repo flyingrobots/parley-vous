@@ -50,7 +50,7 @@ use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
-use super::direct::{Resolution, load_runs_writing};
+use super::direct::{Resolution, load_runs_admitted};
 use super::load::{Load, LoadOptions};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
@@ -979,9 +979,14 @@ where
         streams,
         request,
         (opts, super::NumberProfile::Exact),
+        None,
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"
+)]
 pub(crate) fn open_records_with_profile<F, E, C, R, S>(
     fs: &mut F,
     env: &E,
@@ -990,6 +995,7 @@ pub(crate) fn open_records_with_profile<F, E, C, R, S>(
     streams: &mut S,
     request: &OpenRequest,
     (opts, numbers): (&QueryOptions, super::NumberProfile<'_>),
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<OpenOutcome, QueryError>
 where
     F: Filesystem,
@@ -1027,7 +1033,7 @@ where
         randomness,
         &mut run,
         accepted,
-        (&cwd, opts, &deadline, numbers),
+        (&cwd, opts, &deadline, numbers, admitted),
     )
     .map_err(|error| settle(&mut ports, run, error))
 }
@@ -1039,10 +1045,16 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
-    read: (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
+    read: (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        Option<&super::AdmittedSources>,
+    ),
 ) -> Result<OpenOutcome, QueryError> {
     let opts = read.1;
-    let mut message = query_message(&accepted.query, opts.session.as_deref());
+    let mut message = query_message(&accepted.query, opts.session.as_deref(), read.4);
     message.records = Some(
         accepted
             .records
@@ -1124,7 +1136,13 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
-    (cwd, opts, deadline, numbers): (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
+    (cwd, opts, deadline, numbers, admitted): (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        Option<&super::AdmittedSources>,
+    ),
     (seq, recorded): (u64, bool),
 ) -> Result<OpenOutcome, QueryError> {
     let query = &accepted.query;
@@ -1161,9 +1179,16 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         .filter(|k| k.run != own_run)
         .map(|k| k.run.clone())
         .collect();
-    let super::direct::RunsLoad { load, resolution } =
-        load_runs_writing(ports.fs, env, &load_options, &runs, Some(&own_run), numbers)
-            .map_err(|error| load_failed(ports, run, error))?;
+    let super::direct::RunsLoad { load, resolution } = load_runs_admitted(
+        ports.fs,
+        env,
+        &load_options,
+        &runs,
+        Some(&own_run),
+        numbers,
+        admitted,
+    )
+    .map_err(|error| load_failed(ports, run, error))?;
     if let Some(validator) = numbers.validator() {
         finish_validation(ports, run, validator)?;
     }
