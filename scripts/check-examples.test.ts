@@ -107,12 +107,26 @@ describe("check-examples", () => {
     expect(summary(vs).passed).toBe(false);
   });
 
+  test("ignores literal JSON inside enclosing Markdown fences until the matching close", () => {
+    const vs = check([F("enclosing-fence.md")], "schemas");
+    const ok = only(vs, "example.ok") as Extract<Verdict, { event: "example.ok" }>[];
+    const bad = only(vs, "example.invalid") as Extract<Verdict, { event: "example.invalid" }>[];
+    expect(ok.map((o) => ({ line: o.line, schema: o.schema }))).toEqual([
+      { line: 13, schema: "parley-vous.run.bootstrap" },
+    ]);
+    expect(bad.map((b) => ({ line: b.line, reason: b.reason }))).toEqual([
+      { line: 27, reason: "no_schema" },
+    ]);
+    expect(summary(vs).examples).toBe(2);
+    expect(summary(vs).passed).toBe(false);
+  });
+
   test("every output line validates against the checker's own schema", () => {
     const schema = JSON.parse(readFileSync("scripts/check-examples.schema.json", "utf8"));
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
     const all = [
       ...check(["README.md", "spec", "docs"], "schemas"),
-      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("illustrative-malformed.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md"), F("fence-forms.md"), F("tilde-labeled.md"), F("unclosed-eof.md")], "schemas"),
+      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("illustrative-malformed.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md"), F("fence-forms.md"), F("tilde-labeled.md"), F("unclosed-eof.md"), F("enclosing-fence.md")], "schemas"),
       { event: "error", code: "check.crashed", problem: "x" } as Verdict,
     ];
     for (const v of all) {
