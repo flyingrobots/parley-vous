@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
-import { runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
+import { checkLockstep, cratesOf, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
@@ -635,6 +635,63 @@ describe("GATE-11 the tree stays clean after the Python tests", () => {
       // -c core.excludesFile= : the answer must come from the repository, not from this machine.
       const r = Bun.spawnSync(["git", "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", path]);
       expect(r.exitCode, `${path} is not ignored by the repository's .gitignore`).toBe(0);
+    }
+  });
+});
+
+describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
+  test("cratesOf reads workspace-inherited metadata, publish flags, and internal path pins", () => {
+    const crates = cratesOf(REPO);
+    const core = crates.find((c) => c.name === "parley-vous-core");
+    const host = crates.find((c) => c.name === "parley-vous");
+    expect(core).toBeDefined();
+    expect(host).toBeDefined();
+    expect(core!.license).toBe("Apache-2.0");
+    expect(core!.repository).toContain("flyingrobots/parley-vous");
+    expect(core!.description).toBeTruthy();
+    expect(host!.dependencies.find((d) => d.name === "parley-vous-core")?.version).toBe(`=${core!.version}`);
+  });
+
+  test("checkLockstep passes when packages and crates align and catches mismatches, missing metadata, bad pins, and publish = false", () => {
+    const root = mkdtempSync(join(tmpdir(), "parley-lockstep-"));
+    try {
+      const write = (rel: string, content: string) => {
+        const full = join(root, rel);
+        mkdirSync(join(full, ".."), { recursive: true });
+        writeFileSync(full, content);
+      };
+      write("Cargo.toml", '[workspace.package]\nlicense = "Apache-2.0"\nrepository = "https://example.test/repo"\n');
+      write("packages/parley-vous/package.json", JSON.stringify({ name: "parley-vous", version: "0.1.0" }));
+      write("packages/parley-vous/src/schemas.ts", "");
+      write("packages/parley-vous-py/package.json", JSON.stringify({ name: "parley-vous-py", version: "0.1.0" }));
+      write("packages/parley-vous-py/pyproject.toml", '[project]\nname = "parley-vous-py"\nversion = "0.1.0"\n');
+      write("crates/parley-vous-core/Cargo.toml", '[package]\nname = "parley-vous-core"\nversion = "0.1.0"\ndescription = "core"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
+      write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.1.0"\ndescription = "host"\npublish = false\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.1.0" }\n');
+
+      const aligned = checkLockstep(root, { expectedVersion: "0.1.0" });
+      expect(aligned.passed).toBe(true);
+      expect(aligned.version).toBe("0.1.0");
+      expect(aligned.problems).toEqual([]);
+
+      const requirePub = checkLockstep(root, { expectedVersion: "0.1.0", requirePublishable: true });
+      expect(requirePub.passed).toBe(false);
+      expect(requirePub.problems.map((p) => p.code)).toEqual(["lockstep.not_publishable"]);
+
+      // Introduce version mismatch and stale internal pin.
+      write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.2.0"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.0.0" }\n');
+      const broken = checkLockstep(root, { expectedVersion: "0.1.0", requirePublishable: true });
+      expect(broken.passed).toBe(false);
+      const codes = new Set(broken.problems.map((p) => p.code));
+      expect(codes.has("lockstep.missing_metadata")).toBe(true);
+      expect(codes.has("lockstep.crate_pin_mismatch")).toBe(true);
+      expect(codes.has("lockstep.version_mismatch")).toBe(true);
+
+      // CLI check-lockstep against the real repo currently reports version drift (exit 1).
+      const cliRes = spawnSync("bun", ["run", join(REPO, "scripts/release-gate.ts"), "check-lockstep", "--repo", root], { encoding: "utf8" });
+      expect(cliRes.status).toBe(1);
+      expect(JSON.parse(cliRes.stdout.trim()).event).toBe("lockstep.result");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

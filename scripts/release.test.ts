@@ -447,7 +447,7 @@ describe("REL-8 the release workflows", () => {
     const gateOf = (file: string) => runs(workflow(file).jobs.gate!).find((r) => /release-gate/.test(r)) ?? "";
     // parley-vous depends on no package here, so there is no writer to prove it against (--consumer).
     expect(gateOf("release-parley-vous.yml")).not.toContain("--consumer");
-    expect(readdirSync(".github/workflows").filter((f) => f.startsWith("release-")).sort()).toEqual(["release-parley-emit-py.yml", "release-parley-vous.yml"]);
+    expect(readdirSync(".github/workflows").filter((f) => f.startsWith("release-")).sort()).toEqual(["release-lockstep.yml", "release-parley-emit-py.yml", "release-parley-vous.yml"]);
     // The Python file goes to no registry: beside its dry run, its only jobs are the gate and the release.
     expect(Object.keys(workflow("release-parley-emit-py.yml").jobs).filter((n) => !n.startsWith("dry-run")).sort()).toEqual(["gate", "release"]);
   });
@@ -462,5 +462,27 @@ describe("REL-8 the release workflows", () => {
       expect(page, pkg).toContain("cannot verify");
     }
     expect(JSON.parse(readFileSync("package.json", "utf8")).scripts["release-gate"]).toBe("bun run scripts/release-gate.ts");
+  });
+
+  test("the lockstep release workflow parses cleanly and gates publish, verify, and GitHub release behind one environment approval", () => {
+    const w = workflow("release-lockstep.yml");
+    expect(w.on.push?.tags).toEqual(["v[0-9]+.[0-9]+.[0-9]+"]);
+    expect("workflow_dispatch" in w.on).toBe(true);
+    expect(w.jobs.gate).toBeDefined();
+    expect(w.jobs.gate!.steps.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
+    expect(runs(w.jobs.gate!).some((r) => /\bbun run generate:check\b/.test(r))).toBe(true);
+    expect(runs(w.jobs.gate!).some((r) => /\bbun run release-gate -- check-lockstep\b/.test(r))).toBe(true);
+    for (const name of ["build-core", "build-directories", "build-npm", "build-python", "build-crates", "publish", "verify", "github-release", "dry-run-verify"] as const) {
+      expect(w.jobs[name], `missing job ${name}`).toBeDefined();
+      expect(upstream(w, name).has("gate"), `${name} does not depend on gate`).toBe(true);
+    }
+    expect(w.jobs.publish!.environment).toBe("release");
+    expect(upstream(w, "verify").has("publish")).toBe(true);
+    expect(upstream(w, "github-release").has("verify")).toBe(true);
+    expect(w.jobs["dry-run-verify"]!.if).toBe("needs.gate.outputs.dry_run == 'true'");
+    expect(w.jobs["dry-run-verify"]!.environment).toBeUndefined();
+    for (const r of runs(w.jobs["dry-run-verify"]!)) {
+      expect(PUBLIC.test(r)).toBe(false);
+    }
   });
 });
