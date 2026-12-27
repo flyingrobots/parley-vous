@@ -129,6 +129,7 @@ impl Started {
             stdout_failure: None,
             warned: false,
             history,
+            triggered_by: None,
         })
     }
 

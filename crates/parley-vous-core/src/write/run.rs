@@ -697,13 +697,26 @@ impl Run {
         // The head's secret state is checked first, before any clock is read or `seq` taken, so
         // a head refused for its secrets is refused as that whatever the clock says.
         head.check_supplied(&self.started.writer, supplied)?;
+        match (self.started.triggered_by(), head.triggered_by()) {
+            (Some(boot), Some(h)) if boot.run != h.run || boot.seq != h.seq => {
+                return Err(Refusal::TriggeredByMismatch);
+            }
+            (None, Some(_)) => return Err(Refusal::TriggeredByMismatch),
+            _ => {}
+        }
         let before = self.started.writer.next_seq();
         let opening = if undeclared {
             Announcement::None
         } else {
             self.stage_projection(clock)?
         };
-        let line = match head.line(&mut self.started.writer, clock, supplied) {
+        let bootstrap_triggered_by = self.started.triggered_by().cloned();
+        let line = match head.line_with_triggered_by(
+            &mut self.started.writer,
+            clock,
+            supplied,
+            bootstrap_triggered_by.as_ref(),
+        ) {
             Ok(line) => line,
             Err(refusal) => {
                 self.started.writer.rewind_to(before);

@@ -238,6 +238,7 @@ mod shape;
 mod shape_table;
 mod short_secret;
 mod start;
+mod triggered_by;
 mod unvalidated;
 mod withhold;
 
@@ -297,6 +298,10 @@ pub(crate) use start::{DirectBootstrap, Identified, identify_run_with_producer};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,
+};
+pub use triggered_by::{
+    TRIGGERED_BY_ENV, TriggeredByEnvUpdate, apply_triggered_by_env, child_triggered_by_env,
+    decode_triggered_by, encode_triggered_by, read_triggered_by_env,
 };
 pub use unvalidated::{RECORD_INVALID_CODE, RECORD_UNCHECKED_CODE};
 pub use withhold::{

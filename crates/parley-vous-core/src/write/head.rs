@@ -37,7 +37,9 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use crate::messages::{HeadEffects, HeadRedacted, InputDescriptor, ReceiptHead, SchemaRef};
+use crate::messages::{
+    HeadEffects, HeadRedacted, InputDescriptor, ReceiptHead, RecordId, SchemaRef,
+};
 use crate::port::Clock;
 use crate::write::declared::{DeclaredSecrets, Supplied, redact_argv};
 use crate::write::inv::INV_DERIVATION;
@@ -119,14 +121,17 @@ pub struct Head {
     /// present sources. [`Head::line`] writes most members as they are, so it writes them only
     /// against this very state.
     supplied: Supplied,
+    /// The initiating request recorded on this head (`triggered_by`, ruling A1, OG-55).
+    triggered_by: Option<RecordId>,
 }
 
 /// The head's top-level members, in the order the TypeScript and Python writers write them. The adapter may retain caller order for nested members.
-const ORDER: [&str; 12] = [
+const ORDER: [&str; 13] = [
     "tool",
     "v",
     "inv",
     "inv_derivation",
+    "triggered_by",
     "session",
     "argv",
     "resolved",
@@ -249,6 +254,7 @@ pub(crate) fn build_head_with_order(
         redacted,
         effects_redacted: effects_pointers,
         supplied: supplied.clone(),
+        triggered_by: None,
     })
 }
 
@@ -497,6 +503,7 @@ impl Head {
             supplied,
             redacted,
             effects_redacted: pointers.into_iter().map(Pointer::into_text).collect(),
+            triggered_by: None,
         })
     }
 
@@ -515,6 +522,34 @@ impl Head {
             Value::String(String::from(value)),
         );
         self
+    }
+
+    /// Sets `triggered_by` on the head after validating its shape and checking it against the
+    /// head's declared secrets (RFC 0001 C7, §7, ruling A1, OG-55).
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Invalid`] when `link.run` is empty or `link.seq` is outside `0..=2^53 - 1`, or
+    /// [`Refusal::TriggeredByCarriesSecret`] when `link.run` carries a declared secret.
+    pub fn with_triggered_by(mut self, link: &RecordId) -> Result<Self, Refusal> {
+        crate::write::triggered_by::validate_triggered_by(link, self.supplied.values())?;
+        let normalized = crate::write::triggered_by::normalize_record_id(link);
+        let mut obj = Map::new();
+        obj.insert(String::from("run"), Value::String(normalized.run.clone()));
+        obj.insert(
+            String::from("seq"),
+            Value::Number(serde_json::Number::from(normalized.seq)),
+        );
+        self.record
+            .insert_member(String::from("triggered_by"), Value::Object(obj));
+        self.record = self.record.ordered(&ORDER);
+        self.triggered_by = Some(normalized);
+        Ok(self)
+    }
+
+    /// The `triggered_by` link recorded on this head, when present.
+    pub fn triggered_by(&self) -> Option<&RecordId> {
+        self.triggered_by.as_ref()
     }
 
     /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
@@ -570,6 +605,16 @@ impl Head {
         clock: &mut C,
         supplied: &Supplied,
     ) -> Result<Line, Refusal> {
+        self.line_with_triggered_by(writer, clock, supplied, None)
+    }
+
+    pub(crate) fn line_with_triggered_by<C: Clock>(
+        &self,
+        writer: &mut LineWriter,
+        clock: &mut C,
+        supplied: &Supplied,
+        bootstrap_triggered_by: Option<&RecordId>,
+    ) -> Result<Line, Refusal> {
         // Before the clock is read or a `seq` taken. The head's members were scrubbed once, from
         // one supplied-secret state, and are written as they are. A state that differs in values
         // (a credential that joined after the head was built) would let one through in the clear;
@@ -591,7 +636,22 @@ impl Head {
         } else {
             &["argv", "effects", "inputs", "redacted", "resolved"]
         };
-        let line = writer.line(clock, &self.record, &Scrub::Writer { verbatim })?;
+        let line = match (bootstrap_triggered_by, self.triggered_by.as_ref()) {
+            (Some(boot), None) => {
+                crate::write::triggered_by::validate_triggered_by(boot, self.supplied.values())?;
+                let mut record = self.record.clone();
+                let mut obj = Map::new();
+                obj.insert(String::from("run"), Value::String(boot.run.clone()));
+                obj.insert(
+                    String::from("seq"),
+                    Value::Number(serde_json::Number::from(boot.seq)),
+                );
+                record.insert_member(String::from("triggered_by"), Value::Object(obj));
+                let record = record.ordered(&ORDER);
+                writer.line(clock, &record, &Scrub::Writer { verbatim })?
+            }
+            _ => writer.line(clock, &self.record, &Scrub::Writer { verbatim })?,
+        };
         Ok(line.with_redacted_at(&self.effects_redacted))
     }
 }

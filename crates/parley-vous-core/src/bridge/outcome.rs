@@ -139,6 +139,8 @@ pub(super) fn refusal(refusal: &Refusal, at: &str) -> Outcome {
         Refusal::Unreadable(_) => (PAYLOAD_UNREADABLE, Vec::new()),
         Refusal::SlotBound => ("write.slot_bound", Vec::new()),
         Refusal::EmptyOutputField => ("write.empty_output_field", Vec::new()),
+        Refusal::TriggeredByCarriesSecret => ("write.triggered_by_carries_secret", Vec::new()),
+        Refusal::TriggeredByMismatch => ("write.triggered_by_mismatch", Vec::new()),
     };
     pointing(name, pointers)
 }
