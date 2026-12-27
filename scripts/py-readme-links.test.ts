@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-const README = join(import.meta.dir, "..", "packages", "parley-emit-py", "README.md");
+const README = join(import.meta.dir, "..", "packages", "parley-vous-py", "README.md");
 
 function targets(markdown: string): string[] {
   const found: string[] = [];
@@ -34,7 +34,7 @@ function targets(markdown: string): string[] {
   return found;
 }
 
-test("every relative link in packages/parley-emit-py/README.md resolves", () => {
+test("every relative link in packages/parley-vous-py/README.md resolves", () => {
   const missing: string[] = [];
   for (const target of targets(readFileSync(README, "utf8"))) {
     if (target.startsWith("#") || target.includes("://") || target.startsWith("mailto:")) continue;

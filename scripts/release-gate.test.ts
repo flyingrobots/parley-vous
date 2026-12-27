@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
-import { runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
+import { checkLockstep, cratesOf, previousReleaseTag, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
@@ -24,7 +24,7 @@ let made = 0;
 const PACKAGES = [
   { dir: "parley-vous", name: VOUS, version: "0.4.0", previous: "parley-vous-v0.3.0", file: "parley-vous-0.4.0.tgz" },
   { dir: "parley-read", name: READ, version: "0.2.0", previous: "parley-read-v0.1.1", file: "flyingrobots-parley-read-0.2.0.tgz" },
-  { dir: "parley-emit-py", name: PY, version: "0.3.0", previous: "parley-emit-py-v0.2.0", file: "parley_emit.py" },
+  { dir: "parley-vous-py", name: PY, version: "0.3.0", previous: "parley-vous-py-v0.2.0", file: "parley_emit.py" },
 ] as const;
 const BLOCKED = ["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"];
 
@@ -131,9 +131,9 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     }
     // The Python artifact is the file at the commit, byte for byte.
     const out = outDir();
-    gate({ package: "parley-emit-py", repo: dir, out });
-    expect(readFileSync(join(out, "parley_emit.py")).equals(readFileSync(join(dir, "packages/parley-emit-py/parley_emit.py")))).toBe(true);
-    const ok = cli(["parley-emit-py", "--repo", dir]);
+    gate({ package: "parley-vous-py", repo: dir, out });
+    expect(readFileSync(join(out, "parley_emit.py")).equals(readFileSync(join(dir, "packages/parley-vous-py/parley_emit.py")))).toBe(true);
+    const ok = cli(["parley-vous-py", "--repo", dir]);
     expect(ok.status, ok.stdout + ok.stderr).toBe(0);
   }, 2 * SLOW);
 
@@ -235,7 +235,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     const dir = fixture("released");
     expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-vous-v0.4.1" }))).toEqual(["gate.tag_mismatch"]);
     expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-read-v0.4.0" }))).toEqual(["gate.tag_mismatch"]);
-    expect(refused(gate({ package: "parley-emit-py", repo: dir, tag: "parley-emit-py-v0.3.0" }))).toEqual([]);
+    expect(refused(gate({ package: "parley-vous-py", repo: dir, tag: "parley-vous-py-v0.3.0" }))).toEqual([]);
 
     put(dir, "notes.txt", "not committed\n");
     const dirty = gate({ package: "parley-vous", repo: dir });
@@ -277,7 +277,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(gate({ package: "parley-read", repo: dir, artifact: good }).passed).toBe(true);
     // Another package's artifact is not this package's release.
     expect(refused(gate({ package: "parley-vous", repo: dir, artifact: good }))).toEqual(["gate.artifact_mismatch"]);
-    expect(refused(gate({ package: "parley-read", repo: dir, artifact: join(dir, "packages/parley-emit-py/parley_emit.py") }))).toEqual(["gate.artifact_mismatch"]);
+    expect(refused(gate({ package: "parley-read", repo: dir, artifact: join(dir, "packages/parley-vous-py/parley_emit.py") }))).toEqual(["gate.artifact_mismatch"]);
     // A tarball whose manifest is not the repository's: the tree is right and the artifact is not.
     const stage = join(scratch, `stage-${++made}`);
     mkdirSync(stage, { recursive: true });
@@ -366,7 +366,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(draft.report.consumer).toBeNull();
     // A package that depends on no package here has nothing to prove that way.
     expect(() => runGate({ package: "parley-vous", repo: dir, consumer: true })).toThrow(/depends on none/);
-    expect(() => runGate({ package: "parley-emit-py", repo: dir, consumer: true })).toThrow(/depends on none/);
+    expect(() => runGate({ package: "parley-vous-py", repo: dir, consumer: true })).toThrow(/depends on none/);
   }, 2 * SLOW);
 
   test("GATE-7: a usage error is one schema'd line on stderr and exit 2; --help describes the command", () => {
@@ -392,99 +392,31 @@ describe("the release gate (flyingrobots/parley#147)", () => {
   }, SLOW);
 });
 
-describe("the workflows' own steps, run here (flyingrobots/parley#147)", () => {
+describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
   interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string }
   interface Job { needs?: string | string[]; steps: Step[] }
-  const WORKFLOWS = [
-    { file: "release-parley-vous.yml", pkg: PACKAGES[0], output: "tarball" },
-    { file: "release-parley-emit-py.yml", pkg: PACKAGES[2], output: "file" },
-  ] as const;
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
-  /** A fixture the workflow's `bun run release-gate` resolves in: a root manifest whose script is this tree's gate. */
-  function withScript(of: keyof typeof templates): string {
-    const dir = fixture(of);
-    put(dir, "package.json", text({ name: "fixture", private: true, scripts: { "release-gate": `bun run ${join(REPO, "scripts/release-gate.ts")}` } }));
-    commit(dir, "the root manifest, with the gate as a script");
-    acceptOnMain(dir);
-    return dir;
-  }
+  test("GATE-9: release-lockstep.yml is the sole release workflow and gates publish behind check-lockstep and build-npm/build-python", () => {
+    const all = jobs("release-lockstep.yml");
+    const gate = all.gate!;
+    const checkStep = gate.steps.find((s) => (s.run ?? "").includes("check-lockstep"));
+    expect(checkStep, "gate job missing check-lockstep step").toBeDefined();
+    expect(checkStep!.run).toContain("--require-publishable");
+    expect(all["build-npm"]!.steps.some((s) => (s.run ?? "").includes("release-gate -- parley-vous"))).toBe(true);
+    expect(all["build-python"]!.steps.some((s) => (s.run ?? "").includes("release-gate -- parley-vous-py"))).toBe(true);
+    expect(all.publish!.steps.some((s) => (s.run ?? "").includes("lockstep-publish.ts publish"))).toBe(true);
+  });
 
-  /**
-   * Run a job's `run` steps from `from` on, as the runner does: in order, with `bash -e`, and after
-   * a failure only the steps marked `if: always()`. Steps that `uses` an action are recorded and
-   * not run. Returns which steps ran and which one failed.
-   */
-  function runSteps(job: Job, from: number, cwd: string, env: Record<string, string>, expressions: Record<string, string> = {}) {
-    const ran: string[] = [], skipped: string[] = [];
-    let failed: string | null = null;
-    job.steps.slice(from).forEach((step, i) => {
-      const label = step.name ?? step.uses ?? `step ${from + i}`;
-      if (failed !== null && step.if !== "always()") { skipped.push(label); return; }
-      if (step.run === undefined) { ran.push(label); return; }
-      const script = step.run.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_m, e: string) => { if (!(e in expressions)) throw new Error(`no value for the expression ${e}`); return expressions[e]!; });
-      const r = spawnSync("bash", ["-e", "-c", script], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
-      ran.push(label);
-      if (r.status !== 0 && failed === null) failed = label;
-    });
-    return { ran, skipped, failed };
-  }
-  function runner() {
-    const temp = join(scratch, `runner-${++made}`);
-    mkdirSync(temp, { recursive: true });
-    const env = { RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: join(temp, "summary.md"), GITHUB_OUTPUT: join(temp, "output.txt") };
-    writeFileSync(env.GITHUB_STEP_SUMMARY, "");
-    writeFileSync(env.GITHUB_OUTPUT, "");
-    return { temp, env };
-  }
-  const gateAt = (job: Job) => job.steps.findIndex((s) => /release-gate/.test(s.run ?? ""));
-
-  test("GATE-9: with a package bundling a draft schema, each workflow's gate job stops at the gate: the report is printed, no digest is recorded and nothing is uploaded", () => {
-    const dir = withScript("drafts");
-    for (const { file, pkg } of WORKFLOWS) {
-      const gate = jobs(file).gate!;
-      const { temp, env } = runner();
-      const r = runSteps(gate, gateAt(gate), dir, { ...env, GITHUB_REF_NAME: `${pkg.dir}-v${pkg.version}` });
-      expect(r.failed, file).toMatch(/release gate/);
-      // After the refusal only the summary ran; the digest and the artifact upload did not.
-      expect(r.ran, file).toEqual([r.failed!, "Print the release report"]);
-      expect(r.skipped.some((s) => s.startsWith("actions/upload-artifact@")), file).toBe(true);
-      expect(readFileSync(env.GITHUB_OUTPUT, "utf8"), file).toBe("");
-      const summary = readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
-      expect(summary, file).toContain('"passed": false');
-      expect(summary, file).toContain("parley-vous.query@1.1.0 has no snapshot");
-      expect(summary, file).toContain("parley-vous.lens@1.1.0 has no snapshot");
-      expect(JSON.parse(readFileSync(join(temp, "release/release-report.json"), "utf8")).gate.passed, file).toBe(false);
-    }
-  }, 2 * SLOW);
-
-  test("GATE-10: once the schemas are released, the gate job's steps pass and hand on one digest, and the release job's check refuses any other file", () => {
-    const dir = withScript("released");
-    // No workflow here runs the gate with --consumer, which installs from npm; CONS-1 to CONS-3
-    // hold the consumer check.
-    for (const { file, pkg, output } of WORKFLOWS) {
-      const all = jobs(file), gate = all.gate!;
-      const { temp, env } = runner();
-      const r = runSteps(gate, gateAt(gate), dir, { ...env, GITHUB_REF_NAME: `${pkg.dir}-v${pkg.version}` }, { "runner.temp": temp });
-      expect(r.failed, file).toBeNull();
-      expect(r.skipped, file).toEqual([]);
-      const digest = sha("sha256", join(temp, "release", pkg.file));
-      expect(readFileSync(env.GITHUB_OUTPUT, "utf8"), file).toBe(`sha256=${digest}\nfile=${pkg.file}\n`);
-      expect(readFileSync(env.GITHUB_STEP_SUMMARY, "utf8"), file).toContain(`"sha256": "${digest}"`);
-
-      // The release job: its verification step, on what the gate left and on a file that is not it.
-      const release = all.release!;
-      const verify = release.steps.findIndex((s) => (s.run ?? "").includes("needs.gate.outputs.sha256"));
-      const only = { ...release, steps: [release.steps[verify]!] };
-      const work = join(scratch, `work-${++made}`);
-      cpSync(join(temp, "release"), join(work, "release-assets"), { recursive: true });
-      const outputs = { "needs.gate.outputs.sha256": digest, [`needs.gate.outputs.${output}`]: pkg.file };
-      const envs = { ...env, SHA256: digest, FILE: pkg.file };
-      expect(runSteps(only, 0, work, envs, outputs).failed, file).toBeNull();
-      writeFileSync(join(work, "release-assets", pkg.file), "another file under the same name\n");
-      expect(runSteps(only, 0, work, envs, outputs).failed, file).not.toBeNull();
-    }
-  }, 2 * SLOW);
+  test("GATE-10: release-lockstep.yml verifies artifact digests in publish before recording artifacts.json", () => {
+    const publish = jobs("release-lockstep.yml").publish!;
+    const verifyIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("sha256sum -c"));
+    const manifestIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("lockstep-publish.ts manifest"));
+    const publishIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("lockstep-publish.ts publish"));
+    expect(verifyIdx).toBeGreaterThanOrEqual(0);
+    expect(manifestIdx).toBeGreaterThan(verifyIdx);
+    expect(publishIdx).toBeGreaterThan(manifestIdx);
+  });
 });
 
 describe("the clean consumer (flyingrobots/parley#147)", () => {
@@ -631,10 +563,82 @@ describe("the gate's output (flyingrobots/parley#147)", () => {
 // running the tests leaves the tree clean wherever git's own configuration does not.
 describe("GATE-11 the tree stays clean after the Python tests", () => {
   test("git ignores Python bytecode under the Python writer's package, by the repository's own rules", () => {
-    for (const path of ["packages/parley-emit-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-emit-py/tests/__pycache__/x.pyc"]) {
+    for (const path of ["packages/parley-vous-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-vous-py/tests/__pycache__/x.pyc"]) {
       // -c core.excludesFile= : the answer must come from the repository, not from this machine.
       const r = Bun.spawnSync(["git", "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", path]);
       expect(r.exitCode, `${path} is not ignored by the repository's .gitignore`).toBe(0);
     }
+  });
+});
+
+describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
+  test("cratesOf reads workspace-inherited metadata, publish flags, and internal path pins", () => {
+    const crates = cratesOf(REPO);
+    const core = crates.find((c) => c.name === "parley-vous-core");
+    const host = crates.find((c) => c.name === "parley-vous");
+    expect(core).toBeDefined();
+    expect(host).toBeDefined();
+    expect(core!.license).toBe("Apache-2.0");
+    expect(core!.repository).toContain("flyingrobots/parley-vous");
+    expect(core!.description).toBeTruthy();
+    expect(host!.dependencies.find((d) => d.name === "parley-vous-core")?.version).toBe(`=${core!.version}`);
+  });
+
+  test("checkLockstep passes when packages and crates align and catches mismatches, missing metadata, bad pins, and publish = false", () => {
+    const root = mkdtempSync(join(tmpdir(), "parley-lockstep-"));
+    try {
+      const write = (rel: string, content: string) => {
+        const full = join(root, rel);
+        mkdirSync(join(full, ".."), { recursive: true });
+        writeFileSync(full, content);
+      };
+      write("Cargo.toml", '[workspace.package]\nlicense = "Apache-2.0"\nrepository = "https://example.test/repo"\n');
+      write("packages/parley-vous/package.json", JSON.stringify({ name: "parley-vous", version: "0.1.0" }));
+      write("packages/parley-vous/src/schemas.ts", "");
+      write("packages/parley-vous-py/package.json", JSON.stringify({ name: "parley-vous-py", version: "0.1.0" }));
+      write("packages/parley-vous-py/pyproject.toml", '[project]\nname = "parley-vous-py"\nversion = "0.1.0"\n');
+      write("crates/parley-vous-core/Cargo.toml", '[package]\nname = "parley-vous-core"\nversion = "0.1.0"\ndescription = "core"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
+      write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.1.0"\ndescription = "host"\npublish = false\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.1.0" }\n');
+
+      const aligned = checkLockstep(root, { expectedVersion: "0.1.0" });
+      expect(aligned.passed).toBe(true);
+      expect(aligned.version).toBe("0.1.0");
+      expect(aligned.problems).toEqual([]);
+
+      const requirePub = checkLockstep(root, { expectedVersion: "0.1.0", requirePublishable: true });
+      expect(requirePub.passed).toBe(false);
+      expect(requirePub.problems.map((p) => p.code)).toEqual(["lockstep.not_publishable"]);
+
+      // Introduce version mismatch and stale internal pin.
+      write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.2.0"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.0.0" }\n');
+      const broken = checkLockstep(root, { expectedVersion: "0.1.0", requirePublishable: true });
+      expect(broken.passed).toBe(false);
+      const codes = new Set(broken.problems.map((p) => p.code));
+      expect(codes.has("lockstep.missing_metadata")).toBe(true);
+      expect(codes.has("lockstep.crate_pin_mismatch")).toBe(true);
+      expect(codes.has("lockstep.version_mismatch")).toBe(true);
+
+      // CLI check-lockstep against the real repo currently reports version drift (exit 1).
+      const cliRes = spawnSync("bun", ["run", join(REPO, "scripts/release-gate.ts"), "check-lockstep", "--repo", root], { encoding: "utf8" });
+      expect(cliRes.status).toBe(1);
+      expect(JSON.parse(cliRes.stdout.trim()).event).toBe("lockstep.result");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("previousReleaseTag discovers lockstep vX.Y.Z tags alongside legacy <dir>-v* tags", () => {
+    const dir = fixture("drafts");
+    // Template already has parley-vous-v0.3.0; add a newer lockstep tag below 0.4.0.
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("parley-vous-v0.3.0");
+    git(dir, "tag", "v0.3.5");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
+    // At the same version, lockstep vX.Y.Z takes precedence over <dir>-vX.Y.Z.
+    git(dir, "tag", "parley-vous-v0.3.5");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
+    // Pre-release and >= current version tags are ignored.
+    git(dir, "tag", "v0.3.9-rc.1");
+    git(dir, "tag", "v0.4.0");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
   });
 });

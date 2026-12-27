@@ -5,13 +5,20 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "2c1cf2cd5292f90930fdffe40497cdf93cd95c815be61bdce0f3d1a8682da7ca"
+    "sha256": "2c1cf2cd5292f90930fdffe40497cdf93cd95c815be61bdce0f3d1a8682da7ca",
+    "baseImageDigest": "sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
+    "buildkitFrontendDigest": "sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
     "wesleyParleyVous": "0.1.0-alpha.3",
     "wesleyParleyVousPy": "0.1.0a3",
     "wesleyPython": "0.1.0a1"
+  },
+  "contracts": {
+    "irVersion": "1.0.0",
+    "wesleyCore": "0.3.0-alpha.4",
+    "targetVersion": "0.1.0-alpha.3"
   },
   "schemas": {
     "schemas/EvidenceManifest.schema.json": "a1f19d2103672a3391c59b63dc8470307976e9ccb24aa7148a2dad988c905fc6",
@@ -51,7 +58,7 @@
     "sha256": "69a7e8f5cd388c1dfd2c89d114b3694ab8a22a3570e7f9138c38b7cfddcf6233"
   },
   "python": {
-    "path": "packages/parley-emit-py/parley_vous_messages.py",
+    "path": "packages/parley-vous-py/parley_vous_messages.py",
     "sha256": "5c09b1a9ad210dde9fa02a337d6e7b74bf0a27622b85408a93a7e41d66b73a6f"
   },
   "bridge": {
@@ -119,7 +126,7 @@
       "sha256": "ee9f233f9b29f06f2e7a672aca458d9c90cd70b11283447723d8b80c307437d1"
     },
     "python": {
-      "path": "packages/parley-emit-py/parley_vous_bridge.py",
+      "path": "packages/parley-vous-py/parley_vous_bridge.py",
       "sha256": "d131e501b92fca62284361de2c28753057a7a104fe8063be5bf8a40ca66d829a"
     }
   }

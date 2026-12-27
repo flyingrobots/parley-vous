@@ -1,0 +1,501 @@
+name: Release lockstep
+
+# Unified lockstep release workflow for flyingrobots/parley-vous#224.
+# Legacy per-package workflows (release-parley-vous.yml, release-parley-emit-py.yml)
+# have been retired per D4 (b); this is the single release workflow.
+#
+# A tag `vX.Y.Z` on main releases every public surface at one version:
+#   - npm:       parley-vous
+#   - PyPI:      parley-vous-py
+#   - crates.io: parley-vous-core, parley-vous
+#
+# Runner isolation (D3):
+#   ALL privileged publication jobs run strictly on GitHub-hosted `ubuntu-latest` runners.
+#   Do NOT move `publish`, `verify`, or `github-release` to self-hosted runners:
+#   npm explicitly excludes self-hosted runners from trusted publishing
+#   (https://docs.npmjs.com/trusted-publishers/).
+#
+# Pipeline:
+#   gate              verifies lockstep versions/metadata across packages/ and crates/,
+#                     runs generate:check, and gates live publishes on publish != false.
+#   build-core        compiles the parley-vous-wasm core module once.
+#   build-directories compiles the darwin-arm64 and linux-x64 native N-API directory bindings.
+#   build-npm         packs parley-vous once and runs release-gate on that tarball.
+#   build-python      builds the parley_vous_py wheel once and runs release-gate on that wheel.
+#   build-crates      packages parley-vous-core and parley-vous (or checks them when publish = false
+#                     during pre-release dry runs).
+#   publish           single protected environment (`release`) approval gate on `ubuntu-latest`;
+#                     records immutable `artifacts.json` SHA-256 manifest, runs preflight for all
+#                     4 surfaces, publishes in order (`parley-vous-core` verified before
+#                     `parley-vous`) with digest-verified resume via scripts/lockstep-publish.ts,
+#                     and uploads `receipts/*.json` and `verdict.json`.
+#   verify            independently confirms all 4 registries serve the exact recorded digests
+#                     and emits the completion verdict (`complete`).
+#   github-release    creates the `vX.Y.Z` GitHub release with all artifacts, digests,
+#                     `artifacts.json`, `receipts/*.json`, `verdict.json`, and release reports.
+#   dry-run-verify    on workflow_dispatch dry runs, builds `artifacts.json`, verifies artifact
+#                     digests, and runs npm dry-run without touching any registry, protected
+#                     environment, or GitHub release.
+#
+# Before cutting the first live `vX.Y.Z` tag:
+#   1. Align versions across packages/parley-vous, packages/parley-vous-py,
+#      crates/parley-vous-core, and crates/parley-vous (and internal `=X.Y.Z` pins).
+#   2. Flip `publish = true` in crates/parley-vous-core/Cargo.toml and crates/parley-vous/Cargo.toml.
+#   3. Configure GitHub environment `release` with required reviewers and OIDC trusted publishers
+#      for npm, PyPI, and crates.io.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, gate, and verify artifacts without publishing or creating a GitHub release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-lockstep-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+
+      - name: Determine release version and mode
+        id: meta
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${INPUT_DRY_RUN:-true}" != "false" ]; then
+            DRY_RUN=true
+          else
+            DRY_RUN=false
+          fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION=$(bun -e "console.log(JSON.parse(await Bun.file('packages/parley-vous/package.json').text()).version)")
+          fi
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Lockstep version: $VERSION (dry_run=$DRY_RUN)"
+
+      - name: Verify generated schemas match SDL
+        run: bun run generate:check
+
+      - name: Check lockstep metadata and version alignment
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            bun run release-gate -- check-lockstep --human || true
+          else
+            bun run release-gate -- check-lockstep --version "$VERSION" --require-publishable --human
+          fi
+
+      - name: Verify root changelog dates this version on tag push
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          bun -e "
+            import { whyNotReleasable } from './scripts/changelog-heading.ts';
+            const log = await Bun.file('CHANGELOG.md').text();
+            const why = whyNotReleasable(log, process.env.VERSION);
+            if (why !== null) { console.error('::error::CHANGELOG.md: ' + why); process.exit(1); }
+          "
+
+  build-core:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-core-wasm
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  build-directories:
+    needs: gate
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: node scripts/build-native-filesystem.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-directories-${{ matrix.os }}
+          path: packages/parley-vous/native/*.node*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-npm:
+    needs: [gate, build-core, build-directories]
+    runs-on: ubuntu-latest
+    outputs:
+      tarball: ${{ steps.digest.outputs.file }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lockstep-directories-*
+          merge-multiple: true
+          path: packages/parley-vous/native
+      - name: Verify both native directory bindings
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            node_file="packages/parley-vous/native/${target}.node"
+            sha_file="${node_file}.sha256"
+            test -s "$node_file" || { echo "::error::missing $node_file"; exit 1; }
+            test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
+            echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
+          done
+      - name: Pack once and run release-gate for parley-vous
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release-npm"
+      - name: Record npm tarball digest
+        id: digest
+        run: |
+          cd "$RUNNER_TEMP/release-npm"
+          sha256sum -c SHA256SUMS
+          echo "sha256=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          echo "file=$(cut -d' ' -f3 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-npm
+          path: ${{ runner.temp }}/release-npm
+          if-no-files-found: error
+          retention-days: 7
+
+  build-python:
+    needs: [gate, build-core]
+    runs-on: ubuntu-latest
+    outputs:
+      wheel: ${{ steps.digest.outputs.file }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: astral-sh/setup-uv@v5
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Build and verify the parley_vous_py wheel
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release-py" --wasm "$PARLEY_VOUS_WASM_MODULE"
+      - name: Run release-gate for parley-vous-py
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun run release-gate -- parley-vous-py --out "$RUNNER_TEMP/release-py"
+      - name: Record Python wheel digest
+        id: digest
+        run: |
+          cd "$RUNNER_TEMP/release-py"
+          sha256sum -c SHA256SUMS
+          echo "sha256=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          echo "file=$(cut -d' ' -f3 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-python
+          path: ${{ runner.temp }}/release-py
+          if-no-files-found: error
+          retention-days: 7
+
+  build-crates:
+    needs: gate
+    runs-on: ubuntu-latest
+    outputs:
+      packaged: ${{ steps.pack.outputs.packaged }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - name: Package crates (or check when publish = false in dry run)
+        id: pack
+        env:
+          DRY_RUN: ${{ needs.gate.outputs.dry_run }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-crates"
+          if grep -q '^publish = false' crates/parley-vous-core/Cargo.toml crates/parley-vous/Cargo.toml; then
+            if [ "$DRY_RUN" != "true" ]; then
+              echo "::error::publish = false is still set in crates/; cannot package for live release"
+              exit 1
+            fi
+            cargo check -p parley-vous-core -p parley-vous --locked
+            echo "publish=false; dry-run ran cargo check only" > "$RUNNER_TEMP/release-crates/crates-dry-run.txt"
+            echo "packaged=false" >> "$GITHUB_OUTPUT"
+          else
+            # Package both crates together so Cargo resolves the local unpublished parley-vous-core.
+            cargo package -p parley-vous-core -p parley-vous --locked --no-verify
+            cp target/package/parley-vous-core-*.crate "$RUNNER_TEMP/release-crates/"
+            cp target/package/parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
+            (cd "$RUNNER_TEMP/release-crates" && sha256sum *.crate > SHA256SUMS)
+            echo "packaged=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-crates
+          path: ${{ runner.temp }}/release-crates
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [gate, build-npm, build-python, build-crates]
+    if: needs.gate.outputs.dry_run != 'true'
+    # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
+    # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: astral-sh/setup-uv@v5
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-npm
+          path: release-assets/npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: release-assets/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-crates
+          path: release-assets/crates
+
+      - name: Verify all artifact digests before recording manifest
+        run: |
+          (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
+          (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
+          (cd release-assets/crates && sha256sum -c SHA256SUMS)
+
+      - name: Record immutable artifact manifest (artifacts.json)
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          mkdir -p release-meta/receipts
+          bun scripts/lockstep-publish.ts manifest \
+            --version "$VERSION" \
+            --npm "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" \
+            --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
+            --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
+            --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --out release-meta/artifacts.json
+
+      - name: Verify local artifacts match artifacts.json
+        run: |
+          bun scripts/lockstep-publish.ts verify-local \
+            --manifest release-meta/artifacts.json \
+            --artifacts-dir release-assets
+
+      - name: Authenticate with crates.io (OIDC trusted publishing)
+        uses: rust-lang/crates-io-auth-action@v1
+        id: crates-auth
+
+      - name: Preflight all 4 registries
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: |
+          bun scripts/lockstep-publish.ts preflight \
+            --manifest release-meta/artifacts.json
+
+      - name: Publish all 4 surfaces in order with receipts and digest-verified resume
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: |
+          bun scripts/lockstep-publish.ts publish \
+            --manifest release-meta/artifacts.json \
+            --artifacts-dir release-assets \
+            --receipts-dir release-meta/receipts \
+            --verdict release-meta/verdict.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lockstep-meta
+          path: release-meta
+          if-no-files-found: warn
+          retention-days: 30
+
+  verify:
+    needs: [gate, publish]
+    if: needs.gate.outputs.dry_run != 'true'
+    # D3: GitHub-hosted runner for independent post-publish verification.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-meta
+          path: release-meta
+      - name: Independently verify all 4 published surfaces and emit completion verdict
+        run: |
+          bun scripts/lockstep-publish.ts verify \
+            --manifest release-meta/artifacts.json \
+            --receipts-dir release-meta/receipts \
+            --verdict release-meta/verdict.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-verified-meta
+          path: release-meta
+          if-no-files-found: error
+          retention-days: 30
+
+  github-release:
+    needs: [gate, build-npm, build-python, build-crates, verify]
+    if: needs.gate.outputs.dry_run != 'true'
+    # D3: GitHub-hosted runner for privileged release creation.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-npm
+          path: release-assets/npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: release-assets/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-crates
+          path: release-assets/crates
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-verified-meta
+          path: release-meta
+
+      - name: Verify artifact digests before creating GitHub release
+        run: |
+          (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
+          (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
+          (cd release-assets/crates && sha256sum -c SHA256SUMS)
+
+      - name: Extract release notes
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          awk "/^## \[${VERSION}\]/{found=1; next} /^## /{if(found) exit} found{print}" CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          [ -s "$RUNNER_TEMP/release-notes.md" ] || echo "Lockstep release v${VERSION}" > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          STAGE="$RUNNER_TEMP/github-release-assets"
+          mkdir -p "$STAGE"
+          cp "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" "$STAGE/"
+          cp release-assets/npm/SHA256SUMS "$STAGE/npm-SHA256SUMS"
+          cp release-assets/npm/release-report.json "$STAGE/npm-release-report.json"
+          cp "release-assets/python/${{ needs.build-python.outputs.wheel }}" "$STAGE/"
+          cp release-assets/python/SHA256SUMS "$STAGE/py-SHA256SUMS"
+          cp release-assets/python/release-report.json "$STAGE/py-release-report.json"
+          cp release-assets/crates/*.crate "$STAGE/"
+          cp release-assets/crates/SHA256SUMS "$STAGE/crates-SHA256SUMS"
+          cp release-meta/artifacts.json "$STAGE/"
+          cp release-meta/verdict.json "$STAGE/"
+          cp release-meta/receipts/*.json "$STAGE/"
+
+          TAG="v${VERSION}"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "parley-vous v${VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --verify-tag
+          fi
+          gh release upload "$TAG" --clobber "$STAGE"/*
+
+  dry-run-verify:
+    needs: [gate, build-npm, build-python, build-crates]
+    if: needs.gate.outputs.dry_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-npm
+          path: release-assets/npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: release-assets/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-crates
+          path: release-assets/crates
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify dry-run artifact digests
+        run: |
+          (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
+          (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
+          if [ "${{ needs.build-crates.outputs.packaged }}" = "true" ]; then
+            (cd release-assets/crates && sha256sum -c SHA256SUMS)
+          else
+            cat release-assets/crates/crates-dry-run.txt
+          fi
+      - name: Offer npm tarball as a dry run
+        run: |
+          TARBALL="$GITHUB_WORKSPACE/release-assets/npm/${{ needs.build-npm.outputs.tarball }}"
+          npx -y npm@latest stage publish "$TARBALL" --dry-run --access public

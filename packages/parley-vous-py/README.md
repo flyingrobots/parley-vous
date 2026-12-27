@@ -28,7 +28,7 @@ the line was changed, so a byte count or digest in one describes the line as it 
 There is no install. Copy the one file next to your tool and pin the copy by its digest:
 
 ```bash
-cp packages/parley-emit-py/parley_emit.py path/to/your-tool/
+cp packages/parley-vous-py/parley_emit.py path/to/your-tool/
 python3 path/to/your-tool/parley_emit.py --vendor-info
 ```
 
@@ -446,7 +446,7 @@ either copy is written.
 ## Testing
 
 ```bash
-cd packages/parley-emit-py
+cd packages/parley-vous-py
 python3 -m unittest discover -s tests     # the unittest suite, standard library only
 bun run sync-schemas                       # re-embed the schemas after a schema change
 ```

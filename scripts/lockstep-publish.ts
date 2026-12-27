@@ -1,0 +1,802 @@
+// Unified lockstep publication helper for flyingrobots/parley-vous#224.
+//
+// Enforces:
+//   1. Build-once immutable artifact manifest (`artifacts.json`) with SHA-256 digests.
+//   2. Preflight verification of registry auth and first-publication prerequisites for all 4 surfaces.
+//   3. Ordered publication: `parley-vous-core` is published and verified available before `parley-vous`.
+//   4. Per-surface receipt JSON (`receipts/<id>.json`).
+//   5. Partial-publication resume from the same approved artifacts: skip an already-published version
+//      ONLY when its observed artifact SHA-256 matches `artifacts.json`; fail closed on any discrepancy.
+//   6. Completion verdict (`verdict.json` with `status: "complete"`) emitted ONLY after independently
+//      verifying all four published surfaces.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+
+export type RegistryName = "npm" | "pypi" | "crates.io";
+
+export interface SurfaceId {
+  /** Unique id across registries (used for receipt filenames and manifest lookup). */
+  id: string;
+  package: string;
+  registry: RegistryName;
+}
+
+/**
+ * Canonical lockstep surfaces in required publication order.
+ * `crates-parley-vous-core` MUST precede `crates-parley-vous` and be verified available first.
+ */
+export const LOCKSTEP_SURFACES: readonly SurfaceId[] = [
+  { id: "npm-parley-vous", package: "parley-vous", registry: "npm" },
+  { id: "pypi-parley-vous-py", package: "parley-vous-py", registry: "pypi" },
+  { id: "crates-parley-vous-core", package: "parley-vous-core", registry: "crates.io" },
+  { id: "crates-parley-vous", package: "parley-vous", registry: "crates.io" },
+] as const;
+
+export interface ArtifactEntry extends SurfaceId {
+  file: string;
+  sha256: string;
+}
+
+export interface ArtifactManifest {
+  schema: "parley-lockstep-artifacts/1";
+  version: string;
+  createdAt: string;
+  artifacts: ArtifactEntry[];
+}
+
+export type ReceiptStatus = "published" | "staged" | "skipped_matching" | "verified" | "failed" | "digest_mismatch";
+
+export interface PublicationReceipt extends SurfaceId {
+  schema: "parley-lockstep-receipt/1";
+  version: string;
+  artifactSha256: string;
+  observedSha256?: string;
+  status: ReceiptStatus;
+  publishedAt?: string;
+  verifiedAt?: string;
+  error?: string;
+}
+
+export interface CompletionVerdict {
+  schema: "parley-lockstep-verdict/1";
+  status: "complete" | "incomplete";
+  version: string;
+  checkedAt: string;
+  surfaces: Array<{
+    id: string;
+    package: string;
+    registry: RegistryName;
+    verified: boolean;
+    artifactSha256: string;
+    observedSha256?: string;
+  }>;
+}
+
+export interface PreflightResult {
+  ok: boolean;
+  firstPublication: boolean;
+  authMode: string;
+  error?: string;
+}
+
+export interface ObservedVersion {
+  published: boolean;
+  /** Lowercase hex SHA-256 of the published artifact as served by the registry. */
+  sha256?: string;
+}
+
+export interface PublishOutcome {
+  /** True when the registry queued the artifact for approval instead of publishing immediately. */
+  staged?: boolean;
+}
+
+export interface RegistryAdapter {
+  preflight(surface: SurfaceId, version: string): Promise<PreflightResult>;
+  inspect(surface: SurfaceId, version: string): Promise<ObservedVersion>;
+  publish(entry: ArtifactEntry, artifactPath: string, version: string): Promise<PublishOutcome | void>;
+  verify(entry: ArtifactEntry, version: string): Promise<ObservedVersion>;
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const USER_AGENT = "parley-vous-lockstep-publish/1";
+
+export function sha256File(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function normalizeDigest(digest: string | undefined): string | undefined {
+  if (digest === undefined) return undefined;
+  const lower = digest.trim().toLowerCase();
+  return SHA256_HEX.test(lower) ? lower : undefined;
+}
+
+function writeJson(path: string, value: unknown): void {
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n", "utf8");
+}
+
+export function buildArtifactManifest(options: {
+  version: string;
+  files: Record<string, string>;
+  outPath?: string;
+  now?: () => string;
+}): ArtifactManifest {
+  const now = options.now ?? (() => new Date().toISOString());
+  const artifacts: ArtifactEntry[] = [];
+  for (const surface of LOCKSTEP_SURFACES) {
+    const filePath = options.files[surface.id];
+    if (!filePath || !existsSync(filePath)) {
+      throw new Error(`Missing artifact file for ${surface.id}: ${filePath ?? "(unset)"}`);
+    }
+    artifacts.push({
+      ...surface,
+      file: basename(filePath),
+      sha256: sha256File(filePath),
+    });
+  }
+  const manifest: ArtifactManifest = {
+    schema: "parley-lockstep-artifacts/1",
+    version: options.version,
+    createdAt: now(),
+    artifacts,
+  };
+  if (options.outPath) {
+    writeJson(options.outPath, manifest);
+  }
+  return manifest;
+}
+
+export function loadArtifactManifest(path: string): ArtifactManifest {
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as ArtifactManifest;
+  if (parsed.schema !== "parley-lockstep-artifacts/1") {
+    throw new Error(`Unsupported manifest schema: ${String((parsed as { schema?: unknown }).schema)}`);
+  }
+  const seen = new Set<string>();
+  for (const entry of parsed.artifacts) {
+    if (!SHA256_HEX.test(entry.sha256)) {
+      throw new Error(`Invalid sha256 digest for ${entry.id}: ${entry.sha256}`);
+    }
+    seen.add(entry.id);
+  }
+  for (const surface of LOCKSTEP_SURFACES) {
+    if (!seen.has(surface.id)) {
+      throw new Error(`Manifest missing required surface: ${surface.id}`);
+    }
+  }
+  return parsed;
+}
+
+function findArtifactPath(artifactsDir: string, entry: ArtifactEntry): string {
+  const direct = join(artifactsDir, entry.file);
+  if (existsSync(direct)) return direct;
+  for (const sub of ["npm", "python", "crates"]) {
+    const candidate = join(artifactsDir, sub, entry.file);
+    if (existsSync(candidate)) return candidate;
+  }
+  return direct;
+}
+
+export function verifyLocalArtifacts(manifest: ArtifactManifest, artifactsDir: string): string[] {
+  const errors: string[] = [];
+  for (const surface of LOCKSTEP_SURFACES) {
+    const entry = manifest.artifacts.find((a) => a.id === surface.id);
+    if (!entry) {
+      errors.push(`manifest missing surface ${surface.id}`);
+      continue;
+    }
+    const artifactPath = findArtifactPath(artifactsDir, entry);
+    if (!existsSync(artifactPath)) {
+      errors.push(`${entry.id}: missing artifact file ${artifactPath}`);
+      continue;
+    }
+    const actual = sha256File(artifactPath);
+    if (actual !== entry.sha256.toLowerCase()) {
+      errors.push(`${entry.id}: local digest mismatch (expected ${entry.sha256}, got ${actual})`);
+    }
+  }
+  return errors;
+}
+
+export interface LockstepRunResult {
+  exitCode: 0 | 1;
+  verdict: CompletionVerdict;
+  receipts: PublicationReceipt[];
+  errors: string[];
+}
+
+function makeIncompleteVerdict(
+  manifest: ArtifactManifest,
+  verifiedIds: Map<string, string | undefined>,
+  checkedAt: string,
+): CompletionVerdict {
+  return {
+    schema: "parley-lockstep-verdict/1",
+    status: "incomplete",
+    version: manifest.version,
+    checkedAt,
+    surfaces: LOCKSTEP_SURFACES.map((s) => {
+      const entry = manifest.artifacts.find((a) => a.id === s.id)!;
+      const observedSha256 = verifiedIds.get(s.id);
+      return {
+        id: s.id,
+        package: s.package,
+        registry: s.registry,
+        verified: verifiedIds.has(s.id),
+        artifactSha256: entry.sha256,
+        ...(observedSha256 === undefined ? {} : { observedSha256 }),
+      };
+    }),
+  };
+}
+
+function writeReceipt(receiptsDir: string, receipt: PublicationReceipt): void {
+  writeJson(join(receiptsDir, `${receipt.id}.json`), receipt);
+}
+
+function readExistingReceipt(receiptsDir: string, id: string): Partial<PublicationReceipt> | null {
+  const path = join(receiptsDir, `${id}.json`);
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Partial<PublicationReceipt>;
+  } catch {
+    return null;
+  }
+}
+
+export async function runLockstepPublish(options: {
+  manifest: ArtifactManifest;
+  artifactsDir: string;
+  receiptsDir: string;
+  verdictPath?: string;
+  adapter: RegistryAdapter;
+  now?: () => string;
+}): Promise<LockstepRunResult> {
+  const { manifest, artifactsDir, receiptsDir, adapter } = options;
+  const now = options.now ?? (() => new Date().toISOString());
+  const errors: string[] = [];
+  const receipts: PublicationReceipt[] = [];
+  const verifiedDuringRun = new Map<string, string | undefined>();
+  const stagedIds = new Set<string>();
+  const recordedStatus = new Map<string, { status: "published" | "skipped_matching"; publishedAt?: string }>();
+
+  mkdirSync(receiptsDir, { recursive: true });
+
+  const finishIncomplete = (): LockstepRunResult => {
+    const verdict = makeIncompleteVerdict(manifest, verifiedDuringRun, now());
+    if (options.verdictPath) writeJson(options.verdictPath, verdict);
+    return { exitCode: 1, verdict, receipts, errors };
+  };
+
+  // 1. Verify local build-once artifacts match recorded SHA-256 digests.
+  const localErrors = verifyLocalArtifacts(manifest, artifactsDir);
+  if (localErrors.length > 0) {
+    errors.push(...localErrors);
+    return finishIncomplete();
+  }
+
+  // 2. Preflight auth and first-publication prerequisites for all 4 surfaces.
+  for (const surface of LOCKSTEP_SURFACES) {
+    const pre = await adapter.preflight(surface, manifest.version);
+    if (!pre.ok) {
+      errors.push(`preflight failed for ${surface.id}: ${pre.error ?? "unknown error"}`);
+    }
+  }
+  if (errors.length > 0) {
+    return finishIncomplete();
+  }
+
+  // 3. Ordered publication with digest-verified partial-publication resume.
+  let coreVerified = false;
+  for (const surface of LOCKSTEP_SURFACES) {
+    const entry = manifest.artifacts.find((a) => a.id === surface.id)!;
+    const expected = entry.sha256.toLowerCase();
+
+    if (surface.id === "crates-parley-vous" && !coreVerified) {
+      const msg = "refusing to publish crates-parley-vous before crates-parley-vous-core is verified available";
+      errors.push(msg);
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "failed",
+        error: msg,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      return finishIncomplete();
+    }
+
+    const observed = await adapter.inspect(surface, manifest.version);
+    if (observed.published) {
+      const observedDigest = normalizeDigest(observed.sha256);
+      if (!observedDigest || observedDigest !== expected) {
+        const msg = `digest discrepancy for already-published ${surface.id}@${manifest.version}: expected ${expected}, observed ${observed.sha256 ?? "missing"}`;
+        errors.push(msg);
+        const r: PublicationReceipt = {
+          schema: "parley-lockstep-receipt/1",
+          ...surface,
+          version: manifest.version,
+          artifactSha256: expected,
+          ...(observed.sha256 === undefined ? {} : { observedSha256: observed.sha256 }),
+          status: "digest_mismatch",
+          error: msg,
+        };
+        receipts.push(r);
+        writeReceipt(receiptsDir, r);
+        return finishIncomplete();
+      }
+      const verifiedAt = now();
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        observedSha256: observedDigest,
+        status: "skipped_matching",
+        verifiedAt,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      recordedStatus.set(surface.id, { status: "skipped_matching" });
+      verifiedDuringRun.set(surface.id, observedDigest);
+      if (surface.id === "crates-parley-vous-core") coreVerified = true;
+      continue;
+    }
+
+    const prior = readExistingReceipt(receiptsDir, surface.id);
+    if (prior?.status === "staged" && prior.version === manifest.version && prior.artifactSha256 === expected) {
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "staged",
+        ...(prior.publishedAt === undefined ? {} : { publishedAt: prior.publishedAt }),
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      stagedIds.add(surface.id);
+      continue;
+    }
+
+    const artifactPath = findArtifactPath(artifactsDir, entry);
+    let outcome: PublishOutcome | void;
+    try {
+      outcome = await adapter.publish(entry, artifactPath, manifest.version);
+    } catch (err) {
+      const msg = `publish failed for ${surface.id}@${manifest.version}: ${(err as Error).message}`;
+      errors.push(msg);
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "failed",
+        error: msg,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      return finishIncomplete();
+    }
+
+    const publishedAt = now();
+    if (outcome?.staged) {
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "staged",
+        publishedAt,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      stagedIds.add(surface.id);
+      continue;
+    }
+    const afterPublish = await adapter.verify(entry, manifest.version);
+    const afterDigest = normalizeDigest(afterPublish.sha256);
+    if (!afterPublish.published || !afterDigest || afterDigest !== expected) {
+      const msg = !afterPublish.published
+        ? `post-publish verification failed: ${surface.id}@${manifest.version} is not available`
+        : `post-publish digest discrepancy for ${surface.id}@${manifest.version}: expected ${expected}, observed ${afterPublish.sha256 ?? "missing"}`;
+      errors.push(msg);
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        ...(afterPublish.sha256 === undefined ? {} : { observedSha256: afterPublish.sha256 }),
+        status: afterPublish.published ? "digest_mismatch" : "failed",
+        publishedAt,
+        error: msg,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      return finishIncomplete();
+    }
+
+    const verifiedAt = now();
+    const r: PublicationReceipt = {
+      schema: "parley-lockstep-receipt/1",
+      ...surface,
+      version: manifest.version,
+      artifactSha256: expected,
+      observedSha256: afterDigest,
+      status: "published",
+      publishedAt,
+      verifiedAt,
+    };
+    receipts.push(r);
+    writeReceipt(receiptsDir, r);
+    recordedStatus.set(surface.id, { status: "published", publishedAt });
+    verifiedDuringRun.set(surface.id, afterDigest);
+    if (surface.id === "crates-parley-vous-core") coreVerified = true;
+  }
+
+  // 4. Independent final verification across all 4 published surfaces before declaring `complete`.
+  const finalVerified = new Map<string, string | undefined>();
+  for (const surface of LOCKSTEP_SURFACES) {
+    if (stagedIds.has(surface.id)) {
+      errors.push(`staged awaiting approval: ${surface.id}@${manifest.version} is not yet publicly available`);
+      continue;
+    }
+    const entry = manifest.artifacts.find((a) => a.id === surface.id)!;
+    const expected = entry.sha256.toLowerCase();
+    const check = await adapter.verify(entry, manifest.version);
+    const observedDigest = normalizeDigest(check.sha256);
+    if (!check.published || !observedDigest || observedDigest !== expected) {
+      errors.push(
+        !check.published
+          ? `final verification failed: ${surface.id}@${manifest.version} is not available`
+          : `final verification digest mismatch for ${surface.id}@${manifest.version}: expected ${expected}, observed ${check.sha256 ?? "missing"}`,
+      );
+      continue;
+    }
+    finalVerified.set(surface.id, observedDigest);
+    const prev = recordedStatus.get(surface.id);
+    writeReceipt(receiptsDir, {
+      schema: "parley-lockstep-receipt/1",
+      ...surface,
+      version: manifest.version,
+      artifactSha256: expected,
+      observedSha256: observedDigest,
+      status: prev?.status ?? "verified",
+      ...(prev?.publishedAt === undefined ? {} : { publishedAt: prev.publishedAt }),
+      verifiedAt: now(),
+    });
+  }
+
+  if (errors.length > 0 || finalVerified.size !== LOCKSTEP_SURFACES.length) {
+    const verdict = makeIncompleteVerdict(manifest, finalVerified, now());
+    if (options.verdictPath) writeJson(options.verdictPath, verdict);
+    return { exitCode: 1, verdict, receipts, errors };
+  }
+
+  const verdict: CompletionVerdict = {
+    schema: "parley-lockstep-verdict/1",
+    status: "complete",
+    version: manifest.version,
+    checkedAt: now(),
+    surfaces: LOCKSTEP_SURFACES.map((s) => {
+      const entry = manifest.artifacts.find((a) => a.id === s.id)!;
+      const observedSha256 = finalVerified.get(s.id);
+      return {
+        id: s.id,
+        package: s.package,
+        registry: s.registry,
+        verified: true,
+        artifactSha256: entry.sha256,
+        ...(observedSha256 === undefined ? {} : { observedSha256 }),
+      };
+    }),
+  };
+  if (options.verdictPath) writeJson(options.verdictPath, verdict);
+  return { exitCode: 0, verdict, receipts, errors };
+}
+
+export async function runVerifyOnly(options: {
+  manifest: ArtifactManifest;
+  verdictPath?: string;
+  receiptsDir?: string;
+  adapter: Pick<RegistryAdapter, "verify">;
+  now?: () => string;
+}): Promise<{ exitCode: 0 | 1; verdict: CompletionVerdict; errors: string[] }> {
+  const now = options.now ?? (() => new Date().toISOString());
+  const errors: string[] = [];
+  const verified = new Map<string, string | undefined>();
+  for (const surface of LOCKSTEP_SURFACES) {
+    const entry = options.manifest.artifacts.find((a) => a.id === surface.id)!;
+    const expected = entry.sha256.toLowerCase();
+    const check = await options.adapter.verify(entry, options.manifest.version);
+    const observedDigest = normalizeDigest(check.sha256);
+    if (!check.published || !observedDigest || observedDigest !== expected) {
+      errors.push(
+        !check.published
+          ? `verify failed: ${surface.id}@${options.manifest.version} is not available`
+          : `verify digest mismatch for ${surface.id}@${options.manifest.version}: expected ${expected}, observed ${check.sha256 ?? "missing"}`,
+      );
+      continue;
+    }
+    verified.set(surface.id, observedDigest);
+    if (options.receiptsDir) {
+      mkdirSync(options.receiptsDir, { recursive: true });
+      const receiptPath = join(options.receiptsDir, `${surface.id}.json`);
+      let prev: Partial<PublicationReceipt> = {};
+      if (existsSync(receiptPath)) {
+        prev = JSON.parse(readFileSync(receiptPath, "utf8")) as Partial<PublicationReceipt>;
+      }
+      writeReceipt(options.receiptsDir, {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: options.manifest.version,
+        artifactSha256: expected,
+        observedSha256: observedDigest,
+        status: prev.status === "published" || prev.status === "skipped_matching" ? prev.status : "verified",
+        ...(prev.publishedAt === undefined ? {} : { publishedAt: prev.publishedAt }),
+        verifiedAt: now(),
+      });
+    }
+  }
+  const complete = errors.length === 0 && verified.size === LOCKSTEP_SURFACES.length;
+  const verdict: CompletionVerdict = {
+    schema: "parley-lockstep-verdict/1",
+    status: complete ? "complete" : "incomplete",
+    version: options.manifest.version,
+    checkedAt: now(),
+    surfaces: LOCKSTEP_SURFACES.map((s) => {
+      const entry = options.manifest.artifacts.find((a) => a.id === s.id)!;
+      const observedSha256 = verified.get(s.id);
+      return {
+        id: s.id,
+        package: s.package,
+        registry: s.registry,
+        verified: verified.has(s.id),
+        artifactSha256: entry.sha256,
+        ...(observedSha256 === undefined ? {} : { observedSha256 }),
+      };
+    }),
+  };
+  if (options.verdictPath) writeJson(options.verdictPath, verdict);
+  return { exitCode: complete ? 0 : 1, verdict, errors };
+}
+
+async function fetchJson(url: string): Promise<{ status: number; body?: Record<string, unknown> }> {
+  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (res.status === 404) return { status: 404 };
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+async function fetchSha256(url: string): Promise<string> {
+  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching artifact ${url}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+function registryPackageUrl(surface: SurfaceId): string {
+  switch (surface.registry) {
+    case "npm":
+      return `https://registry.npmjs.org/${encodeURIComponent(surface.package)}`;
+    case "pypi":
+      return `https://pypi.org/pypi/${encodeURIComponent(surface.package)}/json`;
+    case "crates.io":
+      return `https://crates.io/api/v1/crates/${encodeURIComponent(surface.package)}`;
+  }
+}
+
+async function inspectLive(surface: SurfaceId, version: string): Promise<ObservedVersion> {
+  switch (surface.registry) {
+    case "npm": {
+      const url = `https://registry.npmjs.org/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}`;
+      const res = await fetchJson(url);
+      if (res.status === 404) return { published: false };
+      const dist = (res.body?.dist ?? {}) as { tarball?: string };
+      if (!dist.tarball) return { published: true };
+      const sha256 = await fetchSha256(dist.tarball);
+      return { published: true, sha256 };
+    }
+    case "pypi": {
+      const url = `https://pypi.org/pypi/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}/json`;
+      const res = await fetchJson(url);
+      if (res.status === 404) return { published: false };
+      const urls = Array.isArray(res.body?.urls)
+        ? (res.body!.urls as Array<{ packagetype?: string; digests?: { sha256?: string } }>)
+        : [];
+      const wheel = urls.find((u) => u.packagetype === "bdist_wheel");
+      const sha256 = wheel?.digests?.sha256;
+      return { published: true, ...(sha256 === undefined ? {} : { sha256 }) };
+    }
+    case "crates.io": {
+      const url = `https://crates.io/api/v1/crates/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}`;
+      const res = await fetchJson(url);
+      if (res.status === 404) return { published: false };
+      const ver = (res.body?.version ?? {}) as { checksum?: string };
+      return { published: true, ...(ver.checksum === undefined ? {} : { sha256: ver.checksum }) };
+    }
+  }
+}
+
+async function waitForLive(surface: SurfaceId, version: string, attempts = 6, delayMs = 10_000): Promise<ObservedVersion> {
+  for (let i = 0; i < attempts; i++) {
+    const res = await inspectLive(surface, version);
+    if (res.published && res.sha256) return res;
+    if (i < attempts - 1) await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return { published: false };
+}
+
+function runCmd(cmd: string, args: string[], env?: NodeJS.ProcessEnv): void {
+  const res = spawnSync(cmd, args, { stdio: "inherit", env: { ...process.env, ...env } });
+  if (res.status !== 0) {
+    throw new Error(`${cmd} ${args.join(" ")} exited with status ${res.status ?? "null"}`);
+  }
+}
+
+export function createLiveAdapter(): RegistryAdapter {
+  const hasOidc = Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+  return {
+    async preflight(surface, _version) {
+      let status: number;
+      try {
+        const res = await fetchJson(registryPackageUrl(surface));
+        status = res.status;
+      } catch (err) {
+        return { ok: false, firstPublication: false, authMode: "unreachable", error: (err as Error).message };
+      }
+      const firstPublication = status === 404;
+      if (surface.registry === "npm") {
+        if (!hasOidc && !process.env.NODE_AUTH_TOKEN) {
+          return { ok: false, firstPublication, authMode: "missing", error: "npm requires GitHub OIDC (hosted runner) or NODE_AUTH_TOKEN" };
+        }
+        return { ok: true, firstPublication, authMode: hasOidc ? "oidc" : "token" };
+      }
+      if (surface.registry === "pypi") {
+        if (!hasOidc && !process.env.UV_PUBLISH_TOKEN) {
+          return { ok: false, firstPublication, authMode: "missing", error: "PyPI requires GitHub OIDC or UV_PUBLISH_TOKEN" };
+        }
+        return { ok: true, firstPublication, authMode: hasOidc ? "oidc" : "token" };
+      }
+      if (!process.env.CARGO_REGISTRY_TOKEN) {
+        return { ok: false, firstPublication, authMode: "missing", error: "crates.io requires CARGO_REGISTRY_TOKEN" };
+      }
+      return { ok: true, firstPublication, authMode: "token" };
+    },
+    inspect: inspectLive,
+    async publish(entry, artifactPath, _version) {
+      if (entry.registry === "npm") {
+        runCmd("npx", ["-y", "npm@latest", "stage", "publish", artifactPath, "--access", "public", "--provenance"]);
+        return { staged: true };
+      }
+      if (entry.registry === "pypi") {
+        const args = ["publish", artifactPath];
+        if (!process.env.UV_PUBLISH_TOKEN) args.push("--trusted-publishing", "always");
+        runCmd("uv", args);
+        return;
+      }
+      runCmd("cargo", ["publish", "-p", entry.package, "--locked"]);
+    },
+    verify: (entry, version) => waitForLive(entry, version),
+  };
+}
+
+function getFlag(args: string[], name: string): string | undefined {
+  const idx = args.indexOf(name);
+  if (idx === -1 || idx + 1 >= args.length) return undefined;
+  return args[idx + 1];
+}
+
+async function main(argv: string[]): Promise<void> {
+  const [cmd, ...rest] = argv;
+  if (cmd === "manifest") {
+    const version = getFlag(rest, "--version");
+    const npm = getFlag(rest, "--npm");
+    const python = getFlag(rest, "--python");
+    const cratesCore = getFlag(rest, "--crates-core");
+    const cratesMain = getFlag(rest, "--crates-main");
+    const outPath = getFlag(rest, "--out");
+    if (!version || !npm || !python || !cratesCore || !cratesMain || !outPath) {
+      console.error("usage: lockstep-publish.ts manifest --version V --npm F --python F --crates-core F --crates-main F --out artifacts.json");
+      process.exit(2);
+    }
+    const manifest = buildArtifactManifest({
+      version,
+      files: {
+        "npm-parley-vous": resolve(npm),
+        "pypi-parley-vous-py": resolve(python),
+        "crates-parley-vous-core": resolve(cratesCore),
+        "crates-parley-vous": resolve(cratesMain),
+      },
+      outPath: resolve(outPath),
+    });
+    console.log(JSON.stringify({ event: "lockstep.manifest", version: manifest.version, count: manifest.artifacts.length, outPath: resolve(outPath) }));
+    return;
+  }
+
+  if (cmd === "verify-local") {
+    const manifestPath = getFlag(rest, "--manifest");
+    const artifactsDir = getFlag(rest, "--artifacts-dir");
+    if (!manifestPath || !artifactsDir) {
+      console.error("usage: lockstep-publish.ts verify-local --manifest artifacts.json --artifacts-dir DIR");
+      process.exit(2);
+    }
+    const manifest = loadArtifactManifest(resolve(manifestPath));
+    const errors = verifyLocalArtifacts(manifest, resolve(artifactsDir));
+    if (errors.length > 0) {
+      for (const e of errors) console.error(`ERROR: ${e}`);
+      process.exit(1);
+    }
+    console.log(JSON.stringify({ event: "lockstep.verify_local", ok: true, version: manifest.version }));
+    return;
+  }
+
+  if (cmd === "preflight") {
+    const manifestPath = getFlag(rest, "--manifest");
+    if (!manifestPath) {
+      console.error("usage: lockstep-publish.ts preflight --manifest artifacts.json");
+      process.exit(2);
+    }
+    const manifest = loadArtifactManifest(resolve(manifestPath));
+    const adapter = createLiveAdapter();
+    let ok = true;
+    for (const surface of LOCKSTEP_SURFACES) {
+      const res = await adapter.preflight(surface, manifest.version);
+      console.log(JSON.stringify({ event: "lockstep.preflight", id: surface.id, ...res }));
+      if (!res.ok) ok = false;
+    }
+    process.exit(ok ? 0 : 1);
+  }
+
+  if (cmd === "publish") {
+    const manifestPath = getFlag(rest, "--manifest");
+    const artifactsDir = getFlag(rest, "--artifacts-dir");
+    const receiptsDir = getFlag(rest, "--receipts-dir");
+    const verdictPath = getFlag(rest, "--verdict");
+    if (!manifestPath || !artifactsDir || !receiptsDir) {
+      console.error("usage: lockstep-publish.ts publish --manifest artifacts.json --artifacts-dir DIR --receipts-dir DIR [--verdict verdict.json]");
+      process.exit(2);
+    }
+    const manifest = loadArtifactManifest(resolve(manifestPath));
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir: resolve(artifactsDir),
+      receiptsDir: resolve(receiptsDir),
+      ...(verdictPath ? { verdictPath: resolve(verdictPath) } : {}),
+      adapter: createLiveAdapter(),
+    });
+    for (const e of res.errors) console.error(`ERROR: ${e}`);
+    console.log(JSON.stringify({ event: "lockstep.publish", status: res.verdict.status, version: manifest.version, errors: res.errors.length }));
+    process.exit(res.exitCode);
+  }
+
+  if (cmd === "verify") {
+    const manifestPath = getFlag(rest, "--manifest");
+    const receiptsDir = getFlag(rest, "--receipts-dir");
+    const verdictPath = getFlag(rest, "--verdict");
+    if (!manifestPath || !verdictPath) {
+      console.error("usage: lockstep-publish.ts verify --manifest artifacts.json --verdict verdict.json [--receipts-dir DIR]");
+      process.exit(2);
+    }
+    const manifest = loadArtifactManifest(resolve(manifestPath));
+    const res = await runVerifyOnly({
+      manifest,
+      verdictPath: resolve(verdictPath),
+      ...(receiptsDir ? { receiptsDir: resolve(receiptsDir) } : {}),
+      adapter: createLiveAdapter(),
+    });
+    for (const e of res.errors) console.error(`ERROR: ${e}`);
+    console.log(JSON.stringify({ event: "lockstep.verify", status: res.verdict.status, version: manifest.version, errors: res.errors.length }));
+    process.exit(res.exitCode);
+  }
+
+  console.error("usage: lockstep-publish.ts <manifest|verify-local|preflight|publish|verify> ...");
+  process.exit(2);
+}
+
+if (import.meta.main) {
+  await main(process.argv.slice(2));
+}

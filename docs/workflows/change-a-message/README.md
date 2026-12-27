@@ -22,7 +22,7 @@ generators; commit the SDL and what generation wrote, in the same commit
    version (spec §4.5). Change the version in the two places that are written by hand: the
    `version:` of the message's `@parley_vous_message` in the SDL, and the pair each writer stamps on
    emitted lines, which is a hand-kept table in `packages/parley-vous/src/write/run.ts` and another
-   in `packages/parley-emit-py/parley_emit.py` (search for the message id). The schema's `$id` and
+   in `packages/parley-vous-py/parley_emit.py` (search for the message id). The schema's `$id` and
    its `_schema.version` `const` are generated from the SDL's `version:` (step 3); do not edit them.
 2. **Edit the SDL**, the source (spec §4.4), using the directive the
    [Message SDL](../../topics/message-sdl/README.md) page lists for the keyword. A required field
@@ -31,7 +31,7 @@ generators; commit the SDL and what generation wrote, in the same commit
    the generators) writes `schemas/*.schema.json`, the bundle, the message types in Rust
    (`crates/parley-vous-core/src/messages/generated.rs`), TypeScript
    (`packages/parley-vous/src/messages.generated.ts`) and Python
-   (`packages/parley-emit-py/parley_vous_messages.py`), and `generated/manifest.json`.
+   (`packages/parley-vous-py/parley_vous_messages.py`), and `generated/manifest.json`.
    Read the diff of the generated files: it is the change the SDL edit made to the contract.
    Any edit to the SDL needs this step, a comment included: the manifest records the SDL's digest,
    so `bun test` fails with `sdl.stale` until the files are regenerated, even when no schema moves.
@@ -42,7 +42,7 @@ generators; commit the SDL and what generation wrote, in the same commit
 4. **Commit the SDL and what generation wrote.** Do this before the next step: the packages pin
    the commit they were synced at, and that commit must hold the schemas the copies carry.
 5. **Sync the packages**, because they ship copies of the schemas: `bun run sync-schemas` in
-   `packages/parley-vous` and `packages/parley-emit-py`, then commit the result. The pin now names
+   `packages/parley-vous` and `packages/parley-vous-py`, then commit the result. The pin now names
    the commit of step 4 (`scripts/release-check.test.ts` `RLC-18b` fails when a pin names a commit
    that does not hold the copied bytes). A test in each package fails while its copy is stale.
 6. **Run the gate**: `bun test`, `bun run check` and `bun run typecheck`.

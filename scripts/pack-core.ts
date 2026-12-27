@@ -71,7 +71,7 @@ export function stageNpmCore(repo: string): void {
 }
 
 /** Stage and verify the Python wheel's bundled Wasm module and identity.json. */
-export function stagePythonCore(repo: string, destination = join(repo, "packages/parley-emit-py/parley_vous/core"), input?: string): void {
+export function stagePythonCore(repo: string, destination = join(repo, "packages/parley-vous-py/parley_vous/core"), input?: string): void {
   const source = input ? resolve(input) : wasmModule(repo);
   packCore(repo, source, destination);
 }

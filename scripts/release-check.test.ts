@@ -123,7 +123,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     const dir = fixture("released");
     // A well-formed digest that is not the digest of that file at the pinned commit.
     edit(dir, "packages/parley-vous/src/schemas.ts", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
-    edit(dir, "packages/parley-emit-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
+    edit(dir, "packages/parley-vous-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       for (const name of [VOUS, PY]) {
@@ -183,7 +183,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     expect(pkg(lines, READ).source).toBe("artifact");
     // The same for the vendorable file: a stale copy beside a correct checkout.
     const stale = join(scratch, "stale_parley_emit.py");
-    writeFileSync(stale, get(dir, "packages/parley-emit-py/parley_emit.py").replace('\\"title\\": \\"parley-vous.error\\"', '\\"title\\": \\"parley-vous.error, vendored long ago\\"'));
+    writeFileSync(stale, get(dir, "packages/parley-vous-py/parley_emit.py").replace('\\"title\\": \\"parley-vous.error\\"', '\\"title\\": \\"parley-vous.error, vendored long ago\\"'));
     const py = check({ phase: "publication", repo: dir, artifacts: [stale] });
     expect(codes(py)).toContain("definition.differs");
     expect(summary(py).passed).toBe(false);
@@ -222,7 +222,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
   test("RLC-8b: an inventory that cannot be read is a failure with a code that says so", () => {
     const dir = fixture("released");
     rmSync(join(dir, "packages/parley-read/src/schemas.ts"));
-    edit(dir, "packages/parley-emit-py/parley_emit.py", "# BEGIN SCHEMAS", "# START SCHEMAS");
+    edit(dir, "packages/parley-vous-py/parley_emit.py", "# BEGIN SCHEMAS", "# START SCHEMAS");
     edit(dir, "packages/parley-vous/src/schemas.ts", "export const SCHEMAS:", "export const SCHEMATA:");
     for (const phase of PHASES) {
       const lines = check({ phase, repo: dir });
@@ -310,7 +310,7 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
     expect(summary(tree)).toMatchObject({ passed: true, refusals: 0, not_eligible: [] });
     expect(summary(tree).eligible.sort()).toEqual([VOUS, PY, READ].sort());
     const tarballs = [pack(dir, "parley-vous"), pack(dir, "parley-read")];
-    const file = join(dir, "packages/parley-emit-py/parley_emit.py");
+    const file = join(dir, "packages/parley-vous-py/parley_emit.py");
     const lines = check({ phase: "publication", repo: dir, artifacts: [...tarballs, file] });
     expect(refusals(lines)).toEqual([]);
     expect(summary(lines)).toMatchObject({ passed: true, packages: 3, not_eligible: [] });
@@ -558,6 +558,30 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     expect(usage.status).toBe(2);
     expect(JSON.parse(usage.stderr)).toMatchObject({ event: "error", code: "release_check.usage" });
   }, SLOW);
+
+  test("RLC-56: --frozen-since \"\" fails with schema-valid output and differs from omitting --frozen-since (flyingrobots/parley-vous#516)", () => {
+    const cli = (args: string[]) => spawnSync("bun", ["run", join(REPO, "scripts/release-check.ts"), ...args], { encoding: "utf8" });
+    const parse = (s: string) => s.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(JSON.parse(readFileSync(join(REPO, "scripts/release-check.schema.json"), "utf8")));
+    const dir = fixture("released");
+
+    const omitted = cli(["--phase", "publication", "--repo", dir]);
+    expect(omitted.status).toBe(0);
+    expect(omitted.stderr).toBe("");
+    const omittedLines = parse(omitted.stdout);
+    expect(omittedLines.length).toBeGreaterThan(0);
+    for (const line of omittedLines) expect(validate(line), JSON.stringify(validate.errors) + " for " + JSON.stringify(line)).toBe(true);
+    expect(omittedLines[0]).toMatchObject({ event: "release.baseline", frozen_since: null, frozen_since_commit: null, frozen_since_snapshots: null });
+
+    const empty = cli(["--phase", "publication", "--repo", dir, "--frozen-since", ""]);
+    expect(empty.status).toBe(2);
+    const emptyStdout = parse(empty.stdout);
+    const emptyStderr = parse(empty.stderr);
+    for (const line of [...emptyStdout, ...emptyStderr]) expect(validate(line), JSON.stringify(validate.errors) + " for " + JSON.stringify(line)).toBe(true);
+    expect(emptyStdout).toEqual([]);
+    expect(emptyStderr).toHaveLength(1);
+    expect(emptyStderr[0]).toMatchObject({ event: "error", code: "release_check.usage" });
+  }, SLOW);
 });
 
 describe("release eligibility: the one-time reinvention as Parley-vous (flyingrobots/parley-vous#213)", () => {
@@ -709,6 +733,72 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
     expect(unreadable.map((r) => `${r.id}@${r.version}`).sort()).toEqual(["parley-vous.error@2.0.0", "parley-vous.lens@1.0.0", "parley-vous.query@1.0.0"]);
     for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
   }, SLOW);
+
+  test("RLC-57: a released TypeScript bundle stating an unrepresentable integer matching its snapshot, tree, and pin is copy.inexact in tree and artifact modes", () => {
+    const dir = fixture("released");
+    const doc = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
+    put(dir, top("parley-vous.error"), doc);
+    put(dir, snap("parley-vous.error", "2.0.0"), doc);
+    commit(dir, "released error schema states an integer past 2^53");
+    sync(dir);
+    for (const bundle of ["packages/parley-vous/src/schemas.ts", "packages/parley-read/src/schemas.ts"]) {
+      edit(dir, bundle, '"maximum": 9007199254740992', '"maximum": 9007199254740993');
+    }
+    commit(dir, "TypeScript bundles state the same unrepresentable token");
+    acceptOnMain(dir);
+
+    const treeLines = check({ phase: "publication", repo: dir });
+    expect(summary(treeLines).passed).toBe(false);
+    const treeInexact = refusals(treeLines).filter((r) => r.code === "copy.inexact" && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(treeInexact.map((r) => r.package).sort()).toEqual([READ, VOUS].sort());
+    for (const r of treeInexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+
+    const tarball = pack(dir, "parley-vous");
+    const artLines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(summary(artLines).passed).toBe(false);
+    const artInexact = refusals(artLines).filter((r) => r.package === VOUS && r.code === "copy.inexact" && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(artInexact.length).toBeGreaterThanOrEqual(1);
+    for (const r of artInexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+  }, SLOW);
+
+  test("RLC-58: a differing pin with an inexact integer is not suppressed when the tree copy check reports no copy.inexact", () => {
+    const dir = fixture("released");
+    const oldDoc = text({ ...schemaDoc("parley-vous.error", "2.0.0"), title: "old" }).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
+    put(dir, top("parley-vous.error"), oldDoc);
+    commit(dir, "pin commit holds old title and inexact integer");
+    sync(dir);
+    const pinMatch = /^export const SCHEMA_SOURCE = \{ commit: "[0-9a-f]{40}", files: \{[\s\S]*?\} \} as const;$/m.exec(get(dir, "packages/parley-vous/src/schemas.ts"));
+    if (!pinMatch) throw new Error("setup: could not extract SCHEMA_SOURCE pin");
+    const oldPin = pinMatch[0];
+
+    const newDoc = text({ ...schemaDoc("parley-vous.error", "2.0.0"), title: "new" }).replace(/^\{/, '{\n  "maximum": 9007199254740992,');
+    put(dir, top("parley-vous.error"), newDoc);
+    put(dir, snap("parley-vous.error", "2.0.0"), newDoc);
+    commit(dir, "released schema holds new title and exact double");
+    sync(dir);
+    edit(dir, "packages/parley-vous/src/schemas.ts", /^export const SCHEMA_SOURCE = \{ commit: "[0-9a-f]{40}", files: \{[\s\S]*?\} \} as const;$/m, oldPin);
+    commit(dir, "point parley-vous source pin at the older inexact commit");
+    acceptOnMain(dir);
+
+    const treeLines = check({ phase: "publication", repo: dir });
+    expect(summary(treeLines).passed).toBe(false);
+    const treeVous = refusals(treeLines).filter((r) => r.package === VOUS && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(treeVous.map((r) => r.code)).toEqual(["pin.bundle_differs"]);
+
+    const tarball = pack(dir, "parley-vous");
+    const artLines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(summary(artLines).passed).toBe(false);
+    const artVous = refusals(artLines).filter((r) => r.package === VOUS && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(artVous.map((r) => r.code)).toEqual(["copy.inexact"]);
+  }, SLOW);
 });
 
 // One coherent schema set (flyingrobots/parley-vous#149, ADR 0001). The core embeds every top-level
@@ -786,7 +876,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     writeManifest(dir);
     commit(dir, "unrelated drafts beside the distribution");
     acceptOnMain(dir);
-    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-vous-py/parley_emit.py")];
     for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
       expect(refusals(lines)).toEqual([]);
       expect(summary(lines)).toMatchObject({ passed: true, packages: 3, not_eligible: [] });
@@ -803,7 +893,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     writeManifest(dir);
     commit(dir, "package copies synced from the draft");
     acceptOnMain(dir);
-    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-vous-py/parley_emit.py")];
     for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
       expect(summary(lines)).toMatchObject({ passed: false, eligible: [] });
       for (const p of packages(lines)) expect(p.blocking, p.package).toEqual([{ id: "parley-vous.future", version: "0.1.0", code: "schema.unreleased" }]);
@@ -836,9 +926,9 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     expect(refusals(lines).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.package} ${r.id}@${r.version}`)).toEqual([`${VOUS} parley-vous.lens@1.1.0`]);
     expect(pkg(lines, VOUS).blocking).toContainEqual({ id: "parley-vous.lens", version: "1.1.0", code: "schema.unreleased" });
     expect(pkg(lines, VOUS).eligible).toBe(false);
-    // The Python spelling of the generated types (packages/parley-emit-py/parley_vous_messages.py), in a vendorable file.
+    // The Python spelling of the generated types (packages/parley-vous-py/parley_vous_messages.py), in a vendorable file.
     const vendored = join(scratch, `typed_parley_emit_${++made}.py`);
-    writeFileSync(vendored, get(dir, "packages/parley-emit-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
+    writeFileSync(vendored, get(dir, "packages/parley-vous-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
     const py = check({ phase: "publication", repo: dir, artifacts: [vendored] });
     expect(refusals(py).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
   }, SLOW);
@@ -901,7 +991,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
 // is the core's: read from its files in the core crate, and identified by its digest elsewhere,
 // which names exactly the files of the working tree's `schemas/` when it is theirs.
 describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423)", () => {
-  const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-emit-py/parley_vous_messages.py";
+  const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-vous-py/parley_vous_messages.py";
   const CORE = "parley-vous-core", ADAPTER = "parley-vous", WHEEL = "parley-vous-py", CORE_VERSION = "0.1.0";
   const RELEASED: [string, string][] = [["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.0.0"]];
   /**
@@ -919,7 +1009,7 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     "    /// The schema version this type carries in `_schema.version`.",
     `    pub const SCHEMA_VERSION: &'static str = "${version}";`, "}", "",
   ].join("\n")).join("");
-  /** Generated Python types as packages/parley-emit-py/parley_vous_messages.py spells a pair. */
+  /** Generated Python types as packages/parley-vous-py/parley_vous_messages.py spells a pair. */
   const pyTypes = (pairs: [string, string][]) => pairs.map(([id, version], i) =>
     `_Message${i}SchemaRefRequired = TypedDict('_Message${i}SchemaRefRequired', {'id': Literal['${id}'], 'version': Literal['${version}']})\n`).join("");
   /**
@@ -1003,7 +1093,7 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
 
   test("RLC-47: a core crate, an adapter crate and a wheel that carry only released identities pass publication", () => {
     const dir = nativeTree();
-    const vendored = wheel(dir, (root) => put(root, "parley_emit.py", get(dir, "packages/parley-emit-py/parley_emit.py")));
+    const vendored = wheel(dir, (root) => put(root, "parley_emit.py", get(dir, "packages/parley-vous-py/parley_emit.py")));
     const artifacts = [coreCrate(dir), adapterCrate(dir), wheel(dir), vendored];
     const lines = check({ phase: "publication", repo: dir, artifacts });
     expect(refusals(lines)).toEqual([]);
@@ -1282,4 +1372,77 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     expect([...seen].filter((x) => x.startsWith("refusal:")).map((x) => x.slice(8)).sort()).toEqual([...declared].sort());
     for (const event of ["release.baseline", "release.package", "release.summary"]) expect(seen.has(event)).toBe(true);
   });
+});
+
+describe("fixture git helper isolation (flyingrobots/parley-vous#537)", () => {
+  test("FIXTURE-537: fixture tags stay lightweight when tag.gpgsign is true via env, global config, or local config, and never touch an inherited GIT_DIR sentinel", () => {
+    const dir = fixture("released");
+    const sentinel = join(scratch, `sentinel-${++made}`);
+    mkdirSync(sentinel, { recursive: true });
+    git(sentinel, "init", "-q", "-b", "main");
+    put(sentinel, "README.md", "sentinel\n");
+    commit(sentinel, "sentinel initial commit");
+    const sentinelRefsBefore = git(sentinel, "for-each-ref");
+
+    const globalCfg = join(scratch, `gitconfig-${++made}`);
+    writeFileSync(globalCfg, "[tag]\n\tgpgsign = true\n");
+
+    const envKeys = [
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_COMMON_DIR",
+      "GIT_NAMESPACE",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_KEY_0",
+      "GIT_CONFIG_VALUE_0",
+    ] as const;
+    const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+    try {
+      // 1. Inherited GIT_DIR + GIT_CONFIG_GLOBAL + GIT_CONFIG_COUNT forcing tag.gpgsign=true.
+      process.env.GIT_DIR = join(sentinel, ".git");
+      process.env.GIT_WORK_TREE = sentinel;
+      process.env.GIT_INDEX_FILE = join(sentinel, ".git", "index");
+      process.env.GIT_OBJECT_DIRECTORY = join(sentinel, ".git", "objects");
+      process.env.GIT_COMMON_DIR = join(sentinel, ".git");
+      process.env.GIT_NAMESPACE = "sentinel-ns";
+      process.env.GIT_CONFIG_GLOBAL = globalCfg;
+      process.env.GIT_CONFIG_COUNT = "1";
+      process.env.GIT_CONFIG_KEY_0 = "tag.gpgsign";
+      process.env.GIT_CONFIG_VALUE_0 = "true";
+
+      git(dir, "tag", "fixture-env-on");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-env-on")).toBe("commit");
+
+      // 2. Local repository config forcing tag.gpgsign=true.
+      git(dir, "config", "tag.gpgsign", "true");
+      git(dir, "tag", "fixture-local-on");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-local-on")).toBe("commit");
+
+      // 3. Explicit tag.gpgsign=false.
+      git(dir, "config", "tag.gpgsign", "false");
+      process.env.GIT_CONFIG_VALUE_0 = "false";
+      writeFileSync(globalCfg, "[tag]\n\tgpgsign = false\n");
+      git(dir, "tag", "fixture-off");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-off")).toBe("commit");
+    } finally {
+      for (const k of envKeys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+
+    // Sentinel repository must be untouched and hold none of the fixture tags.
+    expect(git(sentinel, "for-each-ref")).toBe(sentinelRefsBefore);
+    expect(git(sentinel, "tag", "--list")).toBe("");
+    // Fixture repository must hold all three tags.
+    expect(git(dir, "tag", "--list", "fixture-*").split("\n").sort()).toEqual([
+      "fixture-env-on",
+      "fixture-local-on",
+      "fixture-off",
+    ]);
+  }, SLOW);
 });

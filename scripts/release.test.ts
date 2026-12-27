@@ -160,17 +160,19 @@ describe("REL-3a a pending changelog heading", () => {
 
   // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
   // a step that calls the rule and ignores its answer does not pass this.
-  test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
-    const w = workflow("release-parley-vous.yml");
-    const step = w.jobs.sanity!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
-    expect(step, "the sanity job does not use the changelog heading rule").toBeDefined();
-    const root = mkdtempSync(join(tmpdir(), "parley-vous-sanity-"));
+  test("the lockstep release workflow's changelog step exits 0 for a dated heading and non-zero for a pending one", () => {
+    const w = workflow("release-lockstep.yml");
+    const step = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
+    expect(step, "the gate job does not use the changelog heading rule").toBeDefined();
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-changelog-"));
     try {
-      const attempt = (heading: string, tag = "parley-vous-v1.2.3") => {
-        const dir = join(root, "pkg");
+      const attempt = (heading: string, version = "1.2.3") => {
+        const dir = join(root, "repo");
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## [Unreleased]\n\n${heading}\n\nA change.\n`);
-        const r = Bun.spawnSync({ cmd: ["bash", "-c", step!.run!], cwd: process.cwd(), env: { ...process.env, GITHUB_REF_NAME: tag, PACKAGE_DIR: dir }, stdout: "pipe", stderr: "pipe" });
+        mkdirSync(join(dir, "scripts"), { recursive: true });
+        writeFileSync(join(dir, "scripts", "changelog-heading.ts"), readFileSync("scripts/changelog-heading.ts", "utf8"));
+        const r = Bun.spawnSync({ cmd: ["bash", "-c", step!.run!], cwd: dir, env: { ...process.env, VERSION: version }, stdout: "pipe", stderr: "pipe" });
         return { code: r.exitCode, err: r.stderr.toString() };
       };
       expect(attempt("## [1.2.3] — 2026-12-04").code).toBe(0);
@@ -178,7 +180,7 @@ describe("REL-3a a pending changelog heading", () => {
       expect(pending.code).not.toBe(0);
       expect(pending.err).toContain("pending");
       expect(attempt("## [1.2.2] — 2026-12-03").code, "no heading for the tagged version").not.toBe(0);
-      expect(attempt("## [1.2.3] — 2026-12-04", "parley-vous-v1.2.4").code, "a heading for another version").not.toBe(0);
+      expect(attempt("## [1.2.3] — 2026-12-04", "1.2.4").code, "a heading for another version").not.toBe(0);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -208,13 +210,8 @@ describe("REL-4 RELEASE.md", () => {
     });
     expect(steps.length).toBeGreaterThan(0);
     const workflows = readdirSync(".github/workflows").map((f) => readFileSync(join(".github/workflows", f), "utf8"));
-    const tags = [...new Set(text.match(/parley-[a-z-]+-v\d+\.\d+\.\d+/g) ?? [])];
-    expect(tags.length).toBeGreaterThan(0);
-    for (const tag of tags) {
-      const prefix = tag.replace(/v\d+\.\d+\.\d+$/, "v");
-      const triggered = workflows.some((w) => w.includes(`"${prefix}[0-9]+.[0-9]+.[0-9]+"`));
-      expect(triggered, `${tag}: no release workflow is triggered by ${prefix}X.Y.Z`).toBe(true);
-    }
+    expect(text).toContain("release-lockstep.yml");
+    expect(workflows.some((w) => w.includes('"v[0-9]+.[0-9]+.[0-9]+"'))).toBe(true);
   });
 });
 
@@ -222,11 +219,10 @@ describe("REL-4 RELEASE.md", () => {
 // held here is its shape: the gate is a job, and nothing public is made by a job that does not
 // need it. What the gate itself decides is scripts/release-gate.test.ts.
 interface Step { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown> }
-interface Job { needs?: string | string[]; if?: string; environment?: string; permissions?: Record<string, string>; steps: Step[]; outputs?: Record<string, string> }
+interface Job { needs?: string | string[]; if?: string; environment?: string; "runs-on"?: string | string[]; permissions?: Record<string, string>; steps: Step[]; outputs?: Record<string, string> }
 interface Workflow { on: { push?: { tags?: string[] }; workflow_dispatch?: unknown }; jobs: Record<string, Job> }
 const RELEASES = [
-  { file: "release-parley-vous.yml", pkg: "parley-vous", npm: true },
-  { file: "release-parley-emit-py.yml", pkg: "parley-emit-py", npm: false },
+  { file: "release-lockstep.yml", pkg: "parley-vous" },
 ] as const;
 const workflow = (file: string) => Bun.YAML.parse(readFileSync(join(".github/workflows", file), "utf8")) as Workflow;
 const needs = (j: Job) => (j.needs === undefined ? [] : Array.isArray(j.needs) ? j.needs : [j.needs]);
@@ -254,76 +250,20 @@ describe("REL-9 one spec version", () => {
 });
 
 describe("REL-8 the release workflows", () => {
-  test("each release workflow is triggered by its tag and runs the gate as a job before any job that makes something public", () => {
-    for (const { file, pkg } of RELEASES) {
-      const w = workflow(file);
-      expect(w.on.push?.tags, file).toEqual([`${pkg}-v[0-9]+.[0-9]+.[0-9]+`]);
-      const gate = w.jobs.gate;
-      expect(gate, `${file}: no gate job`).toBeDefined();
-      const at = gate!.steps.findIndex((s) => new RegExp(`\\bbun run release-gate -- ${pkg} `).test(s.run ?? ""));
-      expect(at, `${file}: the gate job does not run release-gate for ${pkg}`).toBeGreaterThanOrEqual(0);
-      const step = gate!.steps[at]!;
-      expect(step.run, file).toContain('--tag "$GITHUB_REF_NAME"');
-      expect(step.run, file).toContain("--out ");
-      // The gate needs the history: the baseline, the pins and the previous release tag.
-      expect(gate!.steps.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"], file).toBe(0);
-      // Nothing leaves the gate job before the gate has passed, the workflow artifact included,
-      // and no step there is allowed to run after a failure except the summary.
-      gate!.steps.forEach((s, i) => {
-        expect(PUBLIC.test(s.run ?? ""), `${file}: gate step ${i} makes something public`).toBe(false);
-        if (s.uses?.startsWith("actions/upload-artifact@")) expect(i, `${file}: the artifact is uploaded before the gate ran`).toBeGreaterThan(at);
-        if (s.if !== undefined) { expect(s.if, file).toBe("always()"); expect(s.run, file).toContain("GITHUB_STEP_SUMMARY"); }
-      });
-      expect(gate!.steps.some((s) => s.uses?.startsWith("actions/upload-artifact@")), file).toBe(true);
-      expect(gate!.steps.some((s) => (s.run ?? "").includes("release-report.json") && (s.run ?? "").includes("GITHUB_STEP_SUMMARY")), `${file}: the report is not printed in the job summary`).toBe(true);
-      const makers = Object.entries(w.jobs).filter(([, j]) => runs(j).some((r) => PUBLIC.test(r))).map(([name]) => name);
-      expect(makers.length, `${file}: no job releases anything`).toBeGreaterThan(0);
-      for (const name of makers) {
-        expect(upstream(w, name).has("gate"), `${file}: job ${name} makes something public and does not need the gate`).toBe(true);
-        const j = w.jobs[name]!;
-        // It releases the file the gate judged: downloaded, and its digest compared with the gate's output.
-        expect(j.steps.some((s) => s.uses?.startsWith("actions/download-artifact@")), `${file}: ${name} does not take the gate's artifact`).toBe(true);
-        const verify = j.steps.findIndex((s) => (s.run ?? "").includes("needs.gate.outputs.sha256") && (s.run ?? "").includes("sha256sum"));
-        const first = j.steps.findIndex((s) => PUBLIC.test(s.run ?? ""));
-        expect(verify, `${file}: ${name} does not compare the artifact's digest with the gate's`).toBeGreaterThanOrEqual(0);
-        expect(verify, `${file}: ${name} verifies the digest after using the artifact`).toBeLessThan(first);
-        // No job that releases builds: the tarball is packed once, by the gate.
-        for (const r of runs(j)) expect(/\b(npm|bun pm) pack\b/.test(r), `${file}: ${name} packs again`).toBe(false);
-      }
-      expect(gate!.outputs?.sha256, file).toBeDefined();
-      // The GitHub release carries the artifact, its digest and the report.
-      const release = runs(w.jobs.release!).find((r) => /gh release create/.test(r)) ?? "";
-      expect(release, file).toContain("release-report.json");
-      expect(release, file).toContain("SHA256SUMS");
-      expect(release, file).toContain("--verify-tag");
-    }
+  test("release-lockstep.yml is the single release workflow and runs generate:check with full history", () => {
+    expect(readdirSync(".github/workflows").filter((f) => f.startsWith("release-")).sort()).toEqual(["release-lockstep.yml"]);
+    const w = workflow("release-lockstep.yml");
+    expect(w.on.push?.tags).toEqual(["v[0-9]+.[0-9]+.[0-9]+"]);
+    expect("workflow_dispatch" in w.on).toBe(true);
+    const gate = w.jobs.gate;
+    expect(gate, "no gate job").toBeDefined();
+    expect(gate!.steps.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
+    expect(runs(gate!).some((r) => /\bbun run generate:check\b/.test(r))).toBe(true);
+    expect(runs(gate!).some((r) => /\bbun run release-gate -- check-lockstep\b/.test(r))).toBe(true);
+    for (const r of runs(gate!)) expect(PUBLIC.test(r)).toBe(false);
   });
 
-  // Both packages ship copies of the schemas, which are generated from the SDL
-  // (flyingrobots/parley-vous#119): before a release's gate, the hermetic image must run and its
-  // output must equal the committed files (`bun run generate:check`). It is in the job that runs the
-  // gate, or in a job that gate needs, and in the dry run, which stands in for a tag.
-  test("each release workflow runs generate:check before its gate, and in its dry run", () => {
-    for (const { file, pkg } of RELEASES) {
-      const w = workflow(file);
-      const has = (job: string, seen = new Set<string>()): boolean => {
-        const j = w.jobs[job];
-        if (!j || seen.has(job)) return false;
-        seen.add(job);
-        return runs(j).some((r) => /\bbun run generate:check\b/.test(r)) || needs(j).some((n) => has(n, seen));
-      };
-      for (const [name, j] of Object.entries(w.jobs)) {
-        if (runs(j).some((r) => new RegExp(`\\bbun run release-gate -- ${pkg} `).test(r))) expect(has(name), `${file}: ${name} runs the gate and generate:check does not run before it`).toBe(true);
-      }
-    }
-  });
-
-  // The version policy (spec §4.5, flyingrobots/parley-vous#122) is enforced by the image, so every
-  // place that runs `generate:check` enforces it: pull requests, both release gates and both dry
-  // runs. Its released history is the baseline's, the merge base with origin/main, which a shallow
-  // clone cannot name: so each job that runs it checks out the whole history. The cases that show
-  // each rejection run on every pull request.
-  test("every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs", () => {
+  test("every job that runs generate:check checks out the full history, in checks.yml and release-lockstep.yml", () => {
     const files = ["checks.yml", ...RELEASES.map((r) => r.file)];
     let seen = 0;
     for (const file of files) {
@@ -335,43 +275,9 @@ describe("REL-8 the release workflows", () => {
         expect((checkout as { with?: { "fetch-depth"?: number } } | undefined)?.with?.["fetch-depth"], `${file}: ${name} runs generate:check on a clone with no merge base`).toBe(0);
       }
     }
-    // checks.yml's generate job, and in each release workflow the gate's job and the dry run.
-    expect(seen).toBe(1 + 2 * RELEASES.length);
+    expect(seen).toBe(2);
   });
 
-  // flyingrobots/parley-vous#470: the TypeScript sanity job runs `bun test`, and RLC-18b asks
-  // whether each package pin is an ancestor of HEAD. A depth-1 clone does not contain the parent
-  // commit, so that question cannot be answered there. The sanity checkout has to fetch the history.
-  test("the TypeScript release sanity job checks out the history the pin ancestry check needs", () => {
-    const w = workflow("release-parley-vous.yml");
-    const sanity = w.jobs.sanity;
-    expect(sanity, "release-parley-vous.yml: no sanity job").toBeDefined();
-    expect(runs(sanity!).some((r) => r.trim() === "bun test"), "sanity does not run bun test").toBe(true);
-    const checkout = sanity!.steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-    expect(checkout?.with?.["fetch-depth"], "sanity checks out a clone with no pin history").toBe(0);
-
-    const root = mkdtempSync(join(tmpdir(), "parley-vous-ancestry-"));
-    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8" });
-    try {
-      const full = join(root, "full");
-      mkdirSync(full);
-      expect(git(full, "init", "-q").status).toBe(0);
-      writeFileSync(join(full, "f"), "one\n");
-      expect(git(full, "add", "f").status).toBe(0);
-      expect(git(full, "commit", "-qm", "one").status).toBe(0);
-      const parent = git(full, "rev-parse", "HEAD").stdout.trim();
-      writeFileSync(join(full, "f"), "two\n");
-      expect(git(full, "commit", "-qam", "two").status).toBe(0);
-      const shallow = join(root, "shallow");
-      const deep = join(root, "deep");
-      expect(git(root, "clone", "-q", "--depth", "1", `file://${full}`, shallow).status).toBe(0);
-      expect(git(root, "clone", "-q", `file://${full}`, deep).status).toBe(0);
-      expect(git(shallow, "merge-base", "--is-ancestor", parent, "HEAD").status, "a depth-1 clone answered the ancestry check").not.toBe(0);
-      expect(git(deep, "merge-base", "--is-ancestor", parent, "HEAD").status, "a full clone did not see the parent as an ancestor").toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
   test("the checks workflow's generate job runs the version cases after generate:check, on every pull request", () => {
     const w = workflow("checks.yml");
     const steps = runs(w.jobs.generate!);
@@ -382,79 +288,9 @@ describe("REL-8 the release workflows", () => {
     expect("pull_request" in (w.on as object), "runs on pull requests").toBe(true);
   });
 
-  // flyingrobots/parley#156: a tag cannot be taken back, so each workflow can be started by hand
-  // as a dry run. It packs, runs the gate with no tag, hands the artifact to a second job that
-  // checks its digest, and makes nothing public; the tag-triggered jobs do not run.
-  test("each release workflow has a dry run that reaches the artifact hand-off and makes nothing public", () => {
-    for (const { file, pkg, npm } of RELEASES) {
-      const w = workflow(file);
-      expect("workflow_dispatch" in w.on, `${file}: cannot be started by hand`).toBe(true);
-      const dry = w.jobs["dry-run"], receive = w.jobs["dry-run-receive"];
-      expect(dry, `${file}: no dry-run job`).toBeDefined();
-      expect(receive, `${file}: no dry-run-receive job`).toBeDefined();
-      expect(dry!.if, file).toBe("github.event_name == 'workflow_dispatch'");
-      expect(needs(receive!), file).toEqual(["dry-run"]);
-      // The gate runs as it does for a tagger before the tag exists: no --tag.
-      const gate = runs(dry!).find((r) => new RegExp(`\\bbun run release-gate -- ${pkg} `).test(r)) ?? "";
-      expect(gate, `${file}: the dry run does not run the gate`).toContain("--out ");
-      expect(gate, file).not.toContain("--tag");
-      expect(dry!.steps.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"], file).toBe(0);
-      expect(dry!.steps.some((s) => s.uses?.startsWith("actions/upload-artifact@")), file).toBe(true);
-      expect(receive!.steps.some((s) => s.uses?.startsWith("actions/download-artifact@")), file).toBe(true);
-      expect(runs(receive!).some((r) => r.includes("needs.dry-run.outputs.sha256") && r.includes("sha256sum")), `${file}: the receiving job does not compare the digest`).toBe(true);
-      // An npm workflow also proves npm takes the tarball by path, as a dry run that stages nothing.
-      if (npm) expect(runs(receive!).some((r) => /npm@latest stage publish "\$TARBALL" --dry-run/.test(r)), `${file}: the dry run does not offer npm the tarball`).toBe(true);
-      for (const [name, j] of Object.entries(w.jobs).filter(([jobName]) => jobName.startsWith("dry-run"))) {
-        for (const r of runs(j)) expect(PUBLIC.test(r), `${file}: ${name} makes something public`).toBe(false);
-        expect(j.environment, `${file}: ${name} uses a protected environment`).toBeUndefined();
-        expect(Object.values(j.permissions ?? {}).every((v) => v === "read" || v === "none"), `${file}: ${name} may write`).toBe(true);
-      }
-      // Started by hand, nothing but the dry run runs: every other job is the tag's, directly or through what it needs.
-      const roots = Object.entries(w.jobs).filter(([name, j]) => !name.startsWith("dry-run") && needs(j).length === 0);
-      expect(roots.length, file).toBeGreaterThan(0);
-      for (const [name, j] of roots) expect(j.if, `${file}: ${name} would run on a dry run`).toBe("github.event_name == 'push'");
-    }
-  });
-
-  test("the npm workflow packs nowhere but in the gate and stages the gate's tarball by path", () => {
-    for (const { file } of RELEASES.filter((r) => r.npm)) {
-      const w = workflow(file);
-      for (const [name, j] of Object.entries(w.jobs)) for (const r of runs(j)) for (const line of r.split("\n")) {
-        if (/\b(npm|bun pm) pack\b/.test(line)) expect(line, `${file}: ${name} packs a tarball outside the gate`).toContain("--dry-run");
-      }
-      const publish = w.jobs.publish!;
-      expect(publish.environment, file).toBe("npm");
-      expect([...upstream(w, "publish")].sort(), file).toEqual(["core-build", "directory-build", "gate", "release", "sanity"]);
-      for (const jobName of ["sanity", "gate", "dry-run"] as const) {
-        const job = w.jobs[jobName]!;
-        const downloads = job.steps.filter((s) => s.uses?.startsWith("actions/download-artifact@"));
-        expect(downloads.some((s) => String(s.with?.name ?? "").includes("core-wasm")), `${file}: ${jobName} downloads the Wasm core`).toBe(true);
-        expect(downloads.some((s) => String(s.with?.pattern ?? "").includes("directories-")), `${file}: ${jobName} downloads the native directory bindings`).toBe(true);
-        expect(
-          runs(job).some((r) => r.includes("darwin-arm64") && r.includes("linux-x64") && r.includes("sha256sum -c -")),
-          `${file}: ${jobName} verifies both native directory bindings and their SHA-256 digests`,
-        ).toBe(true);
-      }
-      const stage = runs(publish).filter((r) => /stage publish/.test(r));
-      expect(stage, file).toHaveLength(1);
-      // A tarball path, not a directory: npm stages the bytes it is given and repacks nothing.
-      expect(stage[0], file).toMatch(/npm@latest stage publish "\$TARBALL" --access public --provenance/);
-      expect(stage[0], file).toContain("${{ needs.gate.outputs.tarball }}");
-      // The job stages a file; it has no checkout to pack from, and it never publishes.
-      expect(publish.steps.some((s) => s.uses?.startsWith("actions/checkout@")), `${file}: publish checks the repository out`).toBe(false);
-      for (const r of runs(publish)) expect(/npm@?\S* publish\b/.test(r.replace(/stage publish/g, "")), `${file}: publish runs npm publish`).toBe(false);
-    }
-    const gateOf = (file: string) => runs(workflow(file).jobs.gate!).find((r) => /release-gate/.test(r)) ?? "";
-    // parley-vous depends on no package here, so there is no writer to prove it against (--consumer).
-    expect(gateOf("release-parley-vous.yml")).not.toContain("--consumer");
-    expect(readdirSync(".github/workflows").filter((f) => f.startsWith("release-")).sort()).toEqual(["release-parley-emit-py.yml", "release-parley-vous.yml"]);
-    // The Python file goes to no registry: beside its dry run, its only jobs are the gate and the release.
-    expect(Object.keys(workflow("release-parley-emit-py.yml").jobs).filter((n) => !n.startsWith("dry-run")).sort()).toEqual(["gate", "release"]);
-  });
-
   test("RELEASE.md and the release pages say the tag is pushed only after the gate exits 0", () => {
     const release = readFileSync("RELEASE.md", "utf8");
-    for (const { pkg } of RELEASES) {
+    for (const pkg of ["parley-vous", "parley-vous-py"] as const) {
       expect(release, pkg).toContain(`bun run release-gate -- ${pkg}`);
       const page = readFileSync(join("docs/workflows", `release-${pkg}`, "README.md"), "utf8");
       expect(page, pkg).toContain(`bun run release-gate -- ${pkg}`);
@@ -462,5 +298,38 @@ describe("REL-8 the release workflows", () => {
       expect(page, pkg).toContain("cannot verify");
     }
     expect(JSON.parse(readFileSync("package.json", "utf8")).scripts["release-gate"]).toBe("bun run scripts/release-gate.ts");
+  });
+
+  test("the lockstep release workflow isolates privileged jobs on ubuntu-latest and wires scripts/lockstep-publish.ts", () => {
+    const raw = readFileSync(".github/workflows/release-lockstep.yml", "utf8");
+    expect(raw).toContain("https://docs.npmjs.com/trusted-publishers/");
+    const w = workflow("release-lockstep.yml");
+    expect(w.on.push?.tags).toEqual(["v[0-9]+.[0-9]+.[0-9]+"]);
+    expect("workflow_dispatch" in w.on).toBe(true);
+    for (const name of ["build-core", "build-directories", "build-npm", "build-python", "build-crates", "publish", "verify", "github-release", "dry-run-verify"] as const) {
+      expect(w.jobs[name], `missing job ${name}`).toBeDefined();
+      expect(upstream(w, name).has("gate"), `${name} does not depend on gate`).toBe(true);
+    }
+    // D3: all privileged publication jobs run strictly on GitHub-hosted ubuntu-latest.
+    for (const name of ["publish", "verify", "github-release"] as const) {
+      expect(w.jobs[name]!["runs-on"], `${name} must run on ubuntu-latest`).toBe("ubuntu-latest");
+    }
+    expect(w.jobs.publish!.environment).toBe("release");
+    expect(runs(w.jobs.publish!).some((r) => r.includes("scripts/lockstep-publish.ts manifest"))).toBe(true);
+    expect(runs(w.jobs.publish!).some((r) => r.includes("scripts/lockstep-publish.ts verify-local"))).toBe(true);
+    expect(runs(w.jobs.publish!).some((r) => r.includes("scripts/lockstep-publish.ts preflight"))).toBe(true);
+    expect(runs(w.jobs.publish!).some((r) => r.includes("scripts/lockstep-publish.ts publish"))).toBe(true);
+    expect(runs(w.jobs.verify!).some((r) => r.includes("scripts/lockstep-publish.ts verify"))).toBe(true);
+    expect(upstream(w, "verify").has("publish")).toBe(true);
+    expect(upstream(w, "github-release").has("verify")).toBe(true);
+    const releaseCmd = runs(w.jobs["github-release"]!).find((r) => r.includes("gh release create")) ?? "";
+    expect(releaseCmd).toContain("release-meta/artifacts.json");
+    expect(releaseCmd).toContain("release-meta/verdict.json");
+    expect(releaseCmd).toContain("release-meta/receipts/*.json");
+    expect(w.jobs["dry-run-verify"]!.if).toBe("needs.gate.outputs.dry_run == 'true'");
+    expect(w.jobs["dry-run-verify"]!.environment).toBeUndefined();
+    for (const r of runs(w.jobs["dry-run-verify"]!)) {
+      expect(PUBLIC.test(r)).toBe(false);
+    }
   });
 });

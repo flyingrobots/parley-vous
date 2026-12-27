@@ -3,7 +3,8 @@
 // copies in each are written by the repository's real sync scripts, so the bundle format under test
 // is the one the packages ship. Not a test file: it only builds fixtures.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 export const REPO = resolve(import.meta.dir, "..");
@@ -16,13 +17,38 @@ export const VOUS = "parley-vous", READ = "@flyingrobots/parley-read", PY = "@fl
 export const SLOW = 60_000;
 
 
-export function run(cmd: string, args: string[], cwd: string): string {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+const GIT_ENV_ALLOW = ["PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "COMSPEC", "PATHEXT"] as const;
+let fixtureGitConfig: string | undefined;
+
+function emptyGitConfig(): string {
+  if (!fixtureGitConfig) {
+    const dir = mkdtempSync(join(tmpdir(), "parley-fixture-gitconfig-"));
+    fixtureGitConfig = join(dir, "gitconfig");
+    writeFileSync(fixtureGitConfig, "");
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  }
+  return fixtureGitConfig;
+}
+
+function fixtureGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    GIT_CONFIG_GLOBAL: emptyGitConfig(),
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  for (const key of GIT_ENV_ALLOW) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
+export function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", ...(env ? { env } : {}) });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} in ${cwd} exited ${String(r.status)}: ${r.stderr}${r.stdout}`);
   return r.stdout.trim();
 }
 export const git = (dir: string, ...args: string[]) =>
-  run("git", ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], dir);
+  run("git", ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], dir, fixtureGitEnv());
 export const commit = (dir: string, message: string) => { git(dir, "add", "-A"); git(dir, "commit", "-q", "--allow-empty", "-m", message); return git(dir, "rev-parse", "HEAD"); };
 /** Move the fixture's remote-tracking ref for the default branch: what "merged" means here. */
 export const acceptOnMain = (dir: string, ref = "HEAD") => git(dir, "update-ref", "refs/remotes/origin/main", git(dir, "rev-parse", ref));
@@ -56,7 +82,7 @@ export const snap = (id: string, version: string) => `schemas/released/${id}/${v
 export function sync(dir: string): void {
   run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-vous"));
   run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-read"));
-  run("python3", ["scripts/sync_schemas.py"], join(dir, "packages/parley-emit-py"));
+  run("python3", ["scripts/sync_schemas.py"], join(dir, "packages/parley-vous-py"));
 }
 
 export const CHANGELOG_RELEASED = [
@@ -88,8 +114,8 @@ export function buildReleased(dir: string): void {
   put(dir, "packages/parley-read/src/query.ts", 'export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;\n');
   put(dir, "packages/parley-read/src/digest.ts", 'export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;\n');
   put(dir, "packages/parley-read/scripts/sync-schemas.ts", SYNC);
-  put(dir, "packages/parley-emit-py/package.json", text({ name: PY, version: "0.3.0", private: true }));
-  put(dir, "packages/parley-emit-py/parley_emit.py", [
+  put(dir, "packages/parley-vous-py/package.json", text({ name: PY, version: "0.3.0", private: true }));
+  put(dir, "packages/parley-vous-py/parley_emit.py", [
     '"""A stand-in for parley_emit.py: the embedded block and the identities it stamps."""',
     "from typing import Any, Dict", "",
     '__version__ = "0.3.0"', "",
@@ -104,7 +130,7 @@ export function buildReleased(dir: string): void {
     "    import hashlib, json",
     '    print(json.dumps({"event": "vendor.info", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest()}))', "",
   ].join("\n"));
-  put(dir, "packages/parley-emit-py/scripts/sync_schemas.py", [
+  put(dir, "packages/parley-vous-py/scripts/sync_schemas.py", [
     "#!/usr/bin/env python3",
     "import hashlib, json, os, subprocess, sys",
     "HERE = os.path.dirname(os.path.abspath(__file__))",

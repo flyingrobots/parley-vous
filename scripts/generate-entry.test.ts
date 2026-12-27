@@ -10,8 +10,8 @@ import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
-  manifestText, outputRefusal, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
+  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  manifestText, outputRefusal, readConfig, readContracts, readGeneratorInputs, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
 liftDefaultTimeout();
@@ -21,7 +21,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
+  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, SCHEMAS, "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -110,7 +110,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(f, forged);
     const schemas: Record<string, Buffer> = {};
     for (const n of readdirSync(join(r, SCHEMAS))) if (n.endsWith(".schema.json")) schemas[`${SCHEMAS}/${n}`] = readFileSync(join(r, SCHEMAS, n));
-    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)), bridge: bridgeArgs(r, image(r)) })));
+    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), contracts: readContracts(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)), bridge: bridgeArgs(r, image(r)) })));
     expect(checkFresh(r)).toEqual([]);
     const h = harness(r, () => ({ dir: image(".") }));
     expect(run(["--check"], h.deps)).toBe(1);
@@ -171,7 +171,7 @@ describe("writeOutput", () => {
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
     for (const n of readdirSync(join(out, SCHEMAS))) schemaBytes[`${SCHEMAS}/${n}`] = readFileSync(join(out, SCHEMAS, n));
-    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)), bridge: bridgeArgs(r, out) })));
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), contracts: readContracts(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)), bridge: bridgeArgs(r, out) })));
   });
 
   test("removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone", () => {
@@ -992,4 +992,98 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 22 });
     expect(checkFresh(r)).toEqual([]);
   });
+});
+
+describe("manifest provenance binding (flyingrobots/parley-vous#490)", () => {
+  const noHistory = () => ({ resolved: true, snapshots: [] });
+
+  test("runImage snapshots SDL, bridge SDL, and Dockerfile before docker build and returns those exact bytes", () => {
+    const r = root();
+    const originalSdl = readFileSync(join(r, SDL));
+    const originalBridgeSdl = readFileSync(join(r, BRIDGE_SDL));
+    const originalDockerfile = readFileSync(join(r, DOCKERFILE));
+    const calls: string[][] = [];
+    let stagedSdl: Buffer | undefined;
+    let stagedBridgeSdl: Buffer | undefined;
+    let stagedDockerfile: Buffer | undefined;
+    const spawn = ((cmd: string, args: string[]) => {
+      calls.push([cmd, ...args]);
+      if (args[0] === "build") {
+        // Mutate the host sources while docker build is running.
+        writeFileSync(join(r, SDL), Buffer.concat([originalSdl, Buffer.from("\n# concurrent edit\n")]));
+        writeFileSync(join(r, BRIDGE_SDL), Buffer.concat([originalBridgeSdl, Buffer.from("\n# concurrent edit\n")]));
+        writeFileSync(join(r, DOCKERFILE), Buffer.concat([originalDockerfile, Buffer.from("\n# concurrent edit\n")]));
+        const dfPath = args[args.indexOf("-f") + 1]!;
+        const specCtx = args.find((a) => a.startsWith("spec="))!.slice("spec=".length);
+        stagedDockerfile = readFileSync(dfPath.startsWith("/") ? dfPath : join(r, dfPath));
+        stagedSdl = readFileSync(join(specCtx.startsWith("/") ? specCtx : join(r, specCtx), "parley-vous.graphql"));
+        stagedBridgeSdl = readFileSync(join(specCtx.startsWith("/") ? specCtx : join(r, specCtx), "parley-vous-bridge.graphql"));
+      }
+      return { status: 0 };
+    }) as any;
+
+    const ran = runImage(r, spawn, noHistory);
+    expect("dir" in ran).toBe(true);
+    const build = calls.find((c) => c[1] === "build")!;
+    expect(build[build.indexOf("-f") + 1]).not.toBe(DOCKERFILE);
+    expect(build.find((a) => a.startsWith("spec="))).not.toBe("spec=spec");
+    expect(stagedSdl).toEqual(originalSdl);
+    expect(stagedBridgeSdl).toEqual(originalBridgeSdl);
+    expect(stagedDockerfile).toEqual(originalDockerfile);
+    expect((ran as { inputs?: { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer } }).inputs?.sdl).toEqual(originalSdl);
+    expect((ran as { inputs?: { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer } }).inputs?.bridgeSdl).toEqual(originalBridgeSdl);
+    expect((ran as { inputs?: { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer } }).inputs?.dockerfile).toEqual(originalDockerfile);
+  });
+
+  test("writeOutput and compareOutput bind manifest provenance to the consumed input snapshot, not mutated host files", () => {
+    const r = root();
+    const out = image(r);
+    const snapshot = readGeneratorInputs(r);
+    const expectedManifest = readFileSync(join(r, MANIFEST), "utf8");
+
+    // Mutate all host provenance inputs after the generator consumed `snapshot`.
+    writeFileSync(join(r, SDL), snapshot.sdl.toString("utf8") + "\n# changed after snapshot\n");
+    writeFileSync(join(r, BRIDGE_SDL), snapshot.bridgeSdl.toString("utf8") + "\n# changed after snapshot\n");
+    writeFileSync(join(r, DOCKERFILE), snapshot.dockerfile.toString("utf8") + "\n# changed after snapshot\n");
+    const pkg = JSON.parse(readFileSync(join(r, "package.json"), "utf8"));
+    pkg.config.wesleyParleyVous = "9.9.9";
+    writeFileSync(join(r, "package.json"), JSON.stringify(pkg, null, 2));
+
+    // compareOutput with the consumed snapshot agrees with the committed manifest.
+    expect(compareOutput(r, out, snapshot)).toEqual([]);
+    // writeOutput with the consumed snapshot writes the manifest for the consumed snapshot.
+    writeOutput(r, out, snapshot);
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(expectedManifest);
+  });
+
+  for (const [label, mutate] of [
+    ["SDL", (r: string) => writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\n# concurrent\n")],
+    ["bridge SDL", (r: string) => writeFileSync(join(r, BRIDGE_SDL), readFileSync(join(r, BRIDGE_SDL), "utf8") + "\n# concurrent\n")],
+    ["Dockerfile", (r: string) => writeFileSync(join(r, DOCKERFILE), readFileSync(join(r, DOCKERFILE), "utf8") + "\n# concurrent\n")],
+    ["package.json generator config", (r: string) => {
+      const pkg = JSON.parse(readFileSync(join(r, "package.json"), "utf8"));
+      pkg.config.wesleyParleyVous = "9.9.9";
+      writeFileSync(join(r, "package.json"), JSON.stringify(pkg, null, 2));
+    }],
+  ] as const) {
+    test(`generate and check modes both refuse concurrent ${label} mutation without overwriting outputs`, () => {
+      for (const args of [[], ["--check"]] as const) {
+        const r = root();
+        const out = image(r);
+        // Modify an output file in `out` so we can prove generate mode wrote nothing.
+        const endSchema = join(out, SCHEMAS, "parley-vous.end.schema.json");
+        writeFileSync(endSchema, readFileSync(endSchema, "utf8").replace("POSIX time", "Unix time"));
+        const beforeEnd = readFileSync(join(r, SCHEMAS, "parley-vous.end.schema.json"), "utf8");
+        const beforeManifest = readFileSync(join(r, MANIFEST), "utf8");
+        const h = harness(r, () => {
+          mutate(r);
+          return { dir: out };
+        });
+        expect(run([...args], h.deps)).toBe(2);
+        expect(h.lines[0]).toMatchObject({ event: "error", code: "generate.input_changed" });
+        expect(readFileSync(join(r, SCHEMAS, "parley-vous.end.schema.json"), "utf8")).toBe(beforeEnd);
+        expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(beforeManifest);
+      }
+    });
+  }
 });

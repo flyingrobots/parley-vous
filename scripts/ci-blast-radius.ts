@@ -200,7 +200,7 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
   if (file.startsWith("packages/parley-vous/")) {
     return { ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
-  if (file.startsWith("packages/parley-emit-py/")) {
+  if (file.startsWith("packages/parley-vous-py/")) {
     return { python: true, ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
 
@@ -216,7 +216,8 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
 
   // Specific scripts.
   if (
-    file === "scripts/check-installed-integration.py"
+    file === "scripts/check-installed-integration.py" ||
+    file === "scripts/check-py-packages.py"
   ) {
     return { installed_integration: true, wasm: true, python: true, native_dir: true };
   }

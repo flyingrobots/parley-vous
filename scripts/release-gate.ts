@@ -127,6 +127,205 @@ const parse = (text: string): unknown => { try { return JSON.parse(text); } catc
 interface Manifest { parleyVousCore?: unknown; name?: unknown; version?: unknown; exports?: Record<string, unknown>; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
 interface Package { dir: string; path: string; name: string; version: string | null; kind: "npm" | "py" | "wheel"; manifest: Manifest; manifestText: string; /** For `py`: the file that is the package. */ file: string | null }
 
+export interface CrateDependency {
+  name: string;
+  version: string | null;
+  path: string | null;
+}
+export interface CrateInfo {
+  dir: string;
+  path: string;
+  name: string;
+  version: string | null;
+  publish: boolean;
+  description: string | null;
+  license: string | null;
+  repository: string | null;
+  dependencies: CrateDependency[];
+}
+export interface LockstepSurface {
+  kind: "npm" | "py" | "wheel" | "crate";
+  dir: string;
+  name: string;
+  version: string | null;
+  publish: boolean;
+}
+export interface LockstepProblem {
+  code:
+    | "lockstep.missing_surface"
+    | "lockstep.missing_metadata"
+    | "lockstep.version_mismatch"
+    | "lockstep.crate_pin_mismatch"
+    | "lockstep.not_publishable";
+  surface: string;
+  problem: string;
+}
+export interface LockstepResult {
+  passed: boolean;
+  version: string | null;
+  surfaces: LockstepSurface[];
+  crates: CrateInfo[];
+  problems: LockstepProblem[];
+}
+
+export const LOCKSTEP_CRATES = ["parley-vous-core", "parley-vous"] as const;
+export const LOCKSTEP_PACKAGES = ["parley-vous", "parley-vous-py"] as const;
+
+interface CargoManifest {
+  workspace?: { package?: { version?: unknown; license?: unknown; repository?: unknown } };
+  package?: {
+    name?: unknown;
+    version?: unknown;
+    publish?: unknown;
+    description?: unknown;
+    license?: unknown;
+    repository?: unknown;
+  };
+  dependencies?: Record<string, unknown>;
+}
+
+const resolveWorkspaceString = (val: unknown, wsVal: unknown): string | null => {
+  if (typeof val === "string" && val.length > 0) return val;
+  if (val && typeof val === "object" && (val as { workspace?: unknown }).workspace === true) {
+    return typeof wsVal === "string" && wsVal.length > 0 ? wsVal : null;
+  }
+  return null;
+};
+
+/** Scan `crates/` for Cargo package metadata, publish flags, and internal path dependencies. */
+export function cratesOf(repo: string): CrateInfo[] {
+  const root = join(repo, "crates");
+  if (!existsSync(root)) return [];
+  const wsCargoPath = join(repo, "Cargo.toml");
+  const wsPackage = existsSync(wsCargoPath)
+    ? ((Bun.TOML.parse(readFileSync(wsCargoPath, "utf8")) as CargoManifest).workspace?.package ?? {})
+    : {};
+  return readdirSync(root)
+    .sort()
+    .filter((d) => existsSync(join(root, d, "Cargo.toml")))
+    .map((d) => {
+      const path = join(root, d);
+      const manifest = Bun.TOML.parse(readFileSync(join(path, "Cargo.toml"), "utf8")) as CargoManifest;
+      const pkg = manifest.package ?? {};
+      const deps: CrateDependency[] = Object.entries(manifest.dependencies ?? {}).flatMap(([depName, spec]) => {
+        if (!spec || typeof spec !== "object") return [];
+        const s = spec as { path?: unknown; version?: unknown };
+        if (typeof s.path !== "string") return [];
+        return [{ name: depName, version: typeof s.version === "string" ? s.version : null, path: s.path }];
+      });
+      const publish = pkg.publish === undefined ? true : pkg.publish === true;
+      return {
+        dir: d,
+        path,
+        name: typeof pkg.name === "string" ? pkg.name : d,
+        version: resolveWorkspaceString(pkg.version, wsPackage.version),
+        publish,
+        description: typeof pkg.description === "string" && pkg.description.length > 0 ? pkg.description : null,
+        license: resolveWorkspaceString(pkg.license, wsPackage.license),
+        repository: resolveWorkspaceString(pkg.repository, wsPackage.repository),
+        dependencies: deps,
+      };
+    });
+}
+
+/**
+ * Verify lockstep metadata and version alignment across `packages/` and `crates/`.
+ * By default checks `LOCKSTEP_PACKAGES` and `LOCKSTEP_CRATES`; `publish = false` is reported as a
+ * problem only when `requirePublishable` is true so pre-release dry runs remain non-destructive.
+ */
+export function checkLockstep(
+  repo: string,
+  options: { expectedVersion?: string; requirePublishable?: boolean; packages?: readonly string[]; crates?: readonly string[] } = {},
+): LockstepResult {
+  const pkgDirs = options.packages ?? LOCKSTEP_PACKAGES;
+  const crateDirs = options.crates ?? LOCKSTEP_CRATES;
+  const allPackages = packagesOf(repo);
+  const allCrates = cratesOf(repo);
+  const pkgByDir = new Map(allPackages.map((p) => [p.dir, p]));
+  const crateByName = new Map(allCrates.map((c) => [c.name, c]));
+  const crateByDir = new Map(allCrates.map((c) => [c.dir, c]));
+
+  const surfaces: LockstepSurface[] = [];
+  const problems: LockstepProblem[] = [];
+
+  for (const dir of pkgDirs) {
+    const pkg = pkgByDir.get(dir);
+    if (!pkg) {
+      problems.push({ code: "lockstep.missing_surface", surface: `packages/${dir}`, problem: `missing package directory packages/${dir}` });
+      continue;
+    }
+    surfaces.push({ kind: pkg.kind, dir: pkg.dir, name: pkg.name, version: pkg.version, publish: true });
+    if (!pkg.version) {
+      problems.push({ code: "lockstep.missing_metadata", surface: `packages/${dir}`, problem: `packages/${dir} has no version` });
+    }
+  }
+
+  for (const dir of crateDirs) {
+    const crate = crateByDir.get(dir);
+    if (!crate) {
+      problems.push({ code: "lockstep.missing_surface", surface: `crates/${dir}`, problem: `missing crate directory crates/${dir}` });
+      continue;
+    }
+    surfaces.push({ kind: "crate", dir: crate.dir, name: crate.name, version: crate.version, publish: crate.publish });
+    const missing: string[] = [];
+    if (!crate.version) missing.push("version");
+    if (!crate.description) missing.push("description");
+    if (!crate.license) missing.push("license");
+    if (!crate.repository) missing.push("repository");
+    if (missing.length > 0) {
+      problems.push({
+        code: "lockstep.missing_metadata",
+        surface: `crates/${dir}`,
+        problem: `crates/${dir}/Cargo.toml is missing required metadata: ${missing.join(", ")}`,
+      });
+    }
+    if (options.requirePublishable && !crate.publish) {
+      problems.push({
+        code: "lockstep.not_publishable",
+        surface: `crates/${dir}`,
+        problem: `crates/${dir}/Cargo.toml has publish = false`,
+      });
+    }
+    for (const dep of crate.dependencies) {
+      const target = crateByName.get(dep.name);
+      if (!target || !dep.version) continue;
+      if (dep.version.startsWith("=")) {
+        const pinned = dep.version.slice(1);
+        if (target.version && pinned !== target.version) {
+          problems.push({
+            code: "lockstep.crate_pin_mismatch",
+            surface: `crates/${dir}`,
+            problem: `crates/${dir} pins ${dep.name} = ${dep.version}, but crates/${target.dir} is at ${target.version}`,
+          });
+        }
+      }
+    }
+  }
+
+  const versions = new Set(surfaces.map((s) => s.version).filter((v): v is string => v !== null));
+  const targetVersion = options.expectedVersion ?? (versions.size === 1 ? [...versions][0]! : null);
+  if (options.expectedVersion !== undefined) {
+    for (const s of surfaces) {
+      if (s.version !== options.expectedVersion) {
+        problems.push({
+          code: "lockstep.version_mismatch",
+          surface: `${s.kind === "crate" ? "crates" : "packages"}/${s.dir}`,
+          problem: `${s.kind === "crate" ? "crates" : "packages"}/${s.dir} is at ${s.version ?? "missing"}, expected ${options.expectedVersion}`,
+        });
+      }
+    }
+  } else if (versions.size > 1) {
+    const summary = surfaces.map((s) => `${s.kind === "crate" ? "crates" : "packages"}/${s.dir}=${s.version ?? "missing"}`).join(", ");
+    problems.push({
+      code: "lockstep.version_mismatch",
+      surface: "lockstep",
+      problem: `lockstep surfaces disagree on version: ${summary}`,
+    });
+  }
+
+  return { passed: problems.length === 0, version: targetVersion, surfaces, crates: allCrates, problems };
+}
+
 export function packagesOf(repo: string): Package[] {
   const root = join(repo, "packages");
   if (!existsSync(root)) return [];
@@ -151,22 +350,26 @@ const git = (repo: string, ...args: string[]) => {
 };
 
 /**
- * The previous release of a package, from its tags: the highest `<dir>-vX.Y.Z` below the version
- * being released that is an ancestor of HEAD. Versions are compared as numbers, and a tag off this
- * history, a pre-release tag or another package's tag is not a candidate.
+ * The previous release of a package, from its tags: the highest `<dir>-vX.Y.Z` or lockstep
+ * `vX.Y.Z` tag below the version being released that is an ancestor of HEAD. Versions are compared
+ * as numbers, and a tag off this history, a pre-release tag or another package's tag is not a
+ * candidate. When both `<dir>-vX.Y.Z` and `vX.Y.Z` exist at the same version, `vX.Y.Z` wins.
  */
 export function previousReleaseTag(repo: string, dir: string, version: string | null): string | null {
   const num = (v: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number) ?? null;
   const cmp = (a: number[], b: number[]) => (a[0]! - b[0]!) || (a[1]! - b[1]!) || (a[2]! - b[2]!);
   const current = version === null ? null : num(version);
   if (!current) return null;
-  const merged = git(repo, "tag", "--list", `${dir}-v*`, "--merged", "HEAD");
+  const merged = git(repo, "tag", "--list", `${dir}-v*`, "v*", "--merged", "HEAD");
   if (!merged.ok) return null;
-  let best: { tag: string; v: number[] } | null = null;
+  let best: { tag: string; v: number[]; lockstep: boolean } | null = null;
   for (const tag of merged.out.split("\n").filter(Boolean)) {
-    const v = tag.startsWith(`${dir}-v`) ? num(tag.slice(dir.length + 2)) : null;
+    const isLockstep = tag.startsWith("v");
+    const v = isLockstep ? num(tag.slice(1)) : tag.startsWith(`${dir}-v`) ? num(tag.slice(dir.length + 2)) : null;
     if (!v || cmp(v, current) >= 0) continue;
-    if (!best || cmp(v, best.v) > 0) best = { tag, v };
+    if (!best || cmp(v, best.v) > 0 || (cmp(v, best.v) === 0 && isLockstep && !best.lockstep)) {
+      best = { tag, v, lockstep: isLockstep };
+    }
   }
   return best?.tag ?? null;
 }
@@ -264,7 +467,7 @@ export function runGate(o: GateOptions): Gate {
       mkdirSync(wheelDir, { recursive: true });
       if (spawnSync("python3", ["-I", "-m", "zipfile", "-e", path, wheelDir]).status === 0) {
         for (const f of filesUnder(wheelDir)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(wheelDir, f))) });
-        if (existsSync(join(repo, pkg.dir === "parley-emit-py" ? "packages/parley-emit-py/parley_vous/core/identity.json" : ""))) {
+        if (existsSync(join(repo, pkg.dir === "parley-vous-py" ? "packages/parley-vous-py/parley_vous/core/identity.json" : ""))) {
           try {
             checkCoreArchive(repo, path);
           } catch (error) {
@@ -308,8 +511,8 @@ export function runGate(o: GateOptions): Gate {
     lines.push({
       event: "gate.frozen_since", ref: frozenSince, commit: frozenCommit?.ok ? frozenCommit.out : null, how,
       note: how === "given" ? "named with --frozen-since"
-        : how === "derived" ? `the highest ${pkg.dir}-vX.Y.Z tag below ${pkg.version ?? "?"} that is an ancestor of HEAD`
-        : `no ${pkg.dir}-vX.Y.Z tag below ${pkg.version ?? "?"} is an ancestor of HEAD, so released snapshots are compared with the baseline alone`,
+        : how === "derived" ? `the highest ${pkg.dir}-vX.Y.Z or vX.Y.Z tag below ${pkg.version ?? "?"} that is an ancestor of HEAD`
+        : `no ${pkg.dir}-vX.Y.Z or vX.Y.Z tag below ${pkg.version ?? "?"} is an ancestor of HEAD, so released snapshots are compared with the baseline alone`,
     });
 
     // ---- the check ----------------------------------------------------------------------------
@@ -396,7 +599,7 @@ export function humanGate(l: GateLine): string {
   }
 }
 
-const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]; release-gate -- verify-core <packed-file>";
+const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]; release-gate -- verify-core <packed-file>; release-gate -- check-lockstep [--version X.Y.Z] [--require-publishable] [--repo DIR] [--human]";
 const help = (repo: string): GateHelp => ({
   event: "gate.help",
   usage: USAGE,
@@ -448,6 +651,32 @@ if (import.meta.main) {
       console.log(JSON.stringify({ event: "error", code: "gate.artifact_mismatch", problem: error instanceof Error ? error.message : String(error), _schema: stamp }));
       process.exit(1);
     }
+  }
+  if (subcommand[0] === "check-lockstep") {
+    let repo = ".", expectedVersion: string | undefined, requirePublishable = false;
+    const proseLock = subcommand.includes("--human") || subcommand.includes("--humanize");
+    for (let i = 1; i < subcommand.length; i++) {
+      const a = subcommand[i] ?? "";
+      if (a === "--human" || a === "--humanize") continue;
+      else if (a === "--require-publishable") requirePublishable = true;
+      else if (a === "--repo" && subcommand[i + 1] !== undefined) repo = subcommand[++i]!;
+      else if (a === "--version" && subcommand[i + 1] !== undefined) expectedVersion = subcommand[++i]!;
+      else {
+        console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: `unrecognised argument ${JSON.stringify(a)}; usage: ${USAGE}`, _schema: GATE_SCHEMA }));
+        process.exit(2);
+      }
+    }
+    const res = checkLockstep(resolve(repo), {
+      ...(expectedVersion === undefined ? {} : { expectedVersion }),
+      requirePublishable,
+    });
+    if (proseLock) {
+      console.log(`${res.passed ? "PASS" : "FAIL"}  lockstep (${res.version ?? "unaligned"}) across ${res.surfaces.length} surfaces`);
+      for (const p of res.problems) console.log(`  - [${p.code}] ${p.surface}: ${p.problem}`);
+    } else {
+      console.log(JSON.stringify({ event: "lockstep.result", ...res, _schema: GATE_SCHEMA }));
+    }
+    process.exit(res.passed ? 0 : 1);
   }
   let prose = argv.includes("--human") || argv.includes("--humanize");
   const write = (l: GateLine, s: NodeJS.WriteStream) => s.write((prose ? humanGate(l) : JSON.stringify(stampGate(l))) + "\n");

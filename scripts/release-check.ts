@@ -481,7 +481,7 @@ export const CORE_CRATE = "parley-vous-core";
 /** Where a wheel carries the core module and its identity, as scripts/core-artifact.ts reads them. */
 export const WHEEL_CORE = "parley_vous/core";
 /** The package directory a wheel is built from: its root is that directory, so a module there has the same relative path in the wheel. */
-export const WHEEL_HOME = "packages/parley-emit-py";
+export const WHEEL_HOME = "packages/parley-vous-py";
 
 /** The working tree's top-level schema set: what a core embeds when its identity names that set's digest. */
 function treeSetOf(repo: string): Context["treeSet"] {
@@ -773,7 +773,7 @@ function releaseStatus(w: World, rules: "tree" | "base", pair: Pair, bundled: Bu
 }
 
 /** A pin verified by content: a commit-shaped string is not enough. */
-function pinFindings(w: World, rules: "tree" | "base", inv: Inventory): Finding[] {
+function pinFindings(w: World, rules: "tree" | "base", inv: Inventory, reportedInexact: ReadonlySet<string> = new Set()): Finding[] {
   const pin = inv.pin;
   if (!pin) return [];
   if (!/^[0-9a-f]{40}$/.test(pin.commit)) return [{ code: "pin.malformed", problem: `the source pin's commit is ${JSON.stringify(pin.commit)}, which is not a full commit id` }];
@@ -801,12 +801,15 @@ function pinFindings(w: World, rules: "tree" | "base", inv: Inventory): Finding[
     if (!b) { out.push({ code: "pin.malformed", path, problem: `the source pin records ${file}, which at the pinned commit defines ${pair ? key(pair) : "no pair"}; the package bundles no such schema` }); continue; }
     covered.add(b);
     if (problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, path, problem: `${path} at the pinned commit ${pin.commit}, which the package's definition of ${key(b)} was copied from, states no single exact value: ${problem} (spec §4.5)` });
-    else if (!b.problem && !sameJsonValue(value, b.schema) && inexactInBundle(value)) {
-      // A source tree's copy site reports it; an artifact has no tree copy to compare, so here.
-      const why = inexactInBundle(value)!;
-      if (inv.source !== "tree") out.push({ code: "copy.inexact", id: b.id, version: b.version, path, problem: inexactClause(`${path} at the pinned commit ${pin.commit}`, key(b), why) });
+    else if (!b.problem && !sameJsonValue(value, b.schema)) {
+      const why = inexactInBundle(value);
+      // An artifact has no tree copy to compare, so report an unrepresentable TS pin number here.
+      // On a source tree, suppress the duplicate only when the tree copy check actually reported it.
+      if (why && b.text === null && inv.source !== "tree")
+        out.push({ code: "copy.inexact", id: b.id, version: b.version, path, problem: inexactClause(`${path} at the pinned commit ${pin.commit}`, key(b), why) });
+      else if (!(why && reportedInexact.has(key(b))))
+        out.push({ code: "pin.bundle_differs", id: b.id, version: b.version, path, problem: `the definition bundled for ${key(b)} is not ${path} at the pinned commit ${pin.commit}, as a JSON value` });
     }
-    else if (!b.problem && !sameJsonValue(value, b.schema)) out.push({ code: "pin.bundle_differs", id: b.id, version: b.version, path, problem: `the definition bundled for ${key(b)} is not ${path} at the pinned commit ${pin.commit}, as a JSON value` });
   }
   if (!byFile && resolvedAll) for (const b of inv.bundled) if (!covered.has(b)) out.push({ code: "pin.malformed", id: b.id, version: b.version, problem: `the source pin records no file that defines ${key(b)}, which the package bundles` });
   return out;
@@ -838,17 +841,26 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
   }
   const bundled = new Map(inv.bundled.map((b) => [key(b), b]));
   for (const d of inv.declared) if (!bundled.has(key(d))) out.push({ code: "inventory.declared_not_bundled", ...d, problem: `the package's source stamps ${key(d)} and its bundle holds no schema for that pair` });
-  for (const b of inv.bundled) if (b.problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, problem: `the definition bundled for ${key(b)} states no single exact value: ${b.problem} (spec §4.5)` });
+  for (const b of inv.bundled) {
+    if (b.problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, problem: `the definition bundled for ${key(b)} states no single exact value: ${b.problem} (spec §4.5)` });
+    else if (b.text === null) {
+      const why = inexactInBundle(b.schema);
+      if (why) out.push({ code: "copy.inexact", id: b.id, version: b.version, problem: inexactClause("src/schemas.ts", key(b), why) });
+    }
+  }
+  const reportedInexact = new Set<string>();
   if (inv.source === "tree") for (const b of inv.bundled) {
     const held = w.treeIndex.get(key(b));
     if (!held) out.push({ code: "copy.stale", id: b.id, version: b.version, problem: `the package bundles ${key(b)}, which no schema file in this tree defines; re-sync the package` });
-    else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema) && b.text === null && inexactInBundle(held.value))
+    else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema) && b.text === null && inexactInBundle(held.value)) {
+      reportedInexact.add(key(b));
       out.push({ code: "copy.inexact", id: b.id, version: b.version, path: held.path, problem: inexactClause(held.path, key(b), inexactInBundle(held.value)!) });
+    }
     else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema)) out.push({ code: "copy.stale", id: b.id, version: b.version, path: held.path, problem: `the definition bundled for ${key(b)} is not ${held.path}'s, as a JSON value; re-sync the package` });
   }
   const identities = new Map<string, Pair>([...inv.bundled, ...inv.declared].map((p) => [key(p), { id: p.id, version: p.version }]));
   for (const [k, pair] of identities) out.push(...releaseStatus(w, rules, pair, bundled.get(k)));
-  out.push(...pinFindings(w, rules, inv));
+  out.push(...pinFindings(w, rules, inv, reportedInexact));
   return out;
 }
 
@@ -870,6 +882,7 @@ function cratesOf(repo: string): Pick<Context, "crates" | "coreVersion"> {
 }
 
 export function checkRelease(o: Options): Line[] {
+  if (o.frozenSince === "") throw new CheckError("release_check.usage", `--frozen-since needs a non-empty value; usage: ${USAGE}`);
   const repo = resolve(o.repo ?? ".");
   const git = new Git(repo);
   if (!existsSync(repo) || !git.run("rev-parse", "--git-dir").ok) throw new CheckError("release_check.not_a_repository", `${repo} is not a git repository; the snapshots, the changelog and the baseline are read from one`);
