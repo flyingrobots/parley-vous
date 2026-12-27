@@ -350,13 +350,16 @@ fn when_schema(catalog: &Catalog, o: &Object, w: &When) -> Json {
     match w.forbid.as_slice() {
         [] => {}
         [single] => {
-            then.insert("not".into(), json!({"required": [single]}));
+            then.insert(
+                "not".into(),
+                json!({"properties": {single: true}, "required": [single]}),
+            );
         }
         many => {
             // Each field gets its own `not`: `not: { required: [a, b] }` would only forbid both together.
             let clauses: Vec<Json> = many
                 .iter()
-                .map(|n| json!({"not": {"required": [n]}}))
+                .map(|n| json!({"not": {"properties": {n: true}, "required": [n]}}))
                 .collect();
             then.insert("allOf".into(), Json::Array(clauses));
         }

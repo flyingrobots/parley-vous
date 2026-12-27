@@ -69,10 +69,10 @@ directive @parley_vous_exclusive(fields: [String!]!) on OBJECT
 # Cross-field: at least one of these list fields is present and non-empty. flyingrobots/wesley#857
 directive @parley_vous_any_non_empty(fields: [String!]!) on OBJECT
 # Cross-field: when the field at `path` equals the value, the named fields of its parent are
-# required (`require`) or hold the given values (`set`); with `forbidOtherwise`, the required
-# fields are forbidden when it does not. `guarded`: the rule fires only when every field on the
-# path is present. flyingrobots/wesley#857
-directive @parley_vous_when(path: [String!]!, equals: JSON!, guarded: Boolean!, require: [String!], forbidOtherwise: Boolean, set: JSON) repeatable on OBJECT
+# required (`require`), forbidden (`forbid`), or hold the given values (`set`); with
+# `forbidOtherwise`, the required field is forbidden when it does not. `guarded`: the rule fires
+# only when every field on the path is present. flyingrobots/wesley#857
+directive @parley_vous_when(path: [String!]!, equals: JSON!, guarded: Boolean!, require: [String!], forbid: [String!], forbidOtherwise: Boolean, set: JSON) repeatable on OBJECT
 
 # ---------------------------------------------------------------------------------------------
 # Scalars
@@ -957,8 +957,9 @@ type EvidenceSource @parley_vous_closed {
 }
 
 type ManifestEntry @parley_vous_closed
-  @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["id"])
-  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["id"])
+  @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["id"], forbid: ["receipt_unit"])
+  @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["id"], forbid: ["receipt_unit"])
+  @parley_vous_when(path: ["kind"], equals: "defect", guarded: true, forbid: ["id"])
   @parley_vous_when(path: ["kind"], equals: "artifact", guarded: true, require: ["copy"], forbidOtherwise: true)
   @parley_vous_when(path: ["kind"], equals: "defect", guarded: true, require: ["code"], forbidOtherwise: true) {
   kind: String! @parley_vous_enum(values: ["receipt", "artifact", "defect"])
