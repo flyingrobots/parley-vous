@@ -88,8 +88,8 @@ These conventions are enforced by the generator (`wesley-parley-vous`), which re
   rules. A field that is a `@parley_vous_const` is bounded by its constant, and the generator does
   not accept a maximum on it. JSON Schema cannot say that an integer has no fraction or exponent;
   that part of the rule is spec text.
-- A string or integer constraint on a list field constrains its items. `@parley_vous_minItems` and
-  `@parley_vous_maxItems` constrain the list.
+- A string or integer constraint on a list field constrains its items. `@parley_vous_minItems`,
+  `@parley_vous_maxItems` and `@parley_vous_uniqueItems` constrain the list.
 - Every object type is `@parley_vous_open` or `@parley_vous_closed`. Only `SchemaRef` is closed (spec §4.5).
 - A nested type has no description of its own, since the JSON Schema has nowhere to put one. The
   field that uses it carries the description.
@@ -120,6 +120,7 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | `@parley_vous_not_equal(int)` | field | `not: {const}` | flyingrobots/wesley#857 |
 | `@parley_vous_minItems(value)` | field | `minItems` | flyingrobots/wesley#857 |
 | `@parley_vous_maxItems(value)` | field | `maxItems` | flyingrobots/wesley#857 |
+| `@parley_vous_uniqueItems` | field | `uniqueItems: true` | flyingrobots/wesley#857 |
 | `@parley_vous_minProperties(value)` | field | `minProperties` | flyingrobots/wesley#857 |
 | `@parley_vous_exclusive(fields)` | object | `not: {type: object, required: fields, properties: {f: {type}}}`: at most one of exactly two is present; the derivation refuses any other number of names, because `not` of all present lets two of three through | flyingrobots/wesley#857 |
 | `@parley_vous_any_non_empty(fields)` | object | `anyOf`, one branch per field requiring it as a non-empty array | flyingrobots/wesley#857 |
