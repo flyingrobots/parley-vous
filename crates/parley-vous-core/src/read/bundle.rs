@@ -739,6 +739,12 @@ fn resolve_sidecar(
             disagrees: false,
         }
     };
+    if !read {
+        let resolved = (event.kind != Where::History)
+            .then(|| path.as_deref().and_then(|p| within(dir_of(&event.file), p)))
+            .flatten();
+        return (at(SidecarState::Unchecked, resolved, None), None);
+    }
     let (Some(source), Some(path), Some(sha), Some(bytes)) = (
         source,
         path.as_deref(),
@@ -757,9 +763,6 @@ fn resolve_sidecar(
     let Some(target) = within(dir, path) else {
         return (at(SidecarState::EscapesBundle, None, None), None);
     };
-    if !read {
-        return (at(SidecarState::Unchecked, Some(target), None), None);
-    }
     let (canonical, stored) = match read_inside(fs, dir, &target) {
         Ok(found) => found,
         Err((state, resolved)) => return (at(state, resolved, None), None),
