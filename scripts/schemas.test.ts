@@ -184,7 +184,7 @@ describe("schemas/", () => {
     });
     test("each new schema's own constraints reject what the spec forbids", () => {
       const end = validate("parley-vous.end.schema.json"), side = validate("parley-vous.sidecar.schema.json"), start = validate("parley-vous.startup.failed.schema.json"), warn = validate("parley-vous.warning.schema.json"), red = validate("parley-vous.redaction.schema.json");
-      const okEnd = { event: "end", t: 1, seq: 9, run: "r", producer, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
+      const okEnd = { event: "end", t: 1, seq: 9, run: "r", producer, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "2.0.0" } };
       expect(end(okEnd)).toBe(true);
       for (const status of [-1, 256, 3, "0"]) expect(end({ ...okEnd, status })).toBe(false);
       const { redacted: _r, ...noRedacted } = okEnd; expect(end(noRedacted)).toBe(false);
@@ -198,7 +198,7 @@ describe("schemas/", () => {
       const okWarn = { event: "warning", t: 1, seq: 3, run: "r", producer, code: "a.b", problem: "p", _schema: { id: "parley-vous.warning", version: "1.0.0" } };
       expect(warn(okWarn)).toBe(true);
       expect(warn({ ...okWarn, problem: "" })).toBe(false);
-      const okRed = { event: "redaction", t: 1, seq: 6, run: "r", producer, in: 4, at: "/detail/url", _schema: { id: "parley-vous.redaction", version: "1.0.0" } };
+      const okRed = { event: "redaction", t: 1, seq: 6, run: "r", producer, in: 4, at: "/detail/url", _schema: { id: "parley-vous.redaction", version: "2.0.0" } };
       expect(red(okRed)).toBe(true);
       expect(red({ ...okRed, in: 0 })).toBe(false);
       expect(red({ ...okRed, at: "token" })).toBe(false);
@@ -218,10 +218,11 @@ describe("schemas/", () => {
       const okQuery = {
         event: "query", t: 1, seq: 1, run: "r", producer,
         asker: { tool: "claude-code", cwd: "/w", task: "owner/repo#1" },
+        authority: { source: "named", policy: { id: "local-user", version: "1.0.0" } },
         view: "what-failed",
         budget: { records: 20 },
-        window: { from: 0, to: 2 },
-        _schema: { id: "parley-vous.query", version: "1.0.0" },
+        window: { axis: "writer_t", from: 0, to: 2 },
+        _schema: { id: "parley-vous.query", version: "2.0.0" },
       };
       expect(query(okQuery)).toBe(true);
       for (const k of ["asker", "view", "budget", "window"]) {
@@ -239,8 +240,8 @@ describe("schemas/", () => {
       expect(query({ ...okQuery, budget: 20 })).toBe(false);
       expect(query({ ...okQuery, budget: { records: 20, bytes: 0 } })).toBe(false);
       expect(query({ ...okQuery, budget: { records: 20, bytes: 4096, ms: 250 } })).toBe(true);
-      expect(query({ ...okQuery, window: { from: 0 } })).toBe(false);
-      expect(query({ ...okQuery, window: { from: -1, to: 2 } })).toBe(false);
+      expect(query({ ...okQuery, window: { axis: "writer_t", from: 0 } })).toBe(false);
+      expect(query({ ...okQuery, window: { axis: "writer_t", from: -1, to: 2 } })).toBe(false);
       expect(query({ ...okQuery, note: "" })).toBe(false);
       expect(query({ ...okQuery, session: "" })).toBe(false);
     });
@@ -251,11 +252,12 @@ describe("schemas/", () => {
       const okOpen = {
         event: "query", t: 1, seq: 1, run: "r", producer,
         asker: { tool: "claude-code" },
+        authority: { source: "named", policy: { id: "local-user", version: "1.0.0" } },
         view: "what-failed",
         budget: { records: 2 },
-        window: { from: 0, to: 2 },
+        window: { axis: "writer_t", from: 0, to: 2 },
         records: [{ run: "a", seq: 0 }, { run: "b", seq: 7 }],
-        _schema: { id: "parley-vous.query", version: "1.0.0" },
+        _schema: { id: "parley-vous.query", version: "2.0.0" },
       };
       expect(query(okOpen)).toBe(true);
       expect(query({ ...okOpen, records: [] })).toBe(false);
@@ -271,12 +273,16 @@ describe("schemas/", () => {
         event: "lens", t: 1, seq: 2, run: "r", producer,
         query: { run: "r", seq: 1 },
         asker: { tool: "claude-code" },
+        authority: { policy: { id: "local-user", version: "1.0.0" }, disclosure: "authorized_scope", narrowing: "none" },
+        evidence: { identity: "unidentified", stable: "unknown", sources: [] },
+        coverage: { scope: "window", basis: "listing", inventory: "established", examined: "whole" },
+        validation: { unvalidated: 0 },
         view: "what-failed",
         budget: { records: 20 },
-        window: { from: 0, to: 2 },
-        loss: { bound: "count-only", excluded: 184 },
+        window: { axis: "writer_t", from: 0, to: 2 },
+        loss: { bound: "count_only", by: [], excluded: 184, folded: 0 },
         records: [{ run: "q", seq: 4 }],
-        _schema: { id: "parley-vous.lens", version: "1.0.0" },
+        _schema: { id: "parley-vous.lens", version: "2.0.0" },
       };
       expect(lens(okLens)).toBe(true);
       for (const k of ["query", "asker", "view", "budget", "window", "loss", "records"]) {
@@ -287,12 +293,12 @@ describe("schemas/", () => {
       expect(lens({ ...okLens, budget: {} })).toBe(false);
       expect(lens({ ...okLens, query: { run: "r" } })).toBe(false);
       expect(lens({ ...okLens, query: { run: "r", seq: 0 } })).toBe(false);
-      expect(lens({ ...okLens, loss: { bound: "count-only" } })).toBe(false);
-      expect(lens({ ...okLens, loss: { excluded: 1 } })).toBe(false);
-      expect(lens({ ...okLens, loss: { bound: "measured", excluded: 1 } })).toBe(false);
-      expect(lens({ ...okLens, loss: { bound: "count-only", excluded: -1 } })).toBe(false);
+      expect(lens({ ...okLens, loss: { bound: "count_only", by: [] } })).toBe(false);
+      expect(lens({ ...okLens, loss: { excluded: 1, by: [] } })).toBe(false);
+      expect(lens({ ...okLens, loss: { bound: "measured", by: [], excluded: 1 } })).toBe(false);
+      expect(lens({ ...okLens, loss: { bound: "count_only", by: [], excluded: -1 } })).toBe(false);
       // A lossless view is the identity on its window: nothing excluded, and it must say 0.
-      expect(lens({ ...okLens, view: "everything", loss: { bound: "none", excluded: 0 } })).toBe(true);
+      expect(lens({ ...okLens, view: "everything", loss: { bound: "none_in_scope", by: [], excluded: 0, folded: 0 } })).toBe(true);
       expect(lens({ ...okLens, view: "everything", loss: { bound: "none", excluded: 1 } })).toBe(false);
       // The way back to the records is (run, seq) pairs; seq 0 is the bootstrap line.
       expect(lens({ ...okLens, records: [] })).toBe(true);
@@ -314,26 +320,31 @@ describe("schemas/", () => {
       expect(lens({ ...okLens, records: [{ ...entry, t: null }] })).toBe(false);
       const { t: _t, event: _e, code: _c, ...bare } = entry;
       expect(lens({ ...okLens, records: [bare] })).toBe(true);
-      // Each run the entries name is stated once in runs (flyingrobots/parley#83). A reason is
-      // present exactly when the outcome is undetermined, from a closed set; a dropped field is
-      // named from the droppable set; the head statement has one value.
-      const section = { run: "q", tool: "footprint", v: "0.2.0", argv: ["footprint", "HEAD~1..HEAD"], inv: "abc", outcome: "failed" };
+      // Each run the entries name is stated once in runs (flyingrobots/parley#83). Since
+      // parley-vous.lens 2.0.0 (#564), reported and assessment replace outcome and reason.
+      const section = {
+        run: "q",
+        tool: "footprint",
+        v: "0.2.0",
+        argv: ["footprint", "HEAD~1..HEAD"],
+        inv: "abc",
+        reported: { terminal: "end" },
+        assessment: { status: "failed" },
+      };
       expect(lens({ ...okLens, runs: [section] })).toBe(true);
-      expect(lens({ ...okLens, runs: [{ run: "q" }] })).toBe(true);
+      expect(lens({ ...okLens, runs: [{ run: "q", reported: { terminal: "none_in_window" }, assessment: { status: "not_established", reason: "no_terminal_in_window" } }] })).toBe(true);
       expect(lens({ ...okLens, runs: [{ run: "" }] })).toBe(false);
       expect(lens({ ...okLens, runs: [{ tool: "t" }] })).toBe(false);
-      expect(lens({ ...okLens, runs: [{ ...section, outcome: "unknown" }] })).toBe(false);
+      expect(lens({ ...okLens, runs: [{ ...section, assessment: { status: "unknown" } }] })).toBe(false);
       expect(lens({ ...okLens, runs: [{ ...section, argv: ["t", 7] }] })).toBe(false);
       expect(lens({ ...okLens, runs: [{ ...section, inv: "" }] })).toBe(false);
-      for (const reason of ["no_end_in_window", "end_status_unusable"]) {
-        expect(lens({ ...okLens, runs: [{ ...section, outcome: "undetermined", reason }] })).toBe(true);
+      for (const reason of ["no_terminal_in_window", "terminal_unusable"]) {
+        expect(lens({ ...okLens, runs: [{ ...section, assessment: { status: "not_established", reason } }] })).toBe(true);
       }
-      expect(lens({ ...okLens, runs: [{ ...section, outcome: "undetermined" }] })).toBe(false);
-      expect(lens({ ...okLens, runs: [{ ...section, outcome: "undetermined", reason: "hung" }] })).toBe(false);
-      expect(lens({ ...okLens, runs: [{ ...section, reason: "no_end_in_window" }] })).toBe(false);
-      expect(lens({ ...okLens, runs: [{ run: "q", reason: "no_end_in_window" }] })).toBe(false);
-      expect(lens({ ...okLens, runs: [{ run: "q", head: "not_in_window" }] })).toBe(true);
-      expect(lens({ ...okLens, runs: [{ run: "q", head: "in_window" }] })).toBe(false);
+      expect(lens({ ...okLens, runs: [{ ...section, assessment: { status: "not_established" } }] })).toBe(false);
+      expect(lens({ ...okLens, runs: [{ ...section, assessment: { status: "failed", reason: "no_terminal_in_window" } }] })).toBe(false);
+      expect(lens({ ...okLens, runs: [{ ...section, head: "not_in_window" }] })).toBe(true);
+      expect(lens({ ...okLens, runs: [{ ...section, head: "in_window" }] })).toBe(false);
       expect(lens({ ...okLens, runs: [{ ...section, dropped: ["argv", "inv"] }] })).toBe(true);
       expect(lens({ ...okLens, runs: [{ ...section, dropped: [] }] })).toBe(false);
       // Five droppable fields since flyingrobots/parley#90, so a sixth name must repeat one.
