@@ -852,7 +852,11 @@ fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
         }
         let schema: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(subset_gap(&schema), None, "{}", path.display());
-        checked += 1;
+        if schema.get("$id").and_then(Value::as_str).is_some() {
+            // Non-message payload schemas (`@parley_vous_payload`) carry no `$id` and are not
+            // registered in `Validator::shipped()`.
+            checked += 1;
+        }
     }
     assert_eq!(checked, validator.pairs().len());
 }

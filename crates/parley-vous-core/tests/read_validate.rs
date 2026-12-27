@@ -132,7 +132,11 @@ fn rd_10a_the_shipped_schemas_are_the_repositorys() {
             continue;
         }
         let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let id = schema["$id"].as_str().unwrap();
+        let Some(id) = schema.get("$id").and_then(Value::as_str) else {
+            // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+            // carry no `$id` and are not shipped as message schemas.
+            continue;
+        };
         let (rest, version) = id.rsplit_once('/').unwrap();
         on_disk.push((
             rest.rsplit('/').next().unwrap().to_owned(),
@@ -192,12 +196,14 @@ fn every_keyword_of_the_shipped_schemas_is_one_the_evaluator_decides_and_none_is
     for entry in std::fs::read_dir(format!("{REPO}/schemas")).unwrap() {
         let path = entry.unwrap().path();
         if path.to_string_lossy().ends_with(".schema.json") {
-            walk(
-                &serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(),
-                &mut keywords,
-                &mut patterns,
-                false,
-            );
+            let schema: Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            if schema.get("$id").and_then(Value::as_str).is_none() {
+                // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+                // carry no `$id` and are not evaluated by the reader's message validator.
+                continue;
+            }
+            walk(&schema, &mut keywords, &mut patterns, false);
         }
     }
     let known: std::collections::BTreeSet<String> =
