@@ -870,6 +870,7 @@ function cratesOf(repo: string): Pick<Context, "crates" | "coreVersion"> {
 }
 
 export function checkRelease(o: Options): Line[] {
+  if (o.frozenSince === "") throw new CheckError("release_check.usage", `--frozen-since needs a non-empty value; usage: ${USAGE}`);
   const repo = resolve(o.repo ?? ".");
   const git = new Git(repo);
   if (!existsSync(repo) || !git.run("rev-parse", "--git-dir").ok) throw new CheckError("release_check.not_a_repository", `${repo} is not a git repository; the snapshots, the changelog and the baseline are read from one`);

@@ -558,6 +558,30 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     expect(usage.status).toBe(2);
     expect(JSON.parse(usage.stderr)).toMatchObject({ event: "error", code: "release_check.usage" });
   }, SLOW);
+
+  test("RLC-56: --frozen-since \"\" fails with schema-valid output and differs from omitting --frozen-since (flyingrobots/parley-vous#516)", () => {
+    const cli = (args: string[]) => spawnSync("bun", ["run", join(REPO, "scripts/release-check.ts"), ...args], { encoding: "utf8" });
+    const parse = (s: string) => s.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(JSON.parse(readFileSync(join(REPO, "scripts/release-check.schema.json"), "utf8")));
+    const dir = fixture("released");
+
+    const omitted = cli(["--phase", "publication", "--repo", dir]);
+    expect(omitted.status).toBe(0);
+    expect(omitted.stderr).toBe("");
+    const omittedLines = parse(omitted.stdout);
+    expect(omittedLines.length).toBeGreaterThan(0);
+    for (const line of omittedLines) expect(validate(line), JSON.stringify(validate.errors) + " for " + JSON.stringify(line)).toBe(true);
+    expect(omittedLines[0]).toMatchObject({ event: "release.baseline", frozen_since: null, frozen_since_commit: null, frozen_since_snapshots: null });
+
+    const empty = cli(["--phase", "publication", "--repo", dir, "--frozen-since", ""]);
+    expect(empty.status).toBe(2);
+    const emptyStdout = parse(empty.stdout);
+    const emptyStderr = parse(empty.stderr);
+    for (const line of [...emptyStdout, ...emptyStderr]) expect(validate(line), JSON.stringify(validate.errors) + " for " + JSON.stringify(line)).toBe(true);
+    expect(emptyStdout).toEqual([]);
+    expect(emptyStderr).toHaveLength(1);
+    expect(emptyStderr[0]).toMatchObject({ event: "error", code: "release_check.usage" });
+  }, SLOW);
 });
 
 describe("release eligibility: the one-time reinvention as Parley-vous (flyingrobots/parley-vous#213)", () => {
