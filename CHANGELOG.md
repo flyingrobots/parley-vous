@@ -9,6 +9,8 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added
 
+- **History-segment retention and cross-custody invariants in the Rust core** (flyingrobots/parley-vous#578, RFC 0001 task T11e, gate row F15). Adds `write::retain::history_invariants` covering witnessed history-segment passes (`custody: "history"`, `kind: "segment"`), OG-48 writer-channel disclosure enforcement (including counts-only records), bounded cross-custody anchor checks (invariants 2, 7, and 10), and tests named for invariant 7 and cross-custody obstruction. Production destructive execution stays gated behind `DESTRUCTIVE_MANAGED_RETENTION_ELIGIBLE` (false until T11f). Hand-written fixtures live under `conformance/og/OG-48/` and `conformance/og/OG-56/history/`.
+
 - **Explicit project placement fixtures** (flyingrobots/parley-vous#630). Hand-written runner receipts and history segments under `runner/fixtures/explicit-project/` show that an explicit project directory can hold `parley_runner.*` records without writing `.parley-vous/`. The Rust core reader and the TypeScript reader load those receipts as named files and named history segments. Default discovery still looks only in the native locations. Neither reader entry point takes an explicit project directory. A missing named history segment is `history.unreadable` and the query does not report `loss.bound` `none`. A truncated history line is `line.unterminated`, and conflicting `(run, seq)` copies are `copies.disagree`; those two queries still report `loss.bound` `none` when the budget cuts nothing. Whether that bound is incomplete coverage is left for the Phase 0 ruling. Reader protocol is unchanged.
 
 ### Added to examples

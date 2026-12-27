@@ -196,6 +196,7 @@ mod anchor;
 mod candidates;
 mod delete;
 mod head;
+mod history_invariants;
 mod json_check;
 mod overlay;
 mod step;
