@@ -138,8 +138,8 @@ export class OpenedRun {
     const { inputs } = this.observe({ action: "finalise" }, "input.finalised");
     if (!Array.isArray(inputs)) throw new TypeError("missing settled inputs from core");
     return inputs.map(input => {
-      if (typeof input.path !== "string") throw new TypeError("missing settled input path from core");
-      return { ...input, path: input.path };
+      if (typeof input["path"] !== "string") throw new TypeError("missing settled input path from core");
+      return { ...input, path: input["path"] };
     });
   }
 
@@ -169,8 +169,8 @@ export class OpenedRun {
       throw new ParleyRedactionUnchecked(withheld.schema, withheld.redacted, construct, `${reason}; reported as ${outcome.code}`);
     }
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
-    if (typeof line?.seq !== "number" || !Number.isSafeInteger(line.seq)) throw new TypeError("core emit returned no sequence");
-    return line.seq;
+    if (typeof line?.["seq"] !== "number" || !Number.isSafeInteger(line["seq"])) throw new TypeError("core emit returned no sequence");
+    return line["seq"];
   }
 
   private writerOperation(request: WriterOperationRequest): EmitOutcome {
@@ -189,13 +189,13 @@ export class OpenedRun {
   }
 
   private writerLine(request: WriterOperationRequest): number {
-    const seq = this.writerOperation(request).line?.seq;
+    const seq = this.writerOperation(request).line?.["seq"];
     if (typeof seq !== "number" || !Number.isSafeInteger(seq)) throw new TypeError("core writer returned no sequence");
     return seq;
   }
 
   bootstrap(inv: string | undefined): void {
-    this.writerOperation({ operation: "bootstrap", inv });
+    this.writerOperation({ operation: "bootstrap", ...(inv === undefined ? {} : { inv }) });
   }
 
   head(fields: Record_): void {
@@ -211,7 +211,7 @@ export class OpenedRun {
   describe(record: Record_, schema: SchemaRef, verbatim?: string): number {
     const body = requireObject(plain(record));
     if (Object.hasOwn(body, "_schema")) throw new TypeError("a record must not supply its own _schema");
-    return this.writerLine({ operation: "describe", record: { ...body, _schema: schema }, verbatim });
+    return this.writerLine({ operation: "describe", record: { ...body, _schema: schema }, ...(verbatim === undefined ? {} : { verbatim }) });
   }
 
   writerStep(decision: string, because: string, detail?: unknown): number {
@@ -227,10 +227,11 @@ export class OpenedRun {
   }
 
   writerError(diagnostic: Diagnostic, receiptExtra?: Record_): number {
+    const extra = receiptExtra === undefined ? undefined : requireObject(plain(receiptExtra));
     return this.writerLine({
       operation: "writer_error",
       record: { event: "error", ...diagnosticMembers(diagnostic), _schema: SCHEMA_IDS.error },
-      receiptExtra: receiptExtra === undefined ? undefined : requireObject(plain(receiptExtra)),
+      ...(extra === undefined ? {} : { receiptExtra: extra }),
     });
   }
 
@@ -243,7 +244,7 @@ export class OpenedRun {
     this.requireOpen();
     checkPageCursor(cursor, hasMore);
     const body = requireObject(plain({ event: "page", ...record, ...(cursor ? { cursor } : {}), has_more: hasMore }));
-    if (body.event !== "page") throw new TypeError("a page must carry event page");
+    if (body["event"] !== "page") throw new TypeError("a page must carry event page");
     return this.emit("stdout", SCHEMA_IDS.page, body, receiptExtra);
   }
 

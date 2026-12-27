@@ -120,7 +120,7 @@ export function refuseSuspectedSecrets(patterns: readonly SecretPattern[] = SECR
   return function refuseSuspectedSecrets(record: Record<string, unknown>) {
     const hit = findSuspectedSecret(record, patterns);
     if (hit === null) return record;
-    const seq = typeof record.seq === "number" ? String(record.seq) : "?";
+    const seq = typeof record["seq"] === "number" ? String(record["seq"]) : "?";
     // The pointer is made of the record's keys, and a key can be a token too. Naming it would put
     // a *different* suspected secret on stderr, in the receipt and on the stream through this
     // warning's own copy — which is the one thing this transform exists to prevent.

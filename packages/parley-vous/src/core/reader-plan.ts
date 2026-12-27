@@ -32,9 +32,9 @@ function sanitizeAsker(asker: unknown) {
   const obj = plainRecord(asker);
   if (!obj) return { tool: "" };
   return {
-    tool: scalarString(obj.tool),
-    cwd: scalarString(obj.cwd),
-    task: scalarString(obj.task),
+    tool: scalarString(obj["tool"]),
+    cwd: scalarString(obj["cwd"]),
+    task: scalarString(obj["task"]),
   };
 }
 
@@ -42,7 +42,7 @@ function sanitizeWindow(window: unknown) {
   if (window === undefined) return undefined;
   const obj = plainRecord(window);
   if (!obj) return { from: null, to: null };
-  return { from: scalarNumber(obj.from), to: scalarNumber(obj.to) };
+  return { from: scalarNumber(obj["from"]), to: scalarNumber(obj["to"]) };
 }
 
 function sanitizeBudget(budget: unknown, withRecords: boolean) {
@@ -50,9 +50,9 @@ function sanitizeBudget(budget: unknown, withRecords: boolean) {
   const obj = plainRecord(budget);
   if (!obj) return withRecords ? { records: null } : { bytes: null };
   return {
-    ...(withRecords ? { records: scalarNumber(obj.records) } : {}),
-    bytes: scalarNumber(obj.bytes),
-    ms: scalarNumber(obj.ms),
+    ...(withRecords ? { records: scalarNumber(obj["records"]) } : {}),
+    bytes: scalarNumber(obj["bytes"]),
+    ms: scalarNumber(obj["ms"]),
   };
 }
 
@@ -62,8 +62,8 @@ export function planWithCore(request: OpenRequest): OpenPlan {
     : Array.isArray(records) ? records.map((raw) => {
         const id = plainRecord(raw);
         return {
-          run: typeof id?.run === "string" ? id.run : null,
-          seq: typeof id?.seq === "number" && Number.isFinite(id.seq) ? id.seq : null,
+          run: typeof id?.["run"] === "string" ? id["run"] : null,
+          seq: typeof id?.["seq"] === "number" && Number.isFinite(id["seq"]) ? id["seq"] : null,
         };
       })
     : [{ run: null, seq: null }];

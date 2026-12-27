@@ -15,7 +15,7 @@
     "doctor": "bun run scripts/doctor.ts",
     "release-check": "bun run scripts/release-check.ts",
     "release-gate": "bun run scripts/release-gate.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json && tsc -p packages/parley-vous/tsconfig.src.json && tsc -p packages/parley-vous/test/consumer-strict/tsconfig.json"
   },
   "config": {
     "wesley": "0.3.0-alpha.4",

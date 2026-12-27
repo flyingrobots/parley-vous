@@ -193,9 +193,9 @@ export function decider(compile: (schema: object) => ValidateFunction): (schema:
           break;
         case "additionalProperties": {
           if (object === null) break;
-          const named = isObject(s.properties) ? Object.keys(s.properties) : [];
+          const named = isObject(s["properties"]) ? Object.keys(s["properties"]) : [];
           let patterns: RegExp[];
-          try { patterns = isObject(s.patternProperties) ? Object.keys(s.patternProperties).map((p) => new RegExp(p, "u")) : []; } catch { note("undecided"); break; }
+          try { patterns = isObject(s["patternProperties"]) ? Object.keys(s["patternProperties"]).map((p) => new RegExp(p, "u")) : []; } catch { note("undecided"); break; }
           for (const name of Object.keys(object)) {
             if (named.includes(name) || patterns.some((re) => re.test(name))) continue;
             if (k === false) fail("must NOT have additional properties");
@@ -236,7 +236,7 @@ export function decider(compile: (schema: object) => ValidateFunction): (schema:
         case "items": {
           if (array === null) break;
           if (Array.isArray(k)) { note("undecided"); break; } // the older tuple form
-          const from = Array.isArray(s.prefixItems) ? s.prefixItems.length : 0;
+          const from = Array.isArray(s["prefixItems"]) ? s["prefixItems"].length : 0;
           for (let i = from; i < array.length; i++) note(decide(k, array[i], `${path}/${i}`, errors));
           break;
         }

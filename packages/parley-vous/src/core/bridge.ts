@@ -56,7 +56,7 @@ export function instantiateRuntime(module: WebAssembly.Module, ports: Ports) {
     return exports;
   };
   const memory = (): WebAssembly.Memory => {
-    const value = live().memory;
+    const value = live()["memory"];
     if (!(value instanceof WebAssembly.Memory)) throw new Error("the module exports no memory");
     return value;
   };
