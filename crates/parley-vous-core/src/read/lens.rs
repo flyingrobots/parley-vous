@@ -38,6 +38,7 @@ use super::answer::QueryId;
 use super::bundle::LoadedRecord;
 use super::fold::{Outcome, RunFold, View, fold_runs};
 use super::query::AcceptedQuery;
+use super::validate::Validation;
 use crate::format;
 use crate::messages::{
     Authority, DroppedField, Lens, LensAsker, LensBudget, LensCoverage, LensCoverageExamined,
@@ -168,6 +169,326 @@ pub fn run_section(
     Ok(section)
 }
 
+/// The state of a single outcome-bearing record under contracts Table 3b-i.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordState {
+    /// Schema known, valid under it, held copies agree.
+    Usable,
+    /// Schema known, held copies agree, fails schema (or invalid `end.status`, e.g. `3`).
+    Unusable,
+    /// No schema for version, constraint undecided (§4.5 partial), or held copies disagree.
+    NotInterpreted,
+}
+
+/// The protocol schema id of `record` when it is one that bears on the outcome (Table 3b-i):
+/// `parley-vous.end`, `parley-vous.startup.failed`, or `parley-vous.error`.
+/// A `parley-vous.warning` changes no row; a tool-owned record or a record without `_schema.id`
+/// counts for nothing.
+fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
+    record
+        .value
+        .get("_schema")
+        .and_then(|s| s.get("id"))
+        .and_then(Value::as_str)
+        .filter(|id| {
+            matches!(
+                *id,
+                "parley-vous.end" | "parley-vous.startup.failed" | "parley-vous.error"
+            )
+        })
+}
+
+/// The `end.status` when it is an integer `0..=255` other than `3` (spec §3.4).
+fn end_status_code(record: &LoadedRecord) -> Option<i64> {
+    record
+        .value
+        .get("status")
+        .and_then(Value::as_i64)
+        .filter(|c| (0..=255).contains(c) && *c != 3)
+}
+
+/// Classifies a record carrying an outcome protocol id per contracts Table 3b-i.
+///
+/// Order: disagreeing copies make the occurrence `NotInterpreted` first, whatever each copy is;
+/// only then is a record with agreeing copies `Usable`, `Unusable`, or `NotInterpreted` (partial).
+fn record_state(record: &LoadedRecord) -> RecordState {
+    if record.copies_disagree {
+        return RecordState::NotInterpreted;
+    }
+    match &record.validation {
+        Validation::Partial { .. } => RecordState::NotInterpreted,
+        Validation::Invalid { .. } => RecordState::Unusable,
+        Validation::Validated { .. } | Validation::Unvalidated { .. } => {
+            if outcome_protocol_id(record) == Some("parley-vous.end")
+                && end_status_code(record).is_none()
+            {
+                RecordState::Unusable
+            } else {
+                RecordState::Usable
+            }
+        }
+    }
+}
+
+/// Applies a disclosure policy to `assessment.support` (contracts §`support`, after Table 3b-iii).
+///
+/// Any witness in `support` that `may_disclose` rejects is omitted. When at least one witness is
+/// withheld:
+/// - a `succeeded` or `failed` assessment becomes `not_established` with reason `support_withheld`
+///   (disclosing only that a forbidden witness exists);
+/// - an assessment that is already `not_established` keeps its own reason and drops only the
+///   withheld witness(es) from `support`;
+/// - `not_assessed` is unchanged.
+pub fn apply_support_disclosure(
+    mut assessment: OutcomeAssessment,
+    mut may_disclose: impl FnMut(&RecordRef) -> bool,
+) -> OutcomeAssessment {
+    let Some(support) = assessment.support.take() else {
+        return assessment;
+    };
+    let mut kept = Vec::new();
+    let mut withheld_any = false;
+    for witness in support {
+        if may_disclose(&witness) {
+            kept.push(witness);
+        } else {
+            withheld_any = true;
+        }
+    }
+    assessment.support = (!kept.is_empty()).then_some(kept);
+    if withheld_any
+        && matches!(
+            assessment.status,
+            OutcomeAssessmentStatus::Succeeded | OutcomeAssessmentStatus::Failed
+        )
+    {
+        assessment.status = OutcomeAssessmentStatus::NotEstablished;
+        assessment.reason = Some(String::from("support_withheld"));
+    }
+    assessment
+}
+
+/// Table 3b-ii: builds `reported` from the run's recognized and unread terminal records.
+fn build_reported(
+    recognized_terminals: &[(&LoadedRecord, RecordState)],
+    unread: Option<Vec<RecordRef>>,
+) -> ReportedOutcome {
+    match recognized_terminals {
+        [] if unread.is_some() => ReportedOutcome {
+            terminal: ReportedOutcomeTerminal::NotInterpreted,
+            code: None,
+            codes: None,
+            source: None,
+            unread,
+            extra: Map::new(),
+        },
+        [] => ReportedOutcome {
+            terminal: ReportedOutcomeTerminal::NoneInWindow,
+            code: None,
+            codes: None,
+            source: None,
+            unread: None,
+            extra: Map::new(),
+        },
+        [(record, state)] => match *state {
+            RecordState::Unusable => ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::EndUnusable,
+                code: None,
+                codes: None,
+                source: Some(lens_entry(record)),
+                unread,
+                extra: Map::new(),
+            },
+            RecordState::Usable if outcome_protocol_id(record) == Some("parley-vous.end") => {
+                ReportedOutcome {
+                    terminal: ReportedOutcomeTerminal::End,
+                    code: end_status_code(record),
+                    codes: None,
+                    source: Some(lens_entry(record)),
+                    unread,
+                    extra: Map::new(),
+                }
+            }
+            _ => ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::StartupFailed,
+                code: None,
+                codes: None,
+                source: Some(lens_entry(record)),
+                unread,
+                extra: Map::new(),
+            },
+        },
+        many => {
+            let mut codes_set: BTreeSet<i64> = BTreeSet::new();
+            for (record, state) in many {
+                if *state == RecordState::Usable
+                    && outcome_protocol_id(record) == Some("parley-vous.end")
+                    && let Some(c) = end_status_code(record)
+                {
+                    codes_set.insert(c);
+                }
+            }
+            ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::Conflicting,
+                code: None,
+                codes: Some(codes_set.into_iter().collect()),
+                source: None,
+                unread,
+                extra: Map::new(),
+            }
+        }
+    }
+}
+
+/// Table 3b-iii: builds `assessment` from `reported`, recognized terminals, and errors.
+fn build_assessment(
+    reported: &ReportedOutcome,
+    recognized_terminals: &[(&LoadedRecord, RecordState)],
+    usable_errors: &[&LoadedRecord],
+    unread_errors: &[&LoadedRecord],
+) -> OutcomeAssessment {
+    let first_error = usable_errors.first().copied();
+    let has_error = first_error.is_some();
+    let has_unread_error = !unread_errors.is_empty();
+    let one_error = || first_error.map(|r| alloc::vec![lens_entry(r)]);
+    let all_unread_errors = || {
+        (!unread_errors.is_empty()).then(|| unread_errors.iter().map(|r| lens_entry(r)).collect())
+    };
+    let conflict_terminals = || {
+        (!recognized_terminals.is_empty()).then(|| {
+            recognized_terminals
+                .iter()
+                .map(|(r, _)| lens_entry(r))
+                .collect()
+        })
+    };
+    let not_established = |reason: &str, support: Option<Vec<RecordRef>>| OutcomeAssessment {
+        status: OutcomeAssessmentStatus::NotEstablished,
+        reason: Some(String::from(reason)),
+        support,
+        extra: Map::new(),
+    };
+
+    match reported.terminal {
+        // Row 1
+        ReportedOutcomeTerminal::Conflicting => {
+            not_established("records_conflict", conflict_terminals())
+        }
+        // Row 2
+        ReportedOutcomeTerminal::EndUnusable => not_established("terminal_unusable", None),
+        // Row 3: any terminal with `unread` present
+        _ if reported.unread.is_some() => not_established("records_not_interpreted", None),
+        // Rows 4, 5, 6: end of 0
+        ReportedOutcomeTerminal::End if reported.code == Some(0) && has_error => {
+            not_established("records_conflict", one_error())
+        }
+        ReportedOutcomeTerminal::End if reported.code == Some(0) && has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::End if reported.code == Some(0) => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Succeeded,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Row 7: end of 2 or 4
+        ReportedOutcomeTerminal::End if matches!(reported.code, Some(2 | 4)) => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Rows 8, 8a, 9: end with a tool-owned status (1, or 5..=255)
+        ReportedOutcomeTerminal::End if has_error => {
+            not_established("records_conflict", one_error())
+        }
+        ReportedOutcomeTerminal::End if has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::End => not_established("tool_defined_status", None),
+        // Row 10: startup.failed
+        ReportedOutcomeTerminal::StartupFailed => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Rows 11, 12, 13: none_in_window
+        ReportedOutcomeTerminal::NoneInWindow if has_error => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: one_error(),
+            extra: Map::new(),
+        },
+        ReportedOutcomeTerminal::NoneInWindow if has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::NoneInWindow => not_established("no_terminal_in_window", None),
+        // Already covered by the `unread.is_some()` guard (row 3)
+        ReportedOutcomeTerminal::NotInterpreted => not_established("records_not_interpreted", None),
+    }
+}
+
+/// Computes `reported` (Table 3b-ii) and `assessment` (Table 3b-iii) from `in_seq`, the window's
+/// records for one run sorted ascending by `seq`.
+///
+/// When `assess` is false (no outcome rule applied), `reported` is still transcribed and
+/// `assessment` is `not_assessed` with no `reason` and no `support`.
+fn reported_and_assessment(
+    in_seq: &[&LoadedRecord],
+    assess: bool,
+) -> (ReportedOutcome, OutcomeAssessment) {
+    let mut recognized_terminals: Vec<(&LoadedRecord, RecordState)> = Vec::new();
+    let mut unread_terminals: Vec<&LoadedRecord> = Vec::new();
+    let mut usable_errors: Vec<&LoadedRecord> = Vec::new();
+    let mut unread_errors: Vec<&LoadedRecord> = Vec::new();
+
+    for &record in in_seq {
+        let Some(id) = outcome_protocol_id(record) else {
+            continue;
+        };
+        let state = record_state(record);
+        match id {
+            "parley-vous.end" | "parley-vous.startup.failed" => {
+                if state == RecordState::NotInterpreted {
+                    unread_terminals.push(record);
+                } else {
+                    recognized_terminals.push((record, state));
+                }
+            }
+            "parley-vous.error" => {
+                if state == RecordState::Usable {
+                    usable_errors.push(record);
+                } else {
+                    // Recognized unusable or not interpreted: both are "an unread error".
+                    unread_errors.push(record);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let unread = (!unread_terminals.is_empty())
+        .then(|| unread_terminals.iter().map(|r| lens_entry(r)).collect());
+    let reported = build_reported(&recognized_terminals, unread);
+    let assessment = if assess {
+        build_assessment(
+            &reported,
+            &recognized_terminals,
+            &usable_errors,
+            &unread_errors,
+        )
+    } else {
+        OutcomeAssessment {
+            status: OutcomeAssessmentStatus::NotAssessed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        }
+    };
+    (reported, assessment)
+}
+
 /// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
 fn section_of(
     run: &str,
@@ -190,109 +511,7 @@ fn section_of(
     });
     let inv =
         non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
-    let end = in_seq.iter().find(|r| r.is_protocol("end")).copied();
-    let startup_failed = in_seq
-        .iter()
-        .find(|r| r.is_protocol("startup.failed"))
-        .copied();
-    let end_code = end
-        .and_then(|r| r.value.get("status"))
-        .and_then(Value::as_i64)
-        .filter(|c| (0..=255).contains(c) && *c != 3);
-    let (reported, assessment) = match outcome {
-        Some(Outcome::Succeeded) => (
-            ReportedOutcome {
-                terminal: ReportedOutcomeTerminal::End,
-                code: end_code,
-                codes: None,
-                source: end.map(lens_entry),
-                unread: None,
-                extra: Map::new(),
-            },
-            OutcomeAssessment {
-                status: OutcomeAssessmentStatus::Succeeded,
-                reason: None,
-                support: None,
-                extra: Map::new(),
-            },
-        ),
-        Some(Outcome::Failed) => {
-            let (terminal, code, source) = if end_code.is_some() {
-                (ReportedOutcomeTerminal::End, end_code, end.map(lens_entry))
-            } else if let Some(sf) = startup_failed {
-                (
-                    ReportedOutcomeTerminal::StartupFailed,
-                    None,
-                    Some(lens_entry(sf)),
-                )
-            } else {
-                (ReportedOutcomeTerminal::NoneInWindow, None, None)
-            };
-            (
-                ReportedOutcome {
-                    terminal,
-                    code,
-                    codes: None,
-                    source,
-                    unread: None,
-                    extra: Map::new(),
-                },
-                OutcomeAssessment {
-                    status: OutcomeAssessmentStatus::Failed,
-                    reason: None,
-                    support: None,
-                    extra: Map::new(),
-                },
-            )
-        }
-        Some(Outcome::Undetermined) => {
-            let (terminal, source, reason) = if let Some(end_record) = end {
-                (
-                    ReportedOutcomeTerminal::EndUnusable,
-                    Some(lens_entry(end_record)),
-                    "terminal_unusable",
-                )
-            } else {
-                (
-                    ReportedOutcomeTerminal::NoneInWindow,
-                    None,
-                    "no_terminal_in_window",
-                )
-            };
-            (
-                ReportedOutcome {
-                    terminal,
-                    code: None,
-                    codes: None,
-                    source,
-                    unread: None,
-                    extra: Map::new(),
-                },
-                OutcomeAssessment {
-                    status: OutcomeAssessmentStatus::NotEstablished,
-                    reason: Some(String::from(reason)),
-                    support: None,
-                    extra: Map::new(),
-                },
-            )
-        }
-        None => (
-            ReportedOutcome {
-                terminal: ReportedOutcomeTerminal::NoneInWindow,
-                code: None,
-                codes: None,
-                source: None,
-                unread: None,
-                extra: Map::new(),
-            },
-            OutcomeAssessment {
-                status: OutcomeAssessmentStatus::NotAssessed,
-                reason: None,
-                support: None,
-                extra: Map::new(),
-            },
-        ),
-    };
+    let (reported, assessment) = reported_and_assessment(&in_seq, outcome.is_some());
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),

@@ -174,6 +174,10 @@ pub struct LoadedRecord {
     pub opener_only: bool,
     /// What validating the merged record found (spec §4.5, §4.6).
     pub validation: Validation,
+    /// Two or more held copies of this `(run, seq)` disagreed on a shared field
+    /// (`copies.disagree` or `copies.projected_disagree`): under contracts Table 3b-i the record
+    /// is `not_interpreted`, whatever each copy is.
+    pub copies_disagree: bool,
 }
 
 /// Everything read of one run.
@@ -430,7 +434,7 @@ fn fold(
 }
 
 fn envelope_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
-    defect(
+    let mut d = defect(
         DefectCode::CopiesDisagree,
         "§1.3",
         r.file,
@@ -440,7 +444,25 @@ fn envelope_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
             "seq {}: a projected copy disagrees with the record on {key}, which a projection never changes",
             r.seq
         ),
-    )
+    );
+    d.seq = Some(r.seq);
+    d
+}
+
+fn projected_disagree_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
+    let mut d = defect(
+        DefectCode::CopiesProjectedDisagree,
+        "§8",
+        r.file,
+        r.line,
+        run,
+        format!(
+            "seq {}: two projections of one event disagree on {key}, and neither copy is the less projected one, so neither is preferred",
+            r.seq
+        ),
+    );
+    d.seq = Some(r.seq);
+    d
 }
 
 fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
@@ -556,19 +578,26 @@ fn fold_projections(
                 Some(_) if ENVELOPE.contains(&key.as_str()) => {
                     defects.push(envelope_defect(key, r, run));
                 }
-                Some(_) => defects.push(defect(
-                    DefectCode::CopiesProjectedDisagree,
-                    "§8",
-                    r.file,
-                    r.line,
-                    run,
-                    format!("seq {}: two projections of one event disagree on {key}, and neither copy is the less projected one, so neither is preferred", r.seq),
-                )),
+                Some(_) => defects.push(projected_disagree_defect(key, r, run)),
             }
         }
         add_violations(&mut seen.violations, &r.record.violations);
     }
     notes
+}
+
+/// Sequences whose held copies disagreed on a shared field (Table 3b-i).
+fn disagreed_seqs_of(defects: &[Defect]) -> BTreeSet<u64> {
+    defects
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.code,
+                DefectCode::CopiesDisagree | DefectCode::CopiesProjectedDisagree
+            )
+        })
+        .filter_map(|d| d.seq)
+        .collect()
 }
 
 /// The pair a record names, as far as the core knows it.
@@ -1340,6 +1369,7 @@ pub(super) fn build_bundle(
     mark_matches(&mut sidecars, verified, &held);
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
+    let disagreed_seqs = disagreed_seqs_of(&defects);
     let records: Vec<LoadedRecord> = held
         .into_iter()
         .map(|(seq, e)| LoadedRecord {
@@ -1362,6 +1392,7 @@ pub(super) fn build_bundle(
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
             },
+            copies_disagree: disagreed_seqs.contains(&seq),
             value: Value::Object(e.base),
         })
         .collect();

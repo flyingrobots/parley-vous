@@ -374,7 +374,12 @@ mod tests {
             restored_by: Vec::new(),
             projected: false,
             projected_by: Vec::new(),
-            value: json!({"event": event, "status": 0, "redacted": false}),
+            value: json!({
+                "event": event,
+                "status": 0,
+                "redacted": false,
+                "_schema": {"id": alloc::format!("parley-vous.{event}"), "version": "1.0.0"}
+            }),
             violations: Vec::new(),
             pair: PairStatus::Shipped,
             run_held_back: false,
@@ -383,6 +388,7 @@ mod tests {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
             },
+            copies_disagree: false,
         }
     }
 

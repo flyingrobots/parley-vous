@@ -1253,13 +1253,13 @@ fn sidecar_line(run: &str, id: Option<&str>, path: &str) -> String {
 fn a_sidecar_event_is_the_protocols_only_by_its_exact_pair_or_by_naming_none() {
     // The exact id `parley-vous.sidecar` is the protocol's; an id that names another pair, the
     // protocol's or a tool's, is not (the event is that pair's, under a name that happens to be
-    // `sidecar`); a line that names no pair, or an id that is not a string, is unattributable and
-    // is checked as the protocol's, so that a reference nothing can attribute is not trusted.
+    // `sidecar`); a line that names no pair, or an id that is not a string, is not a protocol
+    // record (contracts Table 3b-i, flyingrobots/parley-vous#584).
     for (id, resolved) in [
         (Some("\"parley-vous.sidecar\""), true),
-        (None, true),
-        (Some("5"), true),
-        (Some("null"), true),
+        (None, false),
+        (Some("5"), false),
+        (Some("null"), false),
         (Some("\"parley-vous.page\""), false),
         (Some("\"parley-vous.sidecar.v2\""), false),
         (Some("\"t.sidecar\""), false),
@@ -1330,10 +1330,9 @@ fn a_projection_s_tool_sidecar_does_not_account_for_a_record_the_projection_omit
 }
 
 #[test]
-fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folded_in() {
-    // The success path of the fallback: no `_schema` at all, a stored file whose size, digest, run
-    // and `seq` all check out. The event is taken for the protocol's, marked intact, and the record
-    // it points at joins the bundle.
+fn a_sidecar_event_that_names_no_pair_is_not_resolved_as_protocol() {
+    // Under contracts Table 3b-i (flyingrobots/parley-vous#584), a line with no `_schema` at all
+    // is not a protocol record, so it is neither resolved as a protocol sidecar nor folded in.
     let one = run_id(1);
     let stored = format!(
         "{{\"event\":\"x\",\"t\":2,\"seq\":3,\"run\":\"{one}\",\"big\":\"payload\",\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}\n"
@@ -1352,14 +1351,8 @@ fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folde
     put(&mut fs, &format!("{RECEIPTS}/r/3.json"), stored.as_bytes());
     let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
     let b = &l.bundles[0];
-    assert_eq!(b.sidecars.len(), 1);
-    assert_eq!(
-        b.sidecars[0].state,
-        parley_vous_core::read::SidecarState::Intact
-    );
-    let restored = b.records.iter().find(|r| r.seq == 3).expect("folded in");
-    assert!(restored.from_sidecar);
-    assert!(b.foldable());
+    assert!(b.sidecars.is_empty());
+    assert!(b.records.iter().all(|r| r.seq != 3));
 }
 
 // ---- #295: a record is protocol evidence only by its exact schema id --------------------------

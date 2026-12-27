@@ -546,6 +546,7 @@ mod tests {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
             },
+            copies_disagree: false,
         }
     }
 
@@ -574,8 +575,9 @@ mod tests {
             let own = role(&record(event, Some(json!(shipped_id(event)))));
             let unnamed = role(&record(event, None));
             assert_eq!(
-                own, unnamed,
-                "{event}: a line that names no pair is the protocol's"
+                unnamed,
+                Role::Result,
+                "{event}: a line that names no pair is not the protocol's (Table 3b-i)"
             );
             // The protocol's own record is a result only for the three events that are results.
             assert_eq!(
@@ -589,8 +591,9 @@ mod tests {
             }
             let number = role(&record(event, Some(json!(7))));
             assert_eq!(
-                number, own,
-                "{event}: an id that is not a string names no pair"
+                number,
+                Role::Result,
+                "{event}: an id that is not a string is not the protocol's (Table 3b-i)"
             );
         }
         for unknown in ["future.event", "x", ""] {
@@ -598,7 +601,7 @@ mod tests {
         }
         let kinds: Vec<String> = PROTOCOL_EVENTS
             .iter()
-            .map(|e| alloc::format!("{:?}", role(&record(e, None))))
+            .map(|e| alloc::format!("{:?}", role(&record(e, Some(json!(shipped_id(e)))))))
             .collect();
         for expected in [
             "Head", "Inputs", "End", "Code", "Decision", "Result", "Outside",

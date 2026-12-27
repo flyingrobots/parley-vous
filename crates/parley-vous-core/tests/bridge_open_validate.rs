@@ -334,6 +334,7 @@ fn open_apply_budget_is_inclusive_and_keeps_smaller_later_records() {
             schema: None,
             why: parley_vous_core::read::UnvalidatedWhy::NoSchemaRef,
         },
+        copies_disagree: false,
     });
     let outcomes = json!([
         {

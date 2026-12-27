@@ -452,6 +452,7 @@ fn record_object_bytes(value: &Value) -> Option<u64> {
             schema: None,
             why: UnvalidatedWhy::NoSchemaRef,
         },
+        copies_disagree: false,
     };
     Some(record_bytes(&loaded))
 }
@@ -589,6 +590,7 @@ fn parse_loaded_record(value: &Value) -> Option<LoadedRecord> {
             schema: None,
             why: UnvalidatedWhy::NoSchemaRef,
         },
+        copies_disagree: false,
     })
 }
 
