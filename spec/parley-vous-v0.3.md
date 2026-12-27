@@ -1070,9 +1070,10 @@ stdout and stderr lines (§1.3: same `seq`, `t` and `event`), and closes with th
 are subject to §5.3 like everything else in the receipt.
 
 **Sidecars.** A record whose UTF-8 serialisation, excluding its terminating newline, exceeds
-**65,536 bytes** **MAY** be stored beside the receipt instead of inside it; a result is the usual
-case, a large error or reasoning record is the same. The stdout or stderr copy is unaffected. The
-receipt then carries a `sidecar` event in the record's place:
+**65,536 bytes** **MAY** be stored beside the receipt instead of inside it, except the receipt head
+(§5) and the `end` event (§3.3), which **MUST** stay inline regardless of size; a result is the
+usual case, a large error or reasoning record is the same. The stdout or stderr copy is unaffected.
+The receipt then carries a `sidecar` event in the record's place:
 
 ```json
 {"event":"sidecar","t":1795326412400,"seq":8,"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8",
