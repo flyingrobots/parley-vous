@@ -145,8 +145,8 @@ async function writerRun(
   return { status, stdout, stderr, run: boot?.run, receipt: boot?.paths?.receipt, history: boot?.paths?.history };
 }
 
-/** The writer's own example tool, run as a real process so the receipts under test are real. */
-const COUNT_EXAMPLE = resolve(import.meta.dir, "../../examples/count.ts");
+/** A real tool process using statSync so dangling symlinks trigger an exit-2 failure receipt. */
+const COUNT_EXAMPLE = resolve(import.meta.dir, "count-stat-fixture.ts");
 
 function realRun(dir: string, state: string) {
   const spawned = Bun.spawnSync({
