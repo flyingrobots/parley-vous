@@ -12,7 +12,7 @@ if (process.argv.includes("--mismatch")) {
 } else {
   assert.deepEqual(planOpen(input), {
     refused: false,
-    query: { asker: input.asker, view: input.view, window: input.window, budget: { records: 2 }, budgetDefaulted: false },
+    query: { asker: input.asker, view: input.view, window: { axis: "writer_t", ...input.window }, budget: { records: 2 }, budgetDefaulted: false },
     records: [id, id],
   });
   assert.deepEqual(planOpen({ ...input, records: [{ run: "one", seq: 1n }] }).refusals.map(r => r.code), ["open.records_invalid"]);
