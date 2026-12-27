@@ -703,6 +703,83 @@ fn rd_31e_with_resolution_off_a_sidecar_is_unchecked_nothing_is_read_and_nothing
 }
 
 #[test]
+fn sidecar_opt_out_skips_validation_and_never_holds_a_fold() {
+    let missing_meta = format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":4,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":2,\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}"
+    );
+    let missing_digest = format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":5,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":2,\"path\":\"r/5.json\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}"
+    );
+    let self_ref = sidecar_event(RUN, 6, 6, "r/6.json", STORED);
+    let escaping = sidecar_event(RUN, 3, 2, "../x.json", STORED);
+
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            escaping,
+            missing_meta,
+            missing_digest,
+            self_ref,
+        ]),
+    );
+    let opts = LoadOptions {
+        sidecars: false,
+        ..LoadOptions::default()
+    };
+    let mut read_blocked = fs.clone();
+    read_blocked
+        .inject(
+            Op::Read,
+            Paths::Under("/"),
+            Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+    let disabled = load_receipts(&read_blocked, &env, &opts)
+        .unwrap()
+        .bundles
+        .remove(0);
+    assert_eq!(codes(&disabled), vec![]);
+    assert!(disabled.foldable());
+    let expected_5 = format!("{RECEIPTS}/r/5.json");
+    let expected_6 = format!("{RECEIPTS}/r/6.json");
+    assert_eq!(
+        disabled
+            .sidecars
+            .iter()
+            .map(|s| (s.seq, s.state, s.resolved.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            (3, SidecarState::Unchecked, None),
+            (4, SidecarState::Unchecked, None),
+            (5, SidecarState::Unchecked, Some(expected_5.as_str())),
+            (6, SidecarState::Unchecked, Some(expected_6.as_str())),
+        ]
+    );
+
+    // Enabled mode retains strict validation for all of the same events.
+    let enabled = load(&fs, &env).bundles.remove(0);
+    assert!(!enabled.foldable());
+    assert_eq!(
+        enabled
+            .sidecars
+            .iter()
+            .map(|s| (s.seq, s.state))
+            .collect::<Vec<_>>(),
+        vec![
+            (3, SidecarState::EscapesBundle),
+            (4, SidecarState::Unreadable),
+            (5, SidecarState::Unreadable),
+            (6, SidecarState::WrongRecord),
+        ]
+    );
+}
+
+#[test]
 fn a_restored_record_folds_with_a_copy_at_its_source_seq() {
     let (mut fs, env) = world_with_home();
     put(
