@@ -557,11 +557,14 @@ fn when_forbid_single_field_emits_not_required_and_validates() {
     let s = schema(&v);
     let all_of = s["allOf"].as_array().expect("allOf");
     assert_eq!(all_of[0]["then"]["required"], json!(["code"]));
-    assert_eq!(all_of[0]["then"]["not"], json!({"required": ["id"]}));
+    assert_eq!(
+        all_of[0]["then"]["not"],
+        json!({"properties": {"id": true}, "required": ["id"]})
+    );
     assert_eq!(all_of[1]["then"]["required"], json!(["id"]));
     assert_eq!(
         all_of[1]["then"]["not"],
-        json!({"required": ["receipt_unit"]})
+        json!({"properties": {"receipt_unit": true}, "required": ["receipt_unit"]})
     );
 
     let validator = jsonschema::validator_for(&s).expect("valid schema");
@@ -593,8 +596,8 @@ fn when_forbid_only_multiple_fields_forbids_each_independently() {
         json!({
             "type": "object",
             "allOf": [
-                { "not": { "required": ["id"] } },
-                { "not": { "required": ["receipt_unit"] } }
+                { "not": { "properties": { "id": true }, "required": ["id"] } },
+                { "not": { "properties": { "receipt_unit": true }, "required": ["receipt_unit"] } }
             ]
         })
     );

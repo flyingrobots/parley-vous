@@ -177,6 +177,14 @@
                     }
                   }
                 }
+              },
+              "not": {
+                "properties": {
+                  "receipt_unit": true
+                },
+                "required": [
+                  "receipt_unit"
+                ]
               }
             }
           },
@@ -224,6 +232,38 @@
                     }
                   }
                 }
+              },
+              "not": {
+                "properties": {
+                  "receipt_unit": true
+                },
+                "required": [
+                  "receipt_unit"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "defect"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "not": {
+                "properties": {
+                  "id": true
+                },
+                "required": [
+                  "id"
+                ]
               }
             }
           },
