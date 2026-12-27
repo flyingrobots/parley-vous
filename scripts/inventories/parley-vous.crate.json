@@ -12,6 +12,8 @@
     { "pattern": "NOTICE", "reason": "legal_notice", "required": false, "note": "Attribution notice" },
     { "pattern": "README.md", "reason": "documentation", "required": false, "note": "Crate README" },
     { "pattern": "src/lib.rs", "reason": "public_api", "required": true, "note": "Host library entrypoint" },
-    { "pattern": "src/**/*.rs", "reason": "runtime_dependency", "required": false, "note": "Host Rust and CLI modules" }
+    { "pattern": "src/**/*.rs", "reason": "runtime_dependency", "required": false, "note": "Host Rust and CLI modules" },
+    { "pattern": "examples/*.rs", "reason": "documentation", "required": false, "note": "Runnable host adapter and conformance examples" },
+    { "pattern": "tests/*.rs", "reason": "build_provenance", "required": false, "note": "Crate integration tests packaged with parley-vous" }
   ]
 }
