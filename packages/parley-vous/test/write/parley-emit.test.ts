@@ -1,7 +1,7 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { deepStrictEqual } from "node:assert/strict";
-import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, rmSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -1462,6 +1462,69 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
     const past = await runCount(dir, env, ["count"], (run) => { retain(run, run.receiptDir, 2, false, written + 24 * HOUR + 1); });
     expect(existsSync(crashed)).toBe(false);
     expect(retentionStep(past.receiptLines)?.decision).toBe("retention: deleted 1 receipt bundle(s)");
+  });
+
+  test("partial bundle deletion is recorded and retried by a later run, counting the bundle once (#504)", () => {
+    const { dir } = scratch();
+    const rdir = join(dir, ".parley-vous", "receipts");
+    mkdirSync(rdir, { recursive: true });
+    const written = wholeSecond(Date.now() - 2 * HOUR);
+    const done = plant(rdir, 5, true, written);
+    const doneName = basename(done);
+    const doneBase = basename(done, ".jsonl");
+    const side = join(rdir, doneBase);
+    mkdirSync(side);
+    writeFileSync(join(side, "3.json"), "{}");
+
+    // Unrelated directory and foreign-tool pending marker must stay untouched.
+    const unrelated = join(rdir, "unrelated-dir");
+    mkdirSync(unrelated);
+    writeFileSync(join(unrelated, "keep.txt"), "keep");
+    const foreignBase = "01FOREIGN00000000000000000";
+    const foreignSide = join(rdir, foreignBase);
+    mkdirSync(foreignSide);
+    writeFileSync(join(rdir, `.parley-retention-pending-${foreignBase}.json`), JSON.stringify({ tool: "other", receipt: `${foreignBase}.jsonl`, sidecar: foreignBase }));
+    const traversalName = ".parley-retention-pending-escape.json";
+    writeFileSync(join(rdir, traversalName), JSON.stringify({ tool: "t", receipt: "../escape.jsonl", sidecar: "../escape" }));
+
+    const makeRun = (n: number) => {
+      const steps: { decision: string; because: string; detail?: Record<string, unknown> }[] = [];
+      const id = ulid(n);
+      const p = join(rdir, `${id}.jsonl`);
+      writeFileSync(p, JSON.stringify({ event: "receipt.head", t: 1, seq: 1, run: id, tool: "t", v: "0.0.1", argv: [], resolved: {}, inputs: [], _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } }) + "\n");
+      const run = { id, tool: "t", step: (decision: string, because: string, detail?: Record<string, unknown>) => { steps.push({ decision, because, detail }); return steps.length; } };
+      return { run, steps };
+    };
+
+    const failSidecar = (p: string, opts?: { recursive?: boolean; force?: boolean }) => {
+      if (p === side) throw new Error("EACCES: injected sidecar removal failure");
+      rmSync(p, opts);
+    };
+
+    const first = makeRun(10);
+    retain(first.run, rdir, 1, false, written + HOUR, undefined, undefined, failSidecar);
+    expect(existsSync(done)).toBe(false);
+    expect(existsSync(side)).toBe(true);
+    expect(first.steps[0]?.decision).toBe("retention: deleted 0 receipt bundle(s); 1 partial cleanup(s) pending");
+    expect(first.steps[0]?.detail?.receipts).toEqual([]);
+    expect(first.steps[0]?.detail?.partial).toEqual([doneName]);
+
+    // Later run within count still completes the pending sidecar cleanup and counts the bundle once.
+    const second = makeRun(11);
+    retain(second.run, rdir, 10, false, written + 2 * HOUR);
+    expect(existsSync(side)).toBe(false);
+    expect(second.steps[0]?.decision).toBe("retention: deleted 1 receipt bundle(s)");
+    expect(second.steps[0]?.detail?.receipts).toEqual([doneName]);
+    expect(second.steps[0]?.detail?.partial).toBeUndefined();
+
+    // A third run has nothing left to retry or count.
+    const third = makeRun(12);
+    retain(third.run, rdir, 10, false, written + 3 * HOUR);
+    expect(third.steps).toEqual([]);
+
+    // Unrelated paths and foreign-tool markers were never broadened into retention.
+    expect(existsSync(unrelated)).toBe(true);
+    expect(existsSync(foreignSide)).toBe(true);
   });
 });
 
