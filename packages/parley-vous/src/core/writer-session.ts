@@ -150,6 +150,7 @@ export async function conductCoreWriter(
   let run: Run | undefined;
   let pendingStart: number | undefined;
   let bridge: ReturnType<typeof loadWriterBridge> | undefined;
+  return capture.run(async () => {
   try {
     const supplied = options.history;
     const settings = supplied === null || (supplied !== undefined && isHistorySink(supplied))
@@ -257,4 +258,5 @@ export async function conductCoreWriter(
       // A trapped Wasm instance is already discarded; never mask the root error or override status 4.
     } finally { capture.release(); }
   }
+  });
 }
