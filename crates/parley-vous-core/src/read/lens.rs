@@ -665,6 +665,10 @@ fn lens_view(view: View) -> LensView {
 /// `folded` out, with `runs`, one section per run `kept` names, and `budget` the budget applied.
 /// The one place the lens's fields are written, so the smallest digest [`sufficient_bytes`]
 /// measures is the digest [`digest_for`] writes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "build_lens wires spec, accounting, producer, budget, entries, sections, counts, and optional evidence into one Lens"
+)]
 fn build_lens(
     spec: &DigestSpec<'_>,
     accounting: &LoadAccounting,
@@ -716,7 +720,7 @@ fn build_lens(
             stable: LensEvidenceStable::Unknown,
             sources: Vec::new(),
             extra: Map::new(),
-        },
+        }),
         coverage: ledger.coverage,
         validation: ledger.validation,
         view: lens_view(query.view()),
@@ -893,7 +897,9 @@ pub(crate) fn digest_for_with_producer<'a>(
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
 ) -> Result<Digested<'a>, Refusal> {
-    digest_for_with_evidence(spec, accounting, producer, ranked, outcomes, held_back, None)
+    digest_for_with_evidence(
+        spec, accounting, producer, ranked, outcomes, held_back, None,
+    )
 }
 
 pub(crate) fn digest_for_with_evidence<'a>(
