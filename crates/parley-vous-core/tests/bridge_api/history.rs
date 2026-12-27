@@ -162,7 +162,7 @@ fn phased_fallback_bookkeeping_keeps_env_captured_at_reservation() {
             randomness: &mut w.randomness,
             streams: &mut w.streams,
         };
-        value(b.complete_start(&mut host, handle, br#"{}"#))
+        value(b.complete_start(&mut host, handle, br"{}"))
     };
     assert_eq!(code(&completed), "run.discovered", "{completed}");
 
