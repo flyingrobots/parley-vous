@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
+import { appendHistorySegment, nodePorts, pathPorts, type PathEntry, type PathView } from "../src/core/node-host.ts";
 import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
@@ -278,6 +278,137 @@ test("pathPorts.hardLink enforces checkSecurePath on existing and created paths"
     expect(existsSync(join(cwd, "dst.txt"))).toBe(false);
   } finally {
     try { chmodSync(ww, 0o700); } catch { /* ignore */ }
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append refuses a symlink to a world-writable directory planted after the initial walk", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-link-"));
+  const open = join(cwd, "open");
+  try {
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    const target = join(open, "target.jsonl");
+    writeFileSync(target, "kept\n");
+    const link = join(cwd, "segment.jsonl");
+    const ports = pathPorts({
+      cwd,
+      beforeCreate(path) {
+        if (!existsSync(path)) symlinkSync(target, path);
+      },
+    });
+    const result = ports.append(link, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("kept\n");
+  } finally {
+    try { chmodSync(open, 0o700); } catch { /* ignore */ }
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append refuses a foreign-owned file created after the initial walk in a shared sticky directory", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-uid-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const them = me + 1;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "theirs\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: them, mode: 0o666, kind: "other", dev: st.dev, ino: st.ino };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("theirs\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append refuses a reopened descriptor whose identity no longer matches the admitted object", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-ino-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "original\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: me, mode: 0o600, kind: "other", dev: st.dev, ino: st.ino + 1n };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("original\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append preserves ordinary append after creation conflict when the reopened object matches", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-ok-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "first\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: me, mode: 0o600, kind: "other", dev: st.dev, ino: st.ino };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("second\n"), { tag: "create", access: "owner-only" });
+    expect(result).toEqual({ ok: null });
+    expect(readFileSync(target, "utf8")).toBe("first\nsecond\n");
+  } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
