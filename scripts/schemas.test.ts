@@ -15,12 +15,19 @@ import { join } from "node:path";
 import { PARLEY_VOUS_FORMATS } from "./lib/check.ts";
 
 // Drafts at the top level and released snapshots under released/<id>/<version>.schema.json (spec §4.6).
+const relativeSchemaPath = (p: string) => p.replaceAll("\\", "/").replace(/^schemas\//, "");
 const paths = schemaFiles("schemas");
-const files = paths.map((p) => p.replace(/^schemas\//, ""));
-const load = (f: string) => JSON.parse(readFileSync(`schemas/${f}`, "utf8"));
+const files = paths.map(relativeSchemaPath);
+const load = (f: string) => JSON.parse(readFileSync(`schemas/${relativeSchemaPath(f)}`, "utf8"));
 // The id a file's location promises: the basename for a draft, the parent directory for a snapshot.
-const idOf = (f: string) => f.startsWith("released/") ? f.split("/")[1] ?? "" : f.replace(/\.schema\.json$/, "");
-const versionOf = (f: string) => f.startsWith("released/") ? (f.split("/")[2] ?? "").replace(/\.schema\.json$/, "") : null;
+const idOf = (f: string) => {
+  const rel = relativeSchemaPath(f);
+  return rel.startsWith("released/") ? rel.split("/")[1] ?? "" : rel.replace(/\.schema\.json$/, "");
+};
+const versionOf = (f: string) => {
+  const rel = relativeSchemaPath(f);
+  return rel.startsWith("released/") ? (rel.split("/")[2] ?? "").replace(/\.schema\.json$/, "") : null;
+};
 
 function walk(node: unknown, path: string, visit: (n: Record<string, unknown>, p: string) => void) {
   if (node && typeof node === "object" && !Array.isArray(node)) {
@@ -31,6 +38,29 @@ function walk(node: unknown, path: string, visit: (n: Record<string, unknown>, p
 
 describe("schemas/", () => {
   test("there is at least one schema", () => expect(files.length).toBeGreaterThan(0));
+
+  test("normalizes slash- and backslash-separated draft and released schema paths consistently", () => {
+    const draftSlash = "schemas/parley-vous.error.schema.json";
+    const draftBackslash = "schemas\\parley-vous.error.schema.json";
+    const releasedSlash = "schemas/released/parley-vous.error/1.0.0.schema.json";
+    const releasedBackslash = "schemas\\released\\parley-vous.error\\1.0.0.schema.json";
+
+    expect(relativeSchemaPath(draftBackslash)).toBe(relativeSchemaPath(draftSlash));
+    expect(relativeSchemaPath(draftBackslash)).toBe("parley-vous.error.schema.json");
+    expect(idOf(relativeSchemaPath(draftBackslash))).toBe(idOf(relativeSchemaPath(draftSlash)));
+    expect(idOf(draftBackslash)).toBe("parley-vous.error");
+    expect(versionOf(relativeSchemaPath(draftBackslash))).toBe(versionOf(relativeSchemaPath(draftSlash)));
+    expect(versionOf(draftBackslash)).toBeNull();
+
+    expect(relativeSchemaPath(releasedBackslash)).toBe(relativeSchemaPath(releasedSlash));
+    expect(relativeSchemaPath(releasedBackslash)).toBe("released/parley-vous.error/1.0.0.schema.json");
+    expect(idOf(relativeSchemaPath(releasedBackslash))).toBe(idOf(relativeSchemaPath(releasedSlash)));
+    expect(idOf(releasedBackslash)).toBe("parley-vous.error");
+    expect(idOf("released\\parley-vous.error\\1.0.0.schema.json")).toBe("parley-vous.error");
+    expect(versionOf(relativeSchemaPath(releasedBackslash))).toBe(versionOf(relativeSchemaPath(releasedSlash)));
+    expect(versionOf(releasedBackslash)).toBe("1.0.0");
+    expect(versionOf("released\\parley-vous.error\\1.0.0.schema.json")).toBe("1.0.0");
+  });
 
   for (const f of files) {
     const s = load(f);
