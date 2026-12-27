@@ -741,7 +741,7 @@ or a changed envelope on the shared timeline:
 renders it. Captured from the `count` example above with `dropNames` configured, on 2026-11-22:
 
 ```jsonl
-{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","losses":{"known":"unknown"},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 The digest is honestly what it says: a digest of **source text as the runtime renders it**, not of
@@ -1211,7 +1211,7 @@ not what the run looked at. The segment it appended to is named for the UTC day,
 `2026-11-23.jsonl`. The receipt is untouched, and the stream copy opens by saying what it is:
 
 ```jsonl
-{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","losses":{"known":"unknown"},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 That line's `seq: 1` is the stream's alone, which is why this run's receipt starts at `seq: 2`. The

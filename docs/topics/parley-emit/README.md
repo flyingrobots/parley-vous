@@ -205,7 +205,7 @@ projection and the SHA-256 of the transform's source text as the runtime renders
 can tell a projected copy from a whole one and by what:
 
 ```jsonl
-{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","losses":{"known":"unknown"},"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 That line reaches the stream and no other sink, so it takes a `seq` the receipt has no line at,
