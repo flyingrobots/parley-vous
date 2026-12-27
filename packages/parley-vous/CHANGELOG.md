@@ -1282,8 +1282,11 @@ No change to behaviour or to the schemas it ships. A read's own receipt records 
 
 #### [0.1.0] — 2026-11-22
 
-The first public version. It depends on `@flyingrobots/parley-emit` `^0.2.0`, so parley-emit 0.2.0
-is published first. The schemas it ships are the released versions of the repository's first
+The first public version. Its manifest declared a dependency on `@flyingrobots/parley-emit`
+`^0.2.0`, though `0.2.0` was tagged and released on GitHub (`parley-emit-v0.2.0`) and never
+reached npm; `parley-read` 0.1.0 was published on npm at `2026-11-24T01:01:49.941Z`, after
+`@flyingrobots/parley-emit` 0.2.4 (`2026-11-24T00:41:22.671Z`), which is what the range resolved
+to (see `0.1.1` above). The schemas it ships are the released versions of the repository's first
 schema release, spec `0.2.0` in the root `CHANGELOG.md`, byte for byte (`src/schemas.ts` records the
 commit and each digest); no schema version is released by this package release (spec §4.5).
 
