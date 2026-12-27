@@ -160,6 +160,12 @@ pub enum Refusal {
     SlotBound,
     /// An output slot or path was empty. Nothing is written and no `seq` is taken.
     EmptyOutputField,
+    /// A `triggered_by` run id carries a declared secret. The link cannot be emitted in the clear
+    /// or redacted to `[redacted]`, so it is refused whole (RFC 0001 §7).
+    TriggeredByCarriesSecret,
+    /// The bootstrap line and receipt head disagree on `triggered_by`, or only one carries it
+    /// (contracts Table 5, ruling A1, OG-55).
+    TriggeredByMismatch,
 }
 
 impl fmt::Display for IntegerFault {
@@ -240,6 +246,12 @@ impl fmt::Display for Refusal {
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),
             Self::SlotBound => f.write_str("a slot is bound at most once in a run"),
             Self::EmptyOutputField => f.write_str("an output slot and path must be non-empty"),
+            Self::TriggeredByCarriesSecret => {
+                f.write_str("triggered_by run id must not carry a declared secret (RFC 0001 §7)")
+            }
+            Self::TriggeredByMismatch => f.write_str(
+                "bootstrap line and receipt head must carry the same triggered_by (OG-55)",
+            ),
         }
     }
 }

@@ -30,7 +30,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
+use crate::messages::{ReceiptPaths, RecordId, RunBootstrap, SchemaRef, StartupFailed};
 use crate::port::{
     Clock, Environment, Filesystem, FsError, FsErrorKind, Randomness, StreamError, StreamName,
     Streams,
@@ -149,6 +149,8 @@ pub struct Started {
     warned: bool,
     /// The shared history stream (spec §8): it receives every line the receipt takes.
     pub(crate) history: History,
+    /// The initiating request written on the bootstrap line (`triggered_by`, ruling A1, OG-55).
+    triggered_by: Option<RecordId>,
 }
 
 /// Starts a run: see the module's description of the two steps.
@@ -729,12 +731,57 @@ impl Reserved {
     /// `receipt_left`. A stdout that refuses the line is not an error here: it is held in
     /// [`Started::stdout_failure`].
     pub fn bootstrap<F: Filesystem, C: Clock, S: Streams>(
-        mut self,
+        self,
         fs: &mut F,
         clock: &mut C,
         streams: &mut S,
         config: &StartConfig<'_>,
     ) -> Result<Started, StartError> {
+        self.bootstrap_triggered_by(fs, clock, streams, config, None)
+    }
+
+    /// Writes the bootstrap line to stdout with an optional `triggered_by` link (RFC 0001 C7,
+    /// ruling A1, OG-55).
+    ///
+    /// # Errors
+    ///
+    /// [`StartError::Failed`] with [`StartupCode::SecretInIdentity`] when `triggered_by.run`
+    /// carries a declared secret (the receipt is removed and nothing is printed on stdout);
+    /// [`StartError::Refused`] when `triggered_by` is malformed or the clock's reading is outside
+    /// `0..=2^53 - 1`.
+    pub fn bootstrap_triggered_by<F: Filesystem, C: Clock, S: Streams>(
+        mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        config: &StartConfig<'_>,
+        triggered_by: Option<&RecordId>,
+    ) -> Result<Started, StartError> {
+        let normalized_trigger = match check_bootstrap_trigger(triggered_by, self.writer.secrets())
+        {
+            Ok(link) => link,
+            Err(Ok(failure)) => {
+                let receipt_left = given_back(fs, &self.place);
+                self.history.close(fs);
+                return Err(start_error(
+                    &mut self.writer,
+                    clock,
+                    streams,
+                    config,
+                    failure,
+                    &mut self.output,
+                    receipt_left,
+                ));
+            }
+            Err(Err(refusal)) => {
+                let receipt_left = given_back(fs, &self.place);
+                self.history.close(fs);
+                return Err(StartError::Refused {
+                    refusal,
+                    receipt_left,
+                });
+            }
+        };
         let message = RunBootstrap {
             event: String::from("run"),
             t: 0,
@@ -745,7 +792,7 @@ impl Reserved {
             inv_derivation: config
                 .inv
                 .map(|_| String::from(crate::write::inv::INV_DERIVATION)),
-            triggered_by: None,
+            triggered_by: normalized_trigger.clone(),
             run: String::new(),
             session: config.session.map(String::from),
             paths: ReceiptPaths {
@@ -777,6 +824,7 @@ impl Reserved {
                 "v",
                 "inv",
                 "inv_derivation",
+                "triggered_by",
                 "session",
                 "paths",
                 "dry_run",
@@ -810,6 +858,7 @@ impl Reserved {
             stdout_failure,
             warned: false,
             history: self.history,
+            triggered_by: normalized_trigger,
         })
     }
 
@@ -849,6 +898,26 @@ impl Reserved {
                 receipt_left,
             },
         }
+    }
+}
+
+fn check_bootstrap_trigger(
+    triggered_by: Option<&RecordId>,
+    secrets: &SecretSet,
+) -> Result<Option<RecordId>, Result<StartupFailure, Refusal>> {
+    let Some(link) = triggered_by else {
+        return Ok(None);
+    };
+    match crate::write::triggered_by::validate_triggered_by(link, secrets) {
+        Ok(()) => Ok(Some(crate::write::triggered_by::normalize_record_id(link))),
+        Err(Refusal::TriggeredByCarriesSecret) => Err(Ok(StartupFailure {
+            code: StartupCode::SecretInIdentity,
+            problem: String::from(
+                "the triggered_by run id contains a declared secret value and cannot be printed",
+            ),
+            remedy: String::from("supply a triggered_by run id that does not contain the secret"),
+        })),
+        Err(refusal) => Err(Err(refusal)),
     }
 }
 
@@ -916,6 +985,11 @@ impl Started {
     /// evidence even when the renderer successfully produced prose on stdout.
     pub fn delivered_bootstrap(&self) -> Option<&Line> {
         self.bootstrap_delivered.then_some(&self.bootstrap)
+    }
+
+    /// The `triggered_by` link written on the bootstrap line, when present.
+    pub fn triggered_by(&self) -> Option<&RecordId> {
+        self.triggered_by.as_ref()
     }
 
     /// The path of the run's segment of the shared history stream (spec §8), when it has one:
