@@ -788,3 +788,50 @@ fn another_runs_receipt_that_never_names_the_run_leaves_it_direct() {
     assert_eq!(out.resolution, Resolution::Direct);
     assert_read(&w, &out, &[&receipt_path(&r)], &[]);
 }
+
+/// An oversized single line (> `CHUNK_BYTES`) switches the scanner into bounded overlap mode:
+/// an unrelated huge line leaves the run direct, while a run id straddling a chunk boundary
+/// inside the oversized line is still found.
+#[test]
+fn an_oversized_unrelated_line_stays_direct_and_still_catches_straddling_ids() {
+    let (r, x) = (run_id(1), run_id(2));
+    let chunk = usize::try_from(CHUNK_BYTES).unwrap();
+
+    // Case 1: oversized line with no mention of R leaves resolution Direct.
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    let mut huge = step(&x, 4, T0 + 4);
+    huge["because"] = json!("a".repeat(chunk * 3));
+    put(
+        &mut w,
+        &receipt_path(&x),
+        &(text(&three(&x)) + &huge.to_string() + "\n"),
+    );
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, Resolution::Direct);
+    assert_read(&w, &out, &[&receipt_path(&r)], &[]);
+
+    // Case 2: oversized line where R's id straddles the 2 * CHUNK_BYTES boundary is still caught.
+    let prefix =
+        format!("{{\"event\":\"step\",\"t\":{T0},\"seq\":4,\"run\":\"{x}\",\"because\":\"");
+    let head = text(&three(&x));
+    let pad_len = chunk * 2 - 5 - (head.len() + prefix.len());
+    let receipt = format!("{head}{prefix}{}{r}\"}}\n", "a".repeat(pad_len));
+    assert_eq!(receipt.find(&r), Some(chunk * 2 - 5));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(&mut w, &receipt_path(&x), &receipt);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
+
+    // Case 3: oversized line where a `\u004d` escape straddles the 2 * CHUNK_BYTES boundary.
+    let escaped = r"\u004d";
+    let pad_len = chunk * 2 - 3 - (head.len() + prefix.len());
+    let receipt = format!("{head}{prefix}{}{escaped}\"}}\n", "a".repeat(pad_len));
+    assert_eq!(receipt.find(escaped), Some(chunk * 2 - 3));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(&mut w, &receipt_path(&x), &receipt);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
+}

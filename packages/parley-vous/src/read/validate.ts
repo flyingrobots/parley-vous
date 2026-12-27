@@ -540,9 +540,9 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
       const schema = schemaRef(record);
       const outside = envelopeBound(record);
       if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
+      if (outside.length) return { state: "invalid", schema, errors: outside };
       const pair = `${schema.id}@${schema.version}`;
       if (!byPair.has(pair)) {
-        if (outside.length) return { state: "invalid", schema, errors: outside };
         if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
         return { state: "partial", schema, missing: envelopeGaps(record) };
       }
