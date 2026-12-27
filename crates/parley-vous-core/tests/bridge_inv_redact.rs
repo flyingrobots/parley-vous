@@ -202,6 +202,36 @@ fn scrub_rejects_invalid_mode_and_key_collisions() {
         "secretValues": ["secret1", "secret2"]
     }));
     assert_eq!(collision["outcome"]["code"], "write.invalid");
+    assert!(collision.get("valueJson").is_none() || collision["valueJson"].is_null());
+    assert!(collision.get("found").is_none() || collision["found"].is_null());
+
+    for value_json in [
+        r#"{"secret1":1,"[redacted]":2}"#,
+        r#"{"[redacted]":2,"secret1":1}"#,
+        r#"{"pre-secret1":1,"pre-[redacted]":2}"#,
+    ] {
+        let literal_collision = call_scrub(&json!({
+            "valueJson": value_json,
+            "secretValues": ["secret1"]
+        }));
+        assert_eq!(
+            literal_collision["outcome"]["code"], "write.invalid",
+            "{value_json}"
+        );
+        assert!(
+            literal_collision.get("valueJson").is_none()
+                || literal_collision["valueJson"].is_null(),
+            "{value_json}"
+        );
+        assert!(
+            literal_collision.get("found").is_none() || literal_collision["found"].is_null(),
+            "{value_json}"
+        );
+        assert!(
+            !literal_collision.to_string().contains("secret1"),
+            "{value_json}"
+        );
+    }
 }
 
 #[test]

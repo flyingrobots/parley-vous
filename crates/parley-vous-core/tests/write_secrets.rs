@@ -200,6 +200,41 @@ fn two_names_that_come_out_as_one_refuse_the_record_and_take_no_seq() {
 }
 
 #[test]
+fn a_renamed_name_colliding_with_an_existing_literal_public_key_refuses_the_record() {
+    let cases = [
+        (
+            &["ka7"][..],
+            r#"{"event":"result","ka7":1,"[redacted]":2,"_schema":{"id":"x.y","version":"1"}}"#,
+        ),
+        (
+            &["ka7"][..],
+            r#"{"event":"result","[redacted]":2,"ka7":1,"_schema":{"id":"x.y","version":"1"}}"#,
+        ),
+        (
+            &["ka7"][..],
+            r#"{"event":"result","pre-ka7-post":1,"pre-[redacted]-post":2,"_schema":{"id":"x.y","version":"1"}}"#,
+        ),
+        (
+            &["ka7"][..],
+            r#"{"event":"result","nested":{"[redacted]":"ok","ka7":"ka7"},"_schema":{"id":"x.y","version":"1"}}"#,
+        ),
+    ];
+    for (secrets, body) in cases {
+        let (mut w, mut now) = writer(secrets);
+        let refused = w
+            .line(
+                &mut now,
+                &Record::parse(body).expect("record"),
+                &Scrub::Tool,
+            )
+            .unwrap_err();
+        assert_eq!(refused, Refusal::Invalid(Violation::RepeatedName), "{body}");
+        assert_eq!(w.next_seq(), 0, "{body}");
+        assert!(!format!("{refused} {refused:?}").contains("ka7"), "{body}");
+    }
+}
+
+#[test]
 fn a_secret_in_a_free_number_is_replaced_but_a_null_is_not_a_value() {
     let line = tool(&["null"], &json!({"a": null, "b": "null"})).expect("ok");
     let back = written(&line);
