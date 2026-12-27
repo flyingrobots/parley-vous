@@ -140,7 +140,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(e, readFileSync(e, "utf8").replace("POSIX time", "Unix time"));
     const h = harness(r, () => ({ dir: out }));
     expect(run([], h.deps)).toBe(0);
-    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 20 });
+    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 21 });
     expect(existsSync(join(r, SCHEMAS, "parley-vous.page.schema.json"))).toBe(false);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.end.schema.json"), "utf8")).toContain("Unix time");
     expect(checkFresh(r)).toEqual([]);
@@ -166,7 +166,7 @@ describe("writeOutput", () => {
     const f = join(out, SCHEMAS, "parley-vous.error.schema.json");
     writeFileSync(f, readFileSync(f, "utf8") + "\n");
     const { schemas } = writeOutput(r, out);
-    expect(schemas).toBe(21);
+    expect(schemas).toBe(22);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.error.schema.json"), "utf8")).toBe(readFileSync(f, "utf8"));
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
@@ -977,7 +977,7 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     const r = stale();
     const p = proc(r, []);
     expect(p.status, p.stderr).toBe(0);
-    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 21 });
+    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 22 });
     expect(checkFresh(r)).toEqual([]);
   });
 });

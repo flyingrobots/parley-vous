@@ -468,9 +468,10 @@ type RetentionPolicy @parley_vous_open {
   parameters: JSONObject!
 }
 
-type RetentionSubject @parley_vous_open
-  @parley_vous_when(path: ["kind"], equals: "receipt", guarded: true, require: ["run", "tool"])
-  @parley_vous_when(path: ["kind"], equals: "segment", guarded: true, require: ["unit"]) {
+# The two @parley_vous_when guards for RetentionSubject (kind receipt -> run, tool; kind segment ->
+# unit) are reader checks pinned by OG-64 fixtures (docs/rfc/0001-contracts.md line 611) because
+# lowering them emits `allOf`, which parley-vous-core's read::validate evaluator does not accept.
+type RetentionSubject @parley_vous_open {
   "Unique within this intended record."
   slot: String! @parley_vous_minLength(value: 1)
   "Reserved-open. Known: receipt (a bundle: the receipt file and its sidecar directory), segment (a history segment). A reader that does not know the value reads every claim about the subject as unknown."

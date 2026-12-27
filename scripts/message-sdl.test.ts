@@ -56,7 +56,7 @@ describe("interim directives are declared and documented (SDL-5)", () => {
     const payloadRecorded = recordedPaths.filter((p) => !messagePaths.includes(p)).map(stem).sort();
     expect(ids).toEqual(recorded);
     expect(payloadRecorded).toEqual(payloadNames);
-    expect(ids).toHaveLength(20);
+    expect(ids).toHaveLength(21);
   });
 
   test("SDL-6g: a type defined twice is refused before Wesley merges the two", () => {
@@ -88,7 +88,7 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
       const doc = JSON.parse(readFileSync(`schemas/${f}`, "utf8"));
       return /\/schemas\/([^/]+)\/([^/]+)$/.test(String(doc.$id ?? ""));
     });
-    expect(files).toHaveLength(20);
+    expect(files).toHaveLength(21);
     for (const f of files) {
       // the digits are read from the text as well, so a bound a parser rounded would show
       for (const m of readFileSync(`schemas/${f}`, "utf8").matchAll(/"maximum": (\d+)/g)) expect(BigInt(m[1]!)).toBeLessThanOrEqual(9007199254740991n);

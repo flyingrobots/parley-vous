@@ -140,64 +140,7 @@
             },
             "description": "A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it."
           }
-        },
-        "allOf": [
-          {
-            "if": {
-              "type": "object",
-              "required": [
-                "kind"
-              ],
-              "properties": {
-                "kind": {
-                  "const": "receipt"
-                }
-              }
-            },
-            "then": {
-              "type": "object",
-              "required": [
-                "run",
-                "tool"
-              ],
-              "properties": {
-                "run": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "tool": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "type": "object",
-              "required": [
-                "kind"
-              ],
-              "properties": {
-                "kind": {
-                  "const": "segment"
-                }
-              }
-            },
-            "then": {
-              "type": "object",
-              "required": [
-                "unit"
-              ],
-              "properties": {
-                "unit": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          }
-        ]
+        }
       },
       "minItems": 1,
       "description": "intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present."

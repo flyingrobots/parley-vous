@@ -32,7 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
     CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens,
-    MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep,
+    MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptRetention,
+    ReceiptStep,
     Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -133,6 +134,7 @@ fn registry() -> BTreeMap<&'static str, Reader> {
         ReceiptHead,
         ReceiptInputs,
         ReceiptOutputs,
+        ReceiptRetention,
         ReceiptStep,
         Redaction,
         RunBootstrap,
@@ -460,7 +462,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 55;
+const DOCUMENT_TYPED: usize = 57;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).
