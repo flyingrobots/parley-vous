@@ -506,6 +506,8 @@ export interface ReadAnswer {
     recorded?: boolean;
     /** Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned. */
     left?: string[];
+    /** Every refusal the core returned for the question, in evaluation order, with its code, field, problem, remedy and section; absent unless the question was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields. */
+    refusals?: ReadPlanRefusal[];
 }
 export interface ReadLoadOptions {
     /** The synchronous validator to consult before merging and once per merged record. */

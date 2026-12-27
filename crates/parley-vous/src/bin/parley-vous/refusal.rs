@@ -4,12 +4,12 @@ use crate::arguments::flag_of;
 use crate::declaration::{TOOL, VERSION};
 use crate::human::HumanStreams;
 use parley_vous::Adapter;
-use parley_vous::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer};
+use parley_vous::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer, ReadPlanRefusal};
 use parley_vous::port::Streams;
 use parley_vous::read::OVER_BUDGET;
 use parley_vous_core::write::{
-    STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartFailed, StartupFailure,
-    reserve_run,
+    STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartFailed, StartupCode,
+    StartupFailure, reserve_run,
 };
 
 /// Protocol output could not be written, or the protocol has nothing to say (spec §3.4).
@@ -107,13 +107,48 @@ fn refused(outcome: &Outcome) -> Option<String> {
     Some(format!("the read refused them as {code}: see {flags}"))
 }
 
+/// Builds a `startup.failed` line from the core's structured refusals without inventing wording.
+fn core_refusal(refusals: &[ReadPlanRefusal]) -> StartupFailure {
+    let problem = refusals
+        .iter()
+        .map(|r| format!("{}: {}", r.code, r.problem))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let mut remedies: Vec<&str> = Vec::new();
+    for r in refusals {
+        if !r.remedy.is_empty() && !remedies.contains(&r.remedy.as_str()) {
+            remedies.push(r.remedy.as_str());
+        }
+    }
+    StartupFailure {
+        code: StartupCode::QueryRefused,
+        problem,
+        remedy: remedies.join("; "),
+    }
+}
+
 /// The exit status a read ended with, once the core wrote what it writes. A question the core
-/// refused is a usage error found before the bootstrap line, and becomes the core's startup
-/// failure. A read whose own run could not start has had its `startup.failed` line written by
-/// the core. Any other read without a status wrote no `end` (spec §3.4: 4).
+/// refused is a usage error found before the bootstrap line, and carries the core's own diagnostic
+/// in a `startup.failed` line (`startup.query_refused`). A read whose own run could not start has
+/// had its `startup.failed` line written by the core. Any other read without a status wrote no
+/// `end` (spec §3.4: 4).
 pub(crate) fn finish(adapter: &mut Adapter, answer: &ReadAnswer, human: bool) -> u8 {
+    if let Some(refusals) = answer.refusals.as_deref()
+        && !refusals.is_empty()
+    {
+        return refuse(adapter, human, core_refusal(refusals));
+    }
     if let Some(message) = refused(&answer.outcome) {
-        return refuse(adapter, human, StartupFailure::arguments_invalid(&message));
+        let failure = if answer.outcome.code == PAYLOAD_INVALID {
+            StartupFailure::arguments_invalid(&message)
+        } else {
+            StartupFailure {
+                code: StartupCode::QueryRefused,
+                problem: message,
+                remedy: String::from("fix the arguments; see the command's --help"),
+            }
+        };
+        return refuse(adapter, human, failure);
     }
     match answer.status {
         Some(status) => u8::try_from(status).unwrap_or(SINK_FAILED),

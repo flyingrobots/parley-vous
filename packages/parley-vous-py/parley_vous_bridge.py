@@ -433,7 +433,7 @@ class QueryPlanRequest(_QueryPlanRequestRequired):
     request: The caller's asker, view, window, optional budget, fold and note before validation.
     """
 _ReadAnswerRequired = TypedDict('_ReadAnswerRequired', {'outcome': Outcome})
-_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'complete': CompleteOpenRead, 'ranked': CompleteRankedRead, 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
+_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'complete': CompleteOpenRead, 'ranked': CompleteRankedRead, 'status': int, 'recorded': bool, 'left': List[str], 'refusals': List['ReadPlanRefusal']}, total=False)
 
 class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     """The reader's answer.
@@ -446,6 +446,7 @@ class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     status: The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
     recorded: Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
     left: Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
+    refusals: Every refusal the core returned for the question, in evaluation order, with its code, field, problem, remedy and section; absent unless the question was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields.
     """
 _ReadLoadOptionsOptional = TypedDict('_ReadLoadOptionsOptional', {'validatorSlot': int, 'javascriptNumbers': bool, 'history': List[str], 'sidecars': bool, 'validate': bool}, total=False)
 

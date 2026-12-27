@@ -217,3 +217,97 @@ fn explicit_empty_or_invalid_ids_are_refused_before_startup() {
         assert_eq!(world.stdout(), "");
     }
 }
+
+#[test]
+fn refused_read_carries_structured_refusals_in_full() {
+    let cases = [
+        (
+            json!({
+                "query": {
+                    "event": "query",
+                    "asker": {"tool": "test"},
+                    "view": "no-such-view",
+                    "window": {"from": 0, "to": 10},
+                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                }
+            }),
+            vec![("query.view_unknown", "view", "/query/view")],
+        ),
+        (
+            json!({
+                "query": {
+                    "event": "query",
+                    "asker": {"tool": "test"},
+                    "view": "everything",
+                    "window": {"from": 10, "to": 5},
+                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                }
+            }),
+            vec![("query.window_inverted", "window", "/query/window")],
+        ),
+        (
+            json!({
+                "query": {
+                    "event": "query",
+                    "asker": {"tool": "test"},
+                    "view": "everything",
+                    "window": {"from": 0, "to": 10},
+                    "budget": {"records": "many"},
+                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                }
+            }),
+            vec![("query.budget_invalid", "budget", "/query/budget")],
+        ),
+        (
+            request(json!([])),
+            vec![("open.records_missing", "records", "/query/records")],
+        ),
+        (
+            json!({
+                "query": {
+                    "event": "query",
+                    "view": "no-such-view",
+                    "window": {"from": 10, "to": 5},
+                    "budget": {"records": "many"},
+                    "_schema": {"id": "parley-vous.query", "version": "1.0.0"}
+                }
+            }),
+            vec![
+                ("query.asker_unnamed", "asker", "/query/asker"),
+                ("query.view_unknown", "view", "/query/view"),
+                ("query.window_inverted", "window", "/query/window"),
+                ("query.budget_invalid", "budget", "/query/budget"),
+            ],
+        ),
+    ];
+
+    for (req, expected) in cases {
+        let mut world = World::new();
+        let answer = read(&mut world, &req);
+        assert_eq!(code(&answer), expected[0].0, "{answer}");
+        let mut expected_pointers: Vec<&str> = expected.iter().map(|(_, _, p)| *p).collect();
+        expected_pointers.sort_unstable();
+        assert_eq!(pointers(&answer), expected_pointers, "{answer}");
+        let refusals = answer["refusals"]
+            .as_array()
+            .unwrap_or_else(|| panic!("expected refusals array in {answer}"));
+        assert_eq!(refusals.len(), expected.len(), "{answer}");
+        for (refusal, (want_code, want_field, _)) in refusals.iter().zip(&expected) {
+            assert_eq!(refusal["code"], *want_code, "{refusal}");
+            assert_eq!(refusal["field"], *want_field, "{refusal}");
+            assert!(
+                refusal["problem"].as_str().is_some_and(|s| !s.is_empty()),
+                "{refusal}"
+            );
+            assert!(
+                refusal["remedy"].as_str().is_some_and(|s| !s.is_empty()),
+                "{refusal}"
+            );
+            assert!(
+                refusal["section"].as_str().is_some_and(|s| !s.is_empty()),
+                "{refusal}"
+            );
+        }
+        assert_eq!(world.stdout(), "");
+    }
+}
