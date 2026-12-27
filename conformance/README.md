@@ -41,7 +41,7 @@ The lines are built from two templates, and a new case should use one so that ev
 valid. Only the part named below varies.
 
 ```text
-{"event":"end","t":T,"seq":Q,"run":"01M81NYC9E28S33150VJB00001","status":S,"receipt":"/p","redacted":false,<extra>"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":T,"seq":Q,"run":"01M81NYC9E28S33150VJB00001","status":S,"receipt":"/p","redacted":false,"producer":{"tool":"t","v":"0.1.0","hostname":"localhost"}<extra>,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 {"event":"error","t":1,"seq":3,"run":"01M81NYC9E28S33150VJB00001","code":"x.y","problem":"p"<extra>,"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
