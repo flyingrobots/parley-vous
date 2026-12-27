@@ -40,8 +40,11 @@ use super::fold::{Outcome, RunFold, View, fold_runs};
 use super::query::AcceptedQuery;
 use crate::format;
 use crate::messages::{
-    DroppedField, Lens, LensAsker, LensBudget, LensLoss, LensLossBound, LensQueryRef, LensView,
-    LensWindow, RecordRef, RunFolded, RunOutcome, RunReason, RunSection, SchemaRef,
+    Authority, DroppedField, Lens, LensAsker, LensBudget, LensCoverage, LensCoverageExamined,
+    LensCoverageInventory, LensEvidence, LensEvidenceIdentity, LensEvidenceStable, LensLoss,
+    LensLossBound, LensQueryRef, LensValidation, LensView, LensWindow, OutcomeAssessment,
+    OutcomeAssessmentStatus, PolicyRef, RecordRef, ReportedOutcome, ReportedOutcomeTerminal,
+    RunFolded, RunSection, SchemaRef,
 };
 use crate::write::{IntegerFault, MAX_DEPTH, Record, Refusal, Violation, render_value};
 
@@ -187,13 +190,109 @@ fn section_of(
     });
     let inv =
         non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
-    let reason = (outcome == Some(Outcome::Undetermined)).then(|| {
-        if in_seq.iter().any(|r| r.is_protocol("end")) {
-            RunReason::EndStatusUnusable
-        } else {
-            RunReason::NoEndInWindow
+    let end = in_seq.iter().find(|r| r.is_protocol("end")).copied();
+    let startup_failed = in_seq
+        .iter()
+        .find(|r| r.is_protocol("startup.failed"))
+        .copied();
+    let end_code = end
+        .and_then(|r| r.value.get("status"))
+        .and_then(Value::as_i64)
+        .filter(|c| (0..=255).contains(c) && *c != 3);
+    let (reported, assessment) = match outcome {
+        Some(Outcome::Succeeded) => (
+            ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::End,
+                code: end_code,
+                codes: None,
+                source: end.map(lens_entry),
+                unread: None,
+                extra: Map::new(),
+            },
+            OutcomeAssessment {
+                status: OutcomeAssessmentStatus::Succeeded,
+                reason: None,
+                support: None,
+                extra: Map::new(),
+            },
+        ),
+        Some(Outcome::Failed) => {
+            let (terminal, code, source) = if end_code.is_some() {
+                (ReportedOutcomeTerminal::End, end_code, end.map(lens_entry))
+            } else if let Some(sf) = startup_failed {
+                (
+                    ReportedOutcomeTerminal::StartupFailed,
+                    None,
+                    Some(lens_entry(sf)),
+                )
+            } else {
+                (ReportedOutcomeTerminal::NoneInWindow, None, None)
+            };
+            (
+                ReportedOutcome {
+                    terminal,
+                    code,
+                    codes: None,
+                    source,
+                    unread: None,
+                    extra: Map::new(),
+                },
+                OutcomeAssessment {
+                    status: OutcomeAssessmentStatus::Failed,
+                    reason: None,
+                    support: None,
+                    extra: Map::new(),
+                },
+            )
         }
-    });
+        Some(Outcome::Undetermined) => {
+            let (terminal, source, reason) = if let Some(end_record) = end {
+                (
+                    ReportedOutcomeTerminal::EndUnusable,
+                    Some(lens_entry(end_record)),
+                    "terminal_unusable",
+                )
+            } else {
+                (
+                    ReportedOutcomeTerminal::NoneInWindow,
+                    None,
+                    "no_terminal_in_window",
+                )
+            };
+            (
+                ReportedOutcome {
+                    terminal,
+                    code: None,
+                    codes: None,
+                    source,
+                    unread: None,
+                    extra: Map::new(),
+                },
+                OutcomeAssessment {
+                    status: OutcomeAssessmentStatus::NotEstablished,
+                    reason: Some(String::from(reason)),
+                    support: None,
+                    extra: Map::new(),
+                },
+            )
+        }
+        None => (
+            ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::NoneInWindow,
+                code: None,
+                codes: None,
+                source: None,
+                unread: None,
+                extra: Map::new(),
+            },
+            OutcomeAssessment {
+                status: OutcomeAssessmentStatus::NotAssessed,
+                reason: None,
+                support: None,
+                extra: Map::new(),
+            },
+        ),
+    };
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
@@ -201,8 +300,8 @@ fn section_of(
         argv,
         resolved: field("resolved").and_then(Value::as_object).cloned(),
         inv: inv.map(ToOwned::to_owned),
-        outcome: outcome.map(run_outcome),
-        reason,
+        reported,
+        assessment,
         head: head.is_none().then(|| String::from("not_in_window")),
         folded: fold.map(|f| RunFolded {
             others: to_i64(f.others),
@@ -212,14 +311,6 @@ fn section_of(
         }),
         dropped: None,
         extra: Map::new(),
-    }
-}
-
-fn run_outcome(outcome: Outcome) -> RunOutcome {
-    match outcome {
-        Outcome::Failed => RunOutcome::Failed,
-        Outcome::Undetermined => RunOutcome::Undetermined,
-        Outcome::Succeeded => RunOutcome::Succeeded,
     }
 }
 
@@ -352,25 +443,65 @@ fn build_lens(
             tool: asker.tool.clone(),
             cwd: asker.cwd.clone(),
             task: asker.task.clone(),
+            on_behalf_of: asker.on_behalf_of.clone(),
             extra: asker.extra.clone(),
+        },
+        authority: Authority {
+            policy: PolicyRef {
+                id: String::from("local-user"),
+                version: String::from("1.0.0"),
+                extra: Map::new(),
+            },
+            disclosure: String::from("authorized_scope"),
+            narrowing: String::from("none"),
+            extra: Map::new(),
+        },
+        evidence: LensEvidence {
+            identity: LensEvidenceIdentity::Unidentified,
+            id: None,
+            stable: LensEvidenceStable::Unknown,
+            sources: Vec::new(),
+            extra: Map::new(),
+        },
+        coverage: LensCoverage {
+            scope: String::from("window"),
+            basis: String::from("listing"),
+            inventory: if spec.unread {
+                LensCoverageInventory::Unknown
+            } else {
+                LensCoverageInventory::Established
+            },
+            examined: if spec.unread {
+                LensCoverageExamined::Unknown
+            } else {
+                LensCoverageExamined::Whole
+            },
+            extra: Map::new(),
+        },
+        validation: LensValidation {
+            unvalidated: 0,
+            extra: Map::new(),
         },
         view: lens_view(query.view()),
         budget,
         window: LensWindow {
+            axis: window.axis.clone(),
             from: window.from,
             to: window.to,
             extra: window.extra.clone(),
         },
         fold: query.fold(),
-        // `none` claims nothing was left out, so it is only ever paired with 0, and a fold leaves
-        // records out: a digest that folded anything is never `none` (flyingrobots/parley#46).
-        // Neither is one whose load could not read a source (flyingrobots/parley-vous#532).
+        // `none_in_scope` claims nothing was left out, so it is only ever paired with 0, and a fold
+        // leaves records out: a digest that folded anything is never `none_in_scope`
+        // (flyingrobots/parley#46). Neither is one whose load could not read a source
+        // (flyingrobots/parley-vous#532).
         loss: LensLoss {
             bound: if excluded == 0 && !spec.unread {
-                LensLossBound::None
+                LensLossBound::NoneInScope
             } else {
                 LensLossBound::CountOnly
             },
+            by: Vec::new(),
             excluded: to_i64(excluded),
             folded: Some(to_i64(folded)),
             extra: Map::new(),

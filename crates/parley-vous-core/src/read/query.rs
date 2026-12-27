@@ -290,6 +290,7 @@ pub fn plan_query(request: &QueryRequest) -> Result<AcceptedQuery, Vec<QueryRefu
                     tool,
                     cwd: asker.cwd,
                     task: asker.task,
+                    on_behalf_of: None,
                     extra: Map::new(),
                 },
                 view,
@@ -418,8 +419,9 @@ fn plan_window(
         return None;
     }
     Some(QueryWindow {
-        from,
-        to,
+        axis: String::from("writer_t"),
+        from: Some(from),
+        to: Some(to),
         extra: Map::new(),
     })
 }

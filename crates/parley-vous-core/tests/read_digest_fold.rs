@@ -448,7 +448,7 @@ fn rd_110d_a_read_that_states_fold_false_folds_nothing_and_says_so() {
     });
     assert_eq!(unfolded.digest.records.len(), 20);
     assert!(sections(&unfolded).iter().all(|s| s.folded.is_none()));
-    assert_eq!(unfolded.digest.loss.bound, LensLossBound::None);
+    assert_eq!(unfolded.digest.loss.bound, LensLossBound::NoneInScope);
     assert_eq!(unfolded.digest.fold, Some(false));
     let own = w.records_of(&unfolded.run);
     for event in ["query", "lens"] {

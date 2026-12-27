@@ -14,7 +14,9 @@ mod read_query_common;
 
 use std::collections::BTreeSet;
 
-use parley_vous_core::messages::{DroppedField, RunOutcome, RunReason, RunSection};
+use parley_vous_core::messages::{
+    DroppedField, OutcomeAssessmentStatus, ReportedOutcomeTerminal, RunSection,
+};
 use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
     DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryError, QueryId,
@@ -30,7 +32,17 @@ use serde_json::{Value, json};
 
 const PAST: (u64, u64) = (0, T0 + DAY);
 const SECTION_KEYS: [&str; 11] = [
-    "run", "tool", "v", "argv", "resolved", "inv", "outcome", "reason", "head", "folded", "dropped",
+    "run",
+    "tool",
+    "v",
+    "argv",
+    "resolved",
+    "inv",
+    "reported",
+    "assessment",
+    "head",
+    "folded",
+    "dropped",
 ];
 
 fn sections(answer: &QueryAnswer) -> &[RunSection] {
@@ -41,11 +53,11 @@ fn section<'a>(answer: &'a QueryAnswer, run: &str) -> &'a RunSection {
     sections(answer).iter().find(|s| s.run == run).unwrap()
 }
 
-fn outcome_of(outcome: Outcome) -> RunOutcome {
+fn outcome_of(outcome: Outcome) -> OutcomeAssessmentStatus {
     match outcome {
-        Outcome::Failed => RunOutcome::Failed,
-        Outcome::Undetermined => RunOutcome::Undetermined,
-        Outcome::Succeeded => RunOutcome::Succeeded,
+        Outcome::Failed => OutcomeAssessmentStatus::Failed,
+        Outcome::Undetermined => OutcomeAssessmentStatus::NotEstablished,
+        Outcome::Succeeded => OutcomeAssessmentStatus::Succeeded,
     }
 }
 
@@ -99,11 +111,14 @@ fn rd_80a_a_lens_states_each_real_runs_identity_off_its_head() {
         .find(|e| e.event.as_deref() == Some("error"))
         .unwrap();
     assert_eq!(error.code.as_deref(), Some("count.unreadable"));
-    assert_eq!(section(&answer, &broke).outcome, Some(RunOutcome::Failed));
+    assert_eq!(
+        section(&answer, &broke).assessment.status,
+        OutcomeAssessmentStatus::Failed
+    );
     let kept = section(&answer, &third);
     assert_eq!(
-        (kept.outcome, kept.reason),
-        (Some(RunOutcome::Succeeded), None)
+        (kept.assessment.status, kept.assessment.reason.as_deref()),
+        (OutcomeAssessmentStatus::Succeeded, None)
     );
     let folded = kept.folded.as_ref().unwrap();
     assert_eq!(
@@ -155,8 +170,8 @@ fn rd_80b_a_run_section_cannot_drift_from_the_head_it_summarises() {
             assert_eq!(json!(s.resolved), head.value["resolved"], "{view}");
             assert_eq!(s.head, None, "{view}");
             assert_eq!(
-                s.outcome,
-                Some(outcome_of(answer.ranking.outcomes[&s.run])),
+                s.assessment.status,
+                outcome_of(answer.ranking.outcomes[&s.run]),
                 "{view}"
             );
             let value = serde_json::to_value(s).unwrap();
@@ -189,7 +204,7 @@ fn rd_80c_a_run_whose_head_is_outside_the_window_still_has_a_section() {
     assert_eq!(s.head.as_deref(), Some("not_in_window"));
     assert_eq!((&s.tool, &s.v, &s.argv), (&None, &None, &None));
     assert_eq!(s.inv.as_deref(), Some("inv-from-inputs"));
-    assert_eq!(s.outcome, Some(RunOutcome::Succeeded));
+    assert_eq!(s.assessment.status, OutcomeAssessmentStatus::Succeeded);
 }
 
 #[test]
@@ -216,30 +231,33 @@ fn rd_80d_an_undetermined_outcome_says_why_and_only_an_undetermined_one() {
     rich(&mut w, &failed, T0 - 2 * DAY, Kind::Failed);
     dated(&mut w, &ok, T0 - DAY);
     let answer = w.answer(&budgeted("everything", PAST, 100, None, None));
-    let reason = |run: &str| (section(&answer, run).outcome, section(&answer, run).reason);
+    let reason = |run: &str| {
+        let s = section(&answer, run);
+        (s.assessment.status, s.assessment.reason.clone())
+    };
     assert_eq!(
         reason(&open),
         (
-            Some(RunOutcome::Undetermined),
-            Some(RunReason::NoEndInWindow)
+            OutcomeAssessmentStatus::NotEstablished,
+            Some(String::from("no_terminal_in_window"))
         )
     );
     assert_eq!(
         reason(&unusable),
         (
-            Some(RunOutcome::Undetermined),
-            Some(RunReason::EndStatusUnusable)
+            OutcomeAssessmentStatus::NotEstablished,
+            Some(String::from("terminal_unusable"))
         )
     );
-    assert_eq!(reason(&failed), (Some(RunOutcome::Failed), None));
-    assert_eq!(reason(&ok), (Some(RunOutcome::Succeeded), None));
-    // The schema refuses a reason beside `succeeded`, and an `undetermined` with none.
+    assert_eq!(reason(&failed), (OutcomeAssessmentStatus::Failed, None));
+    assert_eq!(reason(&ok), (OutcomeAssessmentStatus::Succeeded, None));
+    // The schema refuses a reason beside `succeeded`, and a `not_established` with none.
     let line: Value = serde_json::from_str(lens_line(&answer.digest).unwrap().trim_end()).unwrap();
     let at = |run: &str| sections(&answer).iter().position(|s| s.run == run).unwrap();
     let mut reasoned = line.clone();
-    reasoned["runs"][at(&ok)]["reason"] = json!("no_end_in_window");
+    reasoned["runs"][at(&ok)]["assessment"]["reason"] = json!("no_terminal_in_window");
     let mut unreasoned = line.clone();
-    unreasoned["runs"][at(&open)]
+    unreasoned["runs"][at(&open)]["assessment"]
         .as_object_mut()
         .unwrap()
         .remove("reason");
@@ -302,9 +320,19 @@ fn rd_80e_a_large_argv_is_dropped_whole_and_the_section_says_so() {
             (Some("count"), Some("0.1.0"))
         );
         assert_eq!(s.argv, None);
-        assert!(s.outcome.is_some());
     }
-    assert_eq!(second.reason, Some(RunReason::NoEndInWindow));
+    assert_eq!(
+        second.reported.terminal,
+        ReportedOutcomeTerminal::NoneInWindow
+    );
+    assert_eq!(
+        second.assessment.status,
+        OutcomeAssessmentStatus::NotEstablished
+    );
+    assert_eq!(
+        second.assessment.reason.as_deref(),
+        Some("no_terminal_in_window")
+    );
     // Through a read under a byte bound, the line stays under it.
     let answer = w.answer(&budgeted("what-ran", PAST, 20, Some(4096), None));
     assert!(answer.digest_bytes <= 4096);
@@ -563,13 +591,13 @@ fn an_unwritable_section_refuses_only_a_digest_that_names_its_run() {
 #[test]
 fn a_long_run_id_exceeds_the_section_bound_whole_and_the_lens_budget_still_applies() {
     let long_run = "r".repeat(600);
-    // With no droppable fields, a 600-byte run id and `head: "not_in_window"` serialise to 633
-    // bytes: mandatory fields are never dropped or cut to fit `RUN_SECTION_BYTES`.
+    // With no droppable fields, a 600-byte run id, `reported`/`assessment` and `head: "not_in_window"`
+    // serialise to 713 bytes: mandatory fields are never dropped or cut to fit `RUN_SECTION_BYTES`.
     let bare = run_section(&long_run, &[], None, None).unwrap();
     assert_eq!(bare.run, long_run);
     assert_eq!(bare.head.as_deref(), Some("not_in_window"));
     assert_eq!(bare.dropped, None);
-    assert_eq!(section_bytes(&bare), 633);
+    assert_eq!(section_bytes(&bare), 713);
     assert!(section_bytes(&bare) > RUN_SECTION_BYTES);
 
     // When all five optional fields are present, they are dropped whole in the exact order
@@ -583,7 +611,10 @@ fn a_long_run_id_exceeds_the_section_bound_whole_and_the_lens_budget_still_appli
     let records: Vec<&LoadedRecord> = load.bundles.iter().flat_map(|b| b.records.iter()).collect();
     let with_opt = run_section(&long_run, &records, Some(Outcome::Succeeded), None).unwrap();
     assert_eq!(with_opt.run, long_run);
-    assert_eq!(with_opt.outcome, Some(RunOutcome::Succeeded));
+    assert_eq!(
+        with_opt.assessment.status,
+        OutcomeAssessmentStatus::Succeeded
+    );
     assert_eq!(
         with_opt.dropped,
         Some(vec![
@@ -622,9 +653,9 @@ fn a_long_run_id_exceeds_the_section_bound_whole_and_the_lens_budget_still_appli
     let full = under(None);
     assert_eq!(full.records.len(), 2);
     assert_eq!(full.lens.runs.as_deref().unwrap()[0].run, long_run);
-    let tight = under(Some(500));
+    let tight = under(Some(1024));
     assert!(tight.fits);
-    assert!(tight.bytes <= 500);
+    assert!(tight.bytes <= 1024);
     assert_eq!(tight.records.len(), 0);
     let refused = under(Some(1));
     assert!(!refused.fits);
