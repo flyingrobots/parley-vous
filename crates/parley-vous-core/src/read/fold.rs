@@ -7,15 +7,20 @@
 //! records the fold left out, and which runs they are. The reference is
 //! `docs/topics/parley-read/core-fold.md`.
 //!
-//! Two runs fold only when their `inv` is equal and everything the fold compares is equal too: the
-//! outcome, the `reason` of an undetermined one, the `end` statuses, the error, warning and
-//! startup-failure codes in `seq` order, the head's `resolved`, every result record (a tool's own,
-//! each `page`, each `sidecar` by the record it restores (by its `bytes` and `sha256` when that record is not in the window), a read's own `lens` without its `session`
-//! and `query`), and, under a view that states decisions, every `receipt.step` and `cache.hit`.
-//! A run with no `inv`, a redacted run, a run the window cannot show to be unredacted, a run whose
-//! bundle is not foldable, and every run when no outcomes are stated never fold. The comparison is by the
-//! exact value of every number, whatever its spelling or size, and by object members whatever
-//! their order.
+//! Two runs fold only when their established `(inv_derivation, inv)` pair is equal and everything
+//! the fold compares is equal too: the outcome, the `reason` of an undetermined one, the `end`
+//! statuses, the error, warning and startup-failure codes in `seq` order, the head's `resolved`,
+//! every result record (a tool's own, each `page`, each `sidecar` by the record it restores (by its
+//! `bytes` and `sha256` when that record is not in the window), a read's own `lens` without its
+//! `session` and `query`), and, under a view that states decisions, every `receipt.step` and
+//! `cache.hit`. A run with no established `(inv_derivation, inv)` pair (absent, missing
+//! derivation, empty/non-string member, or conflicting carriers), a redacted run, a run the window
+//! cannot show to be unredacted, a run whose bundle is not foldable, and every run when no
+//! outcomes are stated never fold. The comparison is by the exact value of every number, whatever
+//! its spelling or size, and by object members whatever their order.
+//!
+//! `triggered_by` is not part of `inv` and is not included in the fold key, so two runs of one
+//! `(inv_derivation, inv)` and equal testimony that differ only in `triggered_by` fold together.
 //!
 //! The window decides: only the records handed in are compared, so a run partly inside it is
 //! compared by that part (RD-112), and a record outside it is nothing to the fold.
@@ -269,13 +274,73 @@ fn restored_here(sidecar: &LoadedRecord, records: &[(Role, &&LoadedRecord)]) -> 
         .any(|(_, r)| r.seq == source && r.restored_by.contains(&sidecar.seq))
 }
 
+/// What a run's invocation-pair carriers (`run`, `receipt.head`, `receipt.inputs`, `cache.hit`)
+/// establish about `(inv_derivation, inv)` (contracts Table 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InvPair<'a> {
+    /// No carrier states either `inv` or `inv_derivation`.
+    Absent,
+    /// Every carrier that states either member states the same non-empty `(inv_derivation, inv)`.
+    Established {
+        inv_derivation: &'a str,
+        inv: &'a str,
+    },
+    /// A carrier breaks the line-level rule: one member without the other, or empty/non-string.
+    Invalid,
+    /// Two carriers of the same run disagree on `inv` or `inv_derivation`.
+    Conflict,
+}
+
+/// Checks every protocol invocation-pair carrier in `records` and returns what the run establishes.
+pub(super) fn invocation_pair_state<'a>(
+    records: impl IntoIterator<Item = &'a LoadedRecord>,
+) -> InvPair<'a> {
+    let mut established: Option<(&'a str, &'a str)> = None;
+    for record in records {
+        let is_carrier = record.is_protocol("run")
+            || record.is_protocol("receipt.head")
+            || record.is_protocol("receipt.inputs")
+            || record.is_protocol("cache.hit");
+        if !is_carrier {
+            continue;
+        }
+        let has_inv = record.value.get("inv").is_some();
+        let has_derivation = record.value.get("inv_derivation").is_some();
+        if !has_inv && !has_derivation {
+            continue;
+        }
+        if has_inv != has_derivation {
+            return InvPair::Invalid;
+        }
+        let (Some(inv), Some(inv_derivation)) = (
+            non_empty(record.value.get("inv")),
+            non_empty(record.value.get("inv_derivation")),
+        ) else {
+            return InvPair::Invalid;
+        };
+        match established {
+            None => established = Some((inv_derivation, inv)),
+            Some(prev) if prev != (inv_derivation, inv) => return InvPair::Conflict,
+            Some(_) => {}
+        }
+    }
+    match established {
+        Some((inv_derivation, inv)) => InvPair::Established {
+            inv_derivation,
+            inv,
+        },
+        None => InvPair::Absent,
+    }
+}
+
 /// The key two runs must share to fold, or `None` when the run never folds.
 fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>) -> Option<String> {
     let outcome = outcome?;
-    // Evidence that supplies something is the protocol's: the first protocol head gives the `inv`
-    // and the `resolved`, a protocol `receipt.inputs` the `inv` when the head is outside the window,
-    // and the protocol `end`s the statuses and, with no head, the proof of no redaction. A claim of
-    // redaction is read by event token, on every head and every end of the window, whoever's.
+    // Evidence that supplies something is the protocol's: the invocation pair must be established
+    // across every protocol carrier (`run`, `receipt.head`, `receipt.inputs`, `cache.hit`), the
+    // first protocol head gives `resolved`, and the protocol `end`s give the statuses and, with no
+    // head, the proof of no redaction. A claim of redaction is read by event token, on every head
+    // and every end of the window, whoever's.
     let mut in_seq: Vec<(Role, &&LoadedRecord)> = own.iter().map(|r| (role(r), r)).collect();
     in_seq.sort_by_key(|(_, r)| r.seq);
     let of = |wanted: Role| {
@@ -285,9 +350,13 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
             .map(|(_, r)| **r)
     };
     let head = of(Role::Head).next();
-    let inputs = of(Role::Inputs).find(|r| non_empty(r.value.get("inv")).is_some());
-    let inv = non_empty(head.and_then(|h| h.value.get("inv")))
-        .or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))))?;
+    let InvPair::Established {
+        inv_derivation,
+        inv,
+    } = invocation_pair_state(own.iter().copied())
+    else {
+        return None;
+    };
     let ends: Vec<&LoadedRecord> = of(Role::End).collect();
     let redacted = own.iter().any(|r| match r.event.as_deref() {
         Some("receipt.head") => r.value.get("redacted").is_some(),
@@ -314,6 +383,8 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
         _ => "",
     };
     let mut key = String::new();
+    key.push_str(&Value::String(inv_derivation.to_owned()).to_string());
+    key.push('|');
     key.push_str(&Value::String(inv.to_owned()).to_string());
     key.push('|');
     key.push_str(outcome.as_str());
