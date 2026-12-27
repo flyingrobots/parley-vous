@@ -11,8 +11,8 @@
 //   4. Verifies the wheel archive integrity, RECORD hashes, core files, and PEP 561 markers.
 //
 // Usage:
-//   bun scripts/build-py-wheel.ts --out <dir> [--wasm <module.wasm>] [--repo <dir>] [--allow-missing-core]
-//   bun scripts/build-py-wheel.ts --verify <wheel.whl> [--require-core]
+//   bun scripts/build-py-wheel.ts --out <dir> [--wasm <module.wasm>] [--repo <dir>] [--allow-missing-core] [--sdist]
+//   bun scripts/build-py-wheel.ts --verify <wheel.whl> [--require-core] [--allow-missing-stubs]
 
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -117,16 +117,39 @@ import zipfile
 
 wheel_path = sys.argv[1]
 required = json.loads(sys.argv[2])
+check_stubs = json.loads(sys.argv[3])
+
+FORBIDDEN_DIR_SEGMENTS = {"tests", "test", "examples", ".venv", "__pycache__"}
+FORBIDDEN_BASENAMES = {"package.json", "MANIFEST.in", "pyproject.toml", "uv.lock", "Dockerfile", "Cargo.toml"}
+FORBIDDEN_SUFFIXES = (".pyc", ".pyo", ".egg-info")
 
 def record_digest(data: bytes) -> str:
     digest = hashlib.sha256(data).digest()
     return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+def is_forbidden(member: str) -> str:
+    norm = member.replace("\\\\", "/")
+    parts = [p for p in norm.split("/") if p]
+    for p in parts:
+        if p in FORBIDDEN_DIR_SEGMENTS:
+            return f"forbidden directory '{p}'"
+        if p.endswith(".egg-info"):
+            return f"forbidden egg-info '{p}'"
+    base = parts[-1] if parts else norm
+    if base in FORBIDDEN_BASENAMES:
+        return f"forbidden build-only file '{base}'"
+    if norm.endswith(FORBIDDEN_SUFFIXES):
+        return f"forbidden artifact suffix"
+    return ""
 
 with zipfile.ZipFile(wheel_path, "r") as zf:
     bad = zf.testzip()
     if bad is not None:
         raise SystemExit(f"corrupt zip member: {bad}")
     names = zf.namelist()
+    forbidden = [f"{n} ({reason})" for n in sorted(names) for reason in [is_forbidden(n)] if reason]
+    if forbidden:
+        raise SystemExit(f"wheel contains forbidden member(s): {', '.join(forbidden)}")
     name_set = set(names)
     missing = [m for m in required if m not in name_set]
     if missing:
@@ -152,11 +175,12 @@ with zipfile.ZipFile(wheel_path, "r") as zf:
         if size and size != str(len(data)):
             raise SystemExit(f"RECORD size mismatch for {member}")
 
-    for mod in ("parley_vous_messages", "parley_vous_bridge"):
-        py_bytes = zf.read(f"{mod}.py")
-        pyi_bytes = zf.read(f"{mod}.pyi")
-        if py_bytes != pyi_bytes:
-            raise SystemExit(f"PEP 561 stub {mod}.pyi differs from {mod}.py")
+    if check_stubs:
+        for mod in ("parley_vous_messages", "parley_vous_bridge"):
+            py_bytes = zf.read(f"{mod}.py")
+            pyi_bytes = zf.read(f"{mod}.pyi")
+            if py_bytes != pyi_bytes:
+                raise SystemExit(f"PEP 561 stub {mod}.pyi differs from {mod}.py")
 
     meta = zf.read(metadata_names[0]).decode("utf-8")
     name = version = None
@@ -172,6 +196,7 @@ with zipfile.ZipFile(wheel_path, "r") as zf:
 
 export interface VerifyPyWheelOptions {
   requireCore?: boolean;
+  requireStubs?: boolean;
 }
 
 export interface VerifyPyWheelResult {
@@ -182,8 +207,12 @@ export interface VerifyPyWheelResult {
 
 export function verifyPyWheel(wheelPath: string, options: VerifyPyWheelOptions = {}): VerifyPyWheelResult {
   const requireCore = options.requireCore ?? true;
-  const required = [...REQUIRED_TYPING_MEMBERS, ...(requireCore ? REQUIRED_CORE_MEMBERS : [])];
-  const r = spawnSync("python3", ["-I", "-c", VERIFY_WHEEL_PY, resolve(wheelPath), JSON.stringify(required)], {
+  const requireStubs = options.requireStubs ?? true;
+  const typingMembers = requireStubs
+    ? REQUIRED_TYPING_MEMBERS
+    : REQUIRED_TYPING_MEMBERS.filter((m) => !m.endsWith(".pyi"));
+  const required = [...typingMembers, ...(requireCore ? REQUIRED_CORE_MEMBERS : [])];
+  const r = spawnSync("python3", ["-I", "-c", VERIFY_WHEEL_PY, resolve(wheelPath), JSON.stringify(required), JSON.stringify(requireStubs)], {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -198,9 +227,36 @@ export interface BuildPyWheelOptions {
   allowMissingCore?: boolean;
 }
 
-export function buildPyWheel(repo: string, outDir: string, options: BuildPyWheelOptions = {}): string {
-  const root = resolve(repo);
+export interface BuildPyArtifactsResult {
+  wheel: string;
+  sdist?: string;
+}
+
+function stagePyPackage(root: string, stageDir: string, options: BuildPyWheelOptions): void {
   const pkgDir = join(root, PY_PACKAGE_DIR);
+  cpSync(pkgDir, stageDir, { recursive: true, filter: shouldCopy });
+
+  for (const rel of ["parley_vous/py.typed", "parley_vous_messages.py", "parley_vous_bridge.py"]) {
+    if (!existsSync(join(stageDir, rel))) {
+      throw new Error(`missing required Python package file ${PY_PACKAGE_DIR}/${rel}`);
+    }
+  }
+
+  const coreDir = join(stageDir, "parley_vous/core");
+  const coreFilesPresent = existsSync(join(coreDir, "parley-vous.wasm")) && existsSync(join(coreDir, "identity.json"));
+  if (!options.allowMissingCore) {
+    if (options.wasmPath || process.env.PARLEY_VOUS_WASM_MODULE || !coreFilesPresent) {
+      stagePythonCore(root, coreDir, options.wasmPath);
+    }
+  }
+}
+
+export function buildPyArtifacts(
+  repo: string,
+  outDir: string,
+  options: BuildPyWheelOptions & { sdist?: boolean } = {},
+): BuildPyArtifactsResult {
+  const root = resolve(repo);
   const out = resolve(outDir);
   mkdirSync(out, { recursive: true });
 
@@ -209,21 +265,7 @@ export function buildPyWheel(repo: string, outDir: string, options: BuildPyWheel
   const buildOut = join(stageRoot, "out");
   mkdirSync(buildOut, { recursive: true });
   try {
-    cpSync(pkgDir, stageDir, { recursive: true, filter: shouldCopy });
-
-    for (const rel of ["parley_vous/py.typed", "parley_vous_messages.py", "parley_vous_bridge.py"]) {
-      if (!existsSync(join(stageDir, rel))) {
-        throw new Error(`missing required Python package file ${PY_PACKAGE_DIR}/${rel}`);
-      }
-    }
-
-    const coreDir = join(stageDir, "parley_vous/core");
-    const coreFilesPresent = existsSync(join(coreDir, "parley-vous.wasm")) && existsSync(join(coreDir, "identity.json"));
-    if (!options.allowMissingCore) {
-      if (options.wasmPath || process.env.PARLEY_VOUS_WASM_MODULE || !coreFilesPresent) {
-        stagePythonCore(root, coreDir, options.wasmPath);
-      }
-    }
+    stagePyPackage(root, stageDir, options);
 
     const build = spawnSync("uv", ["build", "--wheel", "--no-progress", "--out-dir", buildOut, stageDir], {
       encoding: "utf8",
@@ -252,10 +294,34 @@ export function buildPyWheel(repo: string, outDir: string, options: BuildPyWheel
     const dest = join(out, wheels[0]!);
     if (existsSync(dest)) rmSync(dest);
     cpSync(built, dest);
-    return dest;
+
+    let sdistDest: string | undefined;
+    if (options.sdist) {
+      const sdistOut = join(stageRoot, "sdist");
+      mkdirSync(sdistOut, { recursive: true });
+      const sdistBuild = spawnSync("uv", ["build", "--sdist", "--no-progress", "--out-dir", sdistOut, stageDir], {
+        encoding: "utf8",
+      });
+      if (sdistBuild.status !== 0) {
+        throw new Error(`uv build --sdist failed: ${(sdistBuild.stderr || sdistBuild.stdout || sdistBuild.error?.message || String(sdistBuild.status)).trim()}`);
+      }
+      const sdists = readdirSync(sdistOut).filter((f) => f.endsWith(".tar.gz"));
+      if (sdists.length !== 1) {
+        throw new Error(`expected 1 sdist in ${sdistOut}, found ${sdists.length}`);
+      }
+      sdistDest = join(out, sdists[0]!);
+      if (existsSync(sdistDest)) rmSync(sdistDest);
+      cpSync(join(sdistOut, sdists[0]!), sdistDest);
+    }
+
+    return sdistDest ? { wheel: dest, sdist: sdistDest } : { wheel: dest };
   } finally {
     rmSync(stageRoot, { recursive: true, force: true });
   }
+}
+
+export function buildPyWheel(repo: string, outDir: string, options: BuildPyWheelOptions = {}): string {
+  return buildPyArtifacts(repo, outDir, options).wheel;
 }
 
 if (import.meta.main) {
@@ -263,26 +329,29 @@ if (import.meta.main) {
   try {
     if (argv[0] === "--verify") {
       const wheel = argv[1];
-      if (!wheel) throw new Error("usage: bun scripts/build-py-wheel.ts --verify <wheel.whl> [--require-core]");
+      if (!wheel) throw new Error("usage: bun scripts/build-py-wheel.ts --verify <wheel.whl> [--require-core] [--allow-missing-stubs]");
       const requireCore = argv.includes("--require-core") || !argv.includes("--allow-missing-core");
-      const result = verifyPyWheel(wheel, { requireCore });
+      const requireStubs = !argv.includes("--allow-missing-stubs");
+      const result = verifyPyWheel(wheel, { requireCore, requireStubs });
       console.log(JSON.stringify({ event: "py_wheel.verified", wheel, name: result.name, version: result.version, memberCount: result.members.length, _schema: STAMP }));
     } else {
       let outDir = "dist";
       let repo = resolve(import.meta.dir, "..");
       let wasmPath: string | undefined;
       let allowMissingCore = false;
+      let sdist = false;
       for (let i = 0; i < argv.length; i++) {
         const a = argv[i]!;
         if (a === "--out") outDir = argv[++i] ?? "";
         else if (a === "--repo") repo = argv[++i] ?? "";
         else if (a === "--wasm") wasmPath = argv[++i];
         else if (a === "--allow-missing-core") allowMissingCore = true;
+        else if (a === "--sdist") sdist = true;
         else throw new Error(`unknown argument: ${a}`);
       }
       if (!outDir) throw new Error("--out requires a directory");
-      const wheel = buildPyWheel(repo, outDir, { ...(wasmPath ? { wasmPath } : {}), allowMissingCore });
-      console.log(JSON.stringify({ event: "py_wheel.built", wheel, _schema: STAMP }));
+      const result = buildPyArtifacts(repo, outDir, { ...(wasmPath ? { wasmPath } : {}), allowMissingCore, sdist });
+      console.log(JSON.stringify({ event: "py_wheel.built", ...result, _schema: STAMP }));
     }
   } catch (error) {
     console.error(JSON.stringify({

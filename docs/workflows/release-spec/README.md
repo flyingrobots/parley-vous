@@ -340,6 +340,23 @@ identity. `verify-core` cannot check the core crate, `parley-vous-core`: it acce
 requires that core at an exact version. The core crate's check is `release-check --phase
 publication` alone, which reads the set from its own files.
 
+### Python wheel and sdist verification
+
+`scripts/build-py-wheel.ts` builds both the runtime wheel (`parley_vous_py-*.whl`) and, with
+`--sdist`, the source distribution (`parley_vous_py-*.tar.gz`) from a clean staging copy of
+`packages/parley-emit-py` with `parley_vous/core/{parley-vous.wasm,identity.json}` staged. Its
+`--verify` check enforces valid ZIP and `.dist-info/RECORD` digests, required typing and core
+members, and rejects runtime wheels containing test suites (`tests/`, `test/`), examples,
+bytecode, caches, or build-only files (`pyproject.toml`, `MANIFEST.in`, `package.json`, `uv.lock`,
+`Cargo.toml`, `Dockerfile`).
+
+`scripts/check-py-packages.py` runs in CI inside the `wasm-host-tests` job: it builds both wheel
+and sdist outside the checkout, verifies the sdist carries the pre-generated Python and Wasm build
+inputs (requiring neither Docker nor Cargo), rebuilds a second wheel from the sdist in isolation
+with `pip wheel --no-deps`, verifies both wheel inventories (including negative leak checks), and
+tests both wheels in fresh Python 3.9+ virtual environments for imports, `importlib.resources`
+(`py.typed` and `core/`), a writer/reader round-trip, and `mypy --strict` against `parley_vous`.
+
 ### What it does
 
 1. **Builds the artifact once.** For an npm package, `npm pack` into `--out` (or a temporary
