@@ -62,7 +62,7 @@ directive @parley_vous_not_equal(int: Int!) on FIELD_DEFINITION
 directive @parley_vous_minItems(value: Int!) on FIELD_DEFINITION
 # flyingrobots/wesley#857
 directive @parley_vous_maxItems(value: Int!) on FIELD_DEFINITION
-# Each item in the list appears at most once.
+# Each item in the list appears at most once. flyingrobots/wesley#857
 directive @parley_vous_uniqueItems on FIELD_DEFINITION
 # Object constraint. flyingrobots/wesley#857
 directive @parley_vous_minProperties(value: Int!) on FIELD_DEFINITION
