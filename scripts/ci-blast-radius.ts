@@ -23,6 +23,7 @@ export interface BlastRadius {
   spec_gen: boolean;
   native_dir: boolean;
   installed_integration: boolean;
+  oldest_bun: boolean;
 }
 
 export const ALL_TRUE: Readonly<BlastRadius> = Object.freeze({
@@ -33,6 +34,7 @@ export const ALL_TRUE: Readonly<BlastRadius> = Object.freeze({
   spec_gen: true,
   native_dir: true,
   installed_integration: true,
+  oldest_bun: true,
 });
 
 export const ALL_FALSE: Readonly<BlastRadius> = Object.freeze({
@@ -43,6 +45,7 @@ export const ALL_FALSE: Readonly<BlastRadius> = Object.freeze({
   spec_gen: false,
   native_dir: false,
   installed_integration: false,
+  oldest_bun: false,
 });
 
 export interface BlastRadiusResult {
@@ -67,6 +70,61 @@ function normalizePath(raw: string): string {
   return raw.trim().replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
+const NON_CORE_TOOLING_SCRIPTS = new Set([
+  "scripts/changelog-heading.ts",
+  "scripts/check-examples.schema.json",
+  "scripts/check-examples.test.ts",
+  "scripts/check-examples.ts",
+  "scripts/check-host-context-production.sh",
+  "scripts/ci-blast-radius.test.ts",
+  "scripts/ci-blast-radius.ts",
+  "scripts/clean-consumer.schema.json",
+  "scripts/clean-consumer.ts",
+  "scripts/conformance.schema.json",
+  "scripts/conformance.test.ts",
+  "scripts/conformance.ts",
+  "scripts/doctor-oracle.test.ts",
+  "scripts/doctor-oracle.ts",
+  "scripts/doctor.schema.json",
+  "scripts/doctor.test.ts",
+  "scripts/doctor.ts",
+  "scripts/hello-rust.test.ts",
+  "scripts/hello-typescript.test.ts",
+  "scripts/identity-vectors.test.ts",
+  "scripts/ignore-vectors.test.ts",
+  "scripts/ignore-vectors.ts",
+  "scripts/json-value.test.ts",
+  "scripts/json-value.ts",
+  "scripts/line-vectors.test.ts",
+  "scripts/og-51-host-context.test.ts",
+  "scripts/og-58.test.ts",
+  "scripts/package-responsibility.test.ts",
+  "scripts/package-responsibility.ts",
+  "scripts/provenance-members.test.ts",
+  "scripts/receipt-outputs.test.ts",
+  "scripts/receipt-retention.test.ts",
+  "scripts/related-work-observer-geometry.test.ts",
+  "scripts/release-check.schema.json",
+  "scripts/release-check.test.ts",
+  "scripts/release-check.ts",
+  "scripts/release-fixtures.ts",
+  "scripts/release-gate.schema.json",
+  "scripts/release-gate.test.ts",
+  "scripts/release-gate.ts",
+  "scripts/release-report.schema.json",
+  "scripts/release.test.ts",
+  "scripts/runner-schemas.test.ts",
+  "scripts/schemas.test.ts",
+  "scripts/shape-table.test.ts",
+  "scripts/shape-table.ts",
+  "scripts/spec-rfc0001.test.ts",
+  "scripts/test-timeout.test.ts",
+  "scripts/test-timeout.ts",
+  "scripts/test-tmpdir.test.ts",
+  "scripts/test-tmpdir.ts",
+  "scripts/writer-fixtures.test.ts",
+]);
+
 function mergeFlags(target: BlastRadius, add: Partial<BlastRadius>): void {
   if (add.rust) target.rust = true;
   if (add.wasm) target.wasm = true;
@@ -75,6 +133,7 @@ function mergeFlags(target: BlastRadius, add: Partial<BlastRadius>): void {
   if (add.spec_gen) target.spec_gen = true;
   if (add.native_dir) target.native_dir = true;
   if (add.installed_integration) target.installed_integration = true;
+  if (add.oldest_bun) target.oldest_bun = true;
 }
 
 function isExecutableDocContract(file: string): boolean {
@@ -128,21 +187,21 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
 
   // Other Rust crates.
   if (file.startsWith("crates/parley-vous-wasm/")) {
-    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true };
+    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
   if (file.startsWith("crates/parley-vous-node/")) {
-    return { rust: true, wasm: true, ts: true, native_dir: true, installed_integration: true };
+    return { rust: true, wasm: true, ts: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
   if (file.startsWith("crates/parley-vous-core/") || file.startsWith("crates/parley-vous/")) {
-    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true };
+    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
 
   // TypeScript and Python packages.
   if (file.startsWith("packages/parley-vous/")) {
-    return { ts: true, wasm: true, native_dir: true, installed_integration: true };
+    return { ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
   if (file.startsWith("packages/parley-emit-py/")) {
-    return { python: true, ts: true, wasm: true, native_dir: true, installed_integration: true };
+    return { python: true, ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
 
   // Shared fixtures, conformance vectors, examples, and runner.
@@ -152,7 +211,7 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
     file.startsWith("examples/") ||
     file.startsWith("runner/")
   ) {
-    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true };
+    return { rust: true, wasm: true, ts: true, python: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
 
   // Specific scripts.
@@ -174,7 +233,7 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
     /^scripts\/check-native-.*\.mjs$/.test(file) ||
     /^scripts\/check-installed-.*\.mjs$/.test(file)
   ) {
-    return { native_dir: true, ts: true, wasm: true, installed_integration: true };
+    return { native_dir: true, ts: true, wasm: true, installed_integration: true, oldest_bun: true };
   }
   if (
     /^scripts\/generate.*\.ts$/.test(file) ||
@@ -187,8 +246,12 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
   if (file === "scripts/build-py-wheel.ts" || file === "scripts/py-readme-links.test.ts") {
     return { python: true, ts: true, wasm: true, native_dir: true, installed_integration: true };
   }
-  if (file.startsWith("scripts/")) {
+  if (NON_CORE_TOOLING_SCRIPTS.has(file)) {
     return { ts: true, wasm: true, native_dir: true };
+  }
+  // Unknown scripts (including packing/artifact scripts such as pack-core.ts) fail safe.
+  if (file.startsWith("scripts/")) {
+    return null;
   }
 
   // Executable documentation contracts are asserted by Rust and Wasm host tests.
@@ -408,6 +471,7 @@ export function formatGithubOutputs(flags: BlastRadius): string {
     "spec_gen",
     "native_dir",
     "installed_integration",
+    "oldest_bun",
   ];
   return keys.map((key) => `${key}=${flags[key] ? "true" : "false"}`).join("\n") + "\n";
 }
