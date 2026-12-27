@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use serde_json::json;
 
+use super::accounting::account_load;
 use super::answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
 };
@@ -266,7 +267,11 @@ fn record_tally<F: Filesystem, C: Clock, S: Streams>(
             "named": tally.answered,
             "excluded": tally.excluded,
             "folded": tally.folded,
-            "loss_bound": if bound == LensLossBound::NoneInScope { "none_in_scope" } else { "count_only" },
+            "loss_bound": match bound {
+                LensLossBound::NoneInScope => "none_in_scope",
+                LensLossBound::CountOnly => "count_only",
+                LensLossBound::Unknown => "unknown",
+            },
             "digest_bytes": digest_bytes,
         }),
         None,
@@ -299,6 +304,10 @@ fn measured_envelope<F: Filesystem, C: Clock, S: Streams>(
 /// Builds the digest at the envelope its line will take, checks the deadline and the byte bound a
 /// last time, then writes the digest and the step that says what it named, applies the reader's
 /// retention to its own receipts (`read::retention`), and ends the run, or declines.
+#[allow(
+    clippy::too_many_lines,
+    reason = "digest building, budget check, emission, retention, and run ending share one linear flow"
+)]
 fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     randomness: &mut R,
@@ -315,11 +324,18 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         envelope: &envelope,
         unread: !load.defects.is_empty(),
     };
+    let accounting = account_load(&load, &asked.run, asked.accepted.window());
     let producer = run.producer().clone();
     let ranked = ranking.records();
-    let digested =
-        digest_for_with_producer(&spec, &producer, &ranked, Some(&ranking.outcomes), never)
-            .map_err(QueryError::Write)?;
+    let digested = digest_for_with_producer(
+        &spec,
+        Some(&accounting),
+        &producer,
+        &ranked,
+        Some(&ranking.outcomes),
+        never,
+    )
+    .map_err(QueryError::Write)?;
     // The last check: the digest is built and only writing it is left. A byte bound that even an
     // empty digest is over declines here too, beside the deadline when both fail.
     let reading = asked.deadline.check(ports.clock);
@@ -327,8 +343,14 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         let total = ranked.len();
         let smallest = |query: &AcceptedQuery| {
             let spec = DigestSpec { query, ..spec };
-            sufficient_bytes_with_producer(&spec, &producer, total, digested.folded)
-                .map_err(QueryError::Write)
+            sufficient_bytes_with_producer(
+                &spec,
+                Some(&accounting),
+                &producer,
+                total,
+                digested.folded,
+            )
+            .map_err(QueryError::Write)
         };
         // When the stated `bytes` cannot hold an empty digest, the digest `digest_for` returned is
         // that empty digest, rendered and checked under the budget as the read stated it.
