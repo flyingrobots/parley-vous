@@ -56,6 +56,15 @@ pub(super) struct Hit {
     pub(super) token: String,
 }
 
+/// Whether the top-level object repeated its `run` member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TopLevelRun {
+    /// At most one top-level `run` member was seen.
+    Unique,
+    /// The top-level object repeated the `run` member.
+    Repeated,
+}
+
 /// What the text of a line says.
 #[derive(Debug)]
 pub(super) struct Inspection {
@@ -66,6 +75,9 @@ pub(super) struct Inspection {
     /// The first member names repeated in one object, at any depth.
     pub(super) repeated: Vec<String>,
     pub(super) repeated_total: usize,
+    /// Whether the top-level object repeats the `run` member, regardless of diagnostic truncation
+    /// or nested duplicate keys.
+    pub(super) top_level_run: TopLevelRun,
     /// Shipped integer fields and, with a custom validator, every non-integer spelling
     /// whose path is within [`READER_DEPTH_LIMIT`].
     pub(super) hits: Vec<Hit>,
@@ -432,10 +444,14 @@ impl Walk<'_> {
         if !name.lone && RESERVED_KEYS.contains(&name.text.as_str()) {
             self.out.reserved_key = true;
         }
+        let is_top_level_run = self.frames.len() == 1 && !name.lone && name.text == "run";
         if let Some(Frame::Object(seen)) = self.frames.last_mut()
             && !seen.insert(name.units)
         {
             self.out.repeated_total += 1;
+            if is_top_level_run {
+                self.out.top_level_run = TopLevelRun::Repeated;
+            }
             if self.out.repeated.len() < REPEATS_KEPT {
                 self.out.repeated.push(name.text.clone());
             }
@@ -665,6 +681,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
             depth: 0,
             repeated: Vec::new(),
             repeated_total: 0,
+            top_level_run: TopLevelRun::Unique,
             hits: Vec::new(),
             deep: DeepPaths::default(),
             run: None,
