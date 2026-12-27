@@ -1,0 +1,72 @@
+{
+  "case": "OG-61",
+  "name": "clean-unvalidated-zero",
+  "kind": "read.lens",
+  "artifacts": ["rust-reader"],
+  "about": "OG-61 ruling U4 (clean first-release read, validation.unvalidated = 0): whole under listing with stable: unknown, none_in_scope, and full coordinates (scope, basis, inventory, examined, evidence.stable, window.axis, authority, validation.unvalidated = 0).",
+  "author": "Written by hand from RFC 0001 contracts ruling U4 for flyingrobots/parley-vous#589 (task T8c4).",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB61001.jsonl", "access": "readable" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 100 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "evidence.stable",
+        "equals": "unknown",
+        "because": "First-release readers have no snapshot mechanism and state stable: unknown (contracts ruling U4)."
+      },
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "The read asks for a writer_t window (contracts Table 2)."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Sources are enumerated once at acquisition (contracts Table 2)."
+      },
+      {
+        "member": "coverage.inventory",
+        "equals": "established",
+        "because": "The receipt directory was enumerated without error (contracts Table 3a-ii)."
+      },
+      {
+        "member": "coverage.examined",
+        "equals": "whole",
+        "because": "Every enumerated record in scope was examined (contracts ruling U4, Table 3a-ii row 4)."
+      },
+      {
+        "member": "loss.bound",
+        "equals": "none_in_scope",
+        "because": "Established inventory with empty loss.by gives none_in_scope (contracts Table 3a-iii row 4)."
+      },
+      {
+        "member": "loss.by",
+        "equals": [],
+        "because": "No defect and no budget or fold cut occurred in scope."
+      },
+      {
+        "member": "validation.unvalidated",
+        "equals": 0,
+        "because": "Every protocol record in scope validated under its shipped schema."
+      },
+      {
+        "member": "window.axis",
+        "equals": "writer_t",
+        "because": "U4 carriage requires window.axis alongside window bounds."
+      },
+      {
+        "member": "authority.disclosure",
+        "equals": "authorized_scope",
+        "because": "U4 carriage requires authority alongside the claim."
+      }
+    ]
+  }
+}

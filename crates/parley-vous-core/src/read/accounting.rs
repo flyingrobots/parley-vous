@@ -17,8 +17,8 @@ use super::load::Load;
 use super::open::OpenOutcomeKind;
 use super::validate::Validation;
 use crate::messages::{
-    Lens, LensCoverage, LensCoverageExamined, LensCoverageInventory, LensLossBound, LensValidation,
-    LossEntry, QueryWindow,
+    Authority, Lens, LensCoverage, LensCoverageExamined, LensCoverageInventory, LensEvidenceSource,
+    LensEvidenceStable, LensLossBound, LensValidation, LensWindow, LossEntry, QueryWindow,
 };
 
 /// What a [`DefectCode`] becomes in the lens's accounting (contracts Table 3).
@@ -167,41 +167,82 @@ pub fn compute_loss_bound(
 
 /// What a consumer reads from a lens under contracts Table 3a-v, without rewriting the line or
 /// declaring it invalid (Table 1d).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Carries the claim's coordinates required by ruling U4 (`coverage.scope`, `coverage.basis`,
+/// `evidence.stable`, `evidence.sources`, `window`, `authority`, and `validation.unvalidated`
+/// when it is not `0`).
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConsumerReading {
+    /// `coverage.scope` as the lens states it.
+    pub scope: String,
+    /// `coverage.basis` as the lens states it.
+    pub basis: String,
     /// `coverage.inventory` as the consumer reads it.
     pub inventory: LensCoverageInventory,
     /// `coverage.examined` as the consumer reads it.
     pub examined: LensCoverageExamined,
     /// `loss.bound` as the consumer reads it.
     pub bound: LensLossBound,
+    /// `evidence.stable` as the lens states it.
+    pub stable: LensEvidenceStable,
+    /// `evidence.sources` as the lens states them.
+    pub sources: Vec<LensEvidenceSource>,
+    /// `window` (`axis`, `from`, `to`) as the lens states it.
+    pub window: LensWindow,
+    /// `authority` as the lens states it.
+    pub authority: Authority,
+    /// `validation.unvalidated` when it is not `0`; `None` when `0` (ruling U4).
+    pub unvalidated: Option<i64>,
 }
 
 /// Reads a lens's `coverage.inventory`, `coverage.examined`, and `loss.bound` using contracts
-/// Table 3a-v fallbacks for values this reader does not know.
+/// Table 3a-v fallbacks for values this reader does not know, carrying the claim's coordinates
+/// required by ruling U4.
 #[must_use]
 pub fn consumer_reading(lens: &Lens) -> ConsumerReading {
+    let unvalidated = (lens.validation.unvalidated != 0).then_some(lens.validation.unvalidated);
     let known_scope = matches!(lens.coverage.scope.as_str(), "window" | "records");
     let known_basis = lens.coverage.basis == "listing";
     if !known_scope || !known_basis {
         return ConsumerReading {
+            scope: lens.coverage.scope.clone(),
+            basis: lens.coverage.basis.clone(),
             inventory: LensCoverageInventory::Unknown,
             examined: LensCoverageExamined::Unknown,
             bound: LensLossBound::Unknown,
+            stable: lens.evidence.stable,
+            sources: lens.evidence.sources.clone(),
+            window: lens.window.clone(),
+            authority: lens.authority.clone(),
+            unvalidated,
         };
     }
     let inventory = lens.coverage.inventory;
     if lens.window.axis != "writer_t" {
         return ConsumerReading {
+            scope: lens.coverage.scope.clone(),
+            basis: lens.coverage.basis.clone(),
             inventory,
             examined: LensCoverageExamined::Unknown,
             bound: LensLossBound::Unknown,
+            stable: lens.evidence.stable,
+            sources: lens.evidence.sources.clone(),
+            window: lens.window.clone(),
+            authority: lens.authority.clone(),
+            unvalidated,
         };
     }
     ConsumerReading {
+        scope: lens.coverage.scope.clone(),
+        basis: lens.coverage.basis.clone(),
         inventory,
         examined: compute_examined(inventory, &lens.loss.by),
         bound: compute_loss_bound(inventory, &lens.loss.by),
+        stable: lens.evidence.stable,
+        sources: lens.evidence.sources.clone(),
+        window: lens.window.clone(),
+        authority: lens.authority.clone(),
+        unvalidated,
     }
 }
 

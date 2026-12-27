@@ -28,7 +28,7 @@ use super::respond::{
     decline_on_run, emit_lens, envelope_now, never_fold, warn_held_back, warn_unread,
 };
 use super::retention::retain_reads;
-use crate::messages::{LensLossBound, QueryWindow};
+use crate::messages::{Lens, LensLossBound, QueryWindow};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
 
@@ -260,7 +260,7 @@ fn record_tally<F: Filesystem, C: Clock, S: Streams>(
     query: &AcceptedQuery,
     tally: &Tally,
     in_window: usize,
-    bound: LensLossBound,
+    lens: &Lens,
     digest_bytes: usize,
 ) -> Result<u64, QueryError> {
     let mut said = detail(
@@ -269,15 +269,28 @@ fn record_tally<F: Filesystem, C: Clock, S: Streams>(
             "named": tally.answered,
             "excluded": tally.excluded,
             "folded": tally.folded,
-            "loss_bound": match bound {
+            "loss_bound": match lens.loss.bound {
                 LensLossBound::NoneInScope => "none_in_scope",
                 LensLossBound::CountOnly => "count_only",
                 LensLossBound::Unknown => "unknown",
             },
+            "coverage": &lens.coverage,
+            "evidence": {
+                "stable": lens.evidence.stable,
+                "sources": &lens.evidence.sources,
+            },
+            "window": &lens.window,
+            "authority": &lens.authority,
             "digest_bytes": digest_bytes,
         }),
         None,
     );
+    if lens.validation.unvalidated != 0 {
+        said.insert(
+            String::from("validation"),
+            json!({ "unvalidated": lens.validation.unvalidated }),
+        );
+    }
     if let Some(bytes) = query.budget().bytes {
         said.insert(String::from("bytes_bound"), json!(bytes));
     }
@@ -404,7 +417,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
             &asked.accepted,
             &tally,
             counts.in_window,
-            lens.loss.bound,
+            &lens,
             bytes,
         )
     };
