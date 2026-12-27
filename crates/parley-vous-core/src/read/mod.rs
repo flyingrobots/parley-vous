@@ -63,6 +63,7 @@ mod locate;
 mod number;
 mod open;
 mod path;
+mod provenance;
 mod query;
 mod rank;
 mod recorded;
@@ -183,6 +184,10 @@ pub use open::{
     RecordKey, RecordRequest, open_in_order, open_one, open_records, plan_open, record_bytes,
 };
 pub use path::{PathError, normalise};
+pub use provenance::{
+    FromInvalidReason, FromResolution, FromStatus, ProvenanceReport, TriggeredByResolution,
+    TriggeredByStatus, resolve_provenance,
+};
 pub use query::{
     AcceptedQuery, AskerRequest, BudgetRequest, DEFAULT_RECORDS, QueryRefusal, QueryRequest,
     RefusalCode, RefusalField, WindowRequest, plan_query,
