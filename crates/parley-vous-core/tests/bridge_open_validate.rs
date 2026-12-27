@@ -185,6 +185,20 @@ fn validate_integer_places_includes_absent_integer_candidates() {
 }
 
 #[test]
+fn validate_integer_places_ignores_excessively_deep_pointer() {
+    let rec = end_record("r1", 1, 0);
+    let deep = "/a".repeat(parley_vous_core::read::READER_DEPTH_LIMIT + 1);
+    let very_deep = "/a".repeat(5_000);
+    let out = call_validate(&json!({
+        "operation": "integer-places",
+        "recordJson": rec.to_string(),
+        "places": [deep, very_deep, "/seq", "/t", "/status"]
+    }));
+    assert_eq!(out["outcome"]["code"], "read.validated");
+    assert_eq!(out["integerPlaces"], json!(["/seq", "/t", "/status"]));
+}
+
+#[test]
 fn validate_refuses_invalid_operations_and_missing_fields() {
     let bad_op = call_validate(&json!({ "operation": "nope" }));
     assert_eq!(bad_op["outcome"]["code"], "bridge.payload_invalid");

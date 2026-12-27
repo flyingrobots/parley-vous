@@ -14,9 +14,9 @@ use super::generated::{
 use super::{Bridge, outcome, payload};
 use crate::messages::from_ordered_line;
 use crate::read::{
-    Bundle, Defect, DefectCode, Load, LoadedRecord, Opened, PairStatus, RecordKey,
-    ReuseEligibility, ReuseReason, Ruling, SidecarResolution, SidecarState, UnvalidatedWhy,
-    Validation, Validator, open_in_order, open_one, record_bytes,
+    Bundle, Defect, DefectCode, Load, LoadedRecord, Opened, PairStatus, READER_DEPTH_LIMIT,
+    RecordKey, ReuseEligibility, ReuseReason, Ruling, SidecarResolution, SidecarState,
+    UnvalidatedWhy, Validation, Validator, open_in_order, open_one, record_bytes,
 };
 use crate::schema::{Verdict, validate_against};
 
@@ -229,27 +229,33 @@ fn parse_json_pointer(pointer: &str) -> Option<Vec<String>> {
         return Some(Vec::new());
     }
     let rest = pointer.strip_prefix('/')?;
-    rest.split('/')
-        .map(|seg| {
-            let mut out = String::with_capacity(seg.len());
-            let mut chars = seg.chars();
-            while let Some(ch) = chars.next() {
-                if ch == '~' {
-                    match chars.next()? {
-                        '0' => out.push('~'),
-                        '1' => out.push('/'),
-                        _ => return None,
-                    }
-                } else {
-                    out.push(ch);
+    let mut steps = Vec::new();
+    for seg in rest.split('/') {
+        if steps.len() >= READER_DEPTH_LIMIT {
+            return None;
+        }
+        let mut out = String::with_capacity(seg.len());
+        let mut chars = seg.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '~' {
+                match chars.next()? {
+                    '0' => out.push('~'),
+                    '1' => out.push('/'),
+                    _ => return None,
                 }
+            } else {
+                out.push(ch);
             }
-            Some(out)
-        })
-        .collect()
+        }
+        steps.push(out);
+    }
+    Some(steps)
 }
 
 fn with_fraction(value: &Value, path: &[String]) -> Option<Value> {
+    if path.len() > READER_DEPTH_LIMIT {
+        return None;
+    }
     let Some((head, rest)) = path.split_first() else {
         return Some(json!(0.5));
     };
@@ -871,4 +877,40 @@ fn ruling_to_value(r: Ruling) -> Value {
         }),
     );
     Value::Object(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_json_pointer, with_fraction};
+    use crate::read::READER_DEPTH_LIMIT;
+    use alloc::string::String;
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use serde_json::json;
+
+    #[test]
+    fn with_fraction_rejects_pointer_deeper_than_reader_depth_limit() {
+        let root = json!({});
+        let too_deep: Vec<String> = vec![String::from("a"); READER_DEPTH_LIMIT + 1];
+        assert!(with_fraction(&root, &too_deep).is_none());
+
+        let ptr_too_deep = "/a".repeat(READER_DEPTH_LIMIT + 1);
+        assert!(parse_json_pointer(&ptr_too_deep).is_none());
+
+        let at_limit = "/a".repeat(READER_DEPTH_LIMIT);
+        let parsed = parse_json_pointer(&at_limit);
+        assert!(
+            parsed
+                .as_ref()
+                .is_some_and(|s| s.len() == READER_DEPTH_LIMIT)
+        );
+
+        let Some(normal) = parse_json_pointer("/missing/nested/leaf") else {
+            panic!("valid pointer should parse");
+        };
+        assert_eq!(
+            with_fraction(&root, &normal),
+            Some(json!({ "missing": { "nested": { "leaf": 0.5 } } }))
+        );
+    }
 }
