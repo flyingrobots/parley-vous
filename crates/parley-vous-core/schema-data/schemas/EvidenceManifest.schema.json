@@ -181,6 +181,9 @@
                 }
               },
               "not": {
+                "properties": {
+                  "receipt_unit": true
+                },
                 "required": [
                   "receipt_unit"
                 ]
@@ -233,6 +236,9 @@
                 }
               },
               "not": {
+                "properties": {
+                  "receipt_unit": true
+                },
                 "required": [
                   "receipt_unit"
                 ]
@@ -254,6 +260,9 @@
             "then": {
               "type": "object",
               "not": {
+                "properties": {
+                  "id": true
+                },
                 "required": [
                   "id"
                 ]
