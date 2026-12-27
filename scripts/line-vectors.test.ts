@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
 
 liftDefaultTimeout();
 
@@ -85,5 +86,25 @@ describe("line vectors (spec 1.5)", () => {
   test("no active consumer declares n/a after legacy parley_emit.py retirement", () => {
     expect(cases.filter(notApplicable.typescript!)).toEqual([]);
     expect(cases.filter(notApplicable.rust!)).toEqual([]);
+  });
+
+  test("documented end template expansions parse and validate as end records", () => {
+    const readme = readFileSync("conformance/README.md", "utf8");
+    const template = readme.split("\n").find((l) => l.startsWith('{"event":"end",'));
+    expect(template).toBeDefined();
+
+    const ajv = new Ajv2020({ strict: true, allErrors: true });
+    ajv.addFormat("parley-vous-absolute-path", (text: string) => text.startsWith("/"));
+    const schema = JSON.parse(readFileSync("schemas/parley-vous.end.schema.json", "utf8")) as object;
+    const validate = ajv.compile(schema);
+
+    const base = template!.replace('"t":T', '"t":1').replace('"seq":Q', '"seq":4').replace('"status":S', '"status":0');
+    for (const [label, extra] of [["empty-extra", ""], ["with-extra", ',"extra":1']] as const) {
+      const line = base.replace("<extra>", extra);
+      let parsed: unknown;
+      expect(() => { parsed = JSON.parse(line); }).not.toThrow();
+      const valid = validate(parsed);
+      expect({ label, valid, errors: validate.errors ?? [] }).toEqual({ label, valid: true, errors: [] });
+    }
   });
 });
