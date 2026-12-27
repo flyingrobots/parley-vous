@@ -55,12 +55,22 @@ possibly partial for a pair it ships no schema for) or **refused** (it returned 
 reported the record invalid). A case passes when accepted equals `valid`, and, when `value` is
 present, the accepted record's `field` states exactly that integer.
 
-**A runner's output and exit contract**, for the Bats suite of #226 and for any runner that is not
+**A runner's output and exit contract**, for the Bats suite of #226 (`conformance/lines/lines.bats`) and for any runner that is not
 a test of its own language: for each case it prints one line `<name><TAB>accepted` or
 `<name><TAB>refused`, in file order, and nothing else on stdout; it exits 0 when it ran every case,
 whatever the verdicts, and 2 when it could not (a case it cannot read, a crash). The suite
 compares the verdicts with `valid` and prints each difference. A runner reads the file from the
 path it is given.
+
+The three package runners are:
+
+| Package | Runner | How it runs |
+| --- | --- | --- |
+| TypeScript (`parley-vous`) | `conformance/runners/ts-lines.ts` | `bun conformance/runners/ts-lines.ts <cases.jsonl>` |
+| Rust (`parley-vous`) | `crates/parley-vous/examples/conformance_lines.rs` | `cargo run --quiet -p parley-vous --example conformance_lines -- <cases.jsonl>` |
+| Python (`parley_vous`) | `conformance/runners/py_lines.py` | `python3 conformance/runners/py_lines.py <cases.jsonl>` (needs `wasmtime` and `PARLEY_VOUS_WASM_MODULE` or bundled core) |
+
+`bats conformance/lines/lines.bats` runs all three against `conformance/lines/cases.jsonl`, verifies a deliberately flipped `valid` expectation fails every runner, and verifies each runner exits 2 on a missing input file.
 
 **Limits are not cases.** A reader's limit (how deeply a line nests) is no rule of the line, so the
 corpus holds only what every reader must read: the two `limits` cases, each 64 levels with the line's

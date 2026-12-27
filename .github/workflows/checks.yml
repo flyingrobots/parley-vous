@@ -445,6 +445,18 @@ jobs:
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+      - name: Run language-agnostic conformance corpus (bats)
+        run: |
+          if ! command -v bats >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq bats jq
+          fi
+          bun scripts/pack-core.ts --npm
+          uv run --no-project --python 3.9 --with wasmtime==50.0.1 bash -c \
+            'PARLEY_VOUS_CONFORMANCE_PY="$(command -v python)" bats conformance/lines/lines.bats'
+        env:
+          PARLEY_VOUS_REQUIRE_WASM: "1"
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
 
   # The Rust workspace (crates/): the core and its ports. `rustup toolchain install` reads
   # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and two targets.
