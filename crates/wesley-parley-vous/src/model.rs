@@ -153,6 +153,9 @@ pub enum Value {
         /// The most items.
         #[serde(skip_serializing_if = "Option::is_none")]
         max_items: Option<u64>,
+        /// Whether every item must be distinct.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unique_items: bool,
     },
 }
 

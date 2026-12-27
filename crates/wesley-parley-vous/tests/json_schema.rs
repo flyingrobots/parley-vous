@@ -129,3 +129,47 @@ fn documents_are_named_by_message_id_and_printed_canonically() {
     assert!(printed.ends_with("}\n"));
     assert!(printed.contains("§3.3"), "non-ASCII written as itself");
 }
+
+#[test]
+fn lens_dropped_schema_rejects_duplicates_and_accepts_absent_or_distinct() {
+    let repo_sdl = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/parley-vous.graphql"),
+    )
+    .expect("read repo SDL");
+    let ir = wesley_core::lower_schema_sdl(&repo_sdl).expect("lowers");
+    let docs = json_schema::documents(&catalog(&ir).expect("valid"));
+    let lens = docs
+        .iter()
+        .find(|d| d.id == "parley-vous.lens")
+        .expect("parley-vous.lens");
+    let run_section = &lens.value["properties"]["runs"]["items"];
+    let dropped = &run_section["properties"]["dropped"];
+    assert_eq!(dropped["uniqueItems"], serde_json::json!(true));
+
+    let run_validator = jsonschema::draft202012::new(run_section).expect("compiles RunSection");
+    let base_run = serde_json::json!({
+        "run": "r1",
+        "reported": { "terminal": "end", "code": 0 },
+        "assessment": { "status": "succeeded" }
+    });
+    assert!(
+        run_validator.is_valid(&base_run),
+        "absent dropped should pass: {:?}",
+        run_validator.iter_errors(&base_run).collect::<Vec<_>>()
+    );
+
+    let mut distinct = base_run.clone();
+    distinct["dropped"] = serde_json::json!(["resolved", "argv"]);
+    assert!(
+        run_validator.is_valid(&distinct),
+        "distinct dropped should pass: {:?}",
+        run_validator.iter_errors(&distinct).collect::<Vec<_>>()
+    );
+
+    let mut duplicate = base_run;
+    duplicate["dropped"] = serde_json::json!(["argv", "argv"]);
+    assert!(
+        !run_validator.is_valid(&duplicate),
+        "duplicate dropped must be rejected"
+    );
+}
