@@ -238,6 +238,7 @@ mod shape;
 mod shape_table;
 mod short_secret;
 mod start;
+mod triggered_by;
 mod unvalidated;
 mod withhold;
 
@@ -269,7 +270,7 @@ pub use inputs::{
     DeclaredInput, INPUT_DIGESTED_AT_END, INPUT_UNREAD, INPUT_UNREADABLE, InputError, InputWarning,
     Inputs, MAX_TREE_DEPTH, Settled, digest_input, digest_tree,
 };
-pub use inv::Question;
+pub use inv::{INV_DERIVATION, Question};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub(crate) use line::{
     placeholder_producer, render_record_unchecked_with_producer, render_record_with_producer,
@@ -297,6 +298,10 @@ pub(crate) use start::{DirectBootstrap, Identified, identify_run_with_producer};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,
+};
+pub use triggered_by::{
+    TRIGGERED_BY_ENV, TriggeredByEnvUpdate, apply_triggered_by_env, child_triggered_by_env,
+    decode_triggered_by, encode_triggered_by, read_triggered_by_env,
 };
 pub use unvalidated::{RECORD_INVALID_CODE, RECORD_UNCHECKED_CODE};
 pub use withhold::{

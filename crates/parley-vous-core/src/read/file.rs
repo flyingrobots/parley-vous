@@ -135,8 +135,8 @@ impl fmt::Display for ReadError {
         match self {
             Self::Path(e) => write!(f, "{e}"),
             Self::NoCurrentDir(why) => write!(f, "no working directory: {why}"),
-            Self::Unreadable { defect, source } => {
-                write!(f, "{}: {source}", defect.code.as_str())
+            Self::Unreadable { defect, .. } => {
+                write!(f, "{}: {}", defect.code.as_str(), defect.problem)
             }
         }
     }
@@ -229,7 +229,7 @@ pub(super) fn defect(
         problem,
         run: None,
         seq: None,
-        raw: raw.to_vec(),
+        raw: alloc::sync::Arc::from(raw),
         run_is_escaped: false,
     }
 }
@@ -881,8 +881,17 @@ pub(super) fn read_file_for(
             &rest.bytes,
         );
         // Not a line, but its text may still name the run it belonged to.
-        d.run = core::str::from_utf8(&rest.bytes)
-            .ok()
+        // If a trailing UTF-8 character is truncated, scan the valid prefix;
+        // invalid bytes earlier in the fragment stay unattributed.
+        let prefix = match core::str::from_utf8(&rest.bytes) {
+            Ok(text) => Some(text),
+            Err(err) if err.error_len().is_none() => rest
+                .bytes
+                .get(..err.valid_up_to())
+                .and_then(|head| core::str::from_utf8(head).ok()),
+            Err(_) => None,
+        };
+        d.run = prefix
             .and_then(|text| lenient_top_level_string(text, "run"))
             .filter(|r| !r.is_empty());
         read.defects.push(d);

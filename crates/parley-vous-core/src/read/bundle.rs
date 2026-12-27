@@ -1,7 +1,7 @@
 //! Receipt bundles: the lines of one run, folded (spec §1.3, §5, §8).
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -265,7 +265,6 @@ struct Held {
     restored_by: Vec<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
-    pair: PairStatus,
     only_openers: bool,
     /// The file and line of the copy that supplied each retained field.
     field_at: BTreeMap<String, (String, usize)>,
@@ -311,7 +310,7 @@ fn defect(
         problem,
         run: Some(run.to_owned()),
         seq: None,
-        raw: Vec::new(),
+        raw: alloc::sync::Arc::from([]),
         run_is_escaped: false,
     }
 }
@@ -335,7 +334,6 @@ struct Incoming<'a> {
     restored_by: Option<u64>,
     projected_by: &'a [String],
     violations: &'a [Violation],
-    pair: PairStatus,
     /// This copy is the opening transform line of its own projected file.
     opener: bool,
 }
@@ -383,7 +381,6 @@ fn fold(
                 restored_by: copy.restored_by.into_iter().collect(),
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
-                pair: copy.pair,
                 only_openers: copy.opener,
                 field_at: field_sources(copy.obj, copy.file, copy.line),
             },
@@ -520,7 +517,6 @@ fn fold_projections(
                     restored_by: Vec::new(),
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
-                    pair: r.record.pair,
                     only_openers: is_opener(r, t),
                     field_at: field_sources(r.obj, r.file, r.line),
                 },
@@ -739,6 +735,12 @@ fn resolve_sidecar(
             disagrees: false,
         }
     };
+    if !read {
+        let resolved = (event.kind != Where::History)
+            .then(|| path.as_deref().and_then(|p| within(dir_of(&event.file), p)))
+            .flatten();
+        return (at(SidecarState::Unchecked, resolved, None), None);
+    }
     let (Some(source), Some(path), Some(sha), Some(bytes)) = (
         source,
         path.as_deref(),
@@ -757,9 +759,6 @@ fn resolve_sidecar(
     let Some(target) = within(dir, path) else {
         return (at(SidecarState::EscapesBundle, None, None), None);
     };
-    if !read {
-        return (at(SidecarState::Unchecked, Some(target), None), None);
-    }
     let (canonical, stored) = match read_inside(fs, dir, &target) {
         Ok(found) => found,
         Err((state, resolved)) => return (at(state, resolved, None), None),
@@ -981,27 +980,47 @@ struct SidecarEvent {
 /// record is still the stored one exactly when it still has that many members.
 type Verified = (usize, u64, usize, bool);
 
-/// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
-/// names (§5), and says how many were restored. Run before the projections are folded: a restored
-/// record is the receipt's own, and a projection of it never beats it.
+/// Resolves every `sidecar` event held (and any plain-history `sidecar` event that no receipt
+/// copy occupies, so it still produces its `Unchecked` entry), folds each record restored back in
+/// at the `seq` it names (§5), and returns the resolutions and verification state. Run after receipt
+/// copies and before plain history and projections: a restored record is the receipt's own, and
+/// neither plain history nor a projection ever beats it.
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
     held: &mut BTreeMap<u64, Held>,
+    plain_history: &[&Raw<'_>],
     defects: &mut Vec<Defect>,
     read: (bool, super::NumberProfile<'_>),
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
-    let events: Vec<SidecarEvent> = held
+    let mut by_seq: BTreeMap<u64, SidecarEvent> = held
         .iter()
         .filter(|(_, e)| is_protocol_record(&e.base, "sidecar"))
-        .map(|(seq, e)| SidecarEvent {
-            seq: *seq,
-            kind: e.kind,
-            file: e.file.clone(),
-            line: e.line,
-            base: e.base.clone(),
+        .map(|(seq, e)| {
+            (
+                *seq,
+                SidecarEvent {
+                    seq: *seq,
+                    kind: e.kind,
+                    file: e.file.clone(),
+                    line: e.line,
+                    base: e.base.clone(),
+                },
+            )
         })
         .collect();
+    for r in plain_history {
+        if !held.contains_key(&r.seq) && is_protocol_record(r.obj, "sidecar") {
+            by_seq.entry(r.seq).or_insert_with(|| SidecarEvent {
+                seq: r.seq,
+                kind: r.kind,
+                file: r.file.to_owned(),
+                line: r.line,
+                base: r.obj.clone(),
+            });
+        }
+    }
+    let events: Vec<SidecarEvent> = by_seq.into_values().collect();
     let mut sidecars = Vec::new();
     let mut verified = Vec::new();
     for event in events {
@@ -1030,7 +1049,6 @@ fn restore_sidecars(
                 projected_by: &[],
                 opener: false,
                 violations: &violations,
-                pair: pair_of_value(&stored),
             };
             let before = defects.len();
             fold(held, source, run, defects, &copy);
@@ -1073,16 +1091,19 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
         .map(|(seq, _)| *seq)
         .collect();
     for note in notes {
-        let own: Vec<&Raw<'_>> = raws
+        let mut carried = BTreeSet::new();
+        let mut stored = BTreeSet::new();
+        for r in raws
             .iter()
             .filter(|r| r.projection.as_ref().is_some_and(|t| t.file == note.file))
-            .collect();
-        let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
-        let stored: Vec<u64> = own
-            .iter()
-            .filter(|r| is_protocol_record(r.obj, "sidecar"))
-            .filter_map(|r| plain_u64(r.obj.get("source")))
-            .collect();
+        {
+            carried.insert(r.seq);
+            if is_protocol_record(r.obj, "sidecar")
+                && let Some(source) = plain_u64(r.obj.get("source"))
+            {
+                stored.insert(source);
+            }
+        }
         note.withheld = known
             .iter()
             .copied()
@@ -1198,6 +1219,21 @@ fn fold_refusals_of(defects: &[Defect]) -> Vec<FoldRefusal> {
         .collect()
 }
 
+fn fold_raw(held: &mut BTreeMap<u64, Held>, run: &str, defects: &mut Vec<Defect>, r: &Raw<'_>) {
+    let copy = Incoming {
+        obj: r.obj,
+        kind: r.kind,
+        file: r.file,
+        line: r.line,
+        from_sidecar: false,
+        restored_by: None,
+        projected_by: &[],
+        opener: false,
+        violations: &r.record.violations,
+    };
+    fold(held, r.seq, run, defects, &copy);
+}
+
 /// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
 /// against it.
 pub(super) fn build_bundle(
@@ -1211,29 +1247,31 @@ pub(super) fn build_bundle(
     let mut defects = attributed;
     let (raws, bundle_sources) = gather(run, sources, read_sidecars.1.javascript());
     let mut held: BTreeMap<u64, Held> = BTreeMap::new();
-    // The receipt copy is the record and a projection is a view of it: copies from sources that
-    // say nothing about a transform are folded first and alone, and a projected copy never adds
-    // a field to them.
+    // Receipts come before history, and a projection is a view of the record: fold receipt copies
+    // and restore receipt sidecars first, then fold plain history copies (keeping history as the
+    // fallback where no receipt copy exists), and finally fold projections.
     let mut whole = 0_usize;
+    let mut plain_history = Vec::new();
     for r in raws.iter().filter(|r| r.projection.is_none()) {
         whole += 1;
-        let copy = Incoming {
-            obj: r.obj,
-            kind: r.kind,
-            file: r.file,
-            line: r.line,
-            from_sidecar: false,
-            restored_by: None,
-            projected_by: &[],
-            opener: false,
-            violations: &r.record.violations,
-            pair: r.record.pair,
-        };
-        fold(&mut held, r.seq, run, &mut defects, &copy);
+        if r.kind == Where::History {
+            plain_history.push(r);
+            continue;
+        }
+        fold_raw(&mut held, run, &mut defects, r);
     }
-    let (mut sidecars, verified) =
-        restore_sidecars(fs, run, &mut held, &mut defects, read_sidecars);
+    let (mut sidecars, verified) = restore_sidecars(
+        fs,
+        run,
+        &mut held,
+        &plain_history,
+        &mut defects,
+        read_sidecars,
+    );
     let restored = verified.len();
+    for r in plain_history {
+        fold_raw(&mut held, run, &mut defects, r);
+    }
     let mut notes = fold_projections(run, &raws, &mut held, &mut defects, whole == 0);
     mark_withheld(&mut notes, &raws, &held);
     mark_matches(&mut sidecars, verified, &held);
@@ -1254,7 +1292,7 @@ pub(super) fn build_bundle(
             projected: !e.projected_by.is_empty(),
             projected_by: e.projected_by,
             violations: e.violations,
-            pair: e.pair,
+            pair: pair_of_value(&e.base),
             run_held_back,
             opener_only: e.only_openers,
             validation: Validation::Unvalidated {
@@ -1323,5 +1361,229 @@ impl Bundle {
     /// The lines this reader held back from this run (spec §1.5): it never folds the run.
     pub fn held_back(&self) -> impl Iterator<Item = &Defect> {
         self.defects.iter().filter(|d| d.code.is_held_back())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn make_held(event: &str, schema_id: &str) -> Held {
+        let base = json!({
+            "event": event,
+            "_schema": { "id": schema_id, "version": "0.1" },
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        Held {
+            base,
+            kind: Where::Repo,
+            file: String::from("receipt.ndjson"),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            restored_by: Vec::new(),
+            projected_by: Vec::new(),
+            violations: Vec::new(),
+            only_openers: false,
+            field_at: BTreeMap::new(),
+        }
+    }
+
+    fn make_record(file: &str, line: usize, seq: u64, value: Value) -> Record {
+        Record {
+            file: String::from(file),
+            line,
+            run: String::from("run-1"),
+            seq,
+            raw: String::new(),
+            value,
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+        }
+    }
+
+    fn make_transform(file: &str) -> Transform {
+        Transform {
+            file: String::from(file),
+            kind: Where::History,
+            name: String::from("redact"),
+            sha256: String::from("00"),
+            seq: 0,
+            line: 1,
+        }
+    }
+
+    #[test]
+    fn mark_withheld_classifies_carried_stored_and_withheld_and_sorts_superseded() {
+        let step =
+            json!({ "event": "step", "_schema": { "id": "parley-vous.step", "version": "0.1" } });
+        let held = BTreeMap::from([
+            (1, make_held("step", "parley-vous.step")),
+            (
+                2,
+                make_held("history.transform", "parley-vous.history.transform"),
+            ),
+            (3, make_held("step", "parley-vous.step")),
+            (4, make_held("step", "parley-vous.step")),
+            (5, make_held("step", "parley-vous.step")),
+            (6, make_held("sidecar", "parley-vous.sidecar")),
+            (7, make_held("sidecar", "example.sidecar")),
+            (8, make_held("step", "parley-vous.step")),
+            (9, make_held("step", "parley-vous.step")),
+        ]);
+        // Seq 2 is history.transform (excluded); 3 is stored by protocol sidecar (6);
+        // 4 is referenced only by non-protocol sidecar (7); 5 is in projection B only;
+        // 8 is carried twice in A; 9 is absent from both.
+
+        let records = [
+            make_record("history-a.ndjson", 1, 1, step.clone()),
+            make_record(
+                "history-a.ndjson",
+                2,
+                6,
+                json!({
+                    "event": "sidecar",
+                    "source": 3,
+                    "_schema": { "id": "parley-vous.sidecar", "version": "0.1" }
+                }),
+            ),
+            make_record(
+                "history-a.ndjson",
+                3,
+                7,
+                json!({
+                    "event": "sidecar",
+                    "source": 4,
+                    "_schema": { "id": "example.sidecar", "version": "0.1" }
+                }),
+            ),
+            make_record("history-a.ndjson", 4, 8, step.clone()),
+            make_record("history-a.ndjson", 5, 8, step.clone()),
+            make_record("history-b.ndjson", 1, 5, step),
+        ];
+
+        let tx_a = make_transform("history-a.ndjson");
+        let tx_b = make_transform("history-b.ndjson");
+        let raws: Vec<Raw<'_>> = records
+            .iter()
+            .map(|rec| Raw {
+                kind: Where::History,
+                file: &rec.file,
+                line: rec.line,
+                seq: rec.seq,
+                obj: rec.value.as_object().unwrap(),
+                record: rec,
+                projection: Some(if rec.file == "history-a.ndjson" {
+                    tx_a.clone()
+                } else {
+                    tx_b.clone()
+                }),
+            })
+            .collect();
+
+        let mut notes = [
+            Projection {
+                file: String::from("history-a.ndjson"),
+                kind: Where::History,
+                name: String::from("redact"),
+                sha256: String::from("00"),
+                seq: 0,
+                superseded: vec![8, 1, 3],
+                withheld: Vec::new(),
+                sole: false,
+            },
+            Projection {
+                file: String::from("history-b.ndjson"),
+                kind: Where::History,
+                name: String::from("redact"),
+                sha256: String::from("00"),
+                seq: 0,
+                superseded: vec![5, 2],
+                withheld: Vec::new(),
+                sole: false,
+            },
+        ];
+
+        mark_withheld(&mut notes, &raws, &held);
+
+        assert_eq!(notes[0].withheld, vec![4, 5, 9]);
+        assert_eq!(notes[0].superseded, vec![1, 3, 8]);
+        assert_eq!(notes[1].withheld, vec![1, 3, 4, 6, 7, 8, 9]);
+        assert_eq!(notes[1].superseded, vec![2, 5]);
+    }
+
+    #[test]
+    fn mark_withheld_handles_50000_carried_sequences() {
+        const COUNT: u64 = 50_000;
+        let step_value = json!({
+            "event": "step",
+            "_schema": { "id": "parley-vous.step", "version": "0.1" }
+        });
+        let step_obj = step_value.as_object().unwrap();
+
+        let mut held = BTreeMap::new();
+        let mut records = Vec::with_capacity(usize::try_from(COUNT).unwrap());
+        for seq in 1..=COUNT {
+            held.insert(seq, make_held("step", "parley-vous.step"));
+            records.push(make_record(
+                "history.ndjson",
+                usize::try_from(seq).unwrap(),
+                seq,
+                step_value.clone(),
+            ));
+        }
+        // Two extra known sequences: one stored via sidecar, one withheld.
+        let stored_seq = COUNT + 1;
+        let withheld_seq = COUNT + 2;
+        let sidecar_seq = COUNT + 3;
+        held.insert(stored_seq, make_held("step", "parley-vous.step"));
+        held.insert(withheld_seq, make_held("step", "parley-vous.step"));
+        held.insert(sidecar_seq, make_held("sidecar", "parley-vous.sidecar"));
+        records.push(make_record(
+            "history.ndjson",
+            usize::try_from(sidecar_seq).unwrap(),
+            sidecar_seq,
+            json!({
+                "event": "sidecar",
+                "source": stored_seq,
+                "_schema": { "id": "parley-vous.sidecar", "version": "0.1" }
+            }),
+        ));
+
+        let tx = make_transform("history.ndjson");
+        let raws: Vec<Raw<'_>> = records
+            .iter()
+            .map(|rec| Raw {
+                kind: Where::History,
+                file: &rec.file,
+                line: rec.line,
+                seq: rec.seq,
+                obj: if rec.seq == sidecar_seq {
+                    rec.value.as_object().unwrap()
+                } else {
+                    step_obj
+                },
+                record: rec,
+                projection: Some(tx.clone()),
+            })
+            .collect();
+
+        let mut notes = vec![Projection {
+            file: String::from("history.ndjson"),
+            kind: Where::History,
+            name: String::from("redact"),
+            sha256: String::from("00"),
+            seq: 0,
+            superseded: Vec::new(),
+            withheld: Vec::new(),
+            sole: false,
+        }];
+
+        mark_withheld(&mut notes, &raws, &held);
+
+        assert_eq!(notes[0].withheld, vec![withheld_seq]);
     }
 }

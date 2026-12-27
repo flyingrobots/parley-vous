@@ -20,11 +20,39 @@ import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
 import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 
-// Parley-vous's own formats (spec §4.7), kept in sync with `scripts/lib/check.ts`.
-const PARLEY_VOUS_FORMATS: readonly string[] = [
-  "parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
-  "parley-vous-absolute-path", "parley-vous-relative-path",
-];
+const isLowerHexByte = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66);
+const isAsciiDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+const isCodeChar = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || isAsciiDigit(c) || c === 0x5f;
+
+const allChars = (text: string, predicate: (code: number) => boolean): boolean => {
+  for (let i = 0; i < text.length; i++) if (!predicate(text.charCodeAt(i))) return false;
+  return true;
+};
+
+const isCode = (text: string): boolean => {
+  const segments = text.split(".");
+  return segments.length >= 2 && segments.every((seg) => seg.length > 0 && allChars(seg, isCodeChar));
+};
+
+// Parley-vous's own formats (spec §4.7), matching `crates/parley-vous-core/src/format.rs`.
+const PARLEY_VOUS_FORMATS: Readonly<Record<string, (text: string) => boolean>> = {
+  "parley-vous-sha256": (text) => text.length === 64 && allChars(text, isLowerHexByte),
+  "parley-vous-hex": (text) => text.length % 2 === 0 && allChars(text, isLowerHexByte),
+  "parley-vous-code": isCode,
+  "parley-vous-startup-code": (text) => isCode(text) && text.split(".")[0] === "startup",
+  "parley-vous-semver": (text) => {
+    const segments = text.split(".");
+    return segments.length === 3 && segments.every(
+      (seg) => seg.length > 0 && allChars(seg, isAsciiDigit) && !(seg.length > 1 && seg.charCodeAt(0) === 0x30),
+    );
+  },
+  "parley-vous-absolute-path": (text) => text.startsWith("/"),
+  "parley-vous-relative-path": (text) => {
+    if (text.length === 0) return false;
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 0x20) return false;
+    return text.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+  },
+};
 
 /** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */
 export type SchemaRef = Readonly<GeneratedSchemaRef>;
@@ -129,6 +157,49 @@ export function schemaRef(record: Record<string, unknown>): SchemaRef | null {
   return { id: stamp.id, version: stamp.version };
 }
 
+const BRANCHING_KEYWORDS: ReadonlySet<string> = new Set([
+  "if", "then", "else", "dependentSchemas", "dependencies",
+  "anyOf", "oneOf", "not",
+  "contains", "minContains", "maxContains", "uniqueItems",
+  "unevaluatedProperties", "unevaluatedItems",
+]);
+
+interface SchemaAnalysis {
+  readonly hasIntegerType: boolean;
+  readonly branchy: boolean;
+}
+
+const schemaAnalyses = new WeakMap<object, SchemaAnalysis>();
+
+function analyzeSchema(root: Record<string, unknown>): SchemaAnalysis {
+  const cached = schemaAnalyses.get(root);
+  if (cached) return cached;
+  let hasIntegerType = false;
+  let branchy = false;
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0 && !(hasIntegerType && branchy)) {
+    const node = stack.pop();
+    if (node === null || typeof node !== "object") continue;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) stack.push(node[i]);
+      continue;
+    }
+    const obj = node as Record<string, unknown>;
+    const t = obj.type;
+    if (t === "integer" || (Array.isArray(t) && t.includes("integer"))) hasIntegerType = true;
+    for (const [key, value] of Object.entries(obj)) {
+      if (BRANCHING_KEYWORDS.has(key)) branchy = true;
+      if (value !== null && typeof value === "object") stack.push(value);
+    }
+  }
+  const result: SchemaAnalysis = { hasIntegerType, branchy };
+  schemaAnalyses.set(root, result);
+  return result;
+}
+
 /**
  * A validator over the schemas this package ships. Compilation is lazy and cached, so a load of a
  * thousand receipts compiles each schema once.
@@ -156,8 +227,8 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
   for (const s of schemas) byPair.set(`${s.id}@${s.version}`, s.schema);
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
-  // Parley-vous's own formats (spec §4.7) are decided by the core, not here: accept any string.
-  for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
+  // Parley-vous's own formats (spec §4.7): enforce the same rules as the core here too.
+  for (const [name, check] of Object.entries(PARLEY_VOUS_FORMATS)) ajv.addFormat(name, check);
   const compiled = new Map<string, ValidateFunction>();
 
   const compile = (pair: string): ValidateFunction => {
@@ -181,21 +252,96 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
     Object.defineProperty(copy, head as string, { value: withFraction(copy[head as string], rest), enumerable: true, writable: true, configurable: true });
     return copy;
   };
+  /** Copy each container touched by `places` at most once and set every leaf in `places` to `0.5`. */
+  const withAllFractions = (root: unknown, places: ReadonlyArray<Path>): unknown => {
+    const cloned = new WeakSet<object>();
+    const cloneContainer = (value: unknown): unknown => {
+      if (Array.isArray(value)) {
+        if (cloned.has(value)) return value;
+        const copy = [...value];
+        cloned.add(copy);
+        return copy;
+      }
+      if (value !== null && typeof value === "object") {
+        if (cloned.has(value)) return value;
+        const copy: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+        cloned.add(copy);
+        return copy;
+      }
+      return value;
+    };
+    let nextRoot = root;
+    for (const path of places) {
+      if (path.length === 0) { nextRoot = 0.5; continue; }
+      nextRoot = cloneContainer(nextRoot);
+      let cursor = nextRoot;
+      for (let i = 0; i < path.length - 1; i++) {
+        const key = path[i]!;
+        if (Array.isArray(cursor)) {
+          const idx = key as number;
+          const child = cloneContainer(cursor[idx]);
+          cursor[idx] = child;
+          cursor = child;
+        } else if (cursor !== null && typeof cursor === "object") {
+          const obj = cursor as Record<string, unknown>;
+          const child = cloneContainer(obj[key as string]);
+          Object.defineProperty(obj, key as string, { value: child, enumerable: true, writable: true, configurable: true });
+          cursor = child;
+        } else {
+          cursor = null;
+          break;
+        }
+      }
+      const leaf = path[path.length - 1]!;
+      if (Array.isArray(cursor)) {
+        cursor[leaf as number] = 0.5;
+      } else if (cursor !== null && typeof cursor === "object") {
+        Object.defineProperty(cursor as Record<string, unknown>, leaf as string, { value: 0.5, enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return nextRoot;
+  };
   return {
     has: (id, version) => byPair.has(`${id}@${version}`),
     integerPlaces(record, places) {
+      if (places.length === 0) return [];
       const schema = schemaRef(record);
-      if (!schema || !byPair.has(`${schema.id}@${schema.version}`)) return [];
+      if (!schema) return [];
       const pair = `${schema.id}@${schema.version}`;
+      const doc = byPair.get(pair);
+      if (!doc) return [];
+      const analysis = analyzeSchema(doc);
+      if (!analysis.hasIntegerType) return [];
+      if (!analysis.branchy) {
+        const probe = withAllFractions(record, places) as Record<string, unknown>;
+        const integerAt = new Set<string>();
+        if (holdsExact(probe)) {
+          const { errors } = decideExact(doc, probe);
+          for (const e of errors) {
+            const idx = e.indexOf(" must be integer");
+            if (idx > 0) integerAt.add(e.slice(0, idx));
+          }
+        } else {
+          const fn = compile(pair);
+          fn(probe);
+          for (const e of fn.errors ?? []) {
+            if (e.keyword === "type" && String(e.params.type).split(",").includes("integer")) {
+              integerAt.add(e.instancePath);
+            }
+          }
+        }
+        return places.filter((place) => integerAt.has(pointerOf(place)));
+      }
       return places.filter((place) => {
         const probe = withFraction(record, place) as Record<string, unknown>;
         const at = pointerOf(place);
         if (holdsExact(probe)) {
-          const { errors } = decideExact(byPair.get(pair), probe);
+          const { errors } = decideExact(doc, probe);
           return errors.some((e) => e.startsWith(`${at} must be integer`));
         }
-        compile(pair)(probe);
-        return (compile(pair).errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
+        const fn = compile(pair);
+        fn(probe);
+        return (fn.errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
       });
     },
     validate(record) {

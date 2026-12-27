@@ -703,6 +703,83 @@ fn rd_31e_with_resolution_off_a_sidecar_is_unchecked_nothing_is_read_and_nothing
 }
 
 #[test]
+fn sidecar_opt_out_skips_validation_and_never_holds_a_fold() {
+    let missing_meta = format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":4,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":2,\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}"
+    );
+    let missing_digest = format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":5,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"source\":2,\"path\":\"r/5.json\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}"
+    );
+    let self_ref = sidecar_event(RUN, 6, 6, "r/6.json", STORED);
+    let escaping = sidecar_event(RUN, 3, 2, "../x.json", STORED);
+
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            escaping,
+            missing_meta,
+            missing_digest,
+            self_ref,
+        ]),
+    );
+    let opts = LoadOptions {
+        sidecars: false,
+        ..LoadOptions::default()
+    };
+    let mut read_blocked = fs.clone();
+    read_blocked
+        .inject(
+            Op::Read,
+            Paths::Under("/"),
+            Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+    let disabled = load_receipts(&read_blocked, &env, &opts)
+        .unwrap()
+        .bundles
+        .remove(0);
+    assert_eq!(codes(&disabled), vec![]);
+    assert!(disabled.foldable());
+    let expected_5 = format!("{RECEIPTS}/r/5.json");
+    let expected_6 = format!("{RECEIPTS}/r/6.json");
+    assert_eq!(
+        disabled
+            .sidecars
+            .iter()
+            .map(|s| (s.seq, s.state, s.resolved.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            (3, SidecarState::Unchecked, None),
+            (4, SidecarState::Unchecked, None),
+            (5, SidecarState::Unchecked, Some(expected_5.as_str())),
+            (6, SidecarState::Unchecked, Some(expected_6.as_str())),
+        ]
+    );
+
+    // Enabled mode retains strict validation for all of the same events.
+    let enabled = load(&fs, &env).bundles.remove(0);
+    assert!(!enabled.foldable());
+    assert_eq!(
+        enabled
+            .sidecars
+            .iter()
+            .map(|s| (s.seq, s.state))
+            .collect::<Vec<_>>(),
+        vec![
+            (3, SidecarState::EscapesBundle),
+            (4, SidecarState::Unreadable),
+            (5, SidecarState::Unreadable),
+            (6, SidecarState::WrongRecord),
+        ]
+    );
+}
+
+#[test]
 fn a_restored_record_folds_with_a_copy_at_its_source_seq() {
     let (mut fs, env) = world_with_home();
     put(
@@ -1462,6 +1539,87 @@ fn a_quarantined_line_or_fragment_naming_no_run_refuses_every_run_of_its_file() 
 }
 
 #[test]
+fn flyingrobots_parley_vous_453_unattributed_defect_bytes_are_shared_across_runs() {
+    let runs: Vec<String> = (0..8)
+        .map(|i| format!("00000000-0000-4000-8000-00000000000{i}"))
+        .collect();
+    let payload = "x".repeat(4096);
+    let malformed_line = format!("not-json-{payload}\n");
+    let unterminated = format!("{{\"event\":\"x\",\"pad\":\"{payload}\"");
+
+    let (mut fs, env) = world_with_home();
+    let mut bytes = lines(&runs.iter().map(|r| rec(r, 1, 1, "")).collect::<Vec<_>>());
+    bytes.extend_from_slice(malformed_line.as_bytes());
+    bytes.extend_from_slice(unterminated.as_bytes());
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+
+    let l = load(&fs, &env);
+    assert_eq!(l.bundles.len(), runs.len());
+    assert_eq!(l.quarantined.len(), 2);
+
+    let q_line = l
+        .quarantined
+        .iter()
+        .find(|d| d.code == DefectCode::Quarantined)
+        .expect("quarantined line");
+    let q_tail = l
+        .quarantined
+        .iter()
+        .find(|d| d.code == DefectCode::Unterminated)
+        .expect("unterminated tail");
+    assert_eq!(q_line.run, None);
+    assert_eq!(q_tail.run, None);
+    assert_eq!(&*q_line.raw, malformed_line.trim_end().as_bytes());
+    assert_eq!(&*q_tail.raw, unterminated.as_bytes());
+
+    let line_ptr = q_line.raw.as_ptr();
+    let tail_ptr = q_tail.raw.as_ptr();
+    let expected_line_len = q_line.raw.len();
+    let expected_tail_len = q_tail.raw.len();
+
+    for b in &l.bundles {
+        assert!(!b.foldable(), "bundle {} must refuse fold", b.run);
+        let b_line = b
+            .defects
+            .iter()
+            .find(|d| d.code == DefectCode::Quarantined)
+            .expect("bundle quarantined defect");
+        let b_tail = b
+            .defects
+            .iter()
+            .find(|d| d.code == DefectCode::Unterminated)
+            .expect("bundle unterminated defect");
+        assert_eq!(b_line.run, None);
+        assert_eq!(b_tail.run, None);
+        assert_eq!(b_line.section, "§1.4");
+        assert_eq!(b_tail.section, "§5.4");
+        assert_eq!(b_line.line, runs.len() + 1);
+        assert_eq!(b_tail.line, runs.len() + 2);
+        assert_eq!(b_line.raw.as_ptr(), line_ptr, "shared raw bytes for line");
+        assert_eq!(b_line.raw.len(), expected_line_len);
+        assert_eq!(b_tail.raw.as_ptr(), tail_ptr, "shared raw bytes for tail");
+        assert_eq!(b_tail.raw.len(), expected_tail_len);
+    }
+
+    // Payload remains readable after dropping load.quarantined and all other bundles.
+    let Load { mut bundles, .. } = l;
+    let last = bundles.pop().expect("at least one bundle");
+    drop(bundles);
+    let kept_line = last
+        .defects
+        .iter()
+        .find(|d| d.code == DefectCode::Quarantined)
+        .expect("kept quarantined defect");
+    let kept_tail = last
+        .defects
+        .iter()
+        .find(|d| d.code == DefectCode::Unterminated)
+        .expect("kept unterminated defect");
+    assert_eq!(&*kept_line.raw, malformed_line.trim_end().as_bytes());
+    assert_eq!(&*kept_tail.raw, unterminated.as_bytes());
+}
+
+#[test]
 fn a_torn_tail_that_names_its_run_refuses_that_run_alone() {
     let (mut fs, env) = world_with_home();
     let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
@@ -1491,6 +1649,59 @@ fn a_torn_tail_that_names_its_run_refuses_that_run_alone() {
         (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
         (true, false)
     );
+}
+
+#[test]
+fn a_torn_tail_with_a_truncated_utf8_character_keeps_attribution_only_when_the_run_is_complete() {
+    // Complete run id followed by a later field ending mid-character (first byte of U+00E9).
+    let (mut fs, env) = world_with_home();
+    let mut tail = format!("{{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"{RUN2}\",\"note\":\"caf")
+        .into_bytes();
+    tail.push(0xc3);
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (true, false)
+    );
+    let d = &bundle(&l, RUN2).defects[0];
+    assert_eq!(d.code, DefectCode::Unterminated);
+    assert_eq!(d.run.as_deref(), Some(RUN2));
+    assert_eq!(&*d.raw, tail.as_slice());
+
+    // Fragment cut inside the run value (ending mid-character): stays unattributed.
+    let (mut fs, env) = world_with_home();
+    let mut cut_tail = format!("{{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"{RUN2}").into_bytes();
+    cut_tail.push(0xc3);
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&cut_tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (false, false)
+    );
+    assert_eq!(bundle(&l, RUN).defects[0].run, None);
+    assert_eq!(&*bundle(&l, RUN).defects[0].raw, cut_tail.as_slice());
+
+    // Invalid UTF-8 byte before a second run member: do not guess the first run.
+    let (mut fs, env) = world_with_home();
+    let mut ambiguous_tail =
+        format!("{{\"event\":\"x\",\"run\":\"{RUN2}\",\"note\":\"").into_bytes();
+    ambiguous_tail.push(0xff);
+    ambiguous_tail.extend_from_slice(format!("\",\"run\":\"{RUN}\"").as_bytes());
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&ambiguous_tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (false, false)
+    );
+    assert_eq!(bundle(&l, RUN).defects[0].run, None);
+    assert_eq!(&*bundle(&l, RUN).defects[0].raw, ambiguous_tail.as_slice());
 }
 
 #[test]
@@ -1777,6 +1988,78 @@ fn a_sidecar_event_a_projection_carries_has_no_entry_and_accounts_for_its_source
 }
 
 #[test]
+fn a_restored_receipt_sidecar_beats_a_plain_history_copy_and_retains_disagreement() {
+    let receipt = vec![
+        rec(RUN, 1, 1, ""),
+        sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+    ];
+    let history = vec![format!(
+        "{{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"{RUN}\",\"big\":\"history\"}}"
+    )];
+    let (mut fs, env, opts) = with_history(&receipt, &[("a.jsonl", history)]);
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("seq 2");
+    assert_eq!(record.value["big"], "payload");
+    assert!(record.from_sidecar);
+    assert_eq!(record.restored_by, vec![3]);
+    assert_eq!(record.copies, 2);
+    assert_eq!(record.file, format!("{RECEIPTS}/{RUN}.jsonl"));
+    assert_eq!(record.line, 2);
+    let [sidecar] = b.sidecars.as_slice() else {
+        panic!("expected one sidecar, got {:?}", b.sidecars);
+    };
+    assert_eq!(sidecar.state, SidecarState::Intact);
+    assert!(sidecar.matches_record);
+    assert!(!sidecar.disagrees);
+    let [d] = b.defects.as_slice() else {
+        panic!("expected one defect, got {:?}", b.defects);
+    };
+    assert_eq!(
+        (d.code, d.seq, d.file.as_str(), d.line),
+        (DefectCode::CopiesDisagree, Some(2), "/work/h/a.jsonl", 1)
+    );
+    assert!(
+        d.problem.contains(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        "defect must name the receipt file: {}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains("\"payload\"") && d.problem.contains("stands"),
+        "defect must state that the receipt value stands: {}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains("\"history\"") && d.problem.contains("not used"),
+        "defect must state that the history value is not used: {}",
+        d.problem
+    );
+}
+
+#[test]
+fn a_sidecar_event_only_in_plain_history_is_still_recorded_as_unchecked() {
+    let receipt = vec![
+        rec(RUN, 1, 1, ""),
+        sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+    ];
+    let history = vec![
+        rec(RUN, 2, 2, ",\"big\":\"history\""),
+        sidecar_event(RUN, 4, 5, "r/5.json", STORED),
+    ];
+    let (mut fs, env, opts) = with_history(&receipt, &[("a.jsonl", history)]);
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let record = b.records.iter().find(|r| r.seq == 2).expect("seq 2");
+    assert_eq!(record.value["big"], "payload");
+    let states: Vec<_> = b.sidecars.iter().map(|s| (s.seq, s.state)).collect();
+    assert_eq!(
+        states,
+        vec![(3, SidecarState::Intact), (4, SidecarState::Unchecked)]
+    );
+    assert_eq!(codes(&b), vec![DefectCode::CopiesDisagree]);
+}
+
+#[test]
 fn an_intact_sidecar_says_whether_the_record_at_its_source_is_exactly_what_it_stores() {
     let (fs, env) = with_sidecar(STORED, "r/2.json");
     assert!(bundle(&load(&fs, &env), RUN).sidecars[0].matches_record);
@@ -1976,5 +2259,73 @@ fn a_later_projection_keeps_its_integer_violation_when_the_receipt_copy_stands()
     assert!(
         has_t_violation(record),
         "the projection's /t violation must stay with the folded record"
+    );
+}
+
+#[test]
+fn an_unterminated_array_fragment_does_not_attribute_to_a_single_run() {
+    // Regression for flyingrobots/parley-vous#464 (PR #261 review r4778087973):
+    // `["run":"A"` is not a root object member, so it must not single out RUN while leaving RUN2
+    // foldable. Because its run is unknown, conservative attribution holds back both runs in the
+    // history segment.
+    let (mut fs, env) = world_with_home();
+    let mut seg = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    seg.extend_from_slice(format!(r#"["run":"{RUN}""#).as_bytes());
+    let dir = "/home/u/.parley/history";
+    let seg_path = format!("{dir}/seg.jsonl");
+    put(&mut fs, &seg_path, &seg);
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![seg_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+    let a = bundle(&l, RUN);
+    let b = bundle(&l, RUN2);
+    assert!(
+        !a.foldable(),
+        "RUN shares a segment with an unattributed defect"
+    );
+    assert!(!b.foldable(), "RUN2 must also be held back conservatively");
+    assert!(l.quarantined.iter().all(|d| d.run.is_none()));
+}
+
+#[test]
+fn an_escaped_lone_surrogate_run_does_not_poison_a_literal_run_in_another_file() {
+    // Regression for flyingrobots/parley-vous#464 (PR #261 review r4778087964):
+    // A held-back line with JSON `"run":"A\ud800B"` keeps its undecoded spelling with
+    // `run_is_escaped = true`. It must not match a readable run whose decoded id is literally
+    // `A\ud800B` (written in JSON as `"A\\ud800B"`).
+    let (mut fs, env) = world_with_home();
+    let literal_id = r"A\ud800B";
+    let dir = "/home/u/.parley/history";
+    let good_path = format!("{dir}/good.jsonl");
+    let escaped_path = format!("{dir}/escaped.jsonl");
+    put(&mut fs, &good_path, &lines(&[rec(r"A\\ud800B", 1, 1, "")]));
+    put(
+        &mut fs,
+        &escaped_path,
+        b"{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"A\\ud800B\"}\n",
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![good_path, escaped_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+    let good = bundle(&l, literal_id);
+    assert!(
+        good.foldable(),
+        "an undecoded surrogate spelling in another file must not poison the readable run"
+    );
+    assert!(
+        l.quarantined
+            .iter()
+            .any(|d| d.run.as_deref() == Some(literal_id) && d.run_is_escaped),
+        "the held-back defect must still retain its escaped spelling and flag"
     );
 }

@@ -15,8 +15,8 @@
 mod read_common;
 
 use parley_vous_core::read::{
-    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, Shape, Treatment, UnvalidatedWhy,
-    Validation, Validator, Verdict, load_receipts, positions, validate_against,
+    Bundle, DefectCode, Load, LoadOptions, PairStatus, SUPPORTED_KEYWORDS, Shape, Treatment,
+    UnvalidatedWhy, Validation, Validator, Verdict, load_receipts, positions, validate_against,
 };
 use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, result, world};
 use serde_json::{Value, json};
@@ -1416,5 +1416,48 @@ fn items_as_a_tuple_is_undecided_and_as_one_schema_is_decided() {
     assert!(
         positions().any(|(k, s, _)| k == "items" && s == Shape::SingleOrListed),
         "items holds a schema or a tuple"
+    );
+}
+
+#[test]
+fn folded_record_derives_pair_from_retained_schema() {
+    let without_schema = format!(
+        "{{\"event\":\"end\",\"t\":1,\"seq\":1,\"run\":\"{RUN}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.1.0\",\"hostname\":\"localhost\"}},\"status\":0,\"receipt\":\"/p\",\"redacted\":false}}"
+    );
+    let with_schema = ok_end(RUN, 1);
+
+    let l = load_lines(&[without_schema, with_schema]);
+    let rec = &only(&l).records[0];
+    assert_eq!(rec.copies, 2);
+    assert_eq!(rec.pair, PairStatus::Shipped);
+    assert!(
+        matches!(&rec.validation, Validation::Validated { schema } if schema.id == "parley-vous.end" && schema.version == "1.0.0"),
+        "expected Validated(parley-vous.end@1.0.0), got {:?}",
+        rec.validation
+    );
+}
+
+#[test]
+fn folded_record_preserves_first_copy_schema_pair_precedence() {
+    let first = ok_end(RUN, 1);
+    let conflicting = first.replace("\"1.0.0\"", "\"9.9.9\"");
+
+    let l = load_lines(&[first, conflicting]);
+    let bundle = only(&l);
+    let rec = &bundle.records[0];
+    assert_eq!(rec.copies, 2);
+    assert_eq!(rec.pair, PairStatus::Shipped);
+    assert!(
+        matches!(&rec.validation, Validation::Validated { schema } if schema.id == "parley-vous.end" && schema.version == "1.0.0"),
+        "expected first-copy Validated(parley-vous.end@1.0.0), got {:?}",
+        rec.validation
+    );
+    assert!(
+        bundle
+            .defects
+            .iter()
+            .any(|d| d.code == DefectCode::CopiesDisagree),
+        "expected CopiesDisagree defect, got {:?}",
+        bundle.defects
     );
 }

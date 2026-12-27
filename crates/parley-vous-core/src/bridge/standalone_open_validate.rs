@@ -695,10 +695,10 @@ fn parse_defect(value: &Value) -> Option<Defect> {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let raw = obj
-        .get("raw")
-        .and_then(Value::as_str)
-        .map_or_default(|s| s.as_bytes().to_vec());
+    let raw = obj.get("raw").and_then(Value::as_str).map_or_else(
+        || alloc::sync::Arc::from([]),
+        |s| alloc::sync::Arc::from(s.as_bytes()),
+    );
     Some(Defect {
         code,
         section: "§1.4",

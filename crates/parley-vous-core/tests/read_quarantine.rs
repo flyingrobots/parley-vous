@@ -67,7 +67,7 @@ fn rd_4a_a_stray_line_is_quarantined_with_its_bytes_and_is_in_no_record() {
     assert_eq!(codes(&file), vec![(DefectCode::Quarantined, 2)]);
     let d = &file.defects[0];
     assert_eq!(
-        (d.raw.as_slice(), d.section, d.file.as_str()),
+        (d.raw.as_ref(), d.section, d.file.as_str()),
         (&b"not json"[..], "§1.4", FILE)
     );
     assert_eq!(file.lines, 3);
@@ -82,7 +82,7 @@ fn rd_4b_a_json_array_or_scalar_on_a_line_is_quarantined() {
             (DefectCode::Quarantined, "§1.4", 7),
             "{text}"
         );
-        assert_eq!(d.raw, text.as_bytes());
+        assert_eq!(d.raw.as_ref(), text.as_bytes());
     }
 }
 
@@ -114,7 +114,7 @@ fn rd_4d_an_object_with_no_usable_run_and_seq_is_quarantined_as_no_envelope() {
             (DefectCode::NoEnvelope, "§1.3"),
             "{text}"
         );
-        assert_eq!(d.raw, text.as_bytes());
+        assert_eq!(d.raw.as_ref(), text.as_bytes());
     }
 }
 
@@ -133,7 +133,7 @@ fn a_crlf_line_is_a_record_and_a_bom_or_invalid_utf8_is_not() {
         panic!("a record")
     };
     assert_eq!(
-        (d.code, d.raw.as_slice()),
+        (d.code, d.raw.as_ref()),
         (DefectCode::Quarantined, bytes.as_slice())
     );
     assert!(d.problem.contains("UTF-8"), "{}", d.problem);
@@ -151,7 +151,7 @@ fn rd_5a_an_unterminated_final_line_is_ignored_and_reported() {
     );
     assert_eq!(codes(&file), vec![(DefectCode::Unterminated, 2)]);
     assert_eq!((file.defects[0].section, file.lines), ("§5.4", 1));
-    assert_eq!(file.defects[0].raw, ok_end(RUN, 2).as_bytes());
+    assert_eq!(file.defects[0].raw.as_ref(), ok_end(RUN, 2).as_bytes());
 }
 
 #[test]
@@ -214,6 +214,38 @@ fn rd_2e_a_file_that_cannot_be_read_is_an_error_a_caller_cannot_mistake_for_an_e
         (FsErrorKind::Other, "permission denied")
     );
     assert!(!d.problem.contains("permission denied"), "{}", d.problem);
+}
+
+#[test]
+fn unreadable_display_omits_raw_port_message_and_keeps_internal_source() {
+    let (mut fs, env) = world();
+    let path = format!("/work/{RUN}.jsonl");
+    let secret = "/private/home/alice/secret-receipt.jsonl: permission denied";
+    put(&mut fs, &path, ok_end(RUN, 1).as_bytes());
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&path),
+        Fault::Refuse(FsErrorKind::Other, secret.to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let err = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap_err();
+    let displayed = err.to_string();
+    assert!(
+        !displayed.contains("/private/home/alice/secret-receipt.jsonl"),
+        "public Display leaked raw port path: {displayed}"
+    );
+    assert!(
+        !displayed.contains("permission denied"),
+        "public Display leaked raw port message: {displayed}"
+    );
+    let (d, source) = unreadable(err);
+    assert_eq!(displayed, format!("{}: {}", d.code.as_str(), d.problem));
+    assert_eq!(
+        (source.kind(), source.message()),
+        (FsErrorKind::Other, secret)
+    );
 }
 
 #[test]
@@ -449,7 +481,7 @@ fn rd_128_one_level_past_the_limit_is_held_back_not_invalid_and_keeps_its_run_an
     let d = defect(&past);
     assert_eq!((d.code, d.section), (DefectCode::BeyondReaderLimit, "§1.5"));
     assert_eq!((d.run.as_deref(), d.seq, d.line), (Some(RUN), Some(4), 7));
-    assert_eq!(d.raw, past.as_bytes());
+    assert_eq!(d.raw.as_ref(), past.as_bytes());
     assert!(d.problem.contains("127"), "{}", d.problem);
     assert!(d.code.is_held_back() && !d.code.is_quarantine());
 }
@@ -530,7 +562,7 @@ fn rd_127b_a_repeated_member_name_quarantines_the_line_wherever_it_is() {
             "{text}"
         );
         assert!(d.problem.contains("repeats a member name"), "{}", d.problem);
-        assert_eq!(d.raw, text.as_bytes());
+        assert_eq!(d.raw.as_ref(), text.as_bytes());
     }
 }
 
@@ -570,7 +602,7 @@ fn an_envelope_integer_not_written_as_digits_quarantines_the_line() {
             "{}",
             d.problem
         );
-        assert_eq!(d.raw, text.as_bytes());
+        assert_eq!(d.raw.as_ref(), text.as_bytes());
     }
 }
 
