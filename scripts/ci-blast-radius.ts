@@ -77,6 +77,14 @@ function mergeFlags(target: BlastRadius, add: Partial<BlastRadius>): void {
   if (add.installed_integration) target.installed_integration = true;
 }
 
+function isExecutableDocContract(file: string): boolean {
+  return (
+    file === "docs/ARCHITECTURE.md" ||
+    file.startsWith("docs/rfc/") ||
+    (file.startsWith("spec/") && file.endsWith(".md"))
+  );
+}
+
 function isDocFile(file: string): boolean {
   return (
     file.endsWith(".md") ||
@@ -181,6 +189,11 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
   }
   if (file.startsWith("scripts/")) {
     return { ts: true, wasm: true, native_dir: true };
+  }
+
+  // Executable documentation contracts are asserted by Rust and Wasm host tests.
+  if (isExecutableDocContract(file)) {
+    return { rust: true, wasm: true, ts: true, native_dir: true, installed_integration: true };
   }
 
   // Documentation and metadata files still run `checks` (needs wasm + native_dir for staging).
