@@ -58,6 +58,7 @@ mod contain;
 pub mod digest;
 pub mod doctor;
 pub mod format;
+pub mod identity;
 pub mod location;
 pub mod memory;
 pub mod messages;
