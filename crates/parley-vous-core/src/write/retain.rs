@@ -194,6 +194,7 @@ use core::num::NonZeroU64;
 
 mod anchor;
 mod candidates;
+mod custody_gate;
 mod delete;
 mod head;
 mod json_check;
