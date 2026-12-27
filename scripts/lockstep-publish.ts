@@ -30,7 +30,7 @@ export interface SurfaceId {
  */
 export const LOCKSTEP_SURFACES: readonly SurfaceId[] = [
   { id: "npm-parley-vous", package: "parley-vous", registry: "npm" },
-  { id: "pypi-parley-vous-py", package: "parley-vous-py", registry: "pypi" },
+  { id: "pypi-parley-vous", package: "parley-vous", registry: "pypi" },
   { id: "crates-parley-vous-core", package: "parley-vous-core", registry: "crates.io" },
   { id: "crates-parley-vous", package: "parley-vous", registry: "crates.io" },
 ] as const;
@@ -667,7 +667,7 @@ export function createLiveAdapter(): RegistryAdapter {
       return { ok: true, firstPublication, authMode: "token" };
     },
     inspect: inspectLive,
-    async publish(entry, artifactPath, _version) {
+    async publish(entry, artifactPath, version) {
       if (entry.registry === "npm") {
         runCmd("npx", ["-y", "npm@latest", "stage", "publish", artifactPath, "--access", "public", "--provenance"]);
         return { staged: true };
@@ -678,7 +678,17 @@ export function createLiveAdapter(): RegistryAdapter {
         runCmd("uv", args);
         return;
       }
-      runCmd("cargo", ["publish", "-p", entry.package, "--locked"]);
+      const approvedDigest = sha256File(artifactPath);
+      if (approvedDigest !== entry.sha256) {
+        throw new Error(`approved crate archive digest mismatch for ${entry.id}: expected ${entry.sha256}, got ${approvedDigest}`);
+      }
+      const packaged = resolve("target", "package", `${entry.package}-${version}.crate`);
+      runCmd("cargo", ["package", "-p", entry.package, "--locked", "--no-verify"]);
+      const repackagedDigest = sha256File(packaged);
+      if (repackagedDigest !== entry.sha256) {
+        throw new Error(`repackaged crate digest mismatch for ${entry.id}: expected approved ${entry.sha256}, got ${repackagedDigest} — refusing to publish unapproved bytes`);
+      }
+      runCmd("cargo", ["publish", "-p", entry.package, "--locked", "--no-verify"]);
     },
     verify: (entry, version) => waitForLive(entry, version),
   };
@@ -707,7 +717,7 @@ async function main(argv: string[]): Promise<void> {
       version,
       files: {
         "npm-parley-vous": resolve(npm),
-        "pypi-parley-vous-py": resolve(python),
+        "pypi-parley-vous": resolve(python),
         "crates-parley-vous-core": resolve(cratesCore),
         "crates-parley-vous": resolve(cratesMain),
       },

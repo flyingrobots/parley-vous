@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.receipt.retention/1.0.0",
+  "title": "parley-vous receipt retention",
+  "description": "Records a witnessed retention pass: an intended record before the transition and an observed record after it (RFC 0001 C8, contracts Table 5d).",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "phase",
+    "_schema",
+    "producer"
+  ],
+  "properties": {
+    "event": {
+      "const": "receipt.retention"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "POSIX time in milliseconds (spec §1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "The run's single counter (spec §1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (spec §2.1)."
+    },
+    "phase": {
+      "enum": [
+        "intended",
+        "observed"
+      ],
+      "description": "Closed. A further phase is a major version."
+    },
+    "pass": {
+      "type": "string",
+      "minLength": 1,
+      "description": "intended: a token unique to this pass within the run, the same one the pass's anchor holds (Table 5e). A run may make more than one pass over one custody."
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "policy",
+        "parameters"
+      ],
+      "properties": {
+        "policy": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "description": "intended: the retention policy's id, version and parameters, as RetentionPolicy: {policy: PolicyRef, parameters: JSONObject}, both required. Absent on observed."
+    },
+    "custody": {
+      "type": "string",
+      "minLength": 1,
+      "description": "intended: reserved-open. Known: repository-receipts, state-receipts, history. An unknown value: every claim about the subjects is unknown."
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slot",
+          "kind"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique within this intended record."
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Reserved-open. Known: receipt (a bundle: the receipt file and its sidecar directory), segment (a history segment). A reader that does not know the value reads every claim about the subject as unknown."
+          },
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "description": "For a receipt: the run and tool of its head, which is how retention identifies a run's receipt today (write/retain.rs)."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "description": "For a segment: its name within the custody."
+          },
+          "id": {
+            "type": "object",
+            "required": [
+              "over",
+              "alg",
+              "hex"
+            ],
+            "properties": {
+              "over": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+              },
+              "alg": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+              },
+              "hex": {
+                "type": "string",
+                "format": "parley-vous-hex",
+                "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+              }
+            },
+            "description": "A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it."
+          }
+        }
+      },
+      "minItems": 1,
+      "description": "intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present."
+    },
+    "subject_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "persisted": {
+      "type": "string",
+      "minLength": 1,
+      "description": "intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Reserved-open. Known: written (Table 5c). An unknown value is read as unknown. Covers the receipt copy."
+    },
+    "of": {
+      "type": "object",
+      "required": [
+        "run",
+        "seq"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
+        }
+      },
+      "description": "observed: the intended record this one settles."
+    },
+    "outcomes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slot",
+          "outcome",
+          "parts"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A slot of the intended record. Each intended slot has exactly one outcome in a settlement."
+          },
+          "outcome": {
+            "enum": [
+              "observed_absent",
+              "observed_present",
+              "unknown"
+            ],
+            "description": "Closed: observed_absent, observed_present, unknown. Derived from parts by the lookup rule of contracts Table 5b-i, never chosen."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "part",
+                "outcome"
+              ],
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Reserved-open. Known: receipt, sidecars (the two parts of a receipt subject), segment. A reader that does not know the value reads the part's outcome as unknown."
+                },
+                "outcome": {
+                  "enum": [
+                    "observed_absent",
+                    "observed_present",
+                    "unknown"
+                  ],
+                  "description": "Closed: observed_absent, observed_present, unknown."
+                }
+              }
+            },
+            "minItems": 1,
+            "description": "One entry for each part of the subject (Table 5b). Required: a subject's outcome is not stated without the outcomes of its parts."
+          }
+        }
+      },
+      "minItems": 1,
+      "description": "observed: one per intended slot, or, when the intent recorded counts only, absent with the three counts below."
+    },
+    "absent_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "present_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "unknown_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "parley-vous.receipt.retention"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
+        }
+      }
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "tool",
+        "v",
+        "hostname"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The program that emitted this line (spec §1.3)."
+        },
+        "v": {
+          "type": "string",
+          "minLength": 1,
+          "description": "That program's own version (spec §1.3)."
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Host, container, or pod hostname where the process ran (spec §1.3)."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "OS process ID when running in a host process; absent in browser/worker/WASM runtimes."
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional logical instance or worker ID when one process hosts multiple independent workers."
+        }
+      },
+      "description": "The process that emitted this line (spec §1.3)."
+    }
+  }
+}

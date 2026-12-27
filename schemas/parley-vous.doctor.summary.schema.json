@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.doctor.summary/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.doctor.summary/2.0.0",
   "title": "parley-vous doctor summary",
   "description": "What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.",
   "type": "object",
@@ -192,7 +192,7 @@
           "const": "parley-vous.doctor.summary"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }

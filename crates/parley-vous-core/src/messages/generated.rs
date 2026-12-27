@@ -505,7 +505,7 @@ pub struct CacheHit {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub receipt: ::core::option::Option<::alloc::string::String>,
-    /// Always `{"id": "parley-vous.cache.hit", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.cache.hit", "version": "2.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -650,7 +650,7 @@ pub struct DoctorSummary {
     pub status: ::core::option::Option<i64>,
     /// Lines the doctor did not validate in full: a tool's own pair, a repository pair it ships no schema for, or a line beyond this reader's limits (spec §1.5, §4.6).
     pub partial: i64,
-    /// Always `{"id": "parley-vous.doctor.summary", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.doctor.summary", "version": "2.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -714,7 +714,7 @@ pub struct End {
     pub receipt: ::alloc::string::String,
     /// True when a head carrying redacted or any redaction event reached the receipt, or its append may have written receipt bytes (spec §3.3). Fails closed and is sticky for the run; it says nothing about delivery, durability or completeness.
     pub redacted: bool,
-    /// Always `{"id": "parley-vous.end", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.end", "version": "1.0.1"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -892,7 +892,7 @@ pub struct HistoryTransform {
     pub sha256: ::alloc::string::String,
     /// What the transform's contract says it can lose from the lines it projects (contracts Table 6).
     pub losses: TransformLosses,
-    /// Always `{"id": "parley-vous.history.transform", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.history.transform", "version": "2.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -995,7 +995,7 @@ pub struct Lens {
     pub runs: ::core::option::Option<::alloc::vec::Vec<RunSection>>,
     /// The records this result was built from, by (run, seq), never more than budget.records of them. Stored rather than recomputed: projecting down to a result is cheap and expanding back up may be impossible within a budget, so the way back has to be written here. A result is built from records, never from another result. Each entry may also carry a fixed summary of the record it names — event, t and, on an error or warning, its code — so a reader can choose what to open without opening it (flyingrobots/parley#77, flyingrobots/parley#83). What is true of the entry's whole run, its identity and outcome, is stated once in runs. The summary is read off the record when the lens is built and is part of the line budget.bytes bounds.
     pub records: ::alloc::vec::Vec<RecordRef>,
-    /// Always `{"id": "parley-vous.lens", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.lens", "version": "2.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -1490,7 +1490,7 @@ pub struct ReadQuery {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub records: ::core::option::Option<::alloc::vec::Vec<RecordId>>,
-    /// Always `{"id": "parley-vous.query", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.query", "version": "2.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -1841,7 +1841,7 @@ pub struct Redaction {
     pub r#in: i64,
     /// JSON Pointer (RFC 6901) within that record.
     pub at: ::alloc::string::String,
-    /// Always `{"id": "parley-vous.redaction", "version": "1.0.0"}`.
+    /// Always `{"id": "parley-vous.redaction", "version": "1.0.1"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
@@ -2271,7 +2271,7 @@ impl CacheHit {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.cache.hit";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "2.0.0";
 }
 impl Command {
     /// The message id this type carries in `_schema.id`.
@@ -2283,7 +2283,7 @@ impl DoctorSummary {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.doctor.summary";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "2.0.0";
 }
 impl DoctorViolation {
     /// The message id this type carries in `_schema.id`.
@@ -2295,7 +2295,7 @@ impl End {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.end";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "1.0.1";
 }
 impl Error {
     /// The message id this type carries in `_schema.id`.
@@ -2307,13 +2307,13 @@ impl HistoryTransform {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.history.transform";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "2.0.0";
 }
 impl Lens {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.lens";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "2.0.0";
 }
 impl MessageSchema {
     /// The message id this type carries in `_schema.id`.
@@ -2331,7 +2331,7 @@ impl ReadQuery {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.query";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "2.0.0";
 }
 impl ReceiptHead {
     /// The message id this type carries in `_schema.id`.
@@ -2367,7 +2367,7 @@ impl Redaction {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.redaction";
     /// The schema version this type carries in `_schema.version`.
-    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+    pub const SCHEMA_VERSION: &'static str = "1.0.1";
 }
 impl RunBootstrap {
     /// The message id this type carries in `_schema.id`.

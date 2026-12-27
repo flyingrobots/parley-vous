@@ -17,6 +17,36 @@ the entry under it names each schema version it releases, and those are separate
 
 - **`parley-vous.history.transform` draft 1.0.0 requires `losses`** (flyingrobots/parley-vous#569, RFC 0001 task T6, gate row F6, contracts Table 6). Adds `TransformLosses` (`known`: `declared` | `unknown` | `withheld`; `entries`: required exactly when `known` is `declared`, forbidden otherwise). The Rust writer emits `losses.known: "unknown"` by default for transforms that declare nothing, and `losses.known: "declared"` entries for built-in secret transforms. `spec/parley-vous-v0.3.md` §8 documents that a stream projection is identified by `(run, transform.sha256)`, its source is unbound, and it is never eligible for reuse as the original.
 
+## [0.4.0] — 2026-12-26
+
+First coordinated Parley-vous release aligning all four distribution surfaces (`parley-vous`,
+`parley-vous-py`, `parley-vous-core`, and `parley-vous`) at `0.4.0` and freezing all 21
+`parley-vous.*` message schemas at `1.0.0` (flyingrobots/parley-vous#363).
+
+Released schema versions, snapshotted byte for byte at
+`schemas/released/<id>/<version>.schema.json` and immutable from this entry on (spec §4.5, §4.6):
+
+- `parley-vous.cache.hit` 1.0.0
+- `parley-vous.command` 1.0.0
+- `parley-vous.doctor.summary` 1.0.0
+- `parley-vous.doctor.violation` 1.0.0
+- `parley-vous.end` 1.0.0
+- `parley-vous.error` 1.0.0
+- `parley-vous.history.transform` 1.0.0
+- `parley-vous.lens` 1.0.0
+- `parley-vous.page` 1.0.0
+- `parley-vous.query` 1.0.0
+- `parley-vous.receipt.head` 1.0.0
+- `parley-vous.receipt.inputs` 1.0.0
+- `parley-vous.receipt.outputs` 1.0.0
+- `parley-vous.receipt.retention` 1.0.0
+- `parley-vous.receipt.step` 1.0.0
+- `parley-vous.redaction` 1.0.0
+- `parley-vous.run.bootstrap` 1.0.0
+- `parley-vous.schema` 1.0.0
+- `parley-vous.sidecar` 1.0.0
+- `parley-vous.startup.failed` 1.0.0
+- `parley-vous.warning` 1.0.0
 ### Added
 
 - **Language-agnostic conformance corpus runner (`bats`)** (flyingrobots/parley-vous#226). Adds `conformance/lines/lines.bats` and three thin package runners implementing the `conformance/README.md` stdout/exit contract: `conformance/runners/ts-lines.ts` (TypeScript `readReceiptFile`), `crates/parley-vous/examples/conformance_lines.rs` (Rust `scan_line` + `Validator::shipped()`), and `conformance/runners/py_lines.py` (Python `load_receipts` over the Wasm core). The Bats suite verifies every verdict in `conformance/lines/cases.jsonl`, confirms a deliberately flipped expected verdict fails every runner, and checks exit code `2` on missing input files. Wired into the `wasm-host-tests` CI job with `PARLEY_VOUS_REQUIRE_WASM=1`.

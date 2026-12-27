@@ -10,6 +10,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-26
+
 ### Added
 
 - Declared `"sideEffects": false` in `packages/parley-vous/package.json` and added clean-consumer packed-tarball verification (`scripts/check-installed-exports.mjs`) installing with `--omit=dev` from `npm pack --json` across `.` (Bun), `./write` (Bun and Node 22), `./read` (Bun), and external strict `tsc --noEmit`, with negative controls for missing `core/parley-vous.wasm` and missing `src/messages.generated.ts` (flyingrobots/parley-vous#685).

@@ -49,10 +49,13 @@ pub enum Scrub<'a> {
 /// tool's object (`resolved`) can hold a tool's string under any name at all, `id` and `name`
 /// included, and it is scrubbed there. A tool's own diagnostic is not writer-built, and its `code`
 /// is scrubbed like anything else.
-const EXEMPT: [&str; 13] = [
+const EXEMPT: [&str; 16] = [
     "/tool",
     "/v",
     "/inv",
+    "/inv_derivation",
+    "/complete",
+    "/inputs_complete",
     "/name",
     "/code",
     "/sha256",

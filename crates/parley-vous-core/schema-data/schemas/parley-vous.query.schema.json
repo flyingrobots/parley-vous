@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.query/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.query/2.0.0",
   "title": "parley-vous query",
   "description": "A read against the history, recorded as an event: the asker it is for, the view it wants, the budget it will accept and the window it covers (spec §9, informative; the representation is decided in flyingrobots/parley#46 and read against the observer-geometry treatment in docs/topics/related-work/observer-geometry.md). The envelope's run is the read's own run; asker is who the read is for. A drill-down, which opens records a lens named, is the same message with records stating which.",
   "type": "object",
@@ -305,7 +305,7 @@
           "const": "parley-vous.query"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }

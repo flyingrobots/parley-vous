@@ -387,7 +387,7 @@ export interface TransformLosses {
 /**
  * Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).
  *
- * Message `parley-vous.cache.hit`, schema version `1.0.0`.
+ * Message `parley-vous.cache.hit`, schema version `2.0.0`.
  */
 export interface CacheHit {
     event: "cache.hit";
@@ -409,7 +409,7 @@ export interface CacheHit {
     _schema: {
         id: "parley-vous.cache.hit";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -446,7 +446,7 @@ export interface Command {
 /**
  * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
  *
- * Message `parley-vous.doctor.summary`, schema version `1.0.0`.
+ * Message `parley-vous.doctor.summary`, schema version `2.0.0`.
  */
 export interface DoctorSummary {
     event: "doctor.summary";
@@ -481,7 +481,7 @@ export interface DoctorSummary {
     _schema: {
         id: "parley-vous.doctor.summary";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -520,7 +520,7 @@ export interface DoctorViolation {
 /**
  * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
  *
- * Message `parley-vous.end`, schema version `1.0.0`.
+ * Message `parley-vous.end`, schema version `1.0.1`.
  */
 export interface End {
     event: "end";
@@ -539,7 +539,7 @@ export interface End {
     _schema: {
         id: "parley-vous.end";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "1.0.1";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -581,7 +581,7 @@ export interface Error {
 /**
  * The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.
  *
- * Message `parley-vous.history.transform`, schema version `1.0.0`.
+ * Message `parley-vous.history.transform`, schema version `2.0.0`.
  */
 export interface HistoryTransform {
     event: "history.transform";
@@ -600,7 +600,7 @@ export interface HistoryTransform {
     _schema: {
         id: "parley-vous.history.transform";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -608,7 +608,7 @@ export interface HistoryTransform {
 /**
  * The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.
  *
- * Message `parley-vous.lens`, schema version `1.0.0`.
+ * Message `parley-vous.lens`, schema version `2.0.0`.
  */
 export interface Lens {
     event: "lens";
@@ -649,7 +649,7 @@ export interface Lens {
     _schema: {
         id: "parley-vous.lens";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -706,7 +706,7 @@ export interface Page {
 /**
  * A read against the history, recorded as an event: the asker it is for, the view it wants, the budget it will accept and the window it covers (spec §9, informative; the representation is decided in flyingrobots/parley#46 and read against the observer-geometry treatment in docs/topics/related-work/observer-geometry.md). The envelope's run is the read's own run; asker is who the read is for. A drill-down, which opens records a lens named, is the same message with records stating which.
  *
- * Message `parley-vous.query`, schema version `1.0.0`.
+ * Message `parley-vous.query`, schema version `2.0.0`.
  */
 export interface ReadQuery {
     event: "query";
@@ -737,7 +737,7 @@ export interface ReadQuery {
     _schema: {
         id: "parley-vous.query";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -908,7 +908,7 @@ export interface ReceiptStep {
 /**
  * A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3).
  *
- * Message `parley-vous.redaction`, schema version `1.0.0`.
+ * Message `parley-vous.redaction`, schema version `1.0.1`.
  */
 export interface Redaction {
     event: "redaction";
@@ -925,7 +925,7 @@ export interface Redaction {
     _schema: {
         id: "parley-vous.redaction";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "1.0.1";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;

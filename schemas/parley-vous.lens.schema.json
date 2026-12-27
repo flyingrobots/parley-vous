@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.lens/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.lens/2.0.0",
   "title": "parley-vous lens",
   "description": "The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.",
   "type": "object",
@@ -886,7 +886,7 @@
           "const": "parley-vous.lens"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }

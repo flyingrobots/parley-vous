@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.history.transform/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.history.transform/2.0.0",
   "title": "parley-vous history transform",
   "description": "The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.",
   "type": "object",
@@ -171,7 +171,7 @@
           "const": "parley-vous.history.transform"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }
