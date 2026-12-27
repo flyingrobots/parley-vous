@@ -210,6 +210,25 @@ class ReadAdapterTests(unittest.TestCase):
             rank_records(bad, records)  # type: ignore[arg-type]
         self.assertEqual(ctx.exception.code, "bridge.payload_invalid")
 
+    def test_fold_records_forwards_optional_view(self) -> None:
+        records = [{"run": "01J", "seq": 1, "event": "result", "record": {"n": 1}}]
+        ok_reply = encode_exact({"outcome": {"code": "read.rule_applied"}, "matches": True})
+        stub = StubReadBridge({"rank_standalone": ok_reply})
+
+        fold_records(stub, records)  # type: ignore[arg-type]
+        fold_records(stub, records, view=None)  # type: ignore[arg-type]
+        fold_records(stub, records, view="how-it-decided")  # type: ignore[arg-type]
+        fold_records(stub, records, view="everything")  # type: ignore[arg-type]
+        fold_records(stub, records, view="what-ran")  # type: ignore[arg-type]
+
+        sent = stub.requests["rank_standalone"]
+        self.assertEqual([req["operation"] for req in sent], ["fold"] * 5)
+        self.assertNotIn("view", sent[0])
+        self.assertNotIn("view", sent[1])
+        self.assertEqual(sent[2]["view"], "how-it-decided")
+        self.assertEqual(sent[3]["view"], "everything")
+        self.assertEqual(sent[4]["view"], "what-ran")
+
     def test_invoke_reader_validator_contracts_and_error_handling(self) -> None:
         self.assertEqual(invoke_reader_validator(2, b"{}"), b"")
 
