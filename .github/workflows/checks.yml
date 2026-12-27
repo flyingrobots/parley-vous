@@ -148,7 +148,8 @@ jobs:
           PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           bun run --cwd packages/parley-vous build:package
-          npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
+          tarball="$(npm pack --json --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP" | node -e "const [entry] = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(entry.filename);")"
+          test -s "$RUNNER_TEMP/$tarball"
       - uses: actions/upload-artifact@v4
         with:
           name: combined-npm
@@ -170,13 +171,15 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           name: combined-npm
           path: ${{ runner.temp }}/package
       - name: Install the same archive on each target and verify Node and Bun
         run: |
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$RUNNER_TEMP"/package/parley-vous-*.tgz
+          tarball="$(echo "$RUNNER_TEMP"/package/parley-vous-*.tgz)"
+          npm install --omit=dev --ignore-scripts --prefix "$RUNNER_TEMP/consumer" "$tarball"
           installed="$RUNNER_TEMP/consumer/node_modules/parley-vous"
           echo "INSTALLED=$installed" >> "$GITHUB_ENV"
           for runtime in node bun; do
@@ -186,6 +189,7 @@ jobs:
             "$runtime" scripts/check-installed-tree.mjs "$installed"
             "$runtime" scripts/check-installed-retention.mjs "$installed"
           done
+          node scripts/check-installed-exports.mjs "$tarball"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.5
@@ -297,7 +301,8 @@ jobs:
           PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           bun run --cwd packages/parley-vous build:package
-          npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
+          tarball="$(npm pack --json --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP" | node -e "const [entry] = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(entry.filename);")"
+          test -s "$RUNNER_TEMP/$tarball"
           version=$(node -p "require('./packages/parley-vous/package.json').version")
           export PARLEY_INTERACTIVE_ARTIFACT="$RUNNER_TEMP/parley-vous-$version.tgz"
           export PARLEY_INTERACTIVE_REGISTRY=1
