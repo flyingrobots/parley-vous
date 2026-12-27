@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
-import { checkLockstep, cratesOf, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
+import { checkLockstep, cratesOf, previousReleaseTag, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
@@ -625,5 +625,20 @@ describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("previousReleaseTag discovers lockstep vX.Y.Z tags alongside legacy <dir>-v* tags", () => {
+    const dir = fixture("drafts");
+    // Template already has parley-vous-v0.3.0; add a newer lockstep tag below 0.4.0.
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("parley-vous-v0.3.0");
+    git(dir, "tag", "v0.3.5");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
+    // At the same version, lockstep vX.Y.Z takes precedence over <dir>-vX.Y.Z.
+    git(dir, "tag", "parley-vous-v0.3.5");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
+    // Pre-release and >= current version tags are ignored.
+    git(dir, "tag", "v0.3.9-rc.1");
+    git(dir, "tag", "v0.4.0");
+    expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
   });
 });

@@ -8,11 +8,19 @@ import { join, resolve } from "node:path";
 const SYNC_SCRIPT = resolve(import.meta.dir, "../scripts/sync-schemas.ts");
 const SAMPLE_SCHEMA = readFileSync(resolve(import.meta.dir, "../../../schemas/parley-vous.error.schema.json"));
 
+const GIT_ENV_KEYS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] as const;
+
+function cleanGitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of GIT_ENV_KEYS) delete env[key];
+  return env;
+}
+
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync(
     "git",
     ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
-    { cwd, encoding: "utf8" },
+    { cwd, encoding: "utf8", env: cleanGitEnv() },
   );
   if (r.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed (${String(r.status)}): ${r.stderr}${r.stdout}`);
@@ -63,6 +71,7 @@ function runSync(pkgDir: string) {
   return Bun.spawnSync({
     cmd: ["bun", "run", "scripts/sync-schemas.ts"],
     cwd: pkgDir,
+    env: cleanGitEnv(),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -79,7 +88,7 @@ describe("sync-schemas provenance (flyingrobots/parley-vous#495)", () => {
       const source = readSchemaSource(schemasTs);
       expect(source.commit).toBe(head);
       for (const [file, digest] of Object.entries(source.files)) {
-        const committed = spawnSync("git", ["-C", root, "show", `${source.commit}:schemas/${file}`]);
+        const committed = spawnSync("git", ["-C", root, "show", `${source.commit}:schemas/${file}`], { env: cleanGitEnv() });
         expect(committed.status, file).toBe(0);
         expect(digest, file).toBe(sha256(committed.stdout));
       }

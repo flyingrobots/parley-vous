@@ -249,4 +249,87 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     expect(bad.exitCode).toBe(1);
     expect(bad.verdict.status).toBe("incomplete");
   });
+
+  test("staged npm publish records status=staged without polling, skips re-staging, and completes after approval", async () => {
+    const dir = makeTmp("lockstep-staged-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    // Adapter where npm stages instead of publishing immediately.
+    const state = new Map<string, ObservedVersion>();
+    const makeAdapter = () => {
+      const events: string[] = [];
+      const adapter: RegistryAdapter = {
+        async preflight(surface) {
+          events.push(`preflight:${surface.id}`);
+          return { ok: true, firstPublication: !state.get(surface.id)?.published, authMode: "oidc" };
+        },
+        async inspect(surface) {
+          events.push(`inspect:${surface.id}`);
+          return state.get(surface.id) ?? { published: false };
+        },
+        async publish(entry) {
+          events.push(`publish:${entry.id}`);
+          if (entry.registry === "npm") return { staged: true };
+          state.set(entry.id, { published: true, sha256: entry.sha256 });
+        },
+        async verify(entry) {
+          events.push(`verify:${entry.id}`);
+          return state.get(entry.id) ?? { published: false };
+        },
+      };
+      return { adapter, events };
+    };
+
+    // Run 1: npm is staged awaiting approval; no immediate verify poll for npm.
+    const a1 = makeAdapter();
+    const run1 = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: a1.adapter,
+      now: () => "2026-12-26T20:05:00.000Z",
+    });
+    expect(run1.exitCode).toBe(1);
+    expect(run1.verdict.status).toBe("incomplete");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("staged");
+    expect(a1.events).toContain("publish:npm-parley-vous");
+    expect(a1.events).not.toContain("verify:npm-parley-vous");
+    expect(run1.errors.some((e) => e.includes("staged awaiting approval"))).toBe(true);
+
+    // Run 2: still awaiting approval — must NOT re-stage or poll npm.
+    const a2 = makeAdapter();
+    const run2 = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: a2.adapter,
+      now: () => "2026-12-26T20:06:00.000Z",
+    });
+    expect(run2.exitCode).toBe(1);
+    expect(run2.verdict.status).toBe("incomplete");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("staged");
+    expect(a2.events).not.toContain("publish:npm-parley-vous");
+    expect(a2.events).not.toContain("verify:npm-parley-vous");
+
+    // Run 3: human approves staged npm package -> registry now serves exact digest -> complete.
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    state.set("npm-parley-vous", { published: true, sha256: npmEntry.sha256 });
+    const a3 = makeAdapter();
+    const run3 = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: a3.adapter,
+      now: () => "2026-12-26T20:07:00.000Z",
+    });
+    expect(run3.exitCode).toBe(0);
+    expect(run3.verdict.status).toBe("complete");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("skipped_matching");
+    expect(a3.events).not.toContain("publish:npm-parley-vous");
+  });
 });

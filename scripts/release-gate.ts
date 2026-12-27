@@ -350,22 +350,26 @@ const git = (repo: string, ...args: string[]) => {
 };
 
 /**
- * The previous release of a package, from its tags: the highest `<dir>-vX.Y.Z` below the version
- * being released that is an ancestor of HEAD. Versions are compared as numbers, and a tag off this
- * history, a pre-release tag or another package's tag is not a candidate.
+ * The previous release of a package, from its tags: the highest `<dir>-vX.Y.Z` or lockstep
+ * `vX.Y.Z` tag below the version being released that is an ancestor of HEAD. Versions are compared
+ * as numbers, and a tag off this history, a pre-release tag or another package's tag is not a
+ * candidate. When both `<dir>-vX.Y.Z` and `vX.Y.Z` exist at the same version, `vX.Y.Z` wins.
  */
 export function previousReleaseTag(repo: string, dir: string, version: string | null): string | null {
   const num = (v: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number) ?? null;
   const cmp = (a: number[], b: number[]) => (a[0]! - b[0]!) || (a[1]! - b[1]!) || (a[2]! - b[2]!);
   const current = version === null ? null : num(version);
   if (!current) return null;
-  const merged = git(repo, "tag", "--list", `${dir}-v*`, "--merged", "HEAD");
+  const merged = git(repo, "tag", "--list", `${dir}-v*`, "v*", "--merged", "HEAD");
   if (!merged.ok) return null;
-  let best: { tag: string; v: number[] } | null = null;
+  let best: { tag: string; v: number[]; lockstep: boolean } | null = null;
   for (const tag of merged.out.split("\n").filter(Boolean)) {
-    const v = tag.startsWith(`${dir}-v`) ? num(tag.slice(dir.length + 2)) : null;
+    const isLockstep = tag.startsWith("v");
+    const v = isLockstep ? num(tag.slice(1)) : tag.startsWith(`${dir}-v`) ? num(tag.slice(dir.length + 2)) : null;
     if (!v || cmp(v, current) >= 0) continue;
-    if (!best || cmp(v, best.v) > 0) best = { tag, v };
+    if (!best || cmp(v, best.v) > 0 || (cmp(v, best.v) === 0 && isLockstep && !best.lockstep)) {
+      best = { tag, v, lockstep: isLockstep };
+    }
   }
   return best?.tag ?? null;
 }
@@ -507,8 +511,8 @@ export function runGate(o: GateOptions): Gate {
     lines.push({
       event: "gate.frozen_since", ref: frozenSince, commit: frozenCommit?.ok ? frozenCommit.out : null, how,
       note: how === "given" ? "named with --frozen-since"
-        : how === "derived" ? `the highest ${pkg.dir}-vX.Y.Z tag below ${pkg.version ?? "?"} that is an ancestor of HEAD`
-        : `no ${pkg.dir}-vX.Y.Z tag below ${pkg.version ?? "?"} is an ancestor of HEAD, so released snapshots are compared with the baseline alone`,
+        : how === "derived" ? `the highest ${pkg.dir}-vX.Y.Z or vX.Y.Z tag below ${pkg.version ?? "?"} that is an ancestor of HEAD`
+        : `no ${pkg.dir}-vX.Y.Z or vX.Y.Z tag below ${pkg.version ?? "?"} is an ancestor of HEAD, so released snapshots are compared with the baseline alone`,
     });
 
     // ---- the check ----------------------------------------------------------------------------

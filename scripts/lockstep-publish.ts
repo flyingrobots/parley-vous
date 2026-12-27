@@ -47,7 +47,7 @@ export interface ArtifactManifest {
   artifacts: ArtifactEntry[];
 }
 
-export type ReceiptStatus = "published" | "skipped_matching" | "verified" | "failed" | "digest_mismatch";
+export type ReceiptStatus = "published" | "staged" | "skipped_matching" | "verified" | "failed" | "digest_mismatch";
 
 export interface PublicationReceipt extends SurfaceId {
   schema: "parley-lockstep-receipt/1";
@@ -88,10 +88,15 @@ export interface ObservedVersion {
   sha256?: string;
 }
 
+export interface PublishOutcome {
+  /** True when the registry queued the artifact for approval instead of publishing immediately. */
+  staged?: boolean;
+}
+
 export interface RegistryAdapter {
   preflight(surface: SurfaceId, version: string): Promise<PreflightResult>;
   inspect(surface: SurfaceId, version: string): Promise<ObservedVersion>;
-  publish(entry: ArtifactEntry, artifactPath: string, version: string): Promise<void>;
+  publish(entry: ArtifactEntry, artifactPath: string, version: string): Promise<PublishOutcome | void>;
   verify(entry: ArtifactEntry, version: string): Promise<ObservedVersion>;
 }
 
@@ -230,6 +235,16 @@ function writeReceipt(receiptsDir: string, receipt: PublicationReceipt): void {
   writeJson(join(receiptsDir, `${receipt.id}.json`), receipt);
 }
 
+function readExistingReceipt(receiptsDir: string, id: string): Partial<PublicationReceipt> | null {
+  const path = join(receiptsDir, `${id}.json`);
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Partial<PublicationReceipt>;
+  } catch {
+    return null;
+  }
+}
+
 export async function runLockstepPublish(options: {
   manifest: ArtifactManifest;
   artifactsDir: string;
@@ -243,6 +258,7 @@ export async function runLockstepPublish(options: {
   const errors: string[] = [];
   const receipts: PublicationReceipt[] = [];
   const verifiedDuringRun = new Map<string, string | undefined>();
+  const stagedIds = new Set<string>();
   const recordedStatus = new Map<string, { status: "published" | "skipped_matching"; publishedAt?: string }>();
 
   mkdirSync(receiptsDir, { recursive: true });
@@ -330,9 +346,26 @@ export async function runLockstepPublish(options: {
       continue;
     }
 
+    const prior = readExistingReceipt(receiptsDir, surface.id);
+    if (prior?.status === "staged" && prior.version === manifest.version && prior.artifactSha256 === expected) {
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "staged",
+        ...(prior.publishedAt === undefined ? {} : { publishedAt: prior.publishedAt }),
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      stagedIds.add(surface.id);
+      continue;
+    }
+
     const artifactPath = findArtifactPath(artifactsDir, entry);
+    let outcome: PublishOutcome | void;
     try {
-      await adapter.publish(entry, artifactPath, manifest.version);
+      outcome = await adapter.publish(entry, artifactPath, manifest.version);
     } catch (err) {
       const msg = `publish failed for ${surface.id}@${manifest.version}: ${(err as Error).message}`;
       errors.push(msg);
@@ -350,6 +383,20 @@ export async function runLockstepPublish(options: {
     }
 
     const publishedAt = now();
+    if (outcome?.staged) {
+      const r: PublicationReceipt = {
+        schema: "parley-lockstep-receipt/1",
+        ...surface,
+        version: manifest.version,
+        artifactSha256: expected,
+        status: "staged",
+        publishedAt,
+      };
+      receipts.push(r);
+      writeReceipt(receiptsDir, r);
+      stagedIds.add(surface.id);
+      continue;
+    }
     const afterPublish = await adapter.verify(entry, manifest.version);
     const afterDigest = normalizeDigest(afterPublish.sha256);
     if (!afterPublish.published || !afterDigest || afterDigest !== expected) {
@@ -393,6 +440,10 @@ export async function runLockstepPublish(options: {
   // 4. Independent final verification across all 4 published surfaces before declaring `complete`.
   const finalVerified = new Map<string, string | undefined>();
   for (const surface of LOCKSTEP_SURFACES) {
+    if (stagedIds.has(surface.id)) {
+      errors.push(`staged awaiting approval: ${surface.id}@${manifest.version} is not yet publicly available`);
+      continue;
+    }
     const entry = manifest.artifacts.find((a) => a.id === surface.id)!;
     const expected = entry.sha256.toLowerCase();
     const check = await adapter.verify(entry, manifest.version);
@@ -619,7 +670,7 @@ export function createLiveAdapter(): RegistryAdapter {
     async publish(entry, artifactPath, _version) {
       if (entry.registry === "npm") {
         runCmd("npx", ["-y", "npm@latest", "stage", "publish", artifactPath, "--access", "public", "--provenance"]);
-        return;
+        return { staged: true };
       }
       if (entry.registry === "pypi") {
         const args = ["publish", artifactPath];

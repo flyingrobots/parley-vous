@@ -270,9 +270,8 @@ jobs:
             echo "publish=false; dry-run ran cargo check only" > "$RUNNER_TEMP/release-crates/crates-dry-run.txt"
             echo "packaged=false" >> "$GITHUB_OUTPUT"
           else
-            cargo package -p parley-vous-core --locked
-            # parley-vous depends on parley-vous-core, which is not on crates.io yet during build.
-            cargo package -p parley-vous --locked --no-verify
+            # Package both crates together so Cargo resolves the local unpublished parley-vous-core.
+            cargo package -p parley-vous-core -p parley-vous --locked --no-verify
             cp target/package/parley-vous-core-*.crate "$RUNNER_TEMP/release-crates/"
             cp target/package/parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
             (cd "$RUNNER_TEMP/release-crates" && sha256sum *.crate > SHA256SUMS)
@@ -444,26 +443,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.gate.outputs.version }}
         run: |
+          STAGE="$RUNNER_TEMP/github-release-assets"
+          mkdir -p "$STAGE"
+          cp "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" "$STAGE/"
+          cp release-assets/npm/SHA256SUMS "$STAGE/npm-SHA256SUMS"
+          cp release-assets/npm/release-report.json "$STAGE/npm-release-report.json"
+          cp "release-assets/python/${{ needs.build-python.outputs.wheel }}" "$STAGE/"
+          cp release-assets/python/SHA256SUMS "$STAGE/py-SHA256SUMS"
+          cp release-assets/python/release-report.json "$STAGE/py-release-report.json"
+          cp release-assets/crates/*.crate "$STAGE/"
+          cp release-assets/crates/SHA256SUMS "$STAGE/crates-SHA256SUMS"
+          cp release-meta/artifacts.json "$STAGE/"
+          cp release-meta/verdict.json "$STAGE/"
+          cp release-meta/receipts/*.json "$STAGE/"
+
           TAG="v${VERSION}"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG already exists"
-          else
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \
               --title "parley-vous v${VERSION}" \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
-              --verify-tag \
-              "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" \
-              release-assets/npm/SHA256SUMS \
-              release-assets/npm/release-report.json \
-              "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
-              release-assets/python/SHA256SUMS \
-              release-assets/python/release-report.json \
-              release-assets/crates/*.crate \
-              release-assets/crates/SHA256SUMS \
-              release-meta/artifacts.json \
-              release-meta/verdict.json \
-              release-meta/receipts/*.json
+              --verify-tag
           fi
+          gh release upload "$TAG" --clobber "$STAGE"/*
 
   dry-run-verify:
     needs: [gate, build-npm, build-python, build-crates]
