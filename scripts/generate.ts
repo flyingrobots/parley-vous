@@ -104,10 +104,60 @@ export interface BridgeManifest {
 }
 /** What generation read and wrote for the bridge, as bytes. */
 export interface BridgeOutput { sdl: Buffer; schemas: Record<string, Buffer>; rust: Buffer; typescript: Buffer; python: Buffer }
+/** Immutable snapshot of the host inputs consumed by one generator run. */
+export interface GeneratorInputs { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer; generators: Config }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const bytes = (root: string, p: string): Buffer | null => { try { return readFileSync(join(root, p)); } catch { return null; } };
 const REGEN = "run `bun run generate` and commit what it writes";
+
+/** Read the SDL, bridge SDL, Dockerfile and generator config once so build and manifest share the same bytes. */
+export function readGeneratorInputs(root: string): GeneratorInputs {
+  const sdl = bytes(root, SDL);
+  if (!sdl) throw new Error(`the SDL ${SDL} is gone`);
+  const bridgeSdl = bytes(root, BRIDGE_SDL);
+  if (!bridgeSdl) throw new Error(`the bridge SDL ${BRIDGE_SDL} is gone`);
+  const dockerfile = bytes(root, DOCKERFILE);
+  if (!dockerfile) throw new Error(`the Dockerfile ${DOCKERFILE} is gone`);
+  return { sdl, bridgeSdl, dockerfile, generators: readConfig(root) };
+}
+
+/** Write an immutable snapshot of the generator inputs to a temporary directory for Docker to consume. */
+export function stageGeneratorInputs(inputs: GeneratorInputs): { specDir: string; dockerfilePath: string } {
+  const dir = mkdtempSync(join(tmpdir(), "parley-generate-inputs-"));
+  const specDir = join(dir, "spec");
+  mkdirSync(specDir, { recursive: true });
+  writeFileSync(join(specDir, "parley-vous.graphql"), inputs.sdl);
+  writeFileSync(join(specDir, "parley-vous-bridge.graphql"), inputs.bridgeSdl);
+  const dockerfilePath = join(dir, "Dockerfile");
+  writeFileSync(dockerfilePath, inputs.dockerfile);
+  return { specDir, dockerfilePath };
+}
+
+/** Report any host provenance input that changed compared with the snapshot consumed by the generator. */
+export function checkInputDrift(root: string, inputs: GeneratorInputs): Problem[] {
+  const out: Problem[] = [];
+  const sdl = bytes(root, SDL);
+  if (!sdl || sha(sdl) !== sha(inputs.sdl)) {
+    out.push({ code: "sdl.changed", path: SDL, problem: "the SDL changed while the generator was running; rerun `bun run generate`" });
+  }
+  const bridgeSdl = bytes(root, BRIDGE_SDL);
+  if (!bridgeSdl || sha(bridgeSdl) !== sha(inputs.bridgeSdl)) {
+    out.push({ code: "bridge.sdl.changed", path: BRIDGE_SDL, problem: "the bridge SDL changed while the generator was running; rerun `bun run generate`" });
+  }
+  const df = bytes(root, DOCKERFILE);
+  if (!df || sha(df) !== sha(inputs.dockerfile)) {
+    out.push({ code: "dockerfile.changed", path: DOCKERFILE, problem: "the Dockerfile changed while the generator was running; rerun `bun run generate`" });
+  }
+  let cfg: Config | null = null;
+  try { cfg = readConfig(root); } catch { /* reported below */ }
+  for (const k of ["wesley", "wesleyParleyVous", "wesleyParleyVousPy", "wesleyPython"] as const) {
+    if (!cfg || cfg[k] !== inputs.generators[k]) {
+      out.push({ code: "generator.changed", path: "package.json", problem: `config.${k} changed while the generator was running; rerun \`bun run generate\`` });
+    }
+  }
+  return out;
+}
 
 export function readConfig(root: string): Config {
   const c = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).config ?? {};
@@ -351,10 +401,10 @@ function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: 
 }
 
 /** The bridge's output as `buildManifest` takes it, or why it is incomplete. */
-function bridgeOutput(root: string, made: BridgeMade): BridgeOutput | string {
+function bridgeOutput(root: string, made: BridgeMade, bridgeSdl?: Buffer): BridgeOutput | string {
   if (Object.keys(made.schemas).length === 0) return "the image wrote no bridge payload schema";
   for (const mod of BRIDGE_MODULES) if (!made[mod.key]) return `the image wrote no ${mod.label}`;
-  const sdl = bytes(root, BRIDGE_SDL);
+  const sdl = bridgeSdl ?? bytes(root, BRIDGE_SDL);
   if (!sdl) return `the bridge SDL ${BRIDGE_SDL} is gone`;
   return { sdl, schemas: made.schemas, rust: made.rust!, typescript: made.typescript!, python: made.python! };
 }
@@ -365,7 +415,7 @@ function bridgeOutput(root: string, made: BridgeMade): BridgeOutput | string {
  * is read from the checkout only when `entryRefusal` passes it, as the offline check does
  * (flyingrobots/parley-vous#347): no name or byte from outside the checkout reaches a diagnostic.
  */
-export function compareOutput(root: string, outDir: string): Problem[] {
+export function compareOutput(root: string, outDir: string, inputs?: GeneratorInputs): Problem[] {
   const out: Problem[] = [];
   const made = readOutput(outDir);
   const schemasRefused = dirRefusal(root, PROTOCOL_ENTRY);
@@ -421,9 +471,14 @@ export function compareOutput(root: string, outDir: string): Problem[] {
     }
   }
   if (out.length === 0) {
-    const bridge = bridgeOutput(root, made.bridge);
+    const bridge = bridgeOutput(root, made.bridge, inputs?.bridgeSdl);
     if (typeof bridge === "string") return [{ code: "output.missing", path: BRIDGE_SDL, problem: bridge }];
-    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python!, bridge }));
+    const want = manifestText(buildManifest({
+      sdl: inputs?.sdl ?? bytes(root, SDL)!,
+      dockerfile: inputs?.dockerfile ?? bytes(root, DOCKERFILE)!,
+      generators: inputs?.generators ?? readConfig(root),
+      schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python!, bridge,
+    }));
     if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
   }
   return out;
@@ -537,7 +592,7 @@ export class OutputRefused extends Error {
 }
 
 /** Write an image run's outputs and the manifest into `root`; stale top-level schema files go. */
-export function writeOutput(root: string, outDir: string): { schemas: number } {
+export function writeOutput(root: string, outDir: string, inputs?: GeneratorInputs): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
@@ -545,7 +600,7 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const refused = outputRefusal(root, [...paths, ...paths.map((p) => CORE_DATA + "/" + p)]);
   if (refused) throw new OutputRefused(refused.code, refused.error);
   for (const mod of MODULES) if (!made[mod.key]) throw new Error(`the image wrote no ${mod.label}`);
-  const bridge = bridgeOutput(root, made.bridge);
+  const bridge = bridgeOutput(root, made.bridge, inputs?.bridgeSdl);
   if (typeof bridge === "string") throw new Error(bridge);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
@@ -565,7 +620,12 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
     mkdirSync(dirname(join(root, mod.path)), { recursive: true });
     writeFileSync(join(root, mod.path), bridge[mod.key]);
   }
-  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python!, bridge })));
+  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({
+    sdl: inputs?.sdl ?? bytes(root, SDL)!,
+    dockerfile: inputs?.dockerfile ?? bytes(root, DOCKERFILE)!,
+    generators: inputs?.generators ?? readConfig(root),
+    schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python!, bridge,
+  })));
   // Cargo consumers build outside the checkout. Keep the image's bytes inside their archive.
   for (const dir of coreDataDirs) {
     mkdirSync(join(root, dir), { recursive: true });
@@ -593,9 +653,9 @@ export function assertUniqueTypes(sdl: string, path: string): void {
 }
 
 /** The `docker build` arguments: the four generator versions are the build args the Dockerfile installs from. */
-export function dockerBuildArgs(cfg: Config, dest: string, released?: string): string[] {
+export function dockerBuildArgs(cfg: Config, dest: string, released?: string, staged?: { specDir: string; dockerfilePath: string }): string[] {
   return [
-    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "repo=.", "--build-context", "spec=spec",
+    "build", "--progress=plain", "-f", staged?.dockerfilePath ?? DOCKERFILE, "--build-context", "repo=.", "--build-context", `spec=${staged?.specDir ?? "spec"}`,
     ...(released === undefined ? [] : ["--build-context", `released=${released}`]),
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
     "--build-arg", `WESLEY_PARLEY_VOUS_PY=${cfg.wesleyParleyVousPy}`, "--build-arg", `WESLEY_PYTHON=${cfg.wesleyPython}`,
@@ -696,18 +756,19 @@ export function releasedContext(root: string, baseline: (root: string) => Baseli
 }
 
 /** Build the image and export what it generated into a new directory under the system temp directory. */
-export function runImage(root: string, spawn: typeof spawnSync = spawnSync, baseline: (root: string) => Baseline = gitBaseline): { dir: string } | { error: string; code?: string } {
+export function runImage(root: string, spawn: typeof spawnSync = spawnSync, baseline: (root: string) => Baseline = gitBaseline): { dir: string; inputs: GeneratorInputs } | { error: string; code?: string } {
   const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
-  assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
-  assertUniqueTypes(readFileSync(join(root, BRIDGE_SDL), "utf8"), BRIDGE_SDL);
-  const cfg = readConfig(root);
+  const inputs = readGeneratorInputs(root);
+  assertUniqueTypes(inputs.sdl.toString("utf8"), SDL);
+  assertUniqueTypes(inputs.bridgeSdl.toString("utf8"), BRIDGE_SDL);
   const released = releasedContext(root, baseline);
   if ("error" in released) return released;
+  const staged = stageGeneratorInputs(inputs);
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawn("docker", dockerBuildArgs(cfg, dir, released.dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn("docker", dockerBuildArgs(inputs.generators, dir, released.dir, staged), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
-  return { dir };
+  return { dir, inputs };
 }
 
 type Line = Record<string, unknown> & { event: string };
@@ -715,8 +776,8 @@ export const stamp = (v: Line) => ({ ...v, _schema: OUTPUT_SCHEMA });
 
 export interface Deps {
   root: string;
-  /** Builds the image and returns where its output is; injected so a test needs no Docker. */
-  image: (root: string) => { dir: string } | { error: string; code?: string };
+  /** Builds the image and returns where its output is and the immutable inputs it consumed; injected so a test needs no Docker. */
+  image: (root: string) => { dir: string; inputs?: GeneratorInputs } | { error: string; code?: string };
   out: (line: ReturnType<typeof stamp>) => void;
 }
 
@@ -743,14 +804,24 @@ export function run(argv: string[], deps: Deps): number {
       const refused = outputRefusal(root);
       if (refused) return fail(refused.code, refused.error);
     }
+    const inputsBefore = (() => {
+      try { return readGeneratorInputs(root); } catch { return undefined; }
+    })();
     const ran = deps.image(root);
     if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
+    const consumed = ran.inputs ?? inputsBefore;
+    if (consumed) {
+      const drifted = checkInputDrift(root, consumed);
+      if (drifted.length > 0) {
+        return fail("generate.input_changed", drifted.map((p) => `${p.path}: ${p.problem}`).join("; "));
+      }
+    }
     if (check) {
-      const problems = [...compareOutput(root, ran.dir), ...checkPackagedInputs(root)];
+      const problems = [...compareOutput(root, ran.dir, consumed), ...checkPackagedInputs(root)];
       write({ event: "generate.result", mode: "check", docker: true, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
     }
-    const { schemas } = writeOutput(root, ran.dir);
+    const { schemas } = writeOutput(root, ran.dir, consumed);
     const problems = checkPackagedInputs(root);
     write({ event: "generate.result", mode: "generate", docker: true, ok: problems.length === 0, problems, schemas });
     return problems.length === 0 ? 0 : 1;
