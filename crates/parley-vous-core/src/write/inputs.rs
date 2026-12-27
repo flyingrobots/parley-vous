@@ -95,7 +95,8 @@ use crate::digest::sha256_hex;
 use crate::location::normalise;
 use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef, Warning as WarningMessage};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsError, FsErrorKind};
-use crate::write::inv::{Question, scrub_descriptors};
+use crate::write::inv::{INV_DERIVATION, Question, scrub_descriptors};
+use crate::write::outputs::CompletenessClaim;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::secrets::SecretSet;
@@ -414,6 +415,10 @@ pub struct Inputs {
     unread: BTreeMap<String, String>,
     /// Paths the program opted out at run time ([`Inputs::digest_at_end`]).
     at_end: BTreeSet<String>,
+    /// Paths the caller told the writer are unbound (RFC 0001 OG-04): no `inv` is emitted.
+    unbound: BTreeSet<String>,
+    /// Whether the caller told the writer a secret dependency cannot be committed (OG-04).
+    uncommittable_secret: bool,
     settled: bool,
 }
 
@@ -570,7 +575,8 @@ impl Settled {
         &self.redacted
     }
 
-    /// The `receipt.inputs` record, to be written to the receipt only, before `end` (spec §2.2).
+    /// The `receipt.inputs` record, to be written to the receipt only, before `end` (spec §2.2),
+    /// with no `complete` claim (absent means unstated, which a reader treats as `unknown`).
     /// Write it with [`Scrub::Writer`](crate::write::Scrub::Writer) and no `verbatim` members:
     /// the descriptors' `path` and `role` are its verbatim positions, written as settled (and
     /// so as `inv` was computed over them) by a writer that holds the run's secrets.
@@ -579,6 +585,21 @@ impl Settled {
     ///
     /// A [`Refusal`] when the record cannot be built.
     pub fn record(&self) -> Result<Record, Refusal> {
+        self.record_with_complete(None)
+    }
+
+    /// The `receipt.inputs` record carrying the caller's optional completeness testimony
+    /// (`complete`, contracts `InputDescriptor` section). Passing `None` omits `complete` (never
+    /// `null`). The writer never writes `claimed_complete` on its own account and never verifies
+    /// the claim.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] when the record cannot be built.
+    pub fn record_with_complete(
+        &self,
+        complete: Option<CompletenessClaim>,
+    ) -> Result<Record, Refusal> {
         let message = ReceiptInputs {
             event: String::from("receipt.inputs"),
             t: 0,
@@ -586,8 +607,8 @@ impl Settled {
             run: String::new(),
             inputs: self.inputs.clone(),
             inv: self.inv.clone(),
-            inv_derivation: None,
-            complete: None,
+            inv_derivation: self.inv.as_ref().map(|_| String::from(INV_DERIVATION)),
+            complete: complete.map(CompletenessClaim::as_footprint),
             schema: SchemaRef {
                 id: String::from(ReceiptInputs::SCHEMA_ID),
                 version: String::from(ReceiptInputs::SCHEMA_VERSION),
@@ -644,6 +665,8 @@ impl Inputs {
             read: BTreeMap::new(),
             unread: BTreeMap::new(),
             at_end: BTreeSet::new(),
+            unbound: BTreeSet::new(),
+            uncommittable_secret: false,
             settled: false,
         })
     }
@@ -749,6 +772,27 @@ impl Inputs {
         Ok(())
     }
 
+    /// Tells the writer that a declared input is unbound (for example, a mutable file read outside
+    /// the writer without a pinned commitment). Any previously recorded digest or supplied bytes for
+    /// `path` are discarded, the descriptor carries [`INPUT_UNREAD`] with no `sha256`, and
+    /// settlement emits neither `inv` nor `inv_derivation` (RFC 0001 C5, case OG-04).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotDeclared`], [`InputError::Settled`].
+    pub fn unbound(&mut self, path: &str) -> Result<(), InputError> {
+        self.find(path)?;
+        self.forget(path);
+        self.unbound.insert(String::from(path));
+        Ok(())
+    }
+
+    /// Tells the writer that a relevant secret dependency cannot be lawfully committed. Settlement
+    /// emits neither `inv` nor `inv_derivation` (RFC 0001 C5, case OG-04).
+    pub fn uncommittable_secret(&mut self) {
+        self.uncommittable_secret = true;
+    }
+
     /// Opts a declared file out of the [`INPUT_DIGESTED_AT_END`] warning at run time: the program
     /// means it to be digested at settlement. The opt-out is not in the tool's declaration, so it
     /// cannot be recovered from the record: the warning stays in the receipt and is kept off the
@@ -793,7 +837,9 @@ impl Inputs {
             .iter()
             .map(|declared| {
                 let is_stdin = declared.role.as_deref() == Some("stdin");
-                if let Some(code) = self.unread.get(&declared.path) {
+                if self.unbound.contains(&declared.path) {
+                    (with_error(declared, INPUT_UNREAD), false)
+                } else if let Some(code) = self.unread.get(&declared.path) {
                     (with_error(declared, code), false)
                 } else if let Some(digest) = self.read.get(&declared.path) {
                     (with_digest(declared, digest.clone()), false)
@@ -815,7 +861,11 @@ impl Inputs {
             .unzip();
         // The scrub's pointers are into `{"inputs": [...]}`, so they are the record's own places.
         let (inputs, redacted) = scrub_descriptors(&raw, &self.secrets)?;
-        let inv = question.inv(&self.secrets, &raw)?;
+        let inv = if !self.unbound.is_empty() || self.uncommittable_secret {
+            None
+        } else {
+            question.inv(&self.secrets, &raw)?
+        };
         let mut warnings = Vec::new();
         for (((declared, digested), shown), file) in self
             .declared

@@ -742,7 +742,9 @@ impl Reserved {
             tool: String::from(config.tool),
             v: String::from(config.version),
             inv: config.inv.map(String::from),
-            inv_derivation: None,
+            inv_derivation: config
+                .inv
+                .map(|_| String::from(crate::write::inv::INV_DERIVATION)),
             triggered_by: None,
             run: String::new(),
             session: config.session.map(String::from),
@@ -769,8 +771,17 @@ impl Reserved {
             extra: serde_json::Map::new(),
         };
         // The spec's example order: the envelope, `tool`, `v`, then what the run was given.
-        let built = Record::from_message(&message)
-            .map(|r| r.ordered(&["tool", "v", "inv", "session", "paths", "dry_run"]));
+        let built = Record::from_message(&message).map(|r| {
+            r.ordered(&[
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "session",
+                "paths",
+                "dry_run",
+            ])
+        });
         let written = built.and_then(|record| {
             self.writer
                 .line(clock, &record, &Scrub::Writer { verbatim: &[] })

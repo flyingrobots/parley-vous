@@ -40,7 +40,9 @@ use serde_json::{Map, Value};
 use crate::messages::{HeadEffects, HeadRedacted, InputDescriptor, ReceiptHead, SchemaRef};
 use crate::port::Clock;
 use crate::write::declared::{DeclaredSecrets, Supplied, redact_argv};
+use crate::write::inv::INV_DERIVATION;
 use crate::write::line::{Line, LineWriter};
+use crate::write::outputs::CompletenessClaim;
 use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::MAX_DEPTH;
@@ -120,8 +122,19 @@ pub struct Head {
 }
 
 /// The head's top-level members, in the order the TypeScript and Python writers write them. The adapter may retain caller order for nested members.
-const ORDER: [&str; 10] = [
-    "tool", "v", "inv", "session", "argv", "resolved", "redacted", "inputs", "effects", "dry_run",
+const ORDER: [&str; 12] = [
+    "tool",
+    "v",
+    "inv",
+    "inv_derivation",
+    "session",
+    "argv",
+    "resolved",
+    "redacted",
+    "inputs",
+    "inputs_complete",
+    "effects",
+    "dry_run",
 ];
 
 /// Builds the head: every declared secret replaced as the module's description says, and the
@@ -257,7 +270,7 @@ fn head_message(
         tool: String::from(input.tool),
         v: String::from(input.version),
         inv: input.inv.map(String::from),
-        inv_derivation: None,
+        inv_derivation: input.inv.map(|_| String::from(INV_DERIVATION)),
         triggered_by: None,
         session: input.session.map(String::from),
         argv,
@@ -485,6 +498,23 @@ impl Head {
             redacted,
             effects_redacted: pointers.into_iter().map(Pointer::into_text).collect(),
         })
+    }
+
+    /// Records the caller's testimony about the run's input footprint on the head
+    /// (`inputs_complete`, contracts Table 5). Absent by default; the writer never writes
+    /// `claimed_complete` on its own account and never verifies a claim.
+    #[must_use]
+    pub fn with_inputs_complete(mut self, claim: CompletenessClaim) -> Self {
+        let value = match claim {
+            CompletenessClaim::ClaimedComplete => "claimed_complete",
+            CompletenessClaim::KnownPartial => "known_partial",
+            CompletenessClaim::Unknown => "unknown",
+        };
+        self.record.insert_member(
+            String::from("inputs_complete"),
+            Value::String(String::from(value)),
+        );
+        self
     }
 
     /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
