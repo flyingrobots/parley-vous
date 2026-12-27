@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Minimal hello-world tool built on the Parley-vous Python adapter."
 requires-python = ">=3.9"
 dependencies = [
-    "parley-vous-py>=0.3.0",
+    "parley-vous>=0.3.0",
 ]
 
 [project.scripts]

@@ -724,16 +724,16 @@ describe("packed artifact file inventories (flyingrobots/parley-vous#683)", () =
       "parley_vous/core/identity.json": "{}",
       "parley_vous_messages.py": "",
       "parley_vous_bridge.py": "",
-      "parley_vous_py-0.4.0.dist-info/METADATA": "Name: parley-vous-py\nVersion: 0.4.0\n",
-      "parley_vous_py-0.4.0.dist-info/WHEEL": "Wheel-Version: 1.0\n",
-      "parley_vous_py-0.4.0.dist-info/RECORD": "",
+      "parley_vous-0.4.0.dist-info/METADATA": "Name: parley-vous\nVersion: 0.4.0\n",
+      "parley_vous-0.4.0.dist-info/WHEEL": "Wheel-Version: 1.0\n",
+      "parley_vous-0.4.0.dist-info/RECORD": "",
     };
     for (const [rel, content] of Object.entries(whlFiles)) {
       const full = join(whlStage, rel);
       mkdirSync(join(full, ".."), { recursive: true });
       writeFileSync(full, content);
     }
-    const whl = join(scratch, `parley_vous_py-0.4.0-${made}.whl`);
+    const whl = join(scratch, `parley_vous-0.4.0-${made}.whl`);
     expect(spawnSync("python3", ["-I", "-c", "import os, sys, zipfile\nroot, out = sys.argv[1], sys.argv[2]\nwith zipfile.ZipFile(out, 'w') as z:\n  for d, _, fs in os.walk(root):\n    for f in sorted(fs):\n      p = os.path.join(d, f)\n      z.write(p, os.path.relpath(p, root))\n", whlStage, whl]).status).toBe(0);
     expect(checkArtifactInventory(whl, whlManifest).passed).toBe(true);
 
