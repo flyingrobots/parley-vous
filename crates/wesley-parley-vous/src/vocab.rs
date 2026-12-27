@@ -54,6 +54,7 @@ pub const DIRECTIVES: &[(&str, &[&str])] = &[
     ("parley_vous_not_equal", &["int"]),
     ("parley_vous_minItems", &["value"]),
     ("parley_vous_maxItems", &["value"]),
+    ("parley_vous_uniqueItems", &[]),
     ("parley_vous_minProperties", &["value"]),
     ("parley_vous_exclusive", &["fields"]),
     ("parley_vous_any_non_empty", &["fields"]),
@@ -811,6 +812,7 @@ fn field(
                 item: Box::new(item),
                 min_items: None,
                 max_items: None,
+                unique_items: false,
             }
         } else {
             item
@@ -877,6 +879,12 @@ fn field(
         } else {
             *max_items = Some(v);
         }
+    }
+    if arg(d, "parley_vous_uniqueItems", &at)?.is_some() {
+        let Value::List { unique_items, .. } = &mut value else {
+            return fail(format!("{at}: @parley_vous_uniqueItems needs a list"));
+        };
+        *unique_items = true;
     }
     if let Some(c) = arg(d, "parley_vous_minProperties", &at)? {
         let v = u64_arg(&c, "value", &at)?;

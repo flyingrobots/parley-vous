@@ -292,6 +292,7 @@ fn value_schema(catalog: &Catalog, v: &Value) -> Json {
             item,
             min_items,
             max_items,
+            unique_items,
         } => {
             s.insert("type".into(), json!("array"));
             s.insert("items".into(), value_schema(catalog, item));
@@ -300,6 +301,9 @@ fn value_schema(catalog: &Catalog, v: &Value) -> Json {
             }
             if let Some(n) = max_items {
                 s.insert("maxItems".into(), json!(n));
+            }
+            if *unique_items {
+                s.insert("uniqueItems".into(), json!(true));
             }
         }
     }

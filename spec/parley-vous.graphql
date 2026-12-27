@@ -15,8 +15,8 @@
 #   absent when unset, never null.
 #   The one exception is a `JSON` field (@parley_vous_scalar(json: "any")): it renders no constraint at
 #   all, so an explicit null validates there, as it did in the schema this file replaced.
-# - A string or integer constraint on a list field constrains its items; @parley_vous_minItems and
-#   @parley_vous_maxItems constrain the list.
+# - A string or integer constraint on a list field constrains its items; @parley_vous_minItems,
+#   @parley_vous_maxItems and @parley_vous_uniqueItems constrain the list.
 # - Every object type is @parley_vous_open or @parley_vous_closed. Only SchemaRef is closed (spec §4.5).
 # - A nested type has no description of its own: the field that uses it carries it.
 # - Fields are in the order of the schema's properties, so `required` comes out in that order.
@@ -62,6 +62,8 @@ directive @parley_vous_not_equal(int: Int!) on FIELD_DEFINITION
 directive @parley_vous_minItems(value: Int!) on FIELD_DEFINITION
 # flyingrobots/wesley#857
 directive @parley_vous_maxItems(value: Int!) on FIELD_DEFINITION
+# Each item in the list appears at most once.
+directive @parley_vous_uniqueItems on FIELD_DEFINITION
 # Object constraint. flyingrobots/wesley#857
 directive @parley_vous_minProperties(value: Int!) on FIELD_DEFINITION
 # Cross-field: at most one of these fields is present. flyingrobots/wesley#857
@@ -895,7 +897,7 @@ type RunSection @parley_vous_open {
   "Present when this run stands for other runs of the same invocation and the same result (flyingrobots/parley#79): runs with an equal inv (spec §2.2) whose outcome, reason, end status, error, warning and startup-failure codes and head's resolved are equal too, and whose result records are equal one for one in seq order: the tool's own records and any other record the protocol does not define, each page, each sidecar by its bytes and sha256, and a read's own lens without its session and the query it names, compared without the envelope's t, seq and run (flyingrobots/parley#133). A top-level session on a record of the tool's own or on a page is that record's own field and is compared (flyingrobots/parley#146). Under a view whose surface holds decision records those are equal as well, compared the same way: receipt.step under how-it-decided and everything, cache.hit under those two and what-ran. A decision record of a kind the view's surface does not hold is not compared, so runs that differ only in such records still stand for one another. Every comparison here is of the records the window holds: two runs whose results in the window differ are a divergence (spec §2.3) and do not stand for one another, and a run only partly inside the window is compared by the part the window holds, so runs that stand for one another under one window can differ under a wider one. A section marks a run the window did not hold whole in two cases: head not_in_window when the window does not hold the run's head, and outcome undetermined with reason no_end_in_window when it holds no end for the run and no failure either; a run the window shows to have failed is failed with or without its end, so its section does not say whether the window holds the end. This run is the most recent of them, by the latest t among each run's records in the window and, where those are equal, the greater run id; the others' records are not named, and stands_for lists the others' run ids. A run with no inv in the window, a run the window shows to be redacted (its head carries redacted, an end in the window states redacted true, or the window holds a redaction event of the run), and a run the window does not show to be unredacted, because it holds neither the run's receipt head nor an end that states redacted false, do not stand for another (spec §1.2a, §2.3). A run that stands for no other has no folded. Never dropped to fit the section's bound."
   folded: RunFolded @parley_vous_optional
   "The fields left out, whole, to bound the section's serialised JSON, in the order they were dropped, each at most once: resolved, then argv, then inv, then v, then tool. The bound is the reader's to state (parley-read: 512 UTF-8 bytes); a string or an object is never cut part-way."
-  dropped: [DroppedField!] @parley_vous_optional @parley_vous_minItems(value: 1) @parley_vous_maxItems(value: 5)
+  dropped: [DroppedField!] @parley_vous_optional @parley_vous_minItems(value: 1) @parley_vous_maxItems(value: 5) @parley_vous_uniqueItems
 }
 
 type RecordRef @parley_vous_open {
