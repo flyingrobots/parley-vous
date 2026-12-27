@@ -15,7 +15,7 @@ use super::defect::{Defect, DefectCode};
 use super::lines::{Split, read_lines};
 use super::path::normalise;
 use super::scan::{
-    Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
+    Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, TopLevelRun, inspect, lenient_top_level_string,
 };
 use crate::messages::{LineError, sorted_value};
 use crate::port::{Environment, Filesystem, FsError, FsErrorKind};
@@ -190,14 +190,23 @@ impl FileRead {
     /// names, and, for one that names none, every run the file holds, since it could be any of
     /// them. Sorted.
     pub fn held_back_runs(&self) -> Vec<String> {
+        self.collect_held_back_runs(|| {})
+    }
+
+    fn collect_held_back_runs(&self, mut on_expand: impl FnMut()) -> Vec<String> {
         let mut runs = BTreeSet::new();
+        let mut has_unnamed = false;
         for defect in self.held_back() {
             match &defect.run {
                 Some(run) => {
                     runs.insert(run.clone());
                 }
-                None => runs.extend(self.runs.iter().cloned()),
+                None => has_unnamed = true,
             }
+        }
+        if has_unnamed {
+            on_expand();
+            runs.extend(self.runs.iter().cloned());
         }
         runs.into_iter().collect()
     }
@@ -341,9 +350,10 @@ fn is_top_level(hit: &Hit, name: &str) -> bool {
     matches!(hit.path.as_slice(), [Seg::Key(k)] if k == name)
 }
 
-/// The run a line names, when it names exactly one: a repeated `run` states no single run.
+/// The run a line names, when it names exactly one: a repeated top-level `run` states no single
+/// run. Nested duplicate `run` keys do not clear a unique top-level `run`.
 fn stated_run(ins: &Inspection) -> Option<String> {
-    if ins.repeated.iter().any(|k| k == "run") {
+    if ins.top_level_run == TopLevelRun::Repeated {
         None
     } else {
         ins.run.clone().filter(|r| !r.is_empty())
@@ -1354,5 +1364,91 @@ mod tests {
             )),
             DefectCode::Quarantined
         );
+    }
+
+    #[test]
+    fn stated_run_tracks_top_level_duplicate_run_past_diagnostic_cap_and_ignores_nested_duplicate()
+    {
+        let truncated_root_dup =
+            br#"{"a":0,"a":1,"b":0,"b":1,"c":0,"c":1,"run":"A","run":"B","seq":1}"#;
+        let d = match scan_for("f.jsonl", 1, truncated_root_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run, None,
+            "top-level duplicate run must clear attribution even when truncated from diagnostics"
+        );
+
+        let escaped_root_dup =
+            br#"{"a":0,"a":1,"b":0,"b":1,"c":0,"c":1,"run":"A","\u0072un":"B","seq":1}"#;
+        let d = match scan_for("f.jsonl", 1, escaped_root_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run, None,
+            "escaped top-level duplicate run must clear attribution even when truncated from diagnostics"
+        );
+
+        let nested_dup = br#"{"run":"B","seq":1,"x":{"run":"X","run":"Y"}}"#;
+        let d = match scan_for("f.jsonl", 1, nested_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run.as_deref(),
+            Some("B"),
+            "nested duplicate run must not discard a unique top-level run"
+        );
+    }
+
+    #[test]
+    fn held_back_runs_expands_file_runs_once_and_keeps_named_runs() {
+        use super::{Defect, FileRead, defect};
+
+        let runs: Vec<String> = (0..500).map(|i| alloc::format!("run-{i:04}")).collect();
+        let mut defects: Vec<Defect> = (0..500)
+            .map(|i| {
+                defect(
+                    DefectCode::BeyondReaderLimit,
+                    "§1.5",
+                    "h.jsonl",
+                    i + 1,
+                    String::new(),
+                    b"{}",
+                )
+            })
+            .collect();
+        let mut named = defect(
+            DefectCode::BeyondReaderLimit,
+            "§1.5",
+            "h.jsonl",
+            501,
+            String::new(),
+            b"{}",
+        );
+        named.run = Some(String::from("run-absent"));
+        defects.push(named);
+
+        let file_read = FileRead {
+            path: String::from("h.jsonl"),
+            run: None,
+            lines: 501,
+            runs: runs.clone(),
+            records: Vec::new(),
+            defects,
+        };
+        let mut expected = runs;
+        expected.push(String::from("run-absent"));
+        expected.sort();
+        let mut expansions = 0_usize;
+        let actual = file_read.collect_held_back_runs(|| expansions += 1);
+        assert_eq!(expansions, 1, "file runs must be expanded at most once");
+        assert_eq!(actual, expected);
+        assert_eq!(file_read.held_back_runs(), expected);
     }
 }
