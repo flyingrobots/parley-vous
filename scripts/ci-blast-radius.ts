@@ -216,7 +216,8 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
 
   // Specific scripts.
   if (
-    file === "scripts/check-installed-integration.py"
+    file === "scripts/check-installed-integration.py" ||
+    file === "scripts/check-py-packages.py"
   ) {
     return { installed_integration: true, wasm: true, python: true, native_dir: true };
   }

@@ -463,6 +463,10 @@ jobs:
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+      - name: Verify Python wheel and sdist isolation builds
+        run: python3 scripts/check-py-packages.py
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
 
   # The Rust workspace (crates/): the core and its ports. `rustup toolchain install` reads
   # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and two targets.
