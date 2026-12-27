@@ -20,11 +20,39 @@ import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
 import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 
-// Parley-vous's own formats (spec §4.7), kept in sync with `scripts/lib/check.ts`.
-const PARLEY_VOUS_FORMATS: readonly string[] = [
-  "parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
-  "parley-vous-absolute-path", "parley-vous-relative-path",
-];
+const isLowerHexByte = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66);
+const isAsciiDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+const isCodeChar = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || isAsciiDigit(c) || c === 0x5f;
+
+const allChars = (text: string, predicate: (code: number) => boolean): boolean => {
+  for (let i = 0; i < text.length; i++) if (!predicate(text.charCodeAt(i))) return false;
+  return true;
+};
+
+const isCode = (text: string): boolean => {
+  const segments = text.split(".");
+  return segments.length >= 2 && segments.every((seg) => seg.length > 0 && allChars(seg, isCodeChar));
+};
+
+// Parley-vous's own formats (spec §4.7), matching `crates/parley-vous-core/src/format.rs`.
+const PARLEY_VOUS_FORMATS: Readonly<Record<string, (text: string) => boolean>> = {
+  "parley-vous-sha256": (text) => text.length === 64 && allChars(text, isLowerHexByte),
+  "parley-vous-hex": (text) => text.length % 2 === 0 && allChars(text, isLowerHexByte),
+  "parley-vous-code": isCode,
+  "parley-vous-startup-code": (text) => isCode(text) && text.split(".")[0] === "startup",
+  "parley-vous-semver": (text) => {
+    const segments = text.split(".");
+    return segments.length === 3 && segments.every(
+      (seg) => seg.length > 0 && allChars(seg, isAsciiDigit) && !(seg.length > 1 && seg.charCodeAt(0) === 0x30),
+    );
+  },
+  "parley-vous-absolute-path": (text) => text.startsWith("/"),
+  "parley-vous-relative-path": (text) => {
+    if (text.length === 0) return false;
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 0x20) return false;
+    return text.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+  },
+};
 
 /** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */
 export type SchemaRef = Readonly<GeneratedSchemaRef>;
@@ -156,8 +184,8 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
   for (const s of schemas) byPair.set(`${s.id}@${s.version}`, s.schema);
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
-  // Parley-vous's own formats (spec §4.7) are decided by the core, not here: accept any string.
-  for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
+  // Parley-vous's own formats (spec §4.7): enforce the same rules as the core here too.
+  for (const [name, check] of Object.entries(PARLEY_VOUS_FORMATS)) ajv.addFormat(name, check);
   const compiled = new Map<string, ValidateFunction>();
 
   const compile = (pair: string): ValidateFunction => {
