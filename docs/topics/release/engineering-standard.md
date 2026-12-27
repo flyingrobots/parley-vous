@@ -29,7 +29,7 @@ compiled into them, using the exact manifest names and current release state on 
 | `parley-vous-core` | `crates/parley-vous-core/Cargo.toml` | `0.0.0` | `publish = false` (not yet published) | crates.io (planned) | Rust `no_std` + `alloc` core library (`wasm32v1-none`-compatible, `[lints] workspace = true`, `unsafe_code = "deny"`). |
 | `parley-vous` (crate) | `crates/parley-vous/Cargo.toml` | `0.0.0` | `publish = false` (not yet published) | crates.io (planned) | Rust native host library wrapping `parley-vous-core` (`[lints] workspace = true`, `unsafe_code = "deny"`). |
 | `parley-vous` (CLI binary) | `crates/parley-vous/Cargo.toml` (`[[bin]] name = "parley-vous"`) | `0.0.0` | `publish = false` (`doc = false`) | crates.io / GitHub release binary (planned) | Native CLI binary shipped alongside the `parley-vous` crate; library docs remain the crate's. |
-| `parley-vous-py` | `packages/parley-vous-py/pyproject.toml` | `0.3.0` | `package.json` is `private: true` | PyPI (planned) | Python wheel (`requires-python >= 3.9`, `wasmtime` dependency) bundling `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 sibling stubs (`*.pyi`). Referred to as "`parley-vous` PyPI" in `#682`; manifest name is `parley-vous-py`. |
+| `parley-vous` (Python) | `packages/parley-vous-py/pyproject.toml` | `0.4.0` | `package.json` is `private: true` | PyPI (planned) | Python wheel (`requires-python >= 3.9`, `wasmtime` dependency) bundling `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 sibling stubs (`*.pyi`). Distribution name renamed from `parley-vous-py` to `parley-vous` ahead of the first PyPI publish; directory stays `packages/parley-vous-py/`. |
 
 ### Supporting internal artifacts (not standalone registry packages)
 
@@ -48,7 +48,7 @@ release:
 | Registry | Package name | HTTP status | Result |
 | --- | --- | --- | --- |
 | npm | `parley-vous` | `404` | Not yet published |
-| PyPI | `parley-vous-py` | `404` | Not yet published |
+| PyPI | `parley-vous` | `404` | Not yet published (formerly checked as `parley-vous-py`; verify before first publish) |
 | crates.io | `parley-vous-core` | `404` | Not yet published |
 | crates.io | `parley-vous` | `404` | Not yet published |
 
@@ -79,4 +79,3 @@ desirable, JSR can be added in a subsequent minor release without breaking npm c
 | §4.2 (dual npm + JSR TypeScript distribution) | `packages/parley-vous` | Ships native Node-API `.node` directory bindings, a bundled Wasm core, and Node/Bun export conditions; see the §4.2 ruling above. | James Ross (`@flyingrobots`) | `.github/workflows/release-parley-vous.yml` (`sanity`, `gate`, packed Node 22 clean-consumer check), `scripts/release.test.ts`, and `scripts/release-gate.test.ts`. | 2027-06-01 |
 | §1 (release-ready crate metadata) | `crates/parley-vous-core`, `crates/parley-vous` (library and `parley-vous` CLI binary) | Crates remain at `version = "0.0.0"` with `publish = false` until the crates.io publication workflow and inventory gate land. | James Ross (`@flyingrobots`) | Workspace `cargo test`, `clippy` lints (`[workspace.lints]` with `unsafe_code = "deny"` and `unwrap_used = "deny"`), and CI checks. | 2027-06-01 |
 | §1 (workspace lint inheritance) | `crates/wesley-parley-vous` | Opts out of `[workspace.lints]` (`edition = "2021"`, `rust-version = "1.85"`) for the initial minimal fold so existing codegen lands unchanged; tightening to `[lints] workspace = true` is a follow-up. | James Ross (`@flyingrobots`) | `wesley-parley-vous` crate tests and codegen golden verification in CI. | 2027-06-01 |
-| §1 (PyPI distribution naming) | `packages/parley-vous-py/pyproject.toml` | Declares `name = "parley-vous-py"` rather than `parley-vous` while transitioning from the retired standalone `parley_emit.py` package. | James Ross (`@flyingrobots`) | `python3 -m unittest discover -s tests` in `packages/parley-vous-py` and wheel build checks (`scripts/build-py-wheel.ts`). | 2027-06-01 |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Build and verify the `parley_vous_py` release wheel from packages/parley-vous-py.
+// Build and verify the `parley_vous` release wheel from packages/parley-vous-py.
 //
 // In a clean staging copy (never modifying the working tree), this script:
 //   1. Stages `parley_vous/core/parley-vous.wasm` and `parley_vous/core/identity.json`

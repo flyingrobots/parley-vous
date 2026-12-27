@@ -168,7 +168,7 @@ export interface LockstepResult {
   problems: LockstepProblem[];
 }
 
-export const LOCKSTEP_CRATES = ["parley-vous-core", "parley-vous"] as const;
+export const LOCKSTEP_CRATES = ["parley-vous-core", "parley-vous", "wesley-parley-vous"] as const;
 export const LOCKSTEP_PACKAGES = ["parley-vous", "parley-vous-py"] as const;
 
 interface CargoManifest {
@@ -599,7 +599,7 @@ export function humanGate(l: GateLine): string {
   }
 }
 
-const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]; release-gate -- verify-core <packed-file>; release-gate -- check-lockstep [--version X.Y.Z] [--require-publishable] [--repo DIR] [--human]";
+const USAGE = "release-gate -- <package> [--tag TAG] [--out DIR] [--artifact FILE] [--frozen-since REF] [--consumer] [--repo DIR] [--human]; release-gate -- verify-core <packed-file>; release-gate -- check-lockstep [--version X.Y.Z] [--require-publishable] [--repo DIR] [--human]; release-gate -- check-inventory <archive> --manifest <file> [--human]; release-gate -- check-evidence --report <file> --commit <sha> [--artifact NAME=SHA256 ...] [--cell CELL ...] [--human]";
 const help = (repo: string): GateHelp => ({
   event: "gate.help",
   usage: USAGE,
@@ -629,6 +629,555 @@ function parseArgs(argv: string[]): { help: boolean; prose: boolean; repo: strin
   if (wantsHelp) return { help: true, prose, repo: repo ?? ".", options: null };
   if (pkg === undefined) throw new GateError("release_gate.usage", `name the package to release; usage: ${USAGE}`);
   return { help: false, prose, repo: repo ?? ".", options: { package: pkg, ...(repo === undefined ? {} : { repo }), ...(artifact === undefined ? {} : { artifact }), ...(out === undefined ? {} : { out }), ...(tag === undefined ? {} : { tag }), ...(frozenSince === undefined ? {} : { frozenSince }), consumer } };
+}
+
+export const INCLUSION_REASONS = [
+  "public_api",
+  "runtime_dependency",
+  "runtime_asset",
+  "package_metadata",
+  "legal_notice",
+  "documentation",
+  "type_definition",
+  "build_provenance",
+] as const;
+export type InclusionReason = (typeof INCLUSION_REASONS)[number];
+
+export interface ArtifactInventoryEntry {
+  pattern: string;
+  reason: InclusionReason;
+  required?: boolean;
+  note?: string;
+}
+
+export interface ArtifactInventoryManifest {
+  artifact: string;
+  format: "npm-tgz" | "python-wheel" | "cargo-crate";
+  standard?: string;
+  entries: ArtifactInventoryEntry[];
+}
+
+export interface InventoryFileRecord {
+  path: string;
+  bytes: number;
+  sha256: string;
+  reason: InclusionReason;
+  pattern: string;
+}
+
+export interface InventoryProblem {
+  code:
+    | "inventory.invalid_manifest"
+    | "inventory.unreadable_archive"
+    | "inventory.unexpected_file"
+    | "inventory.missing_required";
+  path?: string;
+  pattern?: string;
+  problem: string;
+}
+
+export interface ArtifactInventoryResult {
+  passed: boolean;
+  artifact: string | null;
+  archive: string;
+  archiveSha256: string | null;
+  compressedBytes: number | null;
+  unpackedBytes: number;
+  files: InventoryFileRecord[];
+  unexpected: string[];
+  missing: string[];
+  problems: InventoryProblem[];
+}
+
+const VALID_INCLUSION_REASONS = new Set<string>(INCLUSION_REASONS);
+const VALID_MANIFEST_FORMATS = new Set<string>(["npm-tgz", "python-wheel", "cargo-crate"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function globToRegExp(pattern: string): RegExp {
+  let out = "^";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === "*") {
+      if (pattern[i + 1] === "*") {
+        if (pattern[i + 2] === "/") {
+          out += "(?:.*/)?";
+          i += 2;
+        } else {
+          out += ".*";
+          i += 1;
+        }
+      } else {
+        out += "[^/]*";
+      }
+    } else if (ch === "?") {
+      out += "[^/]";
+    } else {
+      out += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(out + "$");
+}
+
+function parseInventoryManifest(raw: unknown): { manifest: ArtifactInventoryManifest | null; error: string | null } {
+  if (!isRecord(raw)) return { manifest: null, error: "manifest must be a JSON object" };
+  if (typeof raw.artifact !== "string" || raw.artifact.length === 0) {
+    return { manifest: null, error: "manifest.artifact must be a non-empty string" };
+  }
+  if (typeof raw.format !== "string" || !VALID_MANIFEST_FORMATS.has(raw.format)) {
+    return { manifest: null, error: `manifest.format must be one of: ${[...VALID_MANIFEST_FORMATS].join(", ")}` };
+  }
+  if (!Array.isArray(raw.entries) || raw.entries.length === 0) {
+    return { manifest: null, error: "manifest.entries must be a non-empty array" };
+  }
+  const entries: ArtifactInventoryEntry[] = [];
+  for (let i = 0; i < raw.entries.length; i++) {
+    const e = raw.entries[i];
+    if (!isRecord(e)) return { manifest: null, error: `manifest.entries[${i}] must be an object` };
+    if (typeof e.pattern !== "string" || e.pattern.length === 0) {
+      return { manifest: null, error: `manifest.entries[${i}].pattern must be a non-empty string` };
+    }
+    if (typeof e.reason !== "string" || !VALID_INCLUSION_REASONS.has(e.reason)) {
+      return { manifest: null, error: `manifest.entries[${i}].reason must be one of: ${INCLUSION_REASONS.join(", ")}` };
+    }
+    if (e.required !== undefined && typeof e.required !== "boolean") {
+      return { manifest: null, error: `manifest.entries[${i}].required must be a boolean` };
+    }
+    if (e.note !== undefined && typeof e.note !== "string") {
+      return { manifest: null, error: `manifest.entries[${i}].note must be a string` };
+    }
+    entries.push({
+      pattern: e.pattern,
+      reason: e.reason as InclusionReason,
+      ...(e.required === undefined ? {} : { required: e.required }),
+      ...(e.note === undefined ? {} : { note: e.note }),
+    });
+  }
+  return {
+    manifest: {
+      artifact: raw.artifact,
+      format: raw.format as ArtifactInventoryManifest["format"],
+      ...(typeof raw.standard === "string" ? { standard: raw.standard } : {}),
+      entries,
+    },
+    error: null,
+  };
+}
+
+/**
+ * Unpack a `.tgz`, `.whl`, or `.crate` archive and verify every entry against an explicit
+ * per-artifact file inventory manifest mapped to FlyingRobots Engineering Standard §2 inclusion
+ * reasons. Fails closed on any unexpected file, missing required pattern, unreadable archive, or
+ * invalid manifest.
+ */
+export function checkArtifactInventory(archivePath: string, manifestPath: string): ArtifactInventoryResult {
+  const archive = resolve(archivePath);
+  const manifestFile = resolve(manifestPath);
+  const fail = (
+    artifact: string | null,
+    archiveSha256: string | null,
+    compressedBytes: number | null,
+    code: InventoryProblem["code"],
+    problem: string,
+  ): ArtifactInventoryResult => ({
+    passed: false,
+    artifact,
+    archive,
+    archiveSha256,
+    compressedBytes,
+    unpackedBytes: 0,
+    files: [],
+    unexpected: [],
+    missing: [],
+    problems: [{ code, problem }],
+  });
+
+  if (!existsSync(manifestFile)) {
+    return fail(null, null, null, "inventory.invalid_manifest", `inventory manifest not found: ${manifestFile}`);
+  }
+  const rawManifest = parse(readFileSync(manifestFile, "utf8"));
+  const { manifest, error: manifestError } = parseInventoryManifest(rawManifest);
+  if (!manifest) {
+    return fail(null, null, null, "inventory.invalid_manifest", manifestError ?? "invalid inventory manifest");
+  }
+
+  if (!existsSync(archive)) {
+    return fail(manifest.artifact, null, null, "inventory.unreadable_archive", `archive not found: ${archive}`);
+  }
+  const archiveBytes = readFileSync(archive);
+  const archiveSha256 = digest("sha256", archiveBytes);
+  const compressedBytes = archiveBytes.length;
+
+  const scratch = mkdtempSync(join(tmpdir(), "parley-inventory-"));
+  try {
+    let root: string;
+    if (archive.endsWith(".whl") || manifest.format === "python-wheel") {
+      const unpacked = spawnSync("python3", ["-I", "-m", "zipfile", "-e", archive, scratch], { encoding: "utf8" });
+      if (unpacked.status !== 0) {
+        return fail(manifest.artifact, archiveSha256, compressedBytes, "inventory.unreadable_archive", `could not unpack wheel ${basename(archive)}: ${(unpacked.stderr || "").trim()}`);
+      }
+      root = scratch;
+    } else if (archive.endsWith(".tgz") || archive.endsWith(".crate")) {
+      const unpacked = spawnSync("tar", ["-xzf", archive, "-C", scratch], { encoding: "utf8" });
+      if (unpacked.status !== 0) {
+        return fail(manifest.artifact, archiveSha256, compressedBytes, "inventory.unreadable_archive", `could not unpack archive ${basename(archive)}: ${(unpacked.stderr || "").trim()}`);
+      }
+      if (archive.endsWith(".tgz")) {
+        if (!existsSync(join(scratch, "package"))) {
+          return fail(manifest.artifact, archiveSha256, compressedBytes, "inventory.unreadable_archive", `npm tarball ${basename(archive)} has no top-level package/ directory`);
+        }
+        root = join(scratch, "package");
+      } else {
+        const tops = readdirSync(scratch).filter((d) => statSync(join(scratch, d)).isDirectory());
+        if (tops.length !== 1) {
+          return fail(manifest.artifact, archiveSha256, compressedBytes, "inventory.unreadable_archive", `crate archive ${basename(archive)} must contain exactly one top-level directory, found ${tops.length}`);
+        }
+        root = join(scratch, tops[0]!);
+      }
+    } else {
+      return fail(manifest.artifact, archiveSha256, compressedBytes, "inventory.unreadable_archive", `unsupported archive format: ${basename(archive)} (expected .tgz, .whl, or .crate)`);
+    }
+
+    const compiled = manifest.entries.map((entry) => ({ entry, re: globToRegExp(entry.pattern) }));
+    const matchedPatterns = new Set<string>();
+    const files: InventoryFileRecord[] = [];
+    const unexpected: string[] = [];
+    const problems: InventoryProblem[] = [];
+    let unpackedBytes = 0;
+
+    for (const rel of filesUnder(root)) {
+      const normalized = rel.replace(/\\/g, "/");
+      const fileBytes = readFileSync(join(root, rel));
+      unpackedBytes += fileBytes.length;
+      const match = compiled.find(({ re }) => re.test(normalized));
+      if (!match) {
+        unexpected.push(normalized);
+        problems.push({
+          code: "inventory.unexpected_file",
+          path: normalized,
+          problem: `unexpected packed file not listed in ${manifest.artifact} inventory: ${normalized}`,
+        });
+      } else {
+        matchedPatterns.add(match.entry.pattern);
+        files.push({
+          path: normalized,
+          bytes: fileBytes.length,
+          sha256: digest("sha256", fileBytes),
+          reason: match.entry.reason,
+          pattern: match.entry.pattern,
+        });
+      }
+    }
+
+    const missing: string[] = [];
+    for (const { entry, re } of compiled) {
+      if (!entry.required) continue;
+      if (!matchedPatterns.has(entry.pattern) && !files.some((f) => re.test(f.path))) {
+        missing.push(entry.pattern);
+        problems.push({
+          code: "inventory.missing_required",
+          pattern: entry.pattern,
+          problem: `required packed file missing from ${basename(archive)}: ${entry.pattern}`,
+        });
+      }
+    }
+
+    return {
+      passed: problems.length === 0,
+      artifact: manifest.artifact,
+      archive,
+      archiveSha256,
+      compressedBytes,
+      unpackedBytes,
+      files,
+      unexpected,
+      missing,
+      problems,
+    };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+export const FINDING_STATES = [
+  "open",
+  "disposition_proposed",
+  "scope_reduction_approved",
+  "verified_closed",
+  "scope_reduction_verified",
+] as const;
+export type FindingState = (typeof FINDING_STATES)[number];
+
+export interface EvidenceCell {
+  id: string;
+  result: "pass" | "fail" | "skip" | string;
+}
+
+export interface EvidenceCommand {
+  command: string;
+  exitStatus: number;
+}
+
+export interface EvidenceFinding {
+  id: string;
+  state: FindingState;
+  approved?: boolean;
+  approvedBy?: string;
+  verified?: boolean;
+  verifiedBy?: string;
+  verifiedCommit?: string;
+  verifiedAt?: string;
+  evidence?: string;
+  summary?: string;
+}
+
+export interface ReleaseEvidenceReport {
+  commit: string;
+  artifacts: Record<string, string>;
+  cells: EvidenceCell[];
+  commands: EvidenceCommand[];
+  findings: EvidenceFinding[];
+}
+
+export interface EvidenceProblem {
+  code:
+    | "evidence.missing"
+    | "evidence.invalid"
+    | "evidence.commit_mismatch"
+    | "evidence.artifact_digest_mismatch"
+    | "evidence.missing_cell"
+    | "evidence.missing_commands"
+    | "evidence.unverified_finding";
+  subject?: string;
+  problem: string;
+}
+
+export interface ReleaseEvidenceResult {
+  passed: boolean;
+  reportPath: string;
+  commit: string | null;
+  checkedArtifacts: number;
+  checkedCells: number;
+  checkedCommands: number;
+  checkedFindings: number;
+  problems: EvidenceProblem[];
+}
+
+const VALID_FINDING_STATES = new Set<string>(FINDING_STATES);
+const HEX_64 = /^[0-9a-f]{64}$/;
+const nonEmptyString = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+
+/**
+ * Verify a release evidence report against a candidate commit, expected artifact SHA-256 digests,
+ * applicable matrix cells, and material review finding states (RFC 0001 / decision P3).
+ * Only `verified_closed` (verified) and `scope_reduction_verified` (approved and verified) pass.
+ */
+export function checkReleaseEvidenceReport(options: {
+  reportPath: string;
+  expectedCommit: string;
+  expectedArtifacts: Record<string, string>;
+  applicableCells: readonly string[];
+}): ReleaseEvidenceResult {
+  const reportPath = resolve(options.reportPath);
+  const fail = (code: EvidenceProblem["code"], problem: string, subject?: string): ReleaseEvidenceResult => ({
+    passed: false,
+    reportPath,
+    commit: null,
+    checkedArtifacts: 0,
+    checkedCells: 0,
+    checkedCommands: 0,
+    checkedFindings: 0,
+    problems: [{ code, ...(subject === undefined ? {} : { subject }), problem }],
+  });
+
+  if (!existsSync(reportPath)) {
+    return fail("evidence.missing", `release evidence report not found: ${reportPath}`);
+  }
+  const raw = parse(readFileSync(reportPath, "utf8"));
+  if (!isRecord(raw)) {
+    return fail("evidence.invalid", `release evidence report is not a valid JSON object: ${reportPath}`);
+  }
+  if (typeof raw.commit !== "string" || raw.commit.length === 0) {
+    return fail("evidence.invalid", "evidence report must declare a non-empty string `commit`");
+  }
+  if (!isRecord(raw.artifacts)) {
+    return fail("evidence.invalid", "evidence report must declare an `artifacts` map of name -> sha256");
+  }
+  if (!Array.isArray(raw.cells)) {
+    return fail("evidence.invalid", "evidence report must declare a `cells` array");
+  }
+  if (!Array.isArray(raw.findings)) {
+    return fail("evidence.invalid", "evidence report must declare a `findings` array");
+  }
+
+  const problems: EvidenceProblem[] = [];
+
+  // 1. Commit binding
+  if (raw.commit !== options.expectedCommit) {
+    problems.push({
+      code: "evidence.commit_mismatch",
+      subject: raw.commit,
+      problem: `evidence report is bound to commit ${raw.commit}, expected ${options.expectedCommit}`,
+    });
+  }
+
+  // 2. Artifact digest bindings
+  const expectedEntries = Object.entries(options.expectedArtifacts);
+  for (const [name, expectedSha] of expectedEntries) {
+    const actualSha = raw.artifacts[name];
+    if (typeof actualSha !== "string" || !HEX_64.test(actualSha) || actualSha !== expectedSha) {
+      problems.push({
+        code: "evidence.artifact_digest_mismatch",
+        subject: name,
+        problem: typeof actualSha === "string"
+          ? `artifact ${name} digest in evidence report (${actualSha}) does not match expected (${expectedSha})`
+          : `artifact ${name} is missing from evidence report artifacts`,
+      });
+    }
+  }
+
+  // 3. Applicable matrix cells
+  const cellMap = new Map<string, string>();
+  for (let i = 0; i < raw.cells.length; i++) {
+    const c = raw.cells[i];
+    if (!isRecord(c) || typeof c.id !== "string" || typeof c.result !== "string") {
+      problems.push({
+        code: "evidence.invalid",
+        subject: `cells[${i}]`,
+        problem: `evidence report cells[${i}] must have string id and result`,
+      });
+      continue;
+    }
+    cellMap.set(c.id, c.result);
+  }
+  for (const cellId of options.applicableCells) {
+    const res = cellMap.get(cellId);
+    if (res === undefined) {
+      problems.push({
+        code: "evidence.missing_cell",
+        subject: cellId,
+        problem: `applicable cell ${cellId} is missing from evidence report`,
+      });
+    } else if (res !== "pass") {
+      problems.push({
+        code: "evidence.missing_cell",
+        subject: cellId,
+        problem: `applicable cell ${cellId} did not pass (result: ${res})`,
+      });
+    }
+  }
+
+  // 4. Recorded gate-command exit statuses
+  let checkedCommands = 0;
+  if (!Array.isArray(raw.commands) || raw.commands.length === 0) {
+    problems.push({
+      code: "evidence.missing_commands",
+      problem: "evidence report must declare a non-empty `commands` array with recorded exitStatus",
+    });
+  } else {
+    checkedCommands = raw.commands.length;
+    for (let i = 0; i < raw.commands.length; i++) {
+      const cmd = raw.commands[i];
+      if (!isRecord(cmd) || !nonEmptyString(cmd.command) || typeof cmd.exitStatus !== "number" || !Number.isInteger(cmd.exitStatus)) {
+        problems.push({
+          code: "evidence.invalid",
+          subject: `commands[${i}]`,
+          problem: `evidence report commands[${i}] must have non-empty string command and integer exitStatus`,
+        });
+        continue;
+      }
+      if (cmd.exitStatus !== 0) {
+        problems.push({
+          code: "evidence.missing_commands",
+          subject: cmd.command,
+          problem: `recorded gate command ${JSON.stringify(cmd.command)} exited with non-zero status ${cmd.exitStatus}`,
+        });
+      }
+    }
+  }
+
+  // 5. Material findings (P3)
+  for (let i = 0; i < raw.findings.length; i++) {
+    const f = raw.findings[i];
+    if (!isRecord(f) || typeof f.id !== "string" || typeof f.state !== "string") {
+      problems.push({
+        code: "evidence.invalid",
+        subject: `findings[${i}]`,
+        problem: `evidence report findings[${i}] must have string id and state`,
+      });
+      continue;
+    }
+    if (!VALID_FINDING_STATES.has(f.state)) {
+      problems.push({
+        code: "evidence.unverified_finding",
+        subject: f.id,
+        problem: `finding ${f.id} has unknown state ${JSON.stringify(f.state)}`,
+      });
+      continue;
+    }
+    const state = f.state as FindingState;
+    switch (state) {
+      case "open":
+      case "disposition_proposed":
+      case "scope_reduction_approved":
+        problems.push({
+          code: "evidence.unverified_finding",
+          subject: f.id,
+          problem: `finding ${f.id} is in blocking state ${state}`,
+        });
+        break;
+      case "verified_closed": {
+        const missing: string[] = [];
+        if (f.verified !== true) missing.push("verified: true");
+        if (!nonEmptyString(f.verifiedBy)) missing.push("verifiedBy");
+        if (!nonEmptyString(f.evidence)) missing.push("evidence");
+        if (!nonEmptyString(f.verifiedCommit) && !nonEmptyString(f.verifiedAt)) {
+          missing.push("verifiedCommit or verifiedAt");
+        }
+        if (missing.length > 0) {
+          problems.push({
+            code: "evidence.unverified_finding",
+            subject: f.id,
+            problem: `finding ${f.id} is marked verified_closed without ${missing.join(", ")}`,
+          });
+        }
+        break;
+      }
+      case "scope_reduction_verified": {
+        const missing: string[] = [];
+        if (f.approved !== true) missing.push("approved: true");
+        if (f.verified !== true) missing.push("verified: true");
+        if (!nonEmptyString(f.approvedBy)) missing.push("approvedBy");
+        if (!nonEmptyString(f.verifiedBy)) missing.push("verifiedBy");
+        if (!nonEmptyString(f.evidence)) missing.push("evidence");
+        if (missing.length > 0) {
+          problems.push({
+            code: "evidence.unverified_finding",
+            subject: f.id,
+            problem: `finding ${f.id} is marked scope_reduction_verified without ${missing.join(", ")}`,
+          });
+        }
+        break;
+      }
+      default: {
+        const exhaustive: never = state;
+        throw new Error(`unhandled finding state: ${String(exhaustive)}`);
+      }
+    }
+  }
+
+  return {
+    passed: problems.length === 0,
+    reportPath,
+    commit: raw.commit,
+    checkedArtifacts: expectedEntries.length,
+    checkedCells: options.applicableCells.length,
+    checkedCommands,
+    checkedFindings: raw.findings.length,
+    problems,
+  };
 }
 
 if (import.meta.main) {
@@ -675,6 +1224,74 @@ if (import.meta.main) {
       for (const p of res.problems) console.log(`  - [${p.code}] ${p.surface}: ${p.problem}`);
     } else {
       console.log(JSON.stringify({ event: "lockstep.result", ...res, _schema: GATE_SCHEMA }));
+    }
+    process.exit(res.passed ? 0 : 1);
+  }
+  if (subcommand[0] === "check-inventory") {
+    let archive: string | undefined, manifest: string | undefined;
+    const proseInv = subcommand.includes("--human") || subcommand.includes("--humanize");
+    for (let i = 1; i < subcommand.length; i++) {
+      const a = subcommand[i] ?? "";
+      if (a === "--human" || a === "--humanize") continue;
+      else if (a === "--manifest" && subcommand[i + 1] !== undefined) manifest = subcommand[++i]!;
+      else if (a.startsWith("-")) {
+        console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: `unrecognised argument ${JSON.stringify(a)}; usage: ${USAGE}`, _schema: GATE_SCHEMA }));
+        process.exit(2);
+      } else if (archive === undefined) {
+        archive = a;
+      } else {
+        console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: `unexpected argument ${JSON.stringify(a)}; usage: ${USAGE}`, _schema: GATE_SCHEMA }));
+        process.exit(2);
+      }
+    }
+    if (!archive || !manifest) {
+      console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: "usage: release-gate check-inventory <archive> --manifest <file> [--human]", _schema: GATE_SCHEMA }));
+      process.exit(2);
+    }
+    const res = checkArtifactInventory(archive, manifest);
+    if (proseInv) {
+      console.log(`${res.passed ? "PASS" : "FAIL"}  inventory ${res.artifact ?? "?"} (${res.files.length} files, ${res.compressedBytes ?? 0} compressed / ${res.unpackedBytes} unpacked bytes)`);
+      for (const p of res.problems) console.log(`  - [${p.code}] ${p.problem}`);
+    } else {
+      console.log(JSON.stringify({ event: "inventory.result", ...res, _schema: GATE_SCHEMA }));
+    }
+    process.exit(res.passed ? 0 : 1);
+  }
+  if (subcommand[0] === "check-evidence") {
+    let reportPath: string | undefined, expectedCommit: string | undefined;
+    const expectedArtifacts: Record<string, string> = {};
+    const applicableCells: string[] = [];
+    const proseEv = subcommand.includes("--human") || subcommand.includes("--humanize");
+    for (let i = 1; i < subcommand.length; i++) {
+      const a = subcommand[i] ?? "";
+      if (a === "--human" || a === "--humanize") continue;
+      else if (a === "--report" && subcommand[i + 1] !== undefined) reportPath = subcommand[++i]!;
+      else if (a === "--commit" && subcommand[i + 1] !== undefined) expectedCommit = subcommand[++i]!;
+      else if (a === "--artifact" && subcommand[i + 1] !== undefined) {
+        const pair = subcommand[++i]!;
+        const eq = pair.indexOf("=");
+        if (eq <= 0 || eq === pair.length - 1) {
+          console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: `--artifact expects NAME=SHA256, got ${JSON.stringify(pair)}`, _schema: GATE_SCHEMA }));
+          process.exit(2);
+        }
+        expectedArtifacts[pair.slice(0, eq)] = pair.slice(eq + 1);
+      } else if (a === "--cell" && subcommand[i + 1] !== undefined) {
+        applicableCells.push(subcommand[++i]!);
+      } else {
+        console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: `unrecognised argument ${JSON.stringify(a)}; usage: ${USAGE}`, _schema: GATE_SCHEMA }));
+        process.exit(2);
+      }
+    }
+    if (!reportPath || !expectedCommit) {
+      console.error(JSON.stringify({ event: "error", code: "release_gate.usage", problem: "usage: release-gate check-evidence --report <file> --commit <sha> [--artifact NAME=SHA256 ...] [--cell CELL ...] [--human]", _schema: GATE_SCHEMA }));
+      process.exit(2);
+    }
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit, expectedArtifacts, applicableCells });
+    if (proseEv) {
+      console.log(`${res.passed ? "PASS" : "FAIL"}  evidence ${res.reportPath} (${res.checkedArtifacts} artifacts, ${res.checkedCells} cells, ${res.checkedCommands} commands, ${res.checkedFindings} findings)`);
+      for (const p of res.problems) console.log(`  - [${p.code}] ${p.problem}`);
+    } else {
+      console.log(JSON.stringify({ event: "evidence.result", ...res, _schema: GATE_SCHEMA }));
     }
     process.exit(res.passed ? 0 : 1);
   }
