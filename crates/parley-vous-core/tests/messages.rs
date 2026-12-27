@@ -33,8 +33,7 @@ use common::{J, canon, parse, write};
 use parley_vous_core::messages::{
     CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens,
     MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptRetention,
-    ReceiptStep,
-    Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
+    ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning, from_line,
 };
 use serde::{Serialize, de::DeserializeOwned};
 

@@ -46,8 +46,21 @@ function loadFixtures(): RetentionFixture[] {
     .map((line) => JSON.parse(line) as RetentionFixture);
 }
 
+function recordKey(run: string, seq: number): string {
+  return `${run}:${seq}`;
+}
+
+function requiredPartsForSubjectKind(kind: unknown): readonly string[] | null {
+  if (kind === "receipt") return ["receipt", "sidecars"];
+  if (kind === "segment") return ["segment"];
+  return null;
+}
+
 /** Semantic check of Table 5d (docs/rfc/0001-contracts.md) beyond what SDL directives encode. */
-function satisfiesTable5d(record: Record<string, unknown>): boolean {
+function satisfiesTable5d(
+  record: Record<string, unknown>,
+  recordIndex?: ReadonlyMap<string, Record<string, unknown>>,
+): boolean {
   const phase = record.phase;
   const has = (k: string) => Object.hasOwn(record, k);
 
@@ -92,6 +105,12 @@ function satisfiesTable5d(record: Record<string, unknown>): boolean {
     const hasAnyCount = has("absent_count") || has("present_count") || has("unknown_count");
     if (hasOutcomes && hasAnyCount) return false;
     if (!hasOutcomes && !hasAnyCount) return false;
+    const ofRef = record.of as { run?: unknown; seq?: unknown };
+    const target =
+      typeof ofRef?.run === "string" && typeof ofRef?.seq === "number"
+        ? recordIndex?.get(recordKey(ofRef.run, ofRef.seq))
+        : undefined;
+
     if (hasOutcomes) {
       const outcomes = record.outcomes;
       if (!Array.isArray(outcomes) || outcomes.length === 0) return false;
@@ -110,9 +129,51 @@ function satisfiesTable5d(record: Record<string, unknown>): boolean {
           }
         }
       }
-      return true;
+      if (!target) return true;
+      if (target.event !== "receipt.retention" || target.phase !== "intended") return false;
+      if (!Array.isArray(target.subjects)) return false;
+
+      const intendedSubjects = new Map<string, Record<string, unknown>>();
+      for (const item of target.subjects) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) return false;
+        const subject = item as Record<string, unknown>;
+        if (typeof subject.slot !== "string" || subject.slot.length === 0) return false;
+        if (intendedSubjects.has(subject.slot)) return false;
+        intendedSubjects.set(subject.slot, subject);
+      }
+
+      if (outcomes.length !== intendedSubjects.size) return false;
+      const seenSlots = new Set<string>();
+      for (const item of outcomes) {
+        const o = item as Record<string, unknown>;
+        if (typeof o.slot !== "string" || seenSlots.has(o.slot)) return false;
+        const subject = intendedSubjects.get(o.slot);
+        if (!subject) return false;
+        seenSlots.add(o.slot);
+
+        const expectedParts = requiredPartsForSubjectKind(subject.kind);
+        if (!expectedParts) return false;
+        const parts = o.parts as Array<Record<string, unknown>>;
+        if (parts.length !== expectedParts.length) return false;
+        const seenParts = new Set<string>();
+        for (const part of parts) {
+          if (typeof part.part !== "string" || seenParts.has(part.part)) return false;
+          if (!expectedParts.includes(part.part)) return false;
+          seenParts.add(part.part);
+        }
+      }
+      return seenSlots.size === intendedSubjects.size;
     }
-    return has("absent_count") && has("present_count") && has("unknown_count");
+
+    if (!has("absent_count") || !has("present_count") || !has("unknown_count")) return false;
+    if (!target) return true;
+    if (target.event !== "receipt.retention" || target.phase !== "intended") return false;
+    if (typeof target.subject_count !== "number") return false;
+    const total =
+      (record.absent_count as number) +
+      (record.present_count as number) +
+      (record.unknown_count as number);
+    return total === target.subject_count;
   }
 
   return false;
@@ -153,13 +214,23 @@ describe("parley-vous.receipt.retention 1.0.0 draft (OG-64 / Table 5d, #574)", (
     const unknownPersisted = fixtures.find((f) => f.name === "og64-intended-unknown-persisted");
     expect(unknownPersisted).toBeDefined();
 
+    const recordIndex = new Map<string, Record<string, unknown>>();
+    for (const fixture of fixtures) {
+      if (fixture.schema_valid && fixture.table5d_valid) {
+        const { run, seq } = fixture.record;
+        if (typeof run === "string" && typeof seq === "number") {
+          recordIndex.set(recordKey(run, seq), fixture.record);
+        }
+      }
+    }
+
     for (const fixture of fixtures) {
       const schemaOk = Boolean(validate(fixture.record));
       expect(schemaOk, `${fixture.name}: schema_valid expected ${fixture.schema_valid} (${JSON.stringify(validate.errors)})`).toBe(
         fixture.schema_valid,
       );
       if (fixture.schema_valid) {
-        const tableOk = satisfiesTable5d(fixture.record);
+        const tableOk = satisfiesTable5d(fixture.record, recordIndex);
         expect(tableOk, `${fixture.name}: table5d_valid expected ${fixture.table5d_valid}`).toBe(
           fixture.table5d_valid,
         );
