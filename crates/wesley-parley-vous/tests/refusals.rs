@@ -566,10 +566,14 @@ fn when_forbid_single_field_emits_not_required_and_validates() {
 
     let validator = jsonschema::validator_for(&s).expect("valid schema");
     let sr = json!({"id": "parley-vous.tiny", "version": "1.0.0"});
-    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1"})));
+    assert!(validator
+        .is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1"})));
     assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1", "receipt_unit": "r1"})));
-    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1", "id": "abc"})));
-    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "abc"})));
+    assert!(!validator.is_valid(
+        &json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1", "id": "abc"})
+    ));
+    assert!(validator
+        .is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "abc"})));
     assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "abc", "receipt_unit": "r1"})));
 }
 
@@ -598,10 +602,17 @@ fn when_forbid_only_multiple_fields_forbids_each_independently() {
     let validator = jsonschema::validator_for(&s).expect("valid schema");
     let sr = json!({"id": "parley-vous.tiny", "version": "1.0.0"});
     assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect"})));
-    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a"})));
-    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "receipt_unit": "r"})));
-    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a", "receipt_unit": "r"})));
-    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "a", "receipt_unit": "r"})));
+    assert!(
+        !validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a"}))
+    );
+    assert!(!validator
+        .is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "receipt_unit": "r"})));
+    assert!(!validator.is_valid(
+        &json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a", "receipt_unit": "r"})
+    ));
+    assert!(validator.is_valid(
+        &json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "a", "receipt_unit": "r"})
+    ));
 }
 
 #[test]
@@ -615,7 +626,9 @@ fn when_without_forbid_omits_forbid_from_model_json() {
     });
     let cat = catalog(&ir(&v)).expect("accepted");
     let model = serde_json::to_value(&cat).expect("serialises");
-    assert!(model["objects"]["Tiny"]["rules"]["when"].get("forbid").is_none());
+    assert!(model["objects"]["Tiny"]["rules"]["when"]
+        .get("forbid")
+        .is_none());
 }
 
 #[test]

@@ -40,7 +40,7 @@ COPY --from=repo Cargo.toml Cargo.lock /src/
 COPY --from=repo crates /src/crates
 COPY --from=repo examples/hello/rust /src/examples/hello/rust
 # Refuse a mismatch between package.json config.wesleyParleyVous and the workspace crate version.
-RUN --network=none python3 -c 'import sys, tomllib; want = sys.argv[1]; got = tomllib.load(open(sys.argv[2], "rb"))["package"]["version"]; sys.exit(0 if got == want else f"WESLEY_PARLEY_VOUS ({want}) does not match {sys.argv[2]} ({got})")' "${WESLEY_PARLEY_VOUS}" /src/crates/wesley-parley-vous/Cargo.toml
+RUN --network=none python3 -c 'import re, sys; want, path = sys.argv[1], sys.argv[2]; text = open(path, encoding="utf-8").read(); sec = re.search(r"(?ms)^\[package\]\s*\n(.*?)(?=^\[|\Z)", text); m = sec and re.search(r"(?m)^version\s*=\s*\"([^\"]+)\"", sec.group(1)); got = m.group(1) if m else ""; sys.exit(0 if got == want else f"WESLEY_PARLEY_VOUS ({want}) does not match {path} ({got})")' "${WESLEY_PARLEY_VOUS}" /src/crates/wesley-parley-vous/Cargo.toml
 # The network is used here and nowhere below.
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
  && cargo install --path /src/crates/wesley-parley-vous --locked --root /opt/generators \
