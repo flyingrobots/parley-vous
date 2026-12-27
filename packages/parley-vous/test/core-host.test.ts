@@ -476,3 +476,50 @@ test("digestTree refuses an entry replaced by a symlink between listing and read
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8 resolved paths with not-unicode", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-canonicalize-utf8-"));
+  try {
+    const dir = join(root, "\uFEFFcaf\u00e9");
+    mkdirSync(dir);
+    const link = join(root, "link");
+    symlinkSync(dir, link);
+    const ports = pathPorts({ cwd: root });
+    const okResult = ports.canonicalize(link);
+    expect("ok" in okResult).toBe(true);
+    if ("ok" in okResult) {
+      expect(okResult.ok.endsWith("/\uFEFFcaf\u00e9")).toBe(true);
+    }
+
+    const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+          import { mock } from "bun:test";
+          import * as realFs from "node:fs";
+          mock.module("node:fs", () => ({
+            ...realFs,
+            realpathSync: (_path, options) => {
+              const bytes = Buffer.from([0x2f, 0x62, 0x61, 0x64, 0x2f, 0xff]);
+              return options === "buffer" || (options && options.encoding === "buffer")
+                ? bytes
+                : bytes.toString("utf8");
+            },
+          }));
+          const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
+          const res = pathPorts({ cwd: "/tmp" }).canonicalize("/good/link");
+          console.log(JSON.stringify(res));
+        `,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(JSON.parse(probe.stdout.trim())).toEqual({
+      err: { kind: { tag: "not-unicode" }, message: "/good/link" },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
