@@ -109,11 +109,12 @@ export const bigEmits: EmittedType = {
     version: "1.0.0",
     schema: bigSchema
 };
-export type BigFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type BigFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitBig(run: Run, fields: BigFields): number {
@@ -302,11 +303,12 @@ export const markedEmits: EmittedType = {
     version: "1.0.0",
     schema: markedSchema
 };
-export type MarkedFields = Omit<Message1, "event" | "t" | "seq" | "run" | "identity" | "_schema"> & {
+export type MarkedFields = Omit<Message1, "event" | "t" | "seq" | "run" | "identity" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
     readonly identity?: never;
 };
@@ -441,11 +443,12 @@ export const optionalEnumEventEmits: EmittedType = {
     version: "1.0.0",
     schema: optionalEnumEventSchema
 };
-export type OptionalEnumEventFields = Omit<Message2, "t" | "seq" | "run" | "_schema"> & {
+export type OptionalEnumEventFields = Omit<Message2, "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
 } & Required<Pick<Message2, "event">>;
 export function emitOptionalEnumEvent(run: Run, fields: OptionalEnumEventFields): number {
     const field0 = givenField(fields, "event");

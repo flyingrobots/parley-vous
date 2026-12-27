@@ -175,6 +175,36 @@ fn an_empty_event_name_is_refused_naming_the_message() {
 }
 
 #[test]
+fn a_reserved_event_name_is_refused_naming_the_message() {
+    for reserved in [
+        "run",
+        "startup.failed",
+        "receipt.head",
+        "sidecar",
+        "redaction",
+        "end",
+    ] {
+        for event in [
+            format!(r#"event: String! @parley_vous_const(string: "{reserved}")"#),
+            format!(r#"event: String! @parley_vous_enum(values: ["result", "{reserved}"])"#),
+        ] {
+            let err = render(&tool_message(&event))
+                .expect_err("refused")
+                .to_string();
+            assert!(
+                err.contains("M") && err.contains(reserved) && err.contains("reserved"),
+                "{reserved}: {err}"
+            );
+        }
+    }
+    // A non-reserved event still renders.
+    render(&tool_message(
+        r#"event: String! @parley_vous_const(string: "result")"#,
+    ))
+    .expect("renders");
+}
+
+#[test]
 fn a_schema_field_that_is_not_the_message_reference_is_refused() {
     let sdl = format!(
         r#"{HEAD}type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_vous_open {{
@@ -192,6 +222,7 @@ fn a_writer_stamped_field_declared_with_another_type_is_refused_naming_the_field
         ("run: Boolean!", "run"),
         ("seq: String!", "seq"),
         ("t: Boolean!", "t"),
+        ("producer: String!", "producer"),
     ] {
         let body = format!("  event: String! @parley_vous_const(string: \"result\")\n  {field}");
         let err = render(&tool_message(&body))
@@ -210,6 +241,7 @@ type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_v
   seq: JSON!
   run: JSON!
   t: JSON!
+  producer: JSON!
   _schema: SchemaRef! @parley_vous_message_ref
 }}"#
     );
@@ -217,6 +249,43 @@ type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_v
     // The types the writer stamps are accepted.
     let body = "  event: String! @parley_vous_const(string: \"result\")\n  run: String!\n  seq: Int!\n  t: Int64!";
     render(&tool_message(body)).expect("renders");
+    // A valid Producer object type and an unrestricted JSONObject are accepted for `producer`.
+    let valid_producer = format!(
+        r#"{HEAD}scalar JSONObject @parley_vous_scalar(json: "object")
+type Producer @parley_vous_closed {{
+  tool: String! @parley_vous_minLength(value: 1)
+  v: String! @parley_vous_minLength(value: 1)
+  hostname: String! @parley_vous_minLength(value: 1)
+  pid: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 9007199254740991)
+  instance: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}}
+type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_vous_open {{
+  event: String! @parley_vous_const(string: "result")
+  note: String!
+  producer: Producer!
+  _schema: SchemaRef! @parley_vous_message_ref
+}}
+type M2 @parley_vous_message(id: "x.m2", version: "1.0.0", title: "x m2") @parley_vous_open {{
+  event: String! @parley_vous_const(string: "result")
+  producer: JSONObject!
+  _schema: SchemaRef! @parley_vous_message_ref
+}}"#
+    );
+    let ts = render(&valid_producer).expect("renders");
+    assert!(ts.contains("readonly producer?: never;"), "{ts}");
+    // An incompatible object type for `producer` is refused.
+    let bad_producer = format!(
+        r#"{HEAD}type BadProducer @parley_vous_closed {{
+  other: String!
+}}
+type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_vous_open {{
+  event: String! @parley_vous_const(string: "result")
+  producer: BadProducer!
+  _schema: SchemaRef! @parley_vous_message_ref
+}}"#
+    );
+    let err = render(&bad_producer).expect_err("refused").to_string();
+    assert!(err.contains("M") && err.contains("`producer`"), "{err}");
 }
 
 #[test]
@@ -386,9 +455,17 @@ fn a_closed_tool_message_without_the_envelope_keys_is_refused() {
         "{err}"
     );
     // A closed message that declares the whole envelope is fine.
-    let full = gated(
-        "@parley_vous_closed",
-        "  t: Int64!\n  seq: Int!\n  run: String!",
+    let full = format!(
+        r#"{HEAD}scalar Int64 @parley_vous_int64
+scalar JSONObject @parley_vous_scalar(json: "object")
+type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_vous_closed {{
+  event: String! @parley_vous_const(string: "result")
+  t: Int64!
+  seq: Int!
+  run: String!
+  producer: JSONObject!
+  _schema: SchemaRef! @parley_vous_message_ref
+}}"#
     );
     render(&full).expect("renders");
 }
@@ -482,29 +559,41 @@ fn an_exclusive_rule_counts_required_caller_fields() {
 }
 
 #[test]
-fn a_closed_message_must_declare_all_four_envelope_keys() {
-    let all = "  t: Int64!\n  seq: Int!\n  run: String!";
-    render(&gated("@parley_vous_closed", all)).expect("the full envelope renders");
-    // `_schema` is the one the vocabulary does not require; the writer adds it all the same.
-    let sdl = format!(
-        r#"{HEAD}scalar Int64 @parley_vous_int64
+fn a_closed_message_must_declare_all_five_envelope_keys() {
+    let obj_scalar = r#"scalar JSONObject @parley_vous_scalar(json: "object")"#;
+    let closed_msg = |body: &str, with_schema: bool| {
+        let schema_line = if with_schema {
+            "  _schema: SchemaRef! @parley_vous_message_ref"
+        } else {
+            ""
+        };
+        format!(
+            r#"{HEAD}scalar Int64 @parley_vous_int64
+{obj_scalar}
 type M @parley_vous_message(id: "x.m", version: "1.0.0", title: "x m") @parley_vous_closed {{
   event: String! @parley_vous_const(string: "result")
-{all}
+{body}
+{schema_line}
 }}"#
-    );
-    let err = render(&sdl).expect_err("refused").to_string();
+        )
+    };
+    let all = "  t: Int64!\n  seq: Int!\n  run: String!\n  producer: JSONObject!";
+    render(&closed_msg(all, true)).expect("the full envelope renders");
+    // `_schema` is the one the vocabulary does not require; the writer adds it all the same.
+    let err = render(&closed_msg(all, false))
+        .expect_err("refused")
+        .to_string();
     assert!(
         err.contains("M") && err.contains("closed") && err.contains("`_schema`"),
         "{err}"
     );
-    for omitted in ["t", "seq", "run"] {
+    for omitted in ["t", "seq", "run", "producer"] {
         let body: String = all
             .lines()
             .filter(|l| !l.trim_start().starts_with(&format!("{omitted}:")))
             .collect::<Vec<_>>()
             .join("\n");
-        let err = render(&gated("@parley_vous_closed", &body))
+        let err = render(&closed_msg(&body, true))
             .expect_err("refused")
             .to_string();
         assert!(err.contains(&format!("`{omitted}`")), "{omitted}: {err}");

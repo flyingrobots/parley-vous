@@ -100,11 +100,12 @@ export const countResultEmits: EmittedType = {
     version: "1.0.0",
     schema: countResultSchema
 };
-export type CountResultFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type CountResultFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitCountResult(run: Run, fields: CountResultFields): number {
