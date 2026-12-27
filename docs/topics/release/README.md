@@ -3,7 +3,9 @@
 What a release of this repository is. The product is the spec, so its releases are the spec's and
 its schemas'; the libraries release on their own. How to cut one is in the workflow pages linked
 below, and what to do once it has merged is in [`RELEASE.md`](../../../RELEASE.md). Its
-[test plan](test-plan.md) is the contract ledger.
+[test plan](test-plan.md) is the contract ledger, and its adopted FlyingRobots Engineering Standard
+profiles, §4.2 TypeScript channel ruling, and §8 local exceptions are recorded in
+[engineering-standard.md](engineering-standard.md).
 
 ## Three versions, three tracks
 

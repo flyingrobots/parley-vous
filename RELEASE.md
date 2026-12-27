@@ -7,7 +7,9 @@ and nothing below applies to it. How to prepare each release before the merge, w
 checks and what it cannot verify is in
 [`docs/workflows/release-parley-vous`](docs/workflows/release-parley-vous/README.md) and
 [`docs/workflows/release-parley-emit-py`](docs/workflows/release-parley-emit-py/README.md); what a
-release of the spec and its schemas is, in [`docs/topics/release`](docs/topics/release/README.md).
+release of the spec and its schemas is, in [`docs/topics/release`](docs/topics/release/README.md);
+and the adopted FlyingRobots Engineering Standard profiles, §4.2 JSR ruling, and local exceptions, in
+[`docs/topics/release/engineering-standard.md`](docs/topics/release/engineering-standard.md).
 
 ## The rule every release is held to
 
