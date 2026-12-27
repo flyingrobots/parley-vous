@@ -71,7 +71,7 @@ take one kind of evidence for another):
 | `validated` | The line validated against the schema for its exact advertised `(id, version)` pair |
 | `invalid` | That schema rejected it; the validator's messages come with it |
 | `partial` | The `_schema.id` is `parley-vous.*` but this reader ships no schema for that version. The §1.3 envelope was checked and the contract was not, and the §1.3 gaps are listed. With `why: "number_undecided"` the schema is shipped, the record holds an integer beyond the safe range, nothing was found to fail, and a constraint that applies to that integer [could not be decided](#validating-a-record-that-holds-one) |
-| `unvalidated` | Not validated at all: `tool_owned` when the id belongs to a tool, `no_schema_ref` when the line advertises no pair |
+| `unvalidated` | Not validated at all: `tool_owned` when the id belongs to a tool and no schema was supplied for its exact `(id, version)` pair, `no_schema_ref` when the line advertises no pair |
 
 ## Locating receipts
 
@@ -179,7 +179,7 @@ digits survive only through a parser that keeps them, as this one does.
 | The drill-down's [byte bound](#a-byte-bound) | `recordBytes` is the UTF-8 length of the record's `exactJson` text, so the integer counts by its digits |
 | Validation against a shipped schema | **Decided exactly, as far as it can be**: see [validating a record that holds one](#validating-a-record-that-holds-one). `invalid` on one conclusive failure, `validated` when every constraint that applies was decided, `partial` with `why: "number_undecided"` otherwise. Never a verdict from a rounded stand-in. A read's own `parley-vous.lens` line whose section carries such a `resolved` loads `validated`: the schema says of `resolved` only that it is an object, and that is decided |
 | `seq` | **Rejected when out of range.** Every identity the reader hands out is a `number`, so the largest `seq` it places is 9007199254740991. A line whose `seq` is beyond it is [held back](#quarantine) whole and never placed at another `seq` |
-| `t` | Kept exact in the record. `LoadedRecord.t` is null, so the record is undated: it is in no window, `counts.undated` counts it, and it sorts last in its tier |
+| `t` | Kept exact in the record. `LoadedRecord.t` is null, so the record is undated: it is in no window, `counts.undated` counts it, and it sorts last within its tier and, in a change view, its outcome group |
 | `end.status` | A status other than zero: the run `failed` and reuse is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley-vous.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
 | A `sidecar` event's `source` or `bytes` | The sidecar is `unreadable`: it does not name a usable `source` and `bytes` |
 | A run section's `resolved` | Carried whole and exact, like any other: the lens line that is written holds the integer's digits. The section's size, `digestLine` and the byte budget are measured on that text. It is left out only when the section is too large, and `dropped` means that and nothing else (RD-123) |
@@ -807,11 +807,13 @@ that put the end of the load 3 ms after the call.
   `excluded` counts only those. The read also writes one `warning` on its own run, code
   `read.source_unreadable`, whose `detail` gives `sources`, their `codes`, the `runs` their files
   are named for (the first twenty) and `runs_total`. The exit status is unchanged.
-- The answer's `records`, and the ranking it carries, **stop at the bound**. What the budget cut
-  is not returned by another route and is named nowhere, so a drill-down cannot open it: a caller
-  reaches it by reading again under a wider budget, which the count tells them to do. What a fold
-  left out is named by run in `folded.stands_for`, so a drill-down can open it, and a read with
-  `fold: false` returns it under the budget.
+- The answer's `records`, and the ranking it carries, **stop at the bound**. The digest does not
+  name what the budget cut, so a caller holding only the digest reaches it by reading again under a
+  wider budget, which the count tells them to do. The read's `load` still retains those excluded
+  records with their `(run, seq)` identities, and `openRecords` opens any `(run, seq)` present in
+  the load without restricting lookup to digest membership. What a fold left out is named by run in
+  `folded.stands_for`, so a drill-down can open it, and a read with `fold: false` returns it under
+  the budget.
 - `counts.inWindow`, and the ranking's per-run outcomes and tier census, still describe the
   **whole window** the digest was drawn from. That is the asymmetry on purpose: a caller can see
   the digest is not the whole without being handed what it excluded, and a run's outcome stays
@@ -922,7 +924,7 @@ in hand, so the same records under the same view come back in the same order eve
 | --- | --- | --- | --- |
 | 1 | **tier** | `failure`, `surface`, `other` | A record on the failure surface is in the `failure` tier **only when the view implies a change and its run failed**; otherwise it is placed by the view's own surface like any other record. An `error`, a `startup.failed` and a non-zero `end` always make their run a failed one, so the condition on the run binds only a `warning` |
 | 2 | **outcome** | `failed`, `undetermined`, `succeeded` | What the ranked records establish about the record's run, and **only when the view implies a change**. Otherwise every record carries the same outcome key and the tier falls straight through to time |
-| 3 | **`t`**, then **`run`**, then **`seq`** | ascending | The order a read answered in before there was a ranking, so a view whose surface no record touches leaves the answer exactly as it was. A record with no usable `t` sorts last within its tier |
+| 3 | **`t`**, then **`run`**, then **`seq`** | ascending | The order a read answered in before there was a ranking, so a view whose surface no record touches leaves the answer exactly as it was. A record with no usable `t` sorts last within its tier and, in a change view, its outcome group |
 
 The order is total and deterministic: `(run, seq)` identifies an event (§1.3), so no two records
 can tie on the whole key. `answer.ranking.ranked` carries each record's `rank`, `tier`, `outcome`
@@ -1014,9 +1016,10 @@ still ranks above a succeeded run's. `what-failed` is unaffected: every warning 
 - Project. A read cuts its answer at the budget and says what it cut, but the records it does name
   it returns whole: no view reduces a record to fewer fields
   ([flyingrobots/parley#59](https://github.com/flyingrobots/parley/issues/59)).
-- Hand back what the bound excluded. The digest states the count and names only the records it
-  kept, so the [drill-down](#opening-records-by-identity) opens those and nothing else; the excluded
-  tail is reached by a wider read.
+- Hand back what the bound excluded in the digest. The digest states the count and names only the
+  records it kept, so a caller holding only the digest reaches the excluded tail by a wider read.
+  The query's `load` still retains excluded records, and the [drill-down](#opening-records-by-identity)
+  opens any `(run, seq)` present in the load rather than restricting lookup to digest membership.
 - Interrupt a phase. `budget.ms` is checked between the load, the ranking and the digest, so a
   read past its deadline declines at the next check rather than abandoning a load part-way; it
   never answers from part of the history

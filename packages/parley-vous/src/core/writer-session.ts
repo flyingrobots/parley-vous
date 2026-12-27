@@ -28,12 +28,12 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
   const { contract, record } = request.value as HookRequest;
   let reply: HookReply;
   try {
-    if (slot === 3 && hooks.sink && contract === "history_append_v1" && typeof record.line === "string") {
-      hooks.sink.append(record.line);
+    if (slot === 3 && hooks.sink && contract === "history_append_v1" && typeof record["line"] === "string") {
+      hooks.sink.append(record["line"]);
       reply = { contract, action: "accepted" };
     } else if (slot === 3 && hooks.managedHistory && contract === "history_append_v1"
-      && typeof record.line === "string" && typeof record.path === "string" && typeof record.create === "boolean") {
-      appendHistorySegment(record.path, record.line, record.create);
+      && typeof record["line"] === "string" && typeof record["path"] === "string" && typeof record["create"] === "boolean") {
+      appendHistorySegment(record["path"], record["line"], record["create"]);
       reply = { contract, action: "accepted" };
     } else if (slot === 3 && (hooks.sink || hooks.managedHistory) && contract === "history_close_v1") {
       hooks.sink?.close();
@@ -84,7 +84,7 @@ function reportWriterFailure(run: Run, failure: unknown, lostDiagnostic: boolean
   }
 }
 
-type Resolvers = Pick<MainOptions, "resolved" | "inputs">;
+type Resolvers = { [K in keyof Pick<MainOptions, "resolved" | "inputs">]?: MainOptions[K] | undefined };
 
 function argumentProblem(error: unknown): string {
   try { return String(error instanceof Error ? error.message || error.name : error); }
@@ -141,7 +141,7 @@ async function resolveInvocation(
 export async function conductCoreWriter(
   spec: ToolSpec,
   configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection" | "historySink">,
-  options: Parameters<typeof nodePorts>[0] & Resolvers & Pick<MainOptions, "history">,
+  options: Parameters<typeof nodePorts>[0] & Resolvers & { history?: MainOptions["history"] | undefined },
   handler: (run: Run, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
   initialize?: () => Pick<StartConfiguration, "captureDirectories" | "interactiveFailure">,

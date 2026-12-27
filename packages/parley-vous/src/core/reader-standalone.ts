@@ -15,8 +15,8 @@ export function standaloneLoad(opts: LoadOptions, file?: string, where?: Where):
   let failure: { error: unknown } | undefined;
   const ports = nodePorts({
     cwd: resolve(opts.cwd ?? process.cwd()),
-    env: opts.env,
-    home: opts.home,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
+    ...(opts.home === undefined ? {} : { home: opts.home }),
     onReadError(path, error) {
       if (path === file) failure = { error };
     },
@@ -29,13 +29,13 @@ export function standaloneLoad(opts: LoadOptions, file?: string, where?: Where):
   }
   const bridge = loadBundledCore(new URL("../../core/", import.meta.url), (module) => instantiateBridge(module, ports));
   const request: ReadLoadRequest = {
-    file,
-    where,
+    ...(file === undefined ? {} : { file }),
+    ...(where === undefined ? {} : { where }),
     load: {
       javascriptNumbers: true,
-      history: file === undefined && opts.history ? [...opts.history] : undefined,
-      sidecars: opts.sidecars,
-      validatorSlot: opts.validate ? 1 : undefined,
+      ...(file === undefined && opts.history ? { history: [...opts.history] } : {}),
+      ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }),
+      ...(opts.validate ? { validatorSlot: 1 } : {}),
     },
   };
   const result = response<ReadLoadOutcome>(bridge.loadReceipts(new TextEncoder().encode(exactText(request))));

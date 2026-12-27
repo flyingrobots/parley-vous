@@ -164,6 +164,26 @@ describe("RD-30 a drill-down opens records by identity, in full", () => {
     });
   });
 
+  test("an excluded record absent from the digest remains in answer.load and opens by identity", async () => {
+    const { dir, env } = scratch();
+    fiveSteps(repoReceipts(dir), RUN_A);
+    fiveSteps(repoReceipts(dir), RUN_B, 2);
+    const read = answered(await queryReceipts({ asker: ASKER, view: "what-failed", window: WIDE, budget: { records: 2 } }, { cwd: dir, env }));
+    const kept = new Set(read.digest.records.map((id) => `${id.run}:${id.seq}`));
+    const excluded = read.load.bundles.flatMap((bundle) =>
+      bundle.records
+        .filter((rec) => !kept.has(`${rec.run}:${rec.seq}`))
+        .map((rec) => ({ run: rec.run, seq: rec.seq, record: rec.record })),
+    );
+    expect(read.digest.loss.excluded).toBeGreaterThan(0);
+    expect(excluded.length).toBeGreaterThan(0);
+    const target = excluded[0]!;
+    expect(kept.has(`${target.run}:${target.seq}`)).toBe(false);
+    const answer = opened(await openRecords({ asker: ASKER, view: read.view, window: read.window, records: [{ run: target.run, seq: target.seq }] }, { cwd: dir, env }));
+    expect(kinds(answer)).toEqual(["opened"]);
+    expect(recordOf(answer.opened[0]!).record).toEqual(target.record);
+  });
+
   test("a drill-down sees the history segments a load would", async () => {
     const { dir, env } = scratch();
     // A run present only on the shared stream (§8): one plain segment, no receipt in either location.

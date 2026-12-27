@@ -24,11 +24,13 @@
 mod history_common;
 
 use history_common::{
-    DAY_MS, HIST, Host, NOW_MS, Proc, SEGMENT, TODAY, bootstrap, emit, end, host, how, names,
-    parsed, plant, prepare, proc, proc_in, receipt_text, result, start, text, warnings,
+    DAY_MS, HIST, HOUR_MS, Host, NOW_MS, Proc, SEGMENT, TODAY, bootstrap, emit, end, host, how,
+    names, parsed, plant, prepare, proc, proc_in, receipt_text, result, start, text, warnings,
 };
-use parley_vous_core::memory::MemoryRandomness;
-use parley_vous_core::port::{Filesystem, FsErrorKind, UnixMillis};
+use parley_vous_core::memory::{MemoryFilesystem, MemoryRandomness};
+use parley_vous_core::port::{
+    Access, ByteWindow, DirHandle, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, UnixMillis,
+};
 use parley_vous_core::write::{
     HistoryNotRetained, HistoryRetained, HistoryRetention, NoStream, Route, Run,
 };
@@ -234,7 +236,127 @@ fn a_one_day_window_never_deletes_yesterdays_segment() {
     assert_eq!(names(&h, HIST), ["2026-12-01.jsonl", TODAY]);
 }
 
+#[test]
+fn retention_after_midnight_measures_the_grace_period_from_the_current_segment() {
+    let mut h = host();
+    // 23 hours before the start segment (2026-12-02.jsonl, modified at 0), but 25 hours before
+    // the current segment (2026-12-03.jsonl, modified at +2 hours).
+    plant(
+        &mut h,
+        &format!("{HIST}/2026-11-29.jsonl"),
+        b"{}\n",
+        -23 * HOUR_MS,
+    );
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT - 1_000));
+    let mut p = proc();
+    p.env.set_var("PARLEY_VOUS_HISTORY_DAYS", "2");
+    let mut run = start(&mut h, &mut p, how("count"));
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT + 1_000));
+    h.fs.set_time(history_common::at(2 * HOUR_MS));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    let retained = retain(&mut h, &mut p, &mut run);
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::Deleted {
+            days: 2,
+            deleted: vec!["2026-11-29.jsonl".to_owned()],
+            spared: vec![],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+    assert_eq!(names(&h, HIST), [TODAY, "2026-12-03.jsonl"]);
+}
+
 // Ruling point 3: declare the bookkeeping effect before performing it.
+
+struct WatchCreate {
+    fs: MemoryFilesystem,
+    watch_dir: String,
+    receipt_path: String,
+    head_in_receipt_when_created: Option<bool>,
+}
+
+impl Filesystem for WatchCreate {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.fs.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.fs.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.fs.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.fs.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.fs.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        if path == self.watch_dir {
+            let has_head = self
+                .fs
+                .read(&self.receipt_path)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .is_some_and(|text| text.contains("receipt.head"));
+            self.head_in_receipt_when_created = Some(has_head);
+        }
+        self.fs.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.fs.create_new(path, bytes, access)
+    }
+    fn creates_anchored(&self) -> bool {
+        self.fs.creates_anchored()
+    }
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.fs.open_dir(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.fs.close_dir(dir);
+    }
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        self.fs.create_new_in(dir, relative, bytes, access)
+    }
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.fs.remove_in(dir, relative)
+    }
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        self.fs.metadata_in(dir, relative)
+    }
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.fs.list_dir_in(dir, relative)
+    }
+    fn supports_rename_in(&self) -> bool {
+        self.fs.supports_rename_in()
+    }
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        self.fs.rename_in(dir, from, to)
+    }
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.fs.append_in(dir, relative, bytes)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.fs.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.fs.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.remove_dir_all(path)
+    }
+}
 
 #[test]
 fn the_streams_directory_is_created_only_after_the_head_declares_it() {
@@ -252,8 +374,20 @@ fn the_streams_directory_is_created_only_after_the_head_declares_it() {
         "/home/u/deep/hist/2026-12-02.jsonl",
         "the intended placement"
     );
-    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+    let mut watched = WatchCreate {
+        fs: h.fs,
+        watch_dir: "/home/u/deep/hist".to_owned(),
+        receipt_path: run.started().place.path.clone(),
+        head_in_receipt_when_created: None,
+    };
+    run.write_head(&mut watched, &mut h.clock, &mut p.streams, &head, &supplied)
         .unwrap();
+    h.fs = watched.fs;
+    assert_eq!(
+        watched.head_in_receipt_when_created,
+        Some(true),
+        "the directory is created only after the head is in the receipt"
+    );
     assert_eq!(end(&mut h, &mut p, &mut run), 0);
     assert_eq!(
         text(&h, "/home/u/deep/hist/2026-12-02.jsonl"),

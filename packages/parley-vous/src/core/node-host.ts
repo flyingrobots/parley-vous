@@ -140,7 +140,7 @@ function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, use
   return writable;
 }
 
-type AdmittedTarget = { shared: boolean; dev?: bigint; ino?: bigint };
+type AdmittedTarget = { shared: boolean; dev?: bigint | undefined; ino?: bigint | undefined };
 
 /**
  * The secure-path rule of `Filesystem::creates_anchored`, for a host that creates by path. It walks

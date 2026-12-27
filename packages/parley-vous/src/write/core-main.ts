@@ -32,7 +32,7 @@ export async function mainWithCoreRouting(
     try {
       const cwd = resolve(options.cwd ?? process.cwd());
       const env = options.env ?? process.env;
-      const session = options.session ?? env.PARLEY_VOUS_SESSION;
+      const session = options.session ?? env["PARLEY_VOUS_SESSION"];
       let stdout = options.stdout ?? fdSink(1), stderr = options.stderr ?? fdSink(2);
       const host = {
         cwd, env,

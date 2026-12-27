@@ -24,13 +24,15 @@
 //!    any bundle is.
 //! 6. **A run another receipt names is looked for everywhere.** Before a run is reported as
 //!    resolved directly, every other receipt listed, in both locations, is searched for its id as
-//!    bytes, with nothing parsed: a receipt named for another run may hold a copy of its lines,
-//!    which the full load folds in. When one holds it, the whole history is loaded, as for a run
-//!    not located ([`UnlocatedWhy::HeldElsewhere`]). The id is searched as JSON spells it, and a
-//!    `\u` escape of any of its characters counts as holding it, so no spelling the full load
-//!    reads as the id is missed; a receipt that cannot be read holds nothing the full load sees.
-//!    The receipt of the run the caller is writing, the drill-down's own, is not searched: it
-//!    names the ids it opens, and its lines are its own run's.
+//!    bytes: a receipt named for another run may hold a copy of its lines, which the full load
+//!    folds in. When a line holds the id (as JSON spells it, or a `\u` escape of any of its
+//!    characters), its top-level `run` member is checked with [`lenient_top_level_string`]. A line
+//!    whose own unique top-level `run` is another run's (such as a finished drill-down's `query`
+//!    record or step mentioning the ids it opened) is skipped; a line whose top-level `run` is the
+//!    run's, or cannot be read as another run's, sends the run to the whole history
+//!    ([`UnlocatedWhy::HeldElsewhere`]). A receipt that cannot be read holds nothing the full load
+//!    sees. The receipt of the run the caller is writing, the drill-down's own, is not searched:
+//!    it names the ids it opens, and its lines are its own run's.
 //!
 //! Nothing is kept between calls: no index, no cache.
 
@@ -45,6 +47,7 @@ use super::locate::{
     Loaded, LocateError, LocateOptions, LocatedFile, Where, locate_history, locate_named_receipts,
     locate_receipt_files, read_files_for, resolve_cwd,
 };
+use super::scan::lenient_top_level_string;
 use crate::port::{ByteWindow, Environment, Filesystem};
 
 /// How the runs named were found.
@@ -278,49 +281,186 @@ impl Id {
     }
 }
 
-/// Marks each of `ids` the file at `path` holds, reading it [`CHUNK_BYTES`] at a time and keeping
-/// enough of each chunk's end that a spelling across two chunks is still found. A file that
-/// cannot be read holds nothing the full load sees.
+/// Marks each of `ids` that `path` holds on a line whose own top-level `run` is that id (or
+/// cannot be read as another run's), reading the file [`CHUNK_BYTES`] at a time. Lines up to
+/// [`CHUNK_BYTES`] are buffered whole so their top-level `run` can be checked. A longer line
+/// switches to bounded chunked scanning with overlap matching so an unrelated huge line never
+/// grows memory past the chunk size, while any match across chunk boundaries still conservatively
+/// marks the id as held. A file that cannot be read holds nothing the full load sees.
 fn search(fs: &impl Filesystem, path: &str, ids: &mut [&mut Id]) {
-    // `\uXXXX` is six bytes.
-    let keep = ids
+    let line_cap = usize::try_from(CHUNK_BYTES).unwrap_or(usize::MAX);
+    let overlap = ids
         .iter()
         .map(|id| id.spelt.len())
         .max()
         .unwrap_or(0)
         .max(6)
         .saturating_sub(1);
-    let mut window: Vec<u8> = Vec::new();
+    let mut line_buf: Vec<u8> = Vec::new();
+    let mut tail: Vec<u8> = Vec::new();
+    let mut boundary: Vec<u8> = Vec::new();
+    let mut overflowing = false;
     let mut offset: u64 = 0;
     loop {
         let Ok(bytes) = fs.read_at(path, ByteWindow::new(offset, CHUNK_BYTES)) else {
             return;
         };
         if bytes.is_empty() {
+            if !overflowing && !line_buf.is_empty() {
+                check_line(&line_buf, ids);
+            }
             return;
         }
         offset = offset.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        window.extend_from_slice(&bytes);
-        for id in ids.iter_mut().filter(|id| !id.held) {
-            id.held = holds(&window, id);
+        let mut rest = bytes.as_slice();
+        while let Some((head, after)) = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .and_then(|pos| Some((rest.get(..pos)?, rest.get(pos + 1..)?)))
+        {
+            if overflowing {
+                scan_overflow(&mut tail, &mut boundary, head, overlap, ids);
+                overflowing = false;
+                tail.clear();
+            } else if line_buf.is_empty() {
+                check_line(head, ids);
+            } else if line_buf.len().saturating_add(head.len()) <= line_cap {
+                line_buf.extend_from_slice(head);
+                check_line(&line_buf, ids);
+                line_buf.clear();
+            } else {
+                enter_overflow(&mut line_buf, &mut tail, &mut boundary, head, overlap, ids);
+                tail.clear();
+            }
+            if ids.iter().all(|id| id.held) {
+                return;
+            }
+            rest = after;
         }
-        if ids.iter().all(|id| id.held) {
-            return;
+        if overflowing {
+            scan_overflow(&mut tail, &mut boundary, rest, overlap, ids);
+            if ids.iter().all(|id| id.held) {
+                return;
+            }
+        } else if line_buf.len().saturating_add(rest.len()) <= line_cap {
+            line_buf.extend_from_slice(rest);
+        } else {
+            enter_overflow(&mut line_buf, &mut tail, &mut boundary, rest, overlap, ids);
+            overflowing = true;
+            if ids.iter().all(|id| id.held) {
+                return;
+            }
         }
-        let drop = window.len().saturating_sub(keep);
-        window.drain(..drop);
     }
 }
 
-/// Whether `bytes` spell `id`, or hold a `\u` escape that could spell one of its characters.
-fn holds(bytes: &[u8], id: &Id) -> bool {
-    let spelt = !id.spelt.is_empty() && bytes.windows(id.spelt.len()).any(|w| w == id.spelt);
-    spelt
-        || bytes.windows(6).any(|w| match w {
-            [b'\\', b'u', hex @ ..] => core::str::from_utf8(hex)
+/// Switches a line that exceeded [`CHUNK_BYTES`] into overlap-scanning mode, freeing `line_buf`
+/// after scanning it and seeding `tail` with its trailing bytes before scanning `rest`.
+fn enter_overflow(
+    line_buf: &mut Vec<u8>,
+    tail: &mut Vec<u8>,
+    boundary: &mut Vec<u8>,
+    rest: &[u8],
+    overlap: usize,
+    ids: &mut [&mut Id],
+) {
+    if !line_buf.is_empty() {
+        mark_matching(line_buf, ids);
+        tail.clear();
+        if overlap > 0 {
+            let start = line_buf.len().saturating_sub(overlap);
+            if let Some(suffix) = line_buf.get(start..) {
+                tail.extend_from_slice(suffix);
+            }
+        }
+        line_buf.clear();
+    }
+    scan_overflow(tail, boundary, rest, overlap, ids);
+}
+
+/// Scans `slice` in overflow mode, checking the `overlap`-byte boundary with `tail` and updating
+/// `tail` with the trailing bytes of the line so far.
+fn scan_overflow(
+    tail: &mut Vec<u8>,
+    boundary: &mut Vec<u8>,
+    slice: &[u8],
+    overlap: usize,
+    ids: &mut [&mut Id],
+) {
+    if slice.is_empty() {
+        return;
+    }
+    if overlap > 0 && !tail.is_empty() {
+        let take = overlap.min(slice.len());
+        boundary.clear();
+        boundary.extend_from_slice(tail);
+        if let Some(prefix) = slice.get(..take) {
+            boundary.extend_from_slice(prefix);
+        }
+        mark_matching(boundary, ids);
+    }
+    mark_matching(slice, ids);
+    if overlap > 0 {
+        if slice.len() >= overlap {
+            tail.clear();
+            if let Some(suffix) = slice.get(slice.len() - overlap..) {
+                tail.extend_from_slice(suffix);
+            }
+        } else {
+            let keep = overlap.saturating_sub(slice.len());
+            if tail.len() > keep {
+                tail.drain(..tail.len() - keep);
+            }
+            tail.extend_from_slice(slice);
+        }
+    }
+}
+
+/// Marks every unheld `id` whose spelt bytes or a `\u` escape appear in `bytes`.
+fn mark_matching(bytes: &[u8], ids: &mut [&mut Id]) {
+    let may_have_escape = bytes.windows(2).any(|w| w == b"\\u");
+    for id in ids.iter_mut().filter(|id| !id.held) {
+        if bytes_match(bytes, may_have_escape, id) {
+            id.held = true;
+        }
+    }
+}
+
+/// Checks one receipt line against every unheld `id`. The line's top-level `run` is scanned at
+/// most once, and only when an `id` (or a `\u` escape of one of its characters) appears in the
+/// line's bytes.
+fn check_line(line: &[u8], ids: &mut [&mut Id]) {
+    let may_have_escape = line.windows(2).any(|w| w == b"\\u");
+    let mut owner: Option<Option<String>> = None;
+    for id in ids.iter_mut().filter(|id| !id.held) {
+        if !bytes_match(line, may_have_escape, id) {
+            continue;
+        }
+        let line_run = owner.get_or_insert_with(|| {
+            core::str::from_utf8(line)
                 .ok()
-                .and_then(|h| u16::from_str_radix(h, 16).ok())
-                .is_some_and(|unit| id.escapes(unit)),
-            _ => false,
-        })
+                .and_then(|text| lenient_top_level_string(text, "run"))
+        });
+        match line_run.as_deref() {
+            Some(run) if run != id.run => {}
+            _ => id.held = true,
+        }
+    }
+}
+
+/// Whether `bytes` contain `id` as spelt JSON bytes or a `\u` escape of one of its characters.
+fn bytes_match(bytes: &[u8], may_have_escape: bool, id: &Id) -> bool {
+    let spelt = !id.spelt.is_empty() && bytes.windows(id.spelt.len()).any(|w| w == id.spelt);
+    spelt || may_have_escape && holds_escape(bytes, id)
+}
+
+/// Whether `bytes` hold a `\u` escape that could spell one of `id`'s characters.
+fn holds_escape(bytes: &[u8], id: &Id) -> bool {
+    bytes.windows(6).any(|w| match w {
+        [b'\\', b'u', hex @ ..] => core::str::from_utf8(hex)
+            .ok()
+            .and_then(|h| u16::from_str_radix(h, 16).ok())
+            .is_some_and(|unit| id.escapes(unit)),
+        _ => false,
+    })
 }

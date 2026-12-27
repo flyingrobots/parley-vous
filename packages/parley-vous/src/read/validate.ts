@@ -76,7 +76,7 @@ export type Validation =
    * (flyingrobots/parley#159, flyingrobots/parley#172).
    */
   | { readonly state: "partial"; readonly schema: SchemaRef; readonly missing: readonly string[]; readonly why?: "number_undecided" }
-  /** Not validated at all: a tool's own type, or a line that advertises no pair. */
+  /** Not validated at all: a tool's own type with no supplied schema, or a line that advertises no pair. */
   | { readonly state: "unvalidated"; readonly schema: SchemaRef | null; readonly why: "tool_owned" | "no_schema_ref" };
 
 export interface Validator {
@@ -117,41 +117,41 @@ export function envelopeGaps(record: Record<string, unknown>): string[] {
   for (const key of ENVELOPE) if (!(key in record)) missing.push(key);
   // An integer beyond the safe range (a `bigint`, flyingrobots/parley#159) is still a non-negative integer.
   const count = (v: unknown) => (typeof v === "bigint" ? v >= 0n : Number.isInteger(v) && (v as number) >= 0);
-  if ("t" in record && !count(record.t)) missing.push("t");
-  if ("seq" in record && !count(record.seq)) missing.push("seq");
-  if ("run" in record && !(typeof record.run === "string" && record.run.length > 0)) missing.push("run");
+  if ("t" in record && !count(record["t"])) missing.push("t");
+  if ("seq" in record && !count(record["seq"])) missing.push("seq");
+  if ("run" in record && !(typeof record["run"] === "string" && record["run"].length > 0)) missing.push("run");
   if ("producer" in record) {
-    const p = record.producer;
+    const p = record["producer"];
     const obj = p !== null && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
     const pidOk =
       obj !== null &&
       (!("pid" in obj) ||
-        (typeof obj.pid === "bigint"
-          ? obj.pid >= 0n && obj.pid <= MAX_INTEGER
-          : Number.isSafeInteger(obj.pid) && (obj.pid as number) >= 0));
+        (typeof obj["pid"] === "bigint"
+          ? obj["pid"] >= 0n && obj["pid"] <= MAX_INTEGER
+          : Number.isSafeInteger(obj["pid"]) && (obj["pid"] as number) >= 0));
     const instanceOk =
-      obj !== null && (!("instance" in obj) || (typeof obj.instance === "string" && obj.instance.length > 0));
+      obj !== null && (!("instance" in obj) || (typeof obj["instance"] === "string" && obj["instance"].length > 0));
     const ok =
       obj !== null &&
-      typeof obj.tool === "string" &&
-      obj.tool.length > 0 &&
-      typeof obj.v === "string" &&
-      obj.v.length > 0 &&
-      typeof obj.hostname === "string" &&
-      obj.hostname.length > 0 &&
+      typeof obj["tool"] === "string" &&
+      obj["tool"].length > 0 &&
+      typeof obj["v"] === "string" &&
+      obj["v"].length > 0 &&
+      typeof obj["hostname"] === "string" &&
+      obj["hostname"].length > 0 &&
       pidOk &&
       instanceOk;
     if (!ok) missing.push("producer");
   }
-  if ("event" in record && typeof record.event !== "string") missing.push("event");
-  const stamp = record._schema as Record<string, unknown> | undefined;
-  if (stamp !== undefined && !(typeof stamp.id === "string" && typeof stamp.version === "string")) missing.push("_schema");
+  if ("event" in record && typeof record["event"] !== "string") missing.push("event");
+  const stamp = record["_schema"] as Record<string, unknown> | undefined;
+  if (stamp !== undefined && !(typeof stamp["id"] === "string" && typeof stamp["version"] === "string")) missing.push("_schema");
   return [...new Set(missing)];
 }
 
 /** Read a line's advertised pair, or null when it advertises none. */
 export function schemaRef(record: Record<string, unknown>): SchemaRef | null {
-  const stamp = record._schema as { id?: unknown; version?: unknown } | undefined;
+  const stamp = record["_schema"] as { id?: unknown; version?: unknown } | undefined;
   if (!stamp || typeof stamp.id !== "string" || typeof stamp.version !== "string") return null;
   if (!stamp.id || !stamp.version) return null;
   return { id: stamp.id, version: stamp.version };
@@ -188,7 +188,7 @@ function analyzeSchema(root: Record<string, unknown>): SchemaAnalysis {
       continue;
     }
     const obj = node as Record<string, unknown>;
-    const t = obj.type;
+    const t = obj["type"];
     if (t === "integer" || (Array.isArray(t) && t.includes("integer"))) hasIntegerType = true;
     for (const [key, value] of Object.entries(obj)) {
       if (BRANCHING_KEYWORDS.has(key)) branchy = true;
@@ -325,7 +325,7 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
           const fn = compile(pair);
           fn(probe);
           for (const e of fn.errors ?? []) {
-            if (e.keyword === "type" && String(e.params.type).split(",").includes("integer")) {
+            if (e.keyword === "type" && String(e.params["type"]).split(",").includes("integer")) {
               integerAt.add(e.instancePath);
             }
           }
@@ -341,16 +341,19 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
         }
         const fn = compile(pair);
         fn(probe);
-        return (fn.errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
+        return (fn.errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params["type"]).split(",").includes("integer"));
       });
     },
     validate(record) {
       const schema = schemaRef(record);
       const outside = envelopeBound(record);
       if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
-      if (!schema.id.startsWith(PROTOCOL_PREFIX)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "unvalidated", schema, why: "tool_owned" };
+      if (outside.length) return { state: "invalid", schema, errors: outside };
       const pair = `${schema.id}@${schema.version}`;
-      if (!byPair.has(pair)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "partial", schema, missing: envelopeGaps(record) };
+      if (!byPair.has(pair)) {
+        if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
+        return { state: "partial", schema, missing: envelopeGaps(record) };
+      }
       // A record holding an integer beyond the safe range is decided by `decide.ts`: its ordinary
       // parts by this same validator, the integer exactly, and what cannot be decided not at all.
       // Never on a rounded stand-in (flyingrobots/parley#159, flyingrobots/parley#172).

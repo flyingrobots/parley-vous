@@ -308,13 +308,21 @@ export async function mainInteractive(
       try {
         options.onCapturePaths?.(paths);
       } catch {
-        return { stdout, stderr, failure: {
-          code: "startup.interactive_capture_callback",
-          problem: "the interactive capture path callback failed",
-          remedy: "fix the application's capture path callback",
-        } };
+        return {
+          ...(stdout === undefined ? {} : { stdout }),
+          ...(stderr === undefined ? {} : { stderr }),
+          failure: {
+            code: "startup.interactive_capture_callback",
+            problem: "the interactive capture path callback failed",
+            remedy: "fix the application's capture path callback",
+          },
+        };
       }
-      return { stdout, stderr, bookkeeping: Array.from(captureScopes, (dir) => ({ op: "create", scope: dir.endsWith(sep) ? dir : dir + sep })) };
+      return {
+        ...(stdout === undefined ? {} : { stdout }),
+        ...(stderr === undefined ? {} : { stderr }),
+        bookkeeping: Array.from(captureScopes, (dir) => ({ op: "create", scope: dir.endsWith(sep) ? dir : dir + sep })),
+      };
     });
   } finally {
     try {

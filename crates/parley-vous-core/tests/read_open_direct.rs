@@ -599,27 +599,58 @@ fn a_drill_down_says_it_resolved_its_runs_directly_and_answers_as_the_full_load(
     assert_eq!(answer.load.bundles.len(), 20);
 }
 
-/// A finished drill-down's receipt names the ids it opened, so it is another run's receipt holding
-/// their ids: a second drill-down of them scans, and still answers as the full load.
+/// A finished drill-down's receipt names the ids it opened in lines whose own `run` is the first
+/// drill-down's, not the runs opened: a second drill-down of them still resolves directly and
+/// answers as the full load (`core-drilldown.md`, rule 6).
 #[test]
-fn a_second_drill_down_of_the_same_runs_scans_because_the_first_ones_receipt_names_them() {
+fn a_second_drill_down_of_the_same_runs_resolves_directly() {
     let mut w = many();
     let runs: Vec<String> = (0..3).map(|i| run_id(i * 2)).collect();
     let first = drill_down(&mut w, &runs);
     assert_eq!(first.resolution, Resolution::Direct);
     let second = drill_down(&mut w, &runs);
-    let whys: Vec<(&str, UnlocatedWhy)> = match &second.resolution {
-        Resolution::Scanned(unlocated) => {
-            unlocated.iter().map(|u| (u.run.as_str(), u.why)).collect()
-        }
-        Resolution::Direct => panic!("the second drill-down resolved directly"),
-    };
-    let expected: Vec<(&str, UnlocatedWhy)> = runs
-        .iter()
-        .map(|r| (r.as_str(), UnlocatedWhy::HeldElsewhere))
-        .collect();
-    assert_eq!(whys, expected);
+    assert_eq!(second.resolution, Resolution::Direct);
     answers_as_the_full_load(&w, &second, &runs);
+}
+
+/// Another run's receipt mentioning R's id in its own line's body (or carrying a `\u` escape of a
+/// character in R's id) leaves R resolved directly: only a line whose own `run` could be R counts.
+#[test]
+fn another_runs_line_mentioning_the_run_id_leaves_it_direct() {
+    let (r, x) = (run_id(1), run_id(2));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    let mut mention = step(&x, 3, T0 + 3);
+    mention["because"] = json!(format!("opened {r} and nested"));
+    mention["nested"] = json!({ "run": r });
+    let mut escaped_body = step(&x, 4, T0 + 4);
+    escaped_body["because"] = json!("escaped_marker");
+    let escaped_line = escaped_body
+        .to_string()
+        .replace("escaped_marker", r"a\u004db");
+    let mut lines = three(&x);
+    lines.push(mention);
+    put(
+        &mut w,
+        &receipt_path(&x),
+        &(text(&lines) + &escaped_line + "\n"),
+    );
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, Resolution::Direct);
+    assert_read(&w, &out, &[&receipt_path(&r)], &[]);
+}
+
+/// A line in another run's receipt that mentions R's id without a unique top-level `run` is
+/// conservatively treated as possibly belonging to R and sends R to the scan.
+#[test]
+fn a_malformed_line_mentioning_the_run_id_without_a_unique_run_scans() {
+    let (r, x) = (run_id(1), run_id(2));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    let malformed = format!(r#"{{"run":"{x}","run":"{r}","seq":9}}"#) + "\n";
+    put(&mut w, &receipt_path(&x), &(text(&three(&x)) + &malformed));
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
 }
 
 // ---- a run's lines in another run's receipt ------------------------------------------------------
@@ -756,4 +787,51 @@ fn another_runs_receipt_that_never_names_the_run_leaves_it_direct() {
     let out = plain(&w, &keys(&[&r], 3));
     assert_eq!(out.resolution, Resolution::Direct);
     assert_read(&w, &out, &[&receipt_path(&r)], &[]);
+}
+
+/// An oversized single line (> `CHUNK_BYTES`) switches the scanner into bounded overlap mode:
+/// an unrelated huge line leaves the run direct, while a run id straddling a chunk boundary
+/// inside the oversized line is still found.
+#[test]
+fn an_oversized_unrelated_line_stays_direct_and_still_catches_straddling_ids() {
+    let (r, x) = (run_id(1), run_id(2));
+    let chunk = usize::try_from(CHUNK_BYTES).unwrap();
+
+    // Case 1: oversized line with no mention of R leaves resolution Direct.
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    let mut huge = step(&x, 4, T0 + 4);
+    huge["because"] = json!("a".repeat(chunk * 3));
+    put(
+        &mut w,
+        &receipt_path(&x),
+        &(text(&three(&x)) + &huge.to_string() + "\n"),
+    );
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, Resolution::Direct);
+    assert_read(&w, &out, &[&receipt_path(&r)], &[]);
+
+    // Case 2: oversized line where R's id straddles the 2 * CHUNK_BYTES boundary is still caught.
+    let prefix =
+        format!("{{\"event\":\"step\",\"t\":{T0},\"seq\":4,\"run\":\"{x}\",\"because\":\"");
+    let head = text(&three(&x));
+    let pad_len = chunk * 2 - 5 - (head.len() + prefix.len());
+    let receipt = format!("{head}{prefix}{}{r}\"}}\n", "a".repeat(pad_len));
+    assert_eq!(receipt.find(&r), Some(chunk * 2 - 5));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(&mut w, &receipt_path(&x), &receipt);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
+
+    // Case 3: oversized line where a `\u004d` escape straddles the 2 * CHUNK_BYTES boundary.
+    let escaped = r"\u004d";
+    let pad_len = chunk * 2 - 3 - (head.len() + prefix.len());
+    let receipt = format!("{head}{prefix}{}{escaped}\"}}\n", "a".repeat(pad_len));
+    assert_eq!(receipt.find(escaped), Some(chunk * 2 - 3));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(&mut w, &receipt_path(&x), &receipt);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
 }

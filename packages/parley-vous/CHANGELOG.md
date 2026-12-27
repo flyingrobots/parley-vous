@@ -34,6 +34,9 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- `validator(schemas)` now checks the caller-supplied `schemas` for a record's exact `(id, version)` pair before falling back to `unvalidated` with `why: "tool_owned"`, so tool-owned records are validated with the same format and big-integer handling as protocol records when their schema is supplied (flyingrobots/parley-vous#624). Tool records without a supplied schema for that exact pair still return `unvalidated` with `why: "tool_owned"`.
+
+- `packages/parley-vous/src/` now type-checks under `exactOptionalPropertyTypes` and `noPropertyAccessFromIndexSignature` without changing runtime behavior. Added `packages/parley-vous/tsconfig.src.json` and a strict consumer fixture (`packages/parley-vous/test/consumer-strict/`) checked by `bun run typecheck` in CI (flyingrobots/parley-vous#625).
 - `src/schemas.ts` is re-synced from the repository drafts: the package now ships nineteen, adding `parley-vous.doctor.violation` 1.0.0 and `parley-vous.doctor.summary` 1.0.0 (flyingrobots/parley-vous#436). Both are drafts under Unreleased.
 
 - The minimum supported Bun version (`engines.bun`) is now `>=1.2.5`. Earlier 1.2.x releases hit upstream runtime regressions when running the package: Linux x64 JSC WebAssembly out-of-bounds traps in 1.2.0–1.2.2 (`oven-sh/bun#17146`), a `Buffer.prototype.indexOf(number, byteOffset)` regression in 1.2.3 (`oven-sh/bun#17555`), and a JSC RegExp alternation regression in 1.2.4 (`oven-sh/bun#17766`) (flyingrobots/parley-vous#243).
@@ -774,11 +777,13 @@ now lists `parley.startup.failed@1.0.0` beside `parley.error@2.0.0`.
   A command that declares no `errors` now has the default `[parley.error, parley.startup.failed]`,
   so its `command` line's `emits` and its `schema` lines gain one entry each, after
   `parley.error`. Every command can produce a startup failure, and §4.2 asks `--help` for every
-  error type a call can produce. The Python writer already did this. `--schema` already listed the
-  type and is unchanged. A command that declares `errors` still replaces the default, so name both
-  types in that list. No line shape and no schema version moved, but a test that pins the exact
-  list of `--help` schemas, as `flyingrobots/footprint`'s OUT-10b does, fails on upgrade until its
-  expectation gains the new entry.
+  error type a call can produce. The Python writer already did this. Under `--schema`, the
+  schema-line inventory already carried `parley.startup.failed@1.0.0` and is unchanged, but each
+  `command` record's `emits` list gains `parley.startup.failed@1.0.0` when the command omits
+  `errors`. A command that declares `errors` still replaces the default, so name both types in that
+  list. No line shape and no schema version moved, but a test that pins the exact list of `--help`
+  schemas, as `flyingrobots/footprint`'s OUT-10b does, or pins `--schema` `command` records fails
+  on upgrade until its expectation gains the new entry.
 - `examples/count.ts` checks its arguments in `resolved`, before the bootstrap line, so an argument
   it does not take is `startup.arguments_invalid`, exit 3, with no receipt. This is the spec's
   preferred side of the boundary decided on flyingrobots/parley#91 (§3.2), and it is what

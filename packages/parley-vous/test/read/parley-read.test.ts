@@ -1233,6 +1233,23 @@ describe("RD-17 the view's surface orders the answer", () => {
     expect(ids(answer.records)).toEqual([`${b}:1`, `${b}:2`, `${a}:1`, `${a}:2`]);
   });
 
+  test("everything orders by t before run and seq when chronological order differs from run-ID order", async () => {
+    const { dir, env } = scratch();
+    const receipts = repoReceipts(dir);
+    const [earlier, later] = [runId(7), runId(3)];
+    expect(earlier > later).toBe(true);
+    writeReceipt(receipts, earlier, [
+      { ...head(earlier), t: T0 - 2 * DAY },
+      { ...end(earlier, 2, join(receipts, `${earlier}.jsonl`)), t: T0 - 2 * DAY + 1 },
+    ]);
+    writeReceipt(receipts, later, [
+      { ...head(later), t: T0 - DAY },
+      { ...end(later, 2, join(receipts, `${later}.jsonl`)), t: T0 - DAY + 1 },
+    ]);
+    const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WIDE }, { cwd: dir, env }));
+    expect(ids(answer.records)).toEqual([`${earlier}:1`, `${earlier}:2`, `${later}:1`, `${later}:2`]);
+  });
+
   test("rankRecords is pure and its order does not depend on the input order", () => {
     const { dir, env } = scratch();
     seedThree(dir);

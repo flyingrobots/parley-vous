@@ -14,8 +14,12 @@ export function recordRead(query: ReadRequest["query"], cwd: string, started: nu
   const stdout = new Tee(opts.stdout);
   const stderr = new Tee(opts.stderr);
   const env = opts.env ?? process.env;
-  const session = (opts.session ?? env.PARLEY_VOUS_SESSION) || undefined;
-  const ports = nodePorts({ cwd, env, home: opts.home, now: opts.now, stdout, stderr });
+  const session = (opts.session ?? env["PARLEY_VOUS_SESSION"]) || undefined;
+  const ports = nodePorts({
+    cwd, env, stdout, stderr,
+    ...(opts.home === undefined ? {} : { home: opts.home }),
+    ...(opts.now === undefined ? {} : { now: opts.now }),
+  });
   const { recordOrder, restore } = captureReadOrder(ports);
   if (opts.validate) ports.invokeCallback = validatorCallback(opts.validate, recordOrder);
   const clock = opts.clock ?? MONOTONIC;
@@ -36,8 +40,8 @@ export function recordRead(query: ReadRequest["query"], cwd: string, started: nu
     load: {
       javascriptNumbers: true,
       ...(opts.validate ? { validatorSlot: 1 } : {}),
-      history: opts.history && [...opts.history],
-      sidecars: opts.sidecars,
+      ...(opts.history === undefined ? {} : { history: [...opts.history] }),
+      ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }),
     },
     query: { event: "query", _schema: QUERY_SCHEMA, ...query, ...(session === undefined ? {} : { session }) },
   };
