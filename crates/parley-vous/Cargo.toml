@@ -1,8 +1,8 @@
 [package]
 name = "parley-vous"
-version = "0.0.0"
+version = "0.4.0"
 description = "Run Parley-vous tools and read their receipts with the native Rust host."
-publish = false
+publish = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-parley-vous-core = { path = "../parley-vous-core", version = "=0.0.0" }
+parley-vous-core = { path = "../parley-vous-core", version = "=0.4.0" }
 
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }

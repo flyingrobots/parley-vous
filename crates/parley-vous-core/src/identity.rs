@@ -403,11 +403,19 @@ fn scan_string(
                 buf.push(u32::from(b));
             }
         } else {
-            let Some(rest) = bytes.get(*pos..) else {
+            let end = bytes.len().min(pos.saturating_add(4));
+            let Some(window) = bytes.get(*pos..end) else {
                 return Err(LineScanError::NotObject);
             };
-            let Ok(s) = core::str::from_utf8(rest) else {
-                return Err(LineScanError::NotObject);
+            let s = match core::str::from_utf8(window) {
+                Ok(s) => s,
+                Err(err) if err.valid_up_to() > 0 => {
+                    let valid = window
+                        .get(..err.valid_up_to())
+                        .ok_or(LineScanError::NotObject)?;
+                    core::str::from_utf8(valid).map_err(|_| LineScanError::NotObject)?
+                }
+                Err(_) => return Err(LineScanError::NotObject),
             };
             let Some(ch) = s.chars().next() else {
                 return Err(LineScanError::NotObject);

@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
-import { checkLockstep, cratesOf, previousReleaseTag, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
+import { checkArtifactInventory, checkLockstep, checkReleaseEvidenceReport, cratesOf, previousReleaseTag, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
@@ -599,6 +599,7 @@ describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
       write("packages/parley-vous-py/pyproject.toml", '[project]\nname = "parley-vous-py"\nversion = "0.1.0"\n');
       write("crates/parley-vous-core/Cargo.toml", '[package]\nname = "parley-vous-core"\nversion = "0.1.0"\ndescription = "core"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
       write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.1.0"\ndescription = "host"\npublish = false\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.1.0" }\n');
+      write("crates/wesley-parley-vous/Cargo.toml", '[package]\nname = "wesley-parley-vous"\nversion = "0.1.0"\ndescription = "target"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
 
       const aligned = checkLockstep(root, { expectedVersion: "0.1.0" });
       expect(aligned.passed).toBe(true);
@@ -640,5 +641,277 @@ describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
     git(dir, "tag", "v0.3.9-rc.1");
     git(dir, "tag", "v0.4.0");
     expect(previousReleaseTag(dir, "parley-vous", "0.4.0")).toBe("v0.3.5");
+  });
+});
+
+describe("packed artifact file inventories (flyingrobots/parley-vous#683)", () => {
+  const npmManifest = join(REPO, "scripts/inventories/parley-vous.npm.json");
+  const whlManifest = join(REPO, "scripts/inventories/parley-vous-py.whl.json");
+  const crateManifest = join(REPO, "scripts/inventories/parley-vous.crate.json");
+
+  function packNpmFixture(files: Record<string, string>): string {
+    const stage = join(scratch, `inv-npm-${++made}`);
+    const pkg = join(stage, "package");
+    mkdirSync(pkg, { recursive: true });
+    for (const [rel, content] of Object.entries(files)) {
+      const full = join(pkg, rel);
+      mkdirSync(join(full, ".."), { recursive: true });
+      writeFileSync(full, content);
+    }
+    const tarball = join(stage, "parley-vous-0.4.0.tgz");
+    expect(spawnSync("tar", ["-czf", tarball, "-C", stage, "package"]).status).toBe(0);
+    return tarball;
+  }
+
+  const baseNpmFiles: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "parley-vous", version: "0.4.0" }),
+    "README.md": "# parley-vous\n",
+    "LICENSE": "Apache-2.0\n",
+    "core/parley-vous.wasm": "wasm-bytes",
+    "core/identity.json": JSON.stringify({ core: "0.4.0" }),
+    "src/index.ts": "export {};\n",
+    "src/schemas.ts": "export const SCHEMAS = [];\n",
+  };
+
+  test("clean npm tarball passes inventory verification and records sizes, hashes, and §2 reasons", () => {
+    const tarball = packNpmFixture(baseNpmFiles);
+    const res = checkArtifactInventory(tarball, npmManifest);
+    expect(res.passed).toBe(true);
+    expect(res.artifact).toBe("parley-vous");
+    expect(res.unexpected).toEqual([]);
+    expect(res.missing).toEqual([]);
+    expect(res.compressedBytes).toBeGreaterThan(0);
+    expect(res.unpackedBytes).toBe(Object.values(baseNpmFiles).reduce((sum, s) => sum + Buffer.byteLength(s), 0));
+    expect(res.archiveSha256).toBe(sha("sha256", tarball));
+    expect(res.files.find((f) => f.path === "core/parley-vous.wasm")).toMatchObject({
+      reason: "runtime_asset",
+      bytes: Buffer.byteLength("wasm-bytes"),
+    });
+    const cliRes = cli(["check-inventory", tarball, "--manifest", npmManifest]);
+    expect(cliRes.status, cliRes.stderr).toBe(0);
+    expect(JSON.parse(cliRes.stdout.trim())).toMatchObject({ event: "inventory.result", passed: true });
+  });
+
+  test("injecting an unused file fails the inventory gate with non-zero exit", () => {
+    const tarball = packNpmFixture({ ...baseNpmFiles, "src/unused-debug.js": "console.log('leak');\n" });
+    const res = checkArtifactInventory(tarball, npmManifest);
+    expect(res.passed).toBe(false);
+    expect(res.unexpected).toEqual(["src/unused-debug.js"]);
+    expect(res.problems.map((p) => p.code)).toContain("inventory.unexpected_file");
+    const cliRes = cli(["check-inventory", tarball, "--manifest", npmManifest]);
+    expect(cliRes.status).toBe(1);
+    expect(JSON.parse(cliRes.stdout.trim()).unexpected).toEqual(["src/unused-debug.js"]);
+  });
+
+  test("omitting required core/parley-vous.wasm fails the inventory gate with non-zero exit", () => {
+    const { "core/parley-vous.wasm": _dropped, ...withoutWasm } = baseNpmFiles;
+    const tarball = packNpmFixture(withoutWasm);
+    const res = checkArtifactInventory(tarball, npmManifest);
+    expect(res.passed).toBe(false);
+    expect(res.missing).toContain("core/parley-vous.wasm");
+    expect(res.problems.map((p) => p.code)).toContain("inventory.missing_required");
+    const cliRes = cli(["check-inventory", tarball, "--manifest", npmManifest]);
+    expect(cliRes.status).toBe(1);
+    expect(JSON.parse(cliRes.stdout.trim()).missing).toContain("core/parley-vous.wasm");
+  });
+
+  test("clean synthetic wheel and crate archives pass their inventory manifests", () => {
+    // Wheel
+    const whlStage = join(scratch, `inv-whl-${++made}`);
+    const whlFiles: Record<string, string> = {
+      "parley_vous/__init__.py": "",
+      "parley_vous/py.typed": "",
+      "parley_vous/core/parley-vous.wasm": "wasm",
+      "parley_vous/core/identity.json": "{}",
+      "parley_vous_messages.py": "",
+      "parley_vous_bridge.py": "",
+      "parley_vous-0.4.0.dist-info/METADATA": "Name: parley-vous\nVersion: 0.4.0\n",
+      "parley_vous-0.4.0.dist-info/WHEEL": "Wheel-Version: 1.0\n",
+      "parley_vous-0.4.0.dist-info/RECORD": "",
+    };
+    for (const [rel, content] of Object.entries(whlFiles)) {
+      const full = join(whlStage, rel);
+      mkdirSync(join(full, ".."), { recursive: true });
+      writeFileSync(full, content);
+    }
+    const whl = join(scratch, `parley_vous-0.4.0-${made}.whl`);
+    expect(spawnSync("python3", ["-I", "-c", "import os, sys, zipfile\nroot, out = sys.argv[1], sys.argv[2]\nwith zipfile.ZipFile(out, 'w') as z:\n  for d, _, fs in os.walk(root):\n    for f in sorted(fs):\n      p = os.path.join(d, f)\n      z.write(p, os.path.relpath(p, root))\n", whlStage, whl]).status).toBe(0);
+    expect(checkArtifactInventory(whl, whlManifest).passed).toBe(true);
+
+    // Crate
+    const crateStage = join(scratch, `inv-crate-${++made}`);
+    const crateRoot = join(crateStage, "parley-vous-0.4.0");
+    const crateFiles: Record<string, string> = {
+      "Cargo.toml": '[package]\nname = "parley-vous"\nversion = "0.4.0"\n',
+      "core-identity.json": "{}",
+      "LICENSE": "Apache-2.0\n",
+      "src/lib.rs": "",
+    };
+    for (const [rel, content] of Object.entries(crateFiles)) {
+      const full = join(crateRoot, rel);
+      mkdirSync(join(full, ".."), { recursive: true });
+      writeFileSync(full, content);
+    }
+    const crate = join(crateStage, "parley-vous-0.4.0.crate");
+    expect(spawnSync("tar", ["-czf", crate, "-C", crateStage, "parley-vous-0.4.0"]).status).toBe(0);
+    expect(checkArtifactInventory(crate, crateManifest).passed).toBe(true);
+  });
+});
+
+describe("release evidence report gate (flyingrobots/parley-vous#595)", () => {
+  const commitSha = "a".repeat(40);
+  const otherCommitSha = "b".repeat(40);
+  const npmDigest = "1".repeat(64);
+  const pyDigest = "2".repeat(64);
+  const otherDigest = "9".repeat(64);
+  const expectedArtifacts = { "parley-vous": npmDigest, "parley-vous-py": pyDigest };
+  const applicableCells = ["ts-bun", "ts-node", "python-3.12", "rust-core"];
+
+  function writeReport(data: unknown): string {
+    const file = join(scratch, `evidence-${++made}.json`);
+    writeFileSync(file, JSON.stringify(data, null, 2));
+    return file;
+  }
+
+  function validReport(overrides: Record<string, unknown> = {}) {
+    return {
+      commit: commitSha,
+      artifacts: { ...expectedArtifacts },
+      cells: applicableCells.map((id) => ({ id, result: "pass" })),
+      commands: [
+        { command: "bun run generate:check", exitStatus: 0 },
+        { command: "bun run release-gate -- check-lockstep --require-publishable", exitStatus: 0 },
+      ],
+      findings: [
+        {
+          id: "F-1",
+          state: "verified_closed",
+          verified: true,
+          verifiedBy: "reviewer-1",
+          verifiedCommit: commitSha,
+          evidence: "docs/evidence/F-1.md",
+        },
+        {
+          id: "F-2",
+          state: "scope_reduction_verified",
+          approved: true,
+          approvedBy: "maintainer-1",
+          verified: true,
+          verifiedBy: "reviewer-2",
+          evidence: "docs/evidence/F-2.md",
+        },
+      ],
+      ...overrides,
+    };
+  }
+
+  test("passes a report bound to the exact commit, digests, passing cells, commands, and verified findings", () => {
+    const reportPath = writeReport(validReport());
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(true);
+    expect(res.checkedCommands).toBe(2);
+    expect(res.problems).toEqual([]);
+    const cliRes = cli([
+      "check-evidence",
+      "--report", reportPath,
+      "--commit", commitSha,
+      "--artifact", `parley-vous=${npmDigest}`,
+      "--artifact", `parley-vous-py=${pyDigest}`,
+      ...applicableCells.flatMap((c) => ["--cell", c]),
+    ]);
+    expect(cliRes.status, cliRes.stderr).toBe(0);
+    expect(JSON.parse(cliRes.stdout.trim())).toMatchObject({ event: "evidence.result", passed: true });
+  });
+
+  test("refuses when the release evidence report is missing", () => {
+    const missingPath = join(scratch, `does-not-exist-${++made}.json`);
+    const res = checkReleaseEvidenceReport({ reportPath: missingPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(false);
+    expect(res.problems.map((p) => p.code)).toEqual(["evidence.missing"]);
+    const cliRes = cli(["check-evidence", "--report", missingPath, "--commit", commitSha]);
+    expect(cliRes.status).toBe(1);
+  });
+
+  test("refuses when the report is bound to another commit", () => {
+    const reportPath = writeReport(validReport({ commit: otherCommitSha }));
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(false);
+    expect(res.problems.map((p) => p.code)).toEqual(["evidence.commit_mismatch"]);
+  });
+
+  test("refuses when an artifact digest mismatches or is missing", () => {
+    const reportPath = writeReport(validReport({ artifacts: { "parley-vous": otherDigest } }));
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(false);
+    expect(res.problems.filter((p) => p.code === "evidence.artifact_digest_mismatch").map((p) => p.subject).sort()).toEqual(["parley-vous", "parley-vous-py"]);
+  });
+
+  test("refuses when an applicable cell is missing or did not pass", () => {
+    const reportPath = writeReport(validReport({
+      cells: [
+        { id: "ts-bun", result: "pass" },
+        { id: "ts-node", result: "fail" },
+        { id: "python-3.12", result: "pass" },
+      ],
+    }));
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(false);
+    expect(res.problems.filter((p) => p.code === "evidence.missing_cell").map((p) => p.subject).sort()).toEqual(["rust-core", "ts-node"]);
+  });
+
+  test("refuses when recorded gate commands are missing, empty, invalid, or non-zero", () => {
+    const missingCmds = writeReport({ ...validReport(), commands: undefined });
+    expect(checkReleaseEvidenceReport({ reportPath: missingCmds, expectedCommit: commitSha, expectedArtifacts, applicableCells }).problems.map((p) => p.code))
+      .toEqual(["evidence.missing_commands"]);
+
+    const emptyCmds = writeReport(validReport({ commands: [] }));
+    expect(checkReleaseEvidenceReport({ reportPath: emptyCmds, expectedCommit: commitSha, expectedArtifacts, applicableCells }).problems.map((p) => p.code))
+      .toEqual(["evidence.missing_commands"]);
+
+    const nonZeroCmd = writeReport(validReport({
+      commands: [{ command: "bun run generate:check", exitStatus: 1 }],
+    }));
+    const nonZeroRes = checkReleaseEvidenceReport({ reportPath: nonZeroCmd, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(nonZeroRes.passed).toBe(false);
+    expect(nonZeroRes.problems.map((p) => p.code)).toEqual(["evidence.missing_commands"]);
+
+    const invalidCmd = writeReport(validReport({
+      commands: [{ command: " ", exitStatus: 0 }],
+    }));
+    const invalidRes = checkReleaseEvidenceReport({ reportPath: invalidCmd, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(invalidRes.passed).toBe(false);
+    expect(invalidRes.problems.map((p) => p.code)).toEqual(["evidence.invalid"]);
+  });
+
+  test("refuses unverified, unapproved, or provenance-less findings across all blocking P3 states", () => {
+    for (const bad of [
+      { id: "F-open", state: "open" },
+      { id: "F-prop", state: "disposition_proposed" },
+      { id: "F-appr", state: "scope_reduction_approved", approved: true },
+      { id: "F-unver-close", state: "verified_closed", verified: false, verifiedBy: "r", verifiedCommit: commitSha, evidence: "e" },
+      { id: "F-close-no-by", state: "verified_closed", verified: true, verifiedCommit: commitSha, evidence: "e" },
+      { id: "F-close-no-ev", state: "verified_closed", verified: true, verifiedBy: "r", verifiedCommit: commitSha },
+      { id: "F-close-no-ref", state: "verified_closed", verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-unappr-scope", state: "scope_reduction_verified", approved: false, approvedBy: "m", verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-scope-no-appr-by", state: "scope_reduction_verified", approved: true, verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-scope-no-ver-by", state: "scope_reduction_verified", approved: true, approvedBy: "m", verified: true, evidence: "e" },
+      { id: "F-scope-no-ev", state: "scope_reduction_verified", approved: true, approvedBy: "m", verified: true, verifiedBy: "r" },
+    ]) {
+      const reportPath = writeReport(validReport({ findings: [bad] }));
+      const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+      expect(res.passed, bad.id).toBe(false);
+      expect(res.problems.map((p) => p.code), bad.id).toEqual(["evidence.unverified_finding"]);
+    }
+  });
+
+  test("accepts verified_closed with verifiedAt instead of verifiedCommit", () => {
+    const reportPath = writeReport(validReport({
+      findings: [
+        { id: "F-at", state: "verified_closed", verified: true, verifiedBy: "reviewer-1", verifiedAt: "2026-12-27T05:00:00Z", evidence: "docs/evidence/F-at.md" },
+      ],
+    }));
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(true);
+    expect(res.problems).toEqual([]);
   });
 });
