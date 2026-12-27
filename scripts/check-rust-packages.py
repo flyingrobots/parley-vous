@@ -150,9 +150,14 @@ def check(toolchain: str | None = None) -> None:
         canonical = [ROOT / "generated/manifest.json", *(ROOT / "schemas").glob("*.schema.json"),
                      *(ROOT / "schemas/released").rglob("*.schema.json"),
                      *(ROOT / "generated/bridge").glob("*.schema.json")]
-        expected = {p.relative_to(ROOT) for p in canonical}
+        expected = {
+            (p.relative_to(ROOT / "schemas") if p.is_relative_to(ROOT / "schemas/released") else p.relative_to(ROOT))
+            for p in canonical
+        }
         actual = {p.relative_to(assets) for p in assets.rglob("*") if p.is_file()}
-        if actual != expected or any((assets / p).read_bytes() != (ROOT / p).read_bytes() for p in expected):
+        def source_of(rel: Path) -> Path:
+            return (ROOT / "schemas" / rel) if rel.parts and rel.parts[0] == "released" else (ROOT / rel)
+        if actual != expected or any((assets / p).read_bytes() != source_of(p).read_bytes() for p in expected):
             raise RuntimeError("core archive schema inputs differ from the generated source files")
         # Use the core bytes Cargo just verified in place of its first registry release.
         # Third-party dependencies come from the workspace lockfile through Cargo itself.

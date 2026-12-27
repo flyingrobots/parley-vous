@@ -50,9 +50,11 @@ const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("h
 const PRODUCER = { tool: "t", v: "0.0.1", hostname: "localhost" };
 
 function head(run: string, over: Record<string, unknown> = {}) {
+  const hasInv = "inv" in over && over.inv !== undefined;
   return {
     event: "receipt.head", t: 1795326412346, seq: 1, run, producer: PRODUCER, tool: "t", v: "0.0.1",
     argv: ["t", "count"], resolved: { command: "count" }, inputs: [],
+    ...(hasInv && !("inv_derivation" in over) ? { inv_derivation: "core/1" } : {}),
     ...over, _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
   };
 }
@@ -925,7 +927,7 @@ describe("RD-15 an accepted query is recorded and reads back", () => {
     const record = queries[0]!.record as Record<string, unknown>;
     expect(record.asker).toEqual({ tool: "t", cwd: dir, task: "flyingrobots/parley#48" });
     expect(record.view).toBe("everything");
-    expect(record.window).toEqual(WIDE);
+    expect(record.window).toEqual({ axis: "writer_t", ...WIDE });
     expect(record.note).toBe("the golden case");
   });
 
@@ -1618,7 +1620,7 @@ describe("RD-20 the first response is a digest", () => {
     expect(record.query).toEqual({ run: answer.run, seq: answer.query.seq });
     expect(record.asker).toEqual({ tool: "t", cwd: dir, task: "flyingrobots/parley#50" });
     expect(record.view).toBe("what-ran");
-    expect(record.window).toEqual(SEALED);
+    expect(record.window).toEqual({ axis: "writer_t", ...SEALED });
     expect(record.budget).toEqual({ records: 20 });
     // The answer's digest is the record's payload: the writer owns `t`, `seq`, `run` and `_schema`.
     const { t: _t, seq: _seq, run: _run, _schema: _pair, ...payload } = record;
@@ -3674,7 +3676,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
   // records in the window agree fold, even when their receipts differ outside it, and the
   // section of the run that stands for the other says the window did not hold that run whole.
   const HOUR = 3_600_000;
-  const inputsLine = (run: string, seq: number, t: number, inv: string) => ({ event: "receipt.inputs", t, seq, run, inputs: [{ path: "a.txt", sha256: "a".repeat(64) }], inv, _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } });
+  const inputsLine = (run: string, seq: number, t: number, inv: string) => ({ event: "receipt.inputs", t, seq, run, inputs: [{ path: "a.txt", sha256: "a".repeat(64) }], inv, inv_derivation: "core/1", _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } });
   const read = async (dir: string, env: Record<string, string>, window: { from: number; to: number }, fold?: boolean) => {
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window, budget: { records: 100 }, ...(fold === undefined ? {} : { fold }) }, { cwd: dir, env }));
     const lens = lensRecord(dir, env, answer.run);

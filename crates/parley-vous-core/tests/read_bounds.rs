@@ -44,6 +44,9 @@ fn walk(node: &Value, path: &mut Vec<String>, out: &mut BTreeSet<String>) {
                 out.insert(format!("{} [{min}, {max}]", path.join("/")));
             }
             for (key, child) in map {
+                if matches!(key.as_str(), "if" | "then" | "else") {
+                    continue;
+                }
                 path.push(key.clone());
                 walk(child, path, out);
                 path.pop();
@@ -84,8 +87,22 @@ fn pointer(path: &str) -> String {
 fn the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else() {
     let mut want = BTreeSet::new();
     let mut files = 0;
+    let mut paths = Vec::new();
     for entry in std::fs::read_dir(root().join("schemas")).unwrap() {
-        let path = entry.unwrap().path();
+        paths.push(entry.unwrap().path());
+    }
+    let released_dir = root().join("schemas/released");
+    if released_dir.is_dir() {
+        for sub in std::fs::read_dir(released_dir).unwrap() {
+            let sub = sub.unwrap().path();
+            if sub.is_dir() {
+                for entry in std::fs::read_dir(sub).unwrap() {
+                    paths.push(entry.unwrap().path());
+                }
+            }
+        }
+    }
+    for path in paths {
         if !path.to_string_lossy().ends_with(".schema.json") {
             continue;
         }
@@ -106,7 +123,7 @@ fn the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else(
             want.insert(format!("{name}@{version} {}", pointer(&place)));
         }
     }
-    assert_eq!(files, 21);
+    assert_eq!(files, 42);
     let have: BTreeSet<String> = integer_places()
         .map(|(id, version, pointer, min, max)| format!("{id}@{version} {pointer} [{min}, {max}]"))
         .collect();
