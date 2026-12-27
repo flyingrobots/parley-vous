@@ -2,18 +2,20 @@
 
 This document records the FlyingRobots Engineering Standard revision adopted by `parley-vous`, the
 distribution profile selected for each artifact, the §4.2 TypeScript publishing-channel ruling, and
-every local exception (§8). It satisfies `flyingrobots/parley-vous#682` for `0.1.0` release gating
-(`flyingrobots/parley-vous#595`).
+every local exception (§8). It satisfies `flyingrobots/parley-vous#682` for coordinated `0.4.0`
+distribution release gating (`flyingrobots/parley-vous#595`). Protocol, schema, and distribution
+versions remain independently meaningful.
 
 ## Adopted standard revision
 
 | Field | Value |
 | --- | --- |
 | Standard | FlyingRobots Engineering Standard, **Draft 1** (`§1`, `§4.2`, `§8`) |
+| Status | Approved (D1) |
 | Repository | `flyingrobots/parley-vous` |
 | Owner | James Ross (`@flyingrobots`) |
 | Decision issue | `flyingrobots/parley-vous#682` |
-| Effective for | `0.1.0` release gating (`flyingrobots/parley-vous#595`) |
+| Effective for | Coordinated `0.4.0` distribution release gating (`flyingrobots/parley-vous#595`); protocol, schema, and distribution versions remain independently meaningful |
 | Last reviewed | 2026-12-27 |
 
 ## Distributable artifacts and selected profiles
@@ -27,7 +29,7 @@ compiled into them, using the exact manifest names and current release state on 
 | `parley-vous-core` | `crates/parley-vous-core/Cargo.toml` | `0.0.0` | `publish = false` (not yet published) | crates.io (planned) | Rust `no_std` + `alloc` core library (`wasm32v1-none`-compatible, `[lints] workspace = true`, `unsafe_code = "deny"`). |
 | `parley-vous` (crate) | `crates/parley-vous/Cargo.toml` | `0.0.0` | `publish = false` (not yet published) | crates.io (planned) | Rust native host library wrapping `parley-vous-core` (`[lints] workspace = true`, `unsafe_code = "deny"`). |
 | `parley-vous` (CLI binary) | `crates/parley-vous/Cargo.toml` (`[[bin]] name = "parley-vous"`) | `0.0.0` | `publish = false` (`doc = false`) | crates.io / GitHub release binary (planned) | Native CLI binary shipped alongside the `parley-vous` crate; library docs remain the crate's. |
-| `parley-vous-py` | `packages/parley-emit-py/pyproject.toml` | `0.3.0` | `package.json` is `private: true` | PyPI (planned) | Python wheel (`requires-python >= 3.9`, `wasmtime` dependency) bundling `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 sibling stubs (`*.pyi`). Referred to as "`parley-vous` PyPI" in `#682`; manifest name is `parley-vous-py`. |
+| `parley-vous-py` | `packages/parley-vous-py/pyproject.toml` | `0.3.0` | `package.json` is `private: true` | PyPI (planned) | Python wheel (`requires-python >= 3.9`, `wasmtime` dependency) bundling `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 sibling stubs (`*.pyi`). Referred to as "`parley-vous` PyPI" in `#682`; manifest name is `parley-vous-py`. |
 
 ### Supporting internal artifacts (not standalone registry packages)
 
@@ -38,9 +40,22 @@ compiled into them, using the exact manifest names and current release state on 
 | `wesley-parley-vous` | `crates/wesley-parley-vous/Cargo.toml` | Wesley codegen target (`0.1.0-alpha.3`) used to generate message schemas and bindings. |
 | Message schemas | `schemas/released/<id>/<version>.schema.json` | Repository-tracked immutable JSON Schema 2020-12 snapshots (not published to a package registry). |
 
+## Registry preflight (2026-12-26)
+
+Live registry availability checked on `2026-12-26` ahead of the coordinated `0.4.0` distribution
+release:
+
+| Registry | Package name | HTTP status | Result |
+| --- | --- | --- | --- |
+| npm | `parley-vous` | `404` | Not yet published |
+| PyPI | `parley-vous-py` | `404` | Not yet published |
+| crates.io | `parley-vous-core` | `404` | Not yet published |
+| crates.io | `parley-vous` | `404` | Not yet published |
+
 ## §4.2 TypeScript channel ruling
 
-**Decision:** Option B — **npm only** (single-channel distribution on `https://registry.npmjs.org/`).
+**Decision:** Option B — **npm only** (single-channel distribution on `https://registry.npmjs.org/`),
+approved under D1.
 
 **Rationale:**
 
@@ -64,4 +79,4 @@ desirable, JSR can be added in a subsequent minor release without breaking npm c
 | §4.2 (dual npm + JSR TypeScript distribution) | `packages/parley-vous` | Ships native Node-API `.node` directory bindings, a bundled Wasm core, and Node/Bun export conditions; see the §4.2 ruling above. | James Ross (`@flyingrobots`) | `.github/workflows/release-parley-vous.yml` (`sanity`, `gate`, packed Node 22 clean-consumer check), `scripts/release.test.ts`, and `scripts/release-gate.test.ts`. | 2027-06-01 |
 | §1 (release-ready crate metadata) | `crates/parley-vous-core`, `crates/parley-vous` (library and `parley-vous` CLI binary) | Crates remain at `version = "0.0.0"` with `publish = false` until the crates.io publication workflow and inventory gate land. | James Ross (`@flyingrobots`) | Workspace `cargo test`, `clippy` lints (`[workspace.lints]` with `unsafe_code = "deny"` and `unwrap_used = "deny"`), and CI checks. | 2027-06-01 |
 | §1 (workspace lint inheritance) | `crates/wesley-parley-vous` | Opts out of `[workspace.lints]` (`edition = "2021"`, `rust-version = "1.85"`) for the initial minimal fold so existing codegen lands unchanged; tightening to `[lints] workspace = true` is a follow-up. | James Ross (`@flyingrobots`) | `wesley-parley-vous` crate tests and codegen golden verification in CI. | 2027-06-01 |
-| §1 (PyPI distribution naming) | `packages/parley-emit-py/pyproject.toml` | Declares `name = "parley-vous-py"` rather than `parley-vous` while transitioning from the retired standalone `parley_emit.py` package. | James Ross (`@flyingrobots`) | `python3 -m unittest discover -s tests` in `packages/parley-emit-py` and wheel build checks (`scripts/build-py-wheel.ts`). | 2027-06-01 |
+| §1 (PyPI distribution naming) | `packages/parley-vous-py/pyproject.toml` | Declares `name = "parley-vous-py"` rather than `parley-vous` while transitioning from the retired standalone `parley_emit.py` package. | James Ross (`@flyingrobots`) | `python3 -m unittest discover -s tests` in `packages/parley-vous-py` and wheel build checks (`scripts/build-py-wheel.ts`). | 2027-06-01 |
