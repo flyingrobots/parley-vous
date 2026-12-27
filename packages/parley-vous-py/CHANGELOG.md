@@ -10,6 +10,8 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-26
+
 ### Added
 
 - Package metadata (`pyproject.toml`, `MANIFEST.in`, and PEP 561 `parley_vous/py.typed`) so the `parley-vous-py` distribution cleanly includes the generated `parley_vous_messages.py` and `parley_vous_bridge.py` `TypedDict` modules alongside `parley_vous` (flyingrobots/parley-vous#121).
