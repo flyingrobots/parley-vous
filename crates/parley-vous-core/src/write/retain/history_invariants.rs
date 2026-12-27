@@ -60,6 +60,12 @@ use crate::write::RunId;
 /// Prefix for abandoned anchors moved aside by operator procedure (invariant 3).
 const ABANDONED_ANCHOR_PREFIX: &str = ".retention.lock.";
 
+/// Exclusive barrier lock coordinating anchor creation and receipt deletion across managed
+/// custodies (invariant 7). Acquired in canonical [`ManagedCustody`] order and released in
+/// reverse order; deliberately distinct from `.retention.lock` and `.retention.lock.*` so
+/// [`is_anchor_name`] never treats it as a recovery anchor.
+pub(crate) const CROSS_CUSTODY_LOCK_NAME: &str = ".retention.cross-custody.lock";
+
 /// The three managed custodies participating in cross-custody invariants 2, 7, and 10.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum ManagedCustody {
@@ -142,6 +148,13 @@ pub(crate) enum CrossCustodyObstruction {
         /// Filesystem error kind.
         kind: FsErrorKind,
     },
+    /// The cross-custody barrier lock could not be acquired in a managed custody.
+    BarrierLockUnavailable {
+        /// Custody whose barrier lock failed to acquire.
+        custody: ManagedCustody,
+        /// Filesystem error kind (e.g. `AlreadyExists` while another pass holds the barrier).
+        kind: FsErrorKind,
+    },
 }
 
 /// Why an anchor obstructed destructive retention.
@@ -162,8 +175,11 @@ pub(crate) enum AnchorObstructionReason {
 pub(crate) enum ReceiptObstructionReason {
     /// Host error reading the receipt file (including `NotFound`).
     ReadError(FsErrorKind),
-    /// The receipt is not valid UTF-8, is empty, or has a malformed first JSON line.
+    /// The receipt is not valid UTF-8, is empty, has a non-object or malformed JSON line, or has
+    /// an uninterpretable `receipt.retention` record.
     Malformed,
+    /// A `receipt.retention` record in the receipt failed Table 5d validation.
+    InvalidRetentionRecord(Table5dError),
 }
 
 /// Result of a bounded cross-custody anchor check (invariants 2, 7, and 10).
@@ -344,14 +360,78 @@ fn verify_receipt_readable<F: Filesystem>(
         .read_in(dir, file)
         .map_err(|e| ReceiptObstructionReason::ReadError(e.kind()))?;
     let text = core::str::from_utf8(&bytes).map_err(|_| ReceiptObstructionReason::Malformed)?;
-    let Some(first_line) = text.lines().next() else {
+    let mut lines = text.lines();
+    let Some(first_line) = lines.next() else {
         return Err(ReceiptObstructionReason::Malformed);
     };
     if first_line.is_empty() {
         return Err(ReceiptObstructionReason::Malformed);
     }
-    from_line::<serde_json::Value>(first_line).map_err(|_| ReceiptObstructionReason::Malformed)?;
+    let first_value = from_line::<serde_json::Value>(first_line)
+        .map_err(|_| ReceiptObstructionReason::Malformed)?;
+    validate_receipt_record(first_line, &first_value)?;
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        let value = from_line::<serde_json::Value>(line)
+            .map_err(|_| ReceiptObstructionReason::Malformed)?;
+        validate_receipt_record(line, &value)?;
+    }
     Ok(())
+}
+
+fn validate_receipt_record(
+    line: &str,
+    value: &serde_json::Value,
+) -> Result<(), ReceiptObstructionReason> {
+    let Some(obj) = value.as_object() else {
+        return Err(ReceiptObstructionReason::Malformed);
+    };
+    if obj.get("event").and_then(serde_json::Value::as_str) != Some("receipt.retention") {
+        return Ok(());
+    }
+    let record =
+        from_line::<ReceiptRetention>(line).map_err(|_| ReceiptObstructionReason::Malformed)?;
+    validate_table5d(&record, None).map_err(ReceiptObstructionReason::InvalidRetentionRecord)
+}
+
+/// Held cross-custody barrier locks acquired in canonical [`ManagedCustody`] order.
+struct CrossCustodyBarrier {
+    held: Vec<DirHandle>,
+}
+
+impl CrossCustodyBarrier {
+    fn acquire<F: Filesystem>(
+        fs: &mut F,
+        custodies: &[CustodyDir],
+    ) -> Result<Self, CrossCustodyObstruction> {
+        let mut ordered: Vec<(ManagedCustody, DirHandle)> =
+            custodies.iter().map(|c| (c.custody, c.dir)).collect();
+        ordered.sort_by_key(|(custody, _)| *custody);
+        ordered.dedup_by_key(|(custody, _)| *custody);
+
+        let mut held = Vec::with_capacity(ordered.len());
+        for (custody, dir) in ordered {
+            match fs.create_new_in(dir, CROSS_CUSTODY_LOCK_NAME, b"", Access::OwnerOnly) {
+                Ok(()) => held.push(dir),
+                Err(e) => {
+                    Self { held }.release(fs);
+                    return Err(CrossCustodyObstruction::BarrierLockUnavailable {
+                        custody,
+                        kind: e.kind(),
+                    });
+                }
+            }
+        }
+        Ok(Self { held })
+    }
+
+    fn release<F: Filesystem>(self, fs: &mut F) {
+        for dir in self.held.into_iter().rev() {
+            let _ = fs.remove_in(dir, CROSS_CUSTODY_LOCK_NAME);
+        }
+    }
 }
 
 /// Output channel for a retention record (RFC 0001 C4, B9, OG-48).
@@ -585,9 +665,21 @@ where
         ));
     }
 
+    // Invariant 7: serialize cross-custody inspection and anchor creation with receipt deletion
+    // by holding the canonical barrier lock until step 1 finishes (or fails).
+    let barrier = match CrossCustodyBarrier::acquire(fs, managed_custodies) {
+        Ok(barrier) => barrier,
+        Err(obstruction) => {
+            return empty_history_report(HistoryPassStatus::BlockedByObstruction(alloc::vec![
+                obstruction
+            ]));
+        }
+    };
+
     // Invariant 2 + Invariant 10: bounded cross-custody check before any destructive action.
     let cross_custody = check_cross_custody(fs, managed_custodies);
     if !cross_custody.destructive_allowed() {
+        barrier.release(fs);
         let mut report = empty_history_report(HistoryPassStatus::BlockedByObstruction(
             cross_custody.obstructions.clone(),
         ));
@@ -599,6 +691,7 @@ where
     report.cross_custody = Some(cross_custody);
 
     if used_passes.contains(input.pass_token) {
+        barrier.release(fs);
         report.status = HistoryPassStatus::DuplicatePass;
         return report;
     }
@@ -610,6 +703,7 @@ where
     ) {
         Ok(anchor) => anchor,
         Err(fault) => {
+            barrier.release(fs);
             report.status = HistoryPassStatus::InvalidAnchor(fault);
             return report;
         }
@@ -618,6 +712,7 @@ where
 
     // Step 1: Exclusive create of .retention.lock in the history directory with v1 anchor.
     if input.faults.stop_at == Some(StopPoint::BeforeAnchorComplete) {
+        barrier.release(fs);
         report.status = HistoryPassStatus::Stopped(StopPoint::BeforeAnchorComplete);
         report.exit_status = Some(4);
         return report;
@@ -635,11 +730,13 @@ where
                     report.anchor_left = true;
                 }
                 Err(e) if e.kind() == FsErrorKind::AlreadyExists => {
+                    barrier.release(fs);
                     report.status = HistoryPassStatus::Locked;
                     report.anchor_left = true;
                     return report;
                 }
                 Err(e) => {
+                    barrier.release(fs);
                     report.status = HistoryPassStatus::LockCreateFailed(e.kind());
                     report.exit_status = Some(4);
                     return report;
@@ -655,11 +752,13 @@ where
             {
                 report.anchor_left = true;
             }
+            barrier.release(fs);
             report.status = HistoryPassStatus::AnchorWriteFailed(WriteDisposition::Partial);
             report.exit_status = Some(4);
             return report;
         }
         WriteDisposition::FailedBeforeBytes | WriteDisposition::UncertainWithoutLine => {
+            barrier.release(fs);
             report.status = HistoryPassStatus::AnchorWriteFailed(anchor_disp);
             report.exit_status = Some(4);
             return report;
@@ -671,12 +770,15 @@ where
             {
                 report.anchor_left = true;
             }
+            barrier.release(fs);
             report.status =
                 HistoryPassStatus::AnchorWriteFailed(WriteDisposition::UncertainWithCompleteLine);
             report.exit_status = Some(4);
             return report;
         }
     }
+    // Anchor is now durably visible in history custody; release the barrier.
+    barrier.release(fs);
 
     used_passes.insert(String::from(input.pass_token));
 
@@ -902,9 +1004,11 @@ pub(crate) enum GuardedDeleteOutcome {
     BlockedByObstruction(Vec<CrossCustodyObstruction>),
 }
 
-/// Guards deletion of `target` by checking cross-custody anchors **before** the selection check
-/// and **again** immediately before executing `delete`, closing the window where an anchor is
-/// written in another custody between check and deletion (invariant 7).
+/// Guards deletion of `target` by acquiring the cross-custody barrier lock in canonical
+/// [`ManagedCustody`] order, checking cross-custody anchors **before** the selection check and
+/// **again** immediately before executing `delete`, and holding the barrier until `delete`
+/// returns so cooperating anchor creation in other custodies cannot interleave between the final
+/// inspection and removal (invariant 7).
 pub(crate) fn guarded_delete_receipt<F, B, D>(
     fs: &mut F,
     custodies: &[CustodyDir],
@@ -917,11 +1021,20 @@ where
     B: FnMut(&mut F),
     D: FnMut(&mut F),
 {
+    let barrier = match CrossCustodyBarrier::acquire(fs, custodies) {
+        Ok(barrier) => barrier,
+        Err(obstruction) => {
+            return GuardedDeleteOutcome::BlockedByObstruction(alloc::vec![obstruction]);
+        }
+    };
+
     let initial = check_cross_custody(fs, custodies);
     if !initial.destructive_allowed() {
+        barrier.release(fs);
         return GuardedDeleteOutcome::BlockedByObstruction(initial.obstructions);
     }
     if initial.is_receipt_protected(target.custody, &target.file) {
+        barrier.release(fs);
         return GuardedDeleteOutcome::SparedProtected;
     }
 
@@ -929,13 +1042,16 @@ where
 
     let recheck = check_cross_custody(fs, custodies);
     if !recheck.destructive_allowed() {
+        barrier.release(fs);
         return GuardedDeleteOutcome::BlockedByObstruction(recheck.obstructions);
     }
     if recheck.is_receipt_protected(target.custody, &target.file) {
+        barrier.release(fs);
         return GuardedDeleteOutcome::SparedProtected;
     }
 
     delete(fs);
+    barrier.release(fs);
     GuardedDeleteOutcome::Deleted
 }
 

@@ -15,10 +15,11 @@ use core::cell::Cell;
 use serde_json::Map;
 
 use super::{
-    AnchorObstructionReason, Channel, ChannelDecision, CrossCustodyObstruction, CustodyDir,
-    GuardedDeleteOutcome, HistoryCustodies, HistoryPassInput, HistoryPassStatus, ManagedCustody,
-    ReceiptObstructionReason, ReceiptRef, RecordForm, check_channel_disclosure,
-    check_cross_custody, guarded_delete_receipt, run_history_pass, run_history_pass_production,
+    AnchorObstructionReason, CROSS_CUSTODY_LOCK_NAME, Channel, ChannelDecision,
+    CrossCustodyObstruction, CustodyDir, GuardedDeleteOutcome, HistoryCustodies, HistoryPassInput,
+    HistoryPassStatus, ManagedCustody, ReceiptObstructionReason, ReceiptRef, RecordForm,
+    check_channel_disclosure, check_cross_custody, guarded_delete_receipt, run_history_pass,
+    run_history_pass_production,
 };
 use crate::memory::MemoryFilesystem;
 use crate::messages::{PolicyRef, RetentionPolicy, RetentionSubject};
@@ -619,4 +620,215 @@ fn production_history_pass_blocked_with_no_destructive_calls_while_unestablished
         fs.read_in(history.dir, LOCK_NAME).unwrap_err().kind(),
         FsErrorKind::NotFound
     );
+}
+
+#[test]
+fn invariant_2_malformed_or_invalid_later_record_in_named_receipt_obstructs() {
+    let valid_retention = concat!(
+        "{\"event\":\"receipt.retention\",\"t\":2,\"seq\":2,\"run\":\"01K1A000000000000000000001\",",
+        "\"phase\":\"intended\",\"pass\":\"p1\",\"policy\":{\"policy\":{\"id\":\"test.keep\",\"version\":\"1.0.0\"},\"parameters\":{}},",
+        "\"custody\":\"history\",\"subjects\":[{\"slot\":\"s0\",\"kind\":\"segment\",\"unit\":\"2026-12-01.jsonl\"}],",
+        "\"persisted\":\"written\",",
+        "\"_schema\":{\"id\":\"parley-vous.receipt.retention\",\"version\":\"1.0.0\"},",
+        "\"producer\":{\"tool\":\"unknown\",\"v\":\"0.0.0\",\"hostname\":\"unknown\"}}\n",
+    );
+    let invalid_table5d_retention = concat!(
+        "{\"event\":\"receipt.retention\",\"t\":2,\"seq\":2,\"run\":\"01K1A000000000000000000001\",",
+        "\"phase\":\"intended\",\"policy\":{\"policy\":{\"id\":\"test.keep\",\"version\":\"1.0.0\"},\"parameters\":{}},",
+        "\"custody\":\"history\",\"subjects\":[{\"slot\":\"s0\",\"kind\":\"segment\",\"unit\":\"2026-12-01.jsonl\"}],",
+        "\"persisted\":\"written\",",
+        "\"_schema\":{\"id\":\"parley-vous.receipt.retention\",\"version\":\"1.0.0\"},",
+        "\"producer\":{\"tool\":\"unknown\",\"v\":\"0.0.0\",\"hostname\":\"unknown\"}}\n",
+    );
+
+    // 1. Valid first line + truncated JSON later line -> Malformed obstruction.
+    let (mut fs, repo, state, history) = setup_custodies();
+    let receipt_file = format!("{RUN_STR}.jsonl");
+    let mut bad_bytes = VALID_RECEIPT_LINE.to_vec();
+    bad_bytes.extend_from_slice(b"{\"event\":\"receipt.retention\",\"phase\":\"int");
+    fs.create_new_in(repo.dir, &receipt_file, &bad_bytes, Access::OwnerOnly)
+        .unwrap();
+    let anchor = RecoveryAnchor::new(run_id(RUN_STR), ReceiptCustody::Repository, "h-bad-line")
+        .expect("valid anchor");
+    fs.create_new_in(history.dir, LOCK_NAME, &anchor.encode(), Access::OwnerOnly)
+        .unwrap();
+    let custodies = vec![repo.clone(), state.clone(), history.clone()];
+
+    let check = check_cross_custody(&fs, &custodies);
+    assert!(!check.destructive_allowed());
+    assert!(matches!(
+        check.obstructions.as_slice(),
+        [CrossCustodyObstruction::UnreadableNamedReceipt {
+            anchor_custody: ManagedCustody::History,
+            receipt_custody: ManagedCustody::RepositoryReceipts,
+            reason: ReceiptObstructionReason::Malformed,
+            ..
+        }]
+    ));
+
+    // 2. Valid first line + Table 5d-invalid receipt.retention (missing pass) -> InvalidRetentionRecord.
+    let (mut fs, repo, state, history) = setup_custodies();
+    let mut t5d_bad = VALID_RECEIPT_LINE.to_vec();
+    t5d_bad.extend_from_slice(invalid_table5d_retention.as_bytes());
+    fs.create_new_in(repo.dir, &receipt_file, &t5d_bad, Access::OwnerOnly)
+        .unwrap();
+    fs.create_new_in(history.dir, LOCK_NAME, &anchor.encode(), Access::OwnerOnly)
+        .unwrap();
+    let custodies = vec![repo.clone(), state.clone(), history.clone()];
+
+    let check = check_cross_custody(&fs, &custodies);
+    assert!(!check.destructive_allowed());
+    assert!(matches!(
+        check.obstructions.as_slice(),
+        [CrossCustodyObstruction::UnreadableNamedReceipt {
+            anchor_custody: ManagedCustody::History,
+            receipt_custody: ManagedCustody::RepositoryReceipts,
+            reason: ReceiptObstructionReason::InvalidRetentionRecord(_),
+            ..
+        }]
+    ));
+
+    // 3. Valid first line + valid receipt.retention -> allowed.
+    let (mut fs, repo, state, history) = setup_custodies();
+    let mut good = VALID_RECEIPT_LINE.to_vec();
+    good.extend_from_slice(valid_retention.as_bytes());
+    fs.create_new_in(repo.dir, &receipt_file, &good, Access::OwnerOnly)
+        .unwrap();
+    fs.create_new_in(history.dir, LOCK_NAME, &anchor.encode(), Access::OwnerOnly)
+        .unwrap();
+    let custodies = vec![repo, state, history];
+
+    let check = check_cross_custody(&fs, &custodies);
+    assert!(check.destructive_allowed());
+    assert!(check.is_receipt_protected(ManagedCustody::RepositoryReceipts, &receipt_file));
+}
+
+#[test]
+fn invariant_7_barrier_serializes_concurrent_anchor_creation_with_guarded_delete() {
+    let (mut fs, repo, state, history) = setup_custodies();
+    let receipt_file = format!("{RUN_STR}.jsonl");
+    fs.create_new_in(
+        repo.dir,
+        &receipt_file,
+        VALID_RECEIPT_LINE,
+        Access::OwnerOnly,
+    )
+    .unwrap();
+    let custodies = vec![repo.clone(), state.clone(), history.clone()];
+    let target = ReceiptRef {
+        custody: ManagedCustody::RepositoryReceipts,
+        file: receipt_file,
+    };
+
+    // While guarded_delete_receipt holds the barrier, a concurrent run_history_pass cannot create
+    // an anchor naming target.
+    let concurrent_blocked = Cell::new(false);
+    let deleted = Cell::new(false);
+    let outcome = guarded_delete_receipt(
+        &mut fs,
+        &custodies,
+        &target,
+        |fs| {
+            let mut used = BTreeSet::new();
+            let report = run_history_pass(
+                fs,
+                HistoryCustodies {
+                    history: &history,
+                    managed: &custodies,
+                },
+                &mut used,
+                default_history_input("concurrent-anchor", FaultPlan::default()),
+                |_, _| panic!("concurrent pass must not run while deletion holds barrier"),
+                |_| WriteDisposition::Succeeded,
+                |_| WriteDisposition::Succeeded,
+            );
+            assert!(matches!(
+                report.status,
+                HistoryPassStatus::BlockedByObstruction(ref obs)
+                    if matches!(
+                        obs.as_slice(),
+                        [CrossCustodyObstruction::BarrierLockUnavailable {
+                            custody: ManagedCustody::RepositoryReceipts,
+                            kind: FsErrorKind::AlreadyExists,
+                        }]
+                    )
+            ));
+            assert!(!report.anchor_left);
+            concurrent_blocked.set(true);
+        },
+        |_| deleted.set(true),
+    );
+    assert_eq!(outcome, GuardedDeleteOutcome::Deleted);
+    assert!(concurrent_blocked.get());
+    assert!(deleted.get());
+
+    // After guarded_delete_receipt returns, barrier locks are released in every custody.
+    for c in &custodies {
+        assert_eq!(
+            fs.read_in(c.dir, CROSS_CUSTODY_LOCK_NAME)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::NotFound,
+            "barrier lock leaked in {:?}",
+            c.custody
+        );
+    }
+
+    // A subsequent history pass now succeeds cleanly.
+    let mut used = BTreeSet::new();
+    let follow_up = run_history_pass(
+        &mut fs,
+        HistoryCustodies {
+            history: &history,
+            managed: &custodies,
+        },
+        &mut used,
+        default_history_input("follow-up-pass", FaultPlan::default()),
+        |_, _| {},
+        |_| WriteDisposition::Succeeded,
+        |_| WriteDisposition::Succeeded,
+    );
+    assert_eq!(follow_up.status, HistoryPassStatus::Completed);
+}
+
+#[test]
+fn invariant_7_busy_barrier_blocks_delete_without_leaking_partial_locks() {
+    let (mut fs, repo, state, history) = setup_custodies();
+    let custodies = vec![repo.clone(), state.clone(), history.clone()];
+    // Pre-hold the barrier lock in the last custody (History).
+    fs.create_new_in(history.dir, CROSS_CUSTODY_LOCK_NAME, b"", Access::OwnerOnly)
+        .unwrap();
+
+    let target = ReceiptRef {
+        custody: ManagedCustody::RepositoryReceipts,
+        file: format!("{RUN_STR}.jsonl"),
+    };
+    let outcome = guarded_delete_receipt(
+        &mut fs,
+        &custodies,
+        &target,
+        |_| panic!("must not reach between_check_and_delete when barrier is busy"),
+        |_| panic!("must not delete when barrier is busy"),
+    );
+    assert!(matches!(
+        outcome,
+        GuardedDeleteOutcome::BlockedByObstruction(ref obs)
+            if matches!(
+                obs.as_slice(),
+                [CrossCustodyObstruction::BarrierLockUnavailable {
+                    custody: ManagedCustody::History,
+                    kind: FsErrorKind::AlreadyExists,
+                }]
+            )
+    ));
+
+    // Earlier custody barrier locks acquired before hitting History must have been released.
+    for dir in [repo.dir, state.dir] {
+        assert_eq!(
+            fs.read_in(dir, CROSS_CUSTODY_LOCK_NAME).unwrap_err().kind(),
+            FsErrorKind::NotFound
+        );
+    }
+    // The pre-existing barrier lock in History must remain untouched.
+    assert!(fs.read_in(history.dir, CROSS_CUSTODY_LOCK_NAME).is_ok());
 }
