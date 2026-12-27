@@ -293,7 +293,7 @@ export interface ReportedOutcome {
     /** The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4). */
     code?: number;
     /** Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred. */
-    codes?: (number | bigint)[];
+    codes?: number[];
     /** The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise. */
     source?: RecordRef;
     /** Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end. */

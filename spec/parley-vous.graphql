@@ -62,7 +62,7 @@ directive @parley_vous_not_equal(int: Int!) on FIELD_DEFINITION
 directive @parley_vous_minItems(value: Int!) on FIELD_DEFINITION
 # flyingrobots/wesley#857
 directive @parley_vous_maxItems(value: Int!) on FIELD_DEFINITION
-# Each item in the list appears at most once.
+# Each item in the list appears at most once. flyingrobots/wesley#857
 directive @parley_vous_uniqueItems on FIELD_DEFINITION
 # Object constraint. flyingrobots/wesley#857
 directive @parley_vous_minProperties(value: Int!) on FIELD_DEFINITION
@@ -846,7 +846,7 @@ type ReportedOutcome @parley_vous_open {
   "The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4)."
   code: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
   "Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred."
-  codes: [Int!] @parley_vous_optional
+  codes: [Int!] @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
   "The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise."
   source: RecordRef @parley_vous_optional
   "Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end."

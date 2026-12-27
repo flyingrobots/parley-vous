@@ -95,7 +95,7 @@ describe("line vectors (spec 1.5)", () => {
 
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     ajv.addFormat("parley-vous-absolute-path", (text: string) => text.startsWith("/"));
-    const schema = JSON.parse(readFileSync("schemas/parley-vous.end.schema.json", "utf8")) as object;
+    const schema = JSON.parse(readFileSync("schemas/released/parley-vous.end/1.0.0.schema.json", "utf8")) as object;
     const validate = ajv.compile(schema);
 
     const base = template!.replace('"t":T', '"t":1').replace('"seq":Q', '"seq":4').replace('"status":S', '"status":0');

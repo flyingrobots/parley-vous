@@ -1,5 +1,7 @@
 # parley-vous
 
+Spec version `0.3.0`.
+
 A writer and a reader for the [Parley-vous output protocol](https://github.com/flyingrobots/parley-vous/blob/main/spec/parley-vous-v0.3.md) (spec `0.3.0`) in one package for Bun, with a Node 22 entry for the writer.
 
 This package combines the former `@flyingrobots/parley-emit` writer and `@flyingrobots/parley-read` reader with their exports unchanged; [CHANGELOG.md](https://github.com/flyingrobots/parley-vous/blob/main/packages/parley-vous/CHANGELOG.md) preserves both histories.

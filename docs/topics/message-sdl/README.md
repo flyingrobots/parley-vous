@@ -120,6 +120,7 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | `@parley_vous_not_equal(int)` | field | `not: {const}` | flyingrobots/wesley#857 |
 | `@parley_vous_minItems(value)` | field | `minItems` | flyingrobots/wesley#857 |
 | `@parley_vous_maxItems(value)` | field | `maxItems` | flyingrobots/wesley#857 |
+| `@parley_vous_uniqueItems` | field | `uniqueItems: true` | flyingrobots/wesley#857 |
 | `@parley_vous_minProperties(value)` | field | `minProperties` | flyingrobots/wesley#857 |
 | `@parley_vous_exclusive(fields)` | object | `not: {type: object, required: fields, properties: {f: {type}}}`: at most one of exactly two is present; the derivation refuses any other number of names, because `not` of all present lets two of three through | flyingrobots/wesley#857 |
 | `@parley_vous_any_non_empty(fields)` | object | `anyOf`, one branch per field requiring it as a non-empty array | flyingrobots/wesley#857 |

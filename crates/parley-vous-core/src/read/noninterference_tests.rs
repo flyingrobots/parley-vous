@@ -433,9 +433,8 @@ fn table_3d_row_3_drilldown_held_vs_missing_withheld_run() {
 
 #[test]
 fn table_3d_row_5_og60_both_stores_withheld() {
-    let buildable = include_bytes!("../../../../conformance/og/OG-60/stores/buildable/run-a.jsonl");
-    let unbuildable =
-        include_bytes!("../../../../conformance/og/OG-60/stores/unbuildable/run-a.jsonl");
+    let buildable = include_bytes!("fixtures/og60-buildable-run-a.jsonl");
+    let unbuildable = include_bytes!("fixtures/og60-unbuildable-run-a.jsonl");
 
     for (label, bytes) in [
         ("buildable", buildable.as_slice()),
