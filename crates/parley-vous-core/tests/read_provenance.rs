@@ -70,6 +70,7 @@ fn load_from_records(records: &[Value]) -> Load {
             run_held_back: false,
             opener_only: false,
             validation,
+            copies_disagree: false,
         });
     }
 

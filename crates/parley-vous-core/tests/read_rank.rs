@@ -729,8 +729,9 @@ fn a_null_schema_stamp_does_not_abort_ranking_and_agrees_with_unattributed_contr
     // tool-owned on what-changed's surface, matching its valid neighboring result.
     assert_eq!(placed(&answer, &run, 2).tier, Tier::Surface);
     assert_eq!(placed(&answer, &run, 4).tier, Tier::Surface);
-    // The null-stamped error has no string _schema.id, so it is identified by its event token and
-    // promotes to the failure tier, establishing the run as failed.
-    assert_eq!(placed(&answer, &run, 3).tier, Tier::Failure);
-    assert_eq!(answer.ranking.outcomes[&run], Outcome::Failed);
+    // The null-stamped error has no string _schema.id, so it is not a protocol error under
+    // contracts Table 3b-i (flyingrobots/parley-vous#584): it does not establish failure and is
+    // placed on what-changed's surface like any other non-protocol record.
+    assert_eq!(placed(&answer, &run, 3).tier, Tier::Surface);
+    assert_eq!(answer.ranking.outcomes[&run], Outcome::Undetermined);
 }

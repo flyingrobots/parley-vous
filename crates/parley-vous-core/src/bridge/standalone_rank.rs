@@ -95,6 +95,7 @@ fn record_at(
             schema: None,
             why: UnvalidatedWhy::NoSchemaRef,
         },
+        copies_disagree: false,
     })
 }
 

@@ -109,8 +109,8 @@ pub use file::{
 };
 pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
 pub use lens::{
-    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, digest_for, lens_entry, lens_line,
-    run_section, sufficient_bytes,
+    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, apply_support_disclosure, digest_for,
+    lens_entry, lens_line, run_section, sufficient_bytes,
 };
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
