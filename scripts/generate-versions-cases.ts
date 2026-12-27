@@ -27,7 +27,7 @@ import { basename, join, resolve } from "node:path";
 import { BRIDGE_SDL, DOCKERFILE, MANIFEST, MESSAGES, SCHEMAS, SDL } from "./generate.ts";
 
 /** The message every case plants. */
-export const ID = "parley-vous.end";
+export const ID = "parley-vous.warning";
 const REPO = resolve(import.meta.dir, "..");
 
 const schemaFile = (root: string) => join(root, SCHEMAS, `${ID}.schema.json`);

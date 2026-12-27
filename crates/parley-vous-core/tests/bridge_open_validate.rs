@@ -50,7 +50,7 @@ fn validate_has_reports_shipped_pairs_exactly() {
     let wrong_version = call_validate(&json!({
         "operation": "has",
         "id": "parley-vous.end",
-        "version": "2.0.0"
+        "version": "9.9.9"
     }));
     assert_eq!(wrong_version["outcome"]["code"], "read.validated");
     assert_eq!(wrong_version["has"], false);
