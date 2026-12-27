@@ -1333,6 +1333,55 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
   });
 
+  test("malformed input descriptors take the startup failure path with no bootstrap or orphan reservation (#503)", async () => {
+    const sparseInputs = new Array(1);
+    const sparseExclude = new Array(1);
+    const malformed: readonly [string, () => unknown][] = [
+      ["non-array", () => ({ path: "a" })],
+      ["null element", () => [null]],
+      ["array element", () => [[]]],
+      ["missing path", () => [{}]],
+      ["empty path", () => [{ path: "" }]],
+      ["numeric path", () => [{ path: 123 }]],
+      ["empty role", () => [{ path: "a", role: "" }]],
+      ["numeric role", () => [{ path: "a", role: 123 }]],
+      ["string exclude", () => [{ path: "a", exclude: "abc" }]],
+      ["non-string exclude item", () => [{ path: "a", exclude: [123] }]],
+      ["string digestAtEnd", () => [{ path: "a", digestAtEnd: "yes" }]],
+      ["sparse inputs array", () => sparseInputs],
+      ["sparse exclude array", () => [{ path: "a", exclude: sparseExclude }]],
+      ["throwing toJSON", () => [{ path: "a", role: { toJSON() { throw new Error("boom"); } } }]],
+    ];
+
+    for (const [label, makeInputs] of malformed) {
+      const { dir, env } = scratch();
+      const s = streams();
+      const status = await main(tool(), ["t", "count"], async () => {
+        throw new Error(`handler must not run for ${label}`);
+      }, { cwd: dir, env, ...s, inputs: makeInputs as MainOptions["inputs"] });
+      expect({ label, status }).toEqual({ label, status: 3 });
+      expect({ label, stdout: s.stdout.lines }).toEqual({ label, stdout: [] });
+      expect(s.stderr.objs).toEqual([
+        expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" }),
+      ]);
+      expect({ label, receipts: readdirSync(join(dir, ".parley-vous", "receipts")) }).toEqual({ label, receipts: [] });
+    }
+
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool(), ["t", "count"], async () => {}, {
+      cwd: dir, env, ...s,
+      inputs: () => [
+        { path: "a.txt" },
+        { path: "dir", role: "tree", exclude: ["secret.env"], digestAtEnd: true },
+      ],
+    });
+    expect(status).toBe(0);
+    expect(s.stderr.objs).toEqual([]);
+    expect(s.stdout.objs[0]).toMatchObject({ event: "run" });
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBeGreaterThan(0);
+  });
+
   test("the example checks its arguments before the bootstrap line, so a usage error is a startup failure", () => {
     // flyingrobots/parley#91: the bootstrap line is the boundary; examples/count.ts checks in
     // `resolved`, before it, so a mistaken call is exit 3 with no receipt.

@@ -1,6 +1,6 @@
 import { describeException, describeHandlerException } from "./callback-error.ts";
 // The package-side lifetime of one prepared invocation. The core owns every output sink.
-import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
+import type { DeclaredRunInput, HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
 import { exactNoHooks, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
@@ -103,6 +103,50 @@ async function credentialSources(selection: InvocationSelection, spec: ToolSpec,
   }
 }
 
+function normalizeInputs(value: unknown): DeclaredRunInput[] {
+  if (!Array.isArray(value)) throw new TypeError("inputs must return an array");
+  const normalized: DeclaredRunInput[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const entry = value[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new TypeError(`inputs[${i}] must be an object`);
+    }
+    const { path, role, exclude, digestAtEnd } = entry as Record<string, unknown>;
+    if (typeof path !== "string" || path.length === 0) {
+      throw new TypeError(`inputs[${i}].path must be a non-empty string`);
+    }
+    const item: DeclaredRunInput = { path };
+    if (role !== undefined) {
+      if (typeof role !== "string" || role.length === 0) {
+        throw new TypeError(`inputs[${i}].role must be a non-empty string`);
+      }
+      item.role = role;
+    }
+    if (exclude !== undefined) {
+      if (!Array.isArray(exclude)) {
+        throw new TypeError(`inputs[${i}].exclude must be an array of strings`);
+      }
+      const excludes: string[] = [];
+      for (let j = 0; j < exclude.length; j++) {
+        const pattern = exclude[j];
+        if (typeof pattern !== "string") {
+          throw new TypeError(`inputs[${i}].exclude[${j}] must be a string`);
+        }
+        excludes.push(pattern);
+      }
+      item.exclude = excludes;
+    }
+    if (digestAtEnd !== undefined) {
+      if (typeof digestAtEnd !== "boolean") {
+        throw new TypeError(`inputs[${i}].digestAtEnd must be a boolean`);
+      }
+      item.digestAtEnd = digestAtEnd;
+    }
+    normalized.push(item);
+  }
+  return normalized;
+}
+
 async function resolveInvocation(
   selection: InvocationSelection, options: Resolvers, config: StartupResolution,
 ): Promise<void> {
@@ -114,11 +158,7 @@ async function resolveInvocation(
     const resolved = resolveArgs ? await resolveArgs(args, command) : undefined;
     const declareInputs = options.inputs;
     if (declareInputs) {
-      const inputs = await declareInputs(args, command);
-      config.inputs = inputs.map(({ path, role, exclude, digestAtEnd }) => ({
-        path, ...(role === undefined ? {} : { role }), ...(exclude === undefined ? {} : { exclude: [...exclude] }),
-        ...(digestAtEnd === undefined ? {} : { digestAtEnd }),
-      }));
+      config.inputs = normalizeInputs(await declareInputs(args, command));
     }
     if (resolveArgs) {
       const snapshot = plain(resolved, "resolved");
