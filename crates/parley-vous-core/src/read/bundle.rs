@@ -1,7 +1,7 @@
 //! Receipt bundles: the lines of one run, folded (spec §1.3, §5, §8).
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -1073,16 +1073,19 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
         .map(|(seq, _)| *seq)
         .collect();
     for note in notes {
-        let own: Vec<&Raw<'_>> = raws
+        let mut carried = BTreeSet::new();
+        let mut stored = BTreeSet::new();
+        for r in raws
             .iter()
             .filter(|r| r.projection.as_ref().is_some_and(|t| t.file == note.file))
-            .collect();
-        let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
-        let stored: Vec<u64> = own
-            .iter()
-            .filter(|r| is_protocol_record(r.obj, "sidecar"))
-            .filter_map(|r| plain_u64(r.obj.get("source")))
-            .collect();
+        {
+            carried.insert(r.seq);
+            if is_protocol_record(r.obj, "sidecar")
+                && let Some(source) = plain_u64(r.obj.get("source"))
+            {
+                stored.insert(source);
+            }
+        }
         note.withheld = known
             .iter()
             .copied()
@@ -1323,5 +1326,230 @@ impl Bundle {
     /// The lines this reader held back from this run (spec §1.5): it never folds the run.
     pub fn held_back(&self) -> impl Iterator<Item = &Defect> {
         self.defects.iter().filter(|d| d.code.is_held_back())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn make_held(event: &str, schema_id: &str) -> Held {
+        let base = json!({
+            "event": event,
+            "_schema": { "id": schema_id, "version": "0.1" },
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        Held {
+            base,
+            kind: Where::Repo,
+            file: String::from("receipt.ndjson"),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            restored_by: Vec::new(),
+            projected_by: Vec::new(),
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+            only_openers: false,
+            field_at: BTreeMap::new(),
+        }
+    }
+
+    fn make_record(file: &str, line: usize, seq: u64, value: Value) -> Record {
+        Record {
+            file: String::from(file),
+            line,
+            run: String::from("run-1"),
+            seq,
+            raw: String::new(),
+            value,
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+        }
+    }
+
+    fn make_transform(file: &str) -> Transform {
+        Transform {
+            file: String::from(file),
+            kind: Where::History,
+            name: String::from("redact"),
+            sha256: String::from("00"),
+            seq: 0,
+            line: 1,
+        }
+    }
+
+    #[test]
+    fn mark_withheld_classifies_carried_stored_and_withheld_and_sorts_superseded() {
+        let step =
+            json!({ "event": "step", "_schema": { "id": "parley-vous.step", "version": "0.1" } });
+        let held = BTreeMap::from([
+            (1, make_held("step", "parley-vous.step")),
+            (
+                2,
+                make_held("history.transform", "parley-vous.history.transform"),
+            ),
+            (3, make_held("step", "parley-vous.step")),
+            (4, make_held("step", "parley-vous.step")),
+            (5, make_held("step", "parley-vous.step")),
+            (6, make_held("sidecar", "parley-vous.sidecar")),
+            (7, make_held("sidecar", "example.sidecar")),
+            (8, make_held("step", "parley-vous.step")),
+            (9, make_held("step", "parley-vous.step")),
+        ]);
+        // Seq 2 is history.transform (excluded); 3 is stored by protocol sidecar (6);
+        // 4 is referenced only by non-protocol sidecar (7); 5 is in projection B only;
+        // 8 is carried twice in A; 9 is absent from both.
+
+        let records = [
+            make_record("history-a.ndjson", 1, 1, step.clone()),
+            make_record(
+                "history-a.ndjson",
+                2,
+                6,
+                json!({
+                    "event": "sidecar",
+                    "source": 3,
+                    "_schema": { "id": "parley-vous.sidecar", "version": "0.1" }
+                }),
+            ),
+            make_record(
+                "history-a.ndjson",
+                3,
+                7,
+                json!({
+                    "event": "sidecar",
+                    "source": 4,
+                    "_schema": { "id": "example.sidecar", "version": "0.1" }
+                }),
+            ),
+            make_record("history-a.ndjson", 4, 8, step.clone()),
+            make_record("history-a.ndjson", 5, 8, step.clone()),
+            make_record("history-b.ndjson", 1, 5, step),
+        ];
+
+        let tx_a = make_transform("history-a.ndjson");
+        let tx_b = make_transform("history-b.ndjson");
+        let raws: Vec<Raw<'_>> = records
+            .iter()
+            .map(|rec| Raw {
+                kind: Where::History,
+                file: &rec.file,
+                line: rec.line,
+                seq: rec.seq,
+                obj: rec.value.as_object().unwrap(),
+                record: rec,
+                projection: Some(if rec.file == "history-a.ndjson" {
+                    tx_a.clone()
+                } else {
+                    tx_b.clone()
+                }),
+            })
+            .collect();
+
+        let mut notes = [
+            Projection {
+                file: String::from("history-a.ndjson"),
+                kind: Where::History,
+                name: String::from("redact"),
+                sha256: String::from("00"),
+                seq: 0,
+                superseded: vec![8, 1, 3],
+                withheld: Vec::new(),
+                sole: false,
+            },
+            Projection {
+                file: String::from("history-b.ndjson"),
+                kind: Where::History,
+                name: String::from("redact"),
+                sha256: String::from("00"),
+                seq: 0,
+                superseded: vec![5, 2],
+                withheld: Vec::new(),
+                sole: false,
+            },
+        ];
+
+        mark_withheld(&mut notes, &raws, &held);
+
+        assert_eq!(notes[0].withheld, vec![4, 5, 9]);
+        assert_eq!(notes[0].superseded, vec![1, 3, 8]);
+        assert_eq!(notes[1].withheld, vec![1, 3, 4, 6, 7, 8, 9]);
+        assert_eq!(notes[1].superseded, vec![2, 5]);
+    }
+
+    #[test]
+    fn mark_withheld_handles_50000_carried_sequences() {
+        const COUNT: u64 = 50_000;
+        let step_value = json!({
+            "event": "step",
+            "_schema": { "id": "parley-vous.step", "version": "0.1" }
+        });
+        let step_obj = step_value.as_object().unwrap();
+
+        let mut held = BTreeMap::new();
+        let mut records = Vec::with_capacity(usize::try_from(COUNT).unwrap());
+        for seq in 1..=COUNT {
+            held.insert(seq, make_held("step", "parley-vous.step"));
+            records.push(make_record(
+                "history.ndjson",
+                usize::try_from(seq).unwrap(),
+                seq,
+                step_value.clone(),
+            ));
+        }
+        // Two extra known sequences: one stored via sidecar, one withheld.
+        let stored_seq = COUNT + 1;
+        let withheld_seq = COUNT + 2;
+        let sidecar_seq = COUNT + 3;
+        held.insert(stored_seq, make_held("step", "parley-vous.step"));
+        held.insert(withheld_seq, make_held("step", "parley-vous.step"));
+        held.insert(sidecar_seq, make_held("sidecar", "parley-vous.sidecar"));
+        records.push(make_record(
+            "history.ndjson",
+            usize::try_from(sidecar_seq).unwrap(),
+            sidecar_seq,
+            json!({
+                "event": "sidecar",
+                "source": stored_seq,
+                "_schema": { "id": "parley-vous.sidecar", "version": "0.1" }
+            }),
+        ));
+
+        let tx = make_transform("history.ndjson");
+        let raws: Vec<Raw<'_>> = records
+            .iter()
+            .map(|rec| Raw {
+                kind: Where::History,
+                file: &rec.file,
+                line: rec.line,
+                seq: rec.seq,
+                obj: if rec.seq == sidecar_seq {
+                    rec.value.as_object().unwrap()
+                } else {
+                    step_obj
+                },
+                record: rec,
+                projection: Some(tx.clone()),
+            })
+            .collect();
+
+        let mut notes = vec![Projection {
+            file: String::from("history.ndjson"),
+            kind: Where::History,
+            name: String::from("redact"),
+            sha256: String::from("00"),
+            seq: 0,
+            superseded: Vec::new(),
+            withheld: Vec::new(),
+            sole: false,
+        }];
+
+        mark_withheld(&mut notes, &raws, &held);
+
+        assert_eq!(notes[0].withheld, vec![withheld_seq]);
     }
 }
