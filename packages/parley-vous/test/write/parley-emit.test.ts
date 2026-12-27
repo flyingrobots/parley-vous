@@ -1049,6 +1049,33 @@ describe("PE-12d --human verbatim (ToolSpec.humanVerbatim)", () => {
     await main(tool({ human: (line) => (line.event === "result" ? "" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); }, { cwd: dir, env, ...s });
     expect(s.stdout.text).toBe("\n");
   });
+
+  test("with humanVerbatim a renderer's string on stderr is written with no newline added", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool({ humanVerbatim: true, human: (line) => (line.event === "error" ? "err" : null) }), ["t", "count", "--human"], async (run) => { run.error({ code: "t.failed", problem: "boom" }); }, { cwd: dir, env, ...s });
+    expect(status).toBe(2);
+    expect(s.stderr.text).toBe("err");
+  });
+
+  test("with humanVerbatim a string without a final newline runs into the next writer line", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool({ humanVerbatim: true, human: (line) => (line.event === "result" ? "head" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); run.error({ code: "t.failed", problem: "boom" }); }, { cwd: dir, env, ...s });
+    expect(status).toBe(2);
+    expect(s.stdout.text).toMatch(/^headend: status 2; receipt at .+\n$/);
+  });
+
+  test("with humanVerbatim a throwing renderer stops being called and a failed end still prints its receipt note", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    let calls = 0;
+    const status = await main(tool({ humanVerbatim: true, human: () => { calls++; throw new Error("renderer broke"); } }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 2 }, PAIR); run.error({ code: "t.failed", problem: "boom" }); }, { cwd: dir, env, ...s });
+    expect(status).toBe(2);
+    expect(calls).toBe(1);
+    expect(s.stderr.lines.filter((l) => l.includes("human.renderer_failed")).length).toBe(1);
+    expect(s.stdout.text).toMatch(/^result: \{.*\}\nend: status 2; receipt at .+\n$/);
+  });
 });
 
 describe("PE-13 shipped schemas", () => {
@@ -1488,11 +1515,14 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.table([{ a: 1 }
     expect(receipt).toContain("console.table");
   });
 
-  test("a throwing renderer is reported once as a warning", async () => {
+  test("a throwing renderer is reported once as a warning and not called again", async () => {
     const { dir, env } = scratch();
     const s = streams();
-    await main(tool({ human: () => { throw new Error("renderer broke"); } }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }); run.result({ event: "result", value: 3 }, { id: "t.count", version: "1.0.0" }); }, { cwd: dir, env, ...s });
+    let calls = 0;
+    await main(tool({ human: () => { calls++; throw new Error("renderer broke"); } }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }); run.result({ event: "result", value: 3 }, { id: "t.count", version: "1.0.0" }); }, { cwd: dir, env, ...s });
+    expect(calls).toBe(1);
     expect(s.stderr.lines.filter((l) => l.includes("human.renderer_failed")).length).toBe(1);
+    expect(s.stdout.lines.filter((l) => l.startsWith("result: {")).length).toBe(2);
   });
 
   test("a throw while emitting discovery is an error line and the run still ends", async () => {
