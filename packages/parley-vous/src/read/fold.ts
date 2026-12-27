@@ -123,7 +123,7 @@ function sharedInvRuns(ranked: readonly LoadedRecord[]): Set<string> {
   const shared = new Set<string>();
   for (const record of ranked) {
     if (!Object.hasOwn(record.record, "inv")) continue;
-    const inv = record.record.inv;
+    const inv = record.record["inv"];
     if (typeof inv !== "string" || inv.length === 0) continue;
     const first = firstRunByInv.get(inv);
     if (first === undefined) firstRunByInv.set(inv, record.run);
@@ -182,8 +182,8 @@ export function foldRuns(
     : [...heldBack].filter((run) => candidates.has(run));
   const result = readerRule("fold", subset, {
     outcomes: subsetOutcomes,
-    view,
-    heldBack: subsetHeldBack,
+    ...(view === undefined ? {} : { view }),
+    ...(subsetHeldBack === undefined ? {} : { heldBack: subsetHeldBack }),
   }).folding;
   if (result === undefined) throw new TypeError("Core returned no fold");
   const wire = result as unknown as WireFolding;

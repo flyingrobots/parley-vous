@@ -60,18 +60,18 @@ function openOneRecordStub(raw: Record<string, unknown>): Record<string, unknown
   // stub avoids pushing near-127-level records over `serde_json`'s recursion limit when wrapped
   // in `bundlesJson`, while openOneWithCore returns the original `LoadedRecord` object directly.
   const stub: Record<string, unknown> = {};
-  if (typeof raw.event === "string") stub.event = raw.event;
-  const schema = raw._schema;
+  if (typeof raw["event"] === "string") stub["event"] = raw["event"];
+  const schema = raw["_schema"];
   if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
-    const id = (schema as Record<string, unknown>).id;
-    if (typeof id === "string") stub._schema = { id };
+    const id = (schema as Record<string, unknown>)["id"];
+    if (typeof id === "string") stub["_schema"] = { id };
   }
   const isNonNegInt = (v: unknown): v is number | bigint =>
     (typeof v === "number" && Number.isInteger(v) && v >= 0) || (typeof v === "bigint" && v >= 0n);
-  if (isNonNegInt(raw.source)) stub.source = raw.source;
-  if (typeof raw.path === "string") stub.path = raw.path;
-  if (isNonNegInt(raw.bytes)) stub.bytes = raw.bytes;
-  if (typeof raw.sha256 === "string") stub.sha256 = raw.sha256;
+  if (isNonNegInt(raw["source"])) stub["source"] = raw["source"];
+  if (typeof raw["path"] === "string") stub["path"] = raw["path"];
+  if (isNonNegInt(raw["bytes"])) stub["bytes"] = raw["bytes"];
+  if (typeof raw["sha256"] === "string") stub["sha256"] = raw["sha256"];
   return stub;
 }
 

@@ -27,10 +27,14 @@ export function readerRule(
     operation,
     records: records.map((record) => {
       const provenance = restoredBy(record);
+      const t = usableT(record.t);
       return {
-        run: record.run, seq: record.seq, event: record.event ?? undefined, t: usableT(record.t),
-        record: record.record, runHeldBack: record.runHeldBack,
-        restoredBy: provenance === undefined ? undefined : [...provenance],
+        run: record.run, seq: record.seq,
+        ...(record.event == null ? {} : { event: record.event }),
+        ...(t === undefined ? {} : { t }),
+        record: record.record,
+        ...(record.runHeldBack === undefined ? {} : { runHeldBack: record.runHeldBack }),
+        ...(provenance === undefined ? {} : { restoredBy: [...provenance] }),
       };
     }),
     ...options,

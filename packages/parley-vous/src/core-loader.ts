@@ -42,7 +42,7 @@ export function readCoreRecord(bytes: Uint8Array, code: Refusal): Record<string,
 export function corePins(value: unknown): CorePins {
   const record = object(value);
   if (!record || !Object.hasOwn(record, "coreSha256") ||
-      typeof record.coreSha256 !== "string" || !digestPattern.test(record.coreSha256)) {
+      typeof record["coreSha256"] !== "string" || !digestPattern.test(record["coreSha256"])) {
     throw new CoreIdentityError("bridge.core_digest_mismatch", "The package needs the SHA-256 of its bundled core.");
   }
   const { core, schemaSetDigest, bridgeSetDigest } = record;
@@ -52,7 +52,7 @@ export function corePins(value: unknown): CorePins {
       !Object.hasOwn(record, "bridgeSetDigest") || typeof bridgeSetDigest !== "string" || !digestPattern.test(bridgeSetDigest)) {
     throw new CoreIdentityError("bridge.schema_set_mismatch", "The package needs its core version and both generated schema-set digests.");
   }
-  return { core, coreSha256: record.coreSha256, schemaSetDigest, bridgeSetDigest };
+  return { core, coreSha256: record["coreSha256"], schemaSetDigest, bridgeSetDigest };
 }
 
 // Bound compilation to one module per active digest. Only compiled code is shared.
@@ -76,8 +76,8 @@ export function loadVerifiedCore<T extends BridgeIdentity>(
   // returned is interpreted as identity data.
   const raw = bridge.identity();
   const identity = readCoreRecord(raw, "bridge.schema_set_mismatch");
-  if (Object.keys(identity).length !== 3 || identity.core !== pins.core || identity.schemaSetDigest !== pins.schemaSetDigest ||
-      identity.bridgeSetDigest !== pins.bridgeSetDigest) {
+  if (Object.keys(identity).length !== 3 || identity["core"] !== pins.core || identity["schemaSetDigest"] !== pins.schemaSetDigest ||
+      identity["bridgeSetDigest"] !== pins.bridgeSetDigest) {
     throw new CoreIdentityError("bridge.schema_set_mismatch", "The core version or its schema sets differ from the package's pins.");
   }
   return bridge;
