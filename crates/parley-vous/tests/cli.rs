@@ -761,13 +761,14 @@ fn printed_verdict(printed: &Printed) -> Value {
 fn doctor_on_a_clean_capture_prints_a_summary_with_zero_violations() {
     let scene = Scene::new();
     let printed = doctor_cli(&scene, &doctor_case("conforming"));
-    assert_eq!(printed.status, Some(0), "{printed:?}");
+    assert_eq!(printed.status, Some(1), "{printed:?}");
     let summary = printed
         .stdout
         .iter()
         .find(|line| line["event"] == "doctor.summary")
         .unwrap_or_else(|| panic!("no doctor.summary: {printed:?}"));
     assert_eq!(summary["passed"], true, "{summary}");
+    assert_eq!(summary["verdict"], "PARTIAL", "{summary}");
     assert_eq!(summary["violations"], 0, "{summary}");
     assert!(
         printed
