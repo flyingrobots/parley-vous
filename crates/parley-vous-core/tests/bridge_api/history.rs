@@ -78,6 +78,117 @@ fn receipt_bookkeeping_covers_both_locations_and_the_actual_append() {
 }
 
 #[test]
+fn phased_fallback_bookkeeping_keeps_env_captured_at_reservation() {
+    use parley_vous_core::port::{EnvError, Environment};
+    use std::cell::RefCell;
+
+    struct SwitchingEnv {
+        cwd: RefCell<String>,
+        state: RefCell<String>,
+    }
+
+    impl Environment for SwitchingEnv {
+        fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+            match name {
+                "XDG_STATE_HOME" => Ok(Some(self.state.borrow().clone())),
+                _ => Ok(None),
+            }
+        }
+        fn current_dir(&self) -> Result<String, EnvError> {
+            Ok(self.cwd.borrow().clone())
+        }
+        fn home_dir(&self) -> Result<Option<String>, EnvError> {
+            Ok(Some("/home/user".into()))
+        }
+    }
+
+    let mut w = World::new();
+    let mut b = Bridge::new();
+    let repo = "/work/.parley-vous/receipts";
+    let ignore = "/work/.parley-vous/.gitignore";
+    w.fs.0
+        .create_dir_all("/work/.parley-vous", Access::OwnerOnly)
+        .unwrap();
+    w.fs.0
+        .create_new(ignore, b"!receipts/\n", Access::OwnerOnly)
+        .unwrap();
+    let env = SwitchingEnv {
+        cwd: RefCell::new("/work".into()),
+        state: RefCell::new("/state-initial".into()),
+    };
+    let state_initial = parley_vous_core::location::state_receipt_dir(&w.fs.0, &env, None)
+        .unwrap()
+        .unwrap();
+
+    let mut tool: Value = serde_json::from_str(COUNT).unwrap();
+    tool["retention"] = json!({"count": 2});
+    let decl = tool.to_string();
+    let config = json!({"argv": ["count", "--help"]}).to_string();
+
+    let identified = {
+        let mut host = Host {
+            fs: &mut w.fs.0,
+            env: &env,
+            clock: &mut w.clock,
+            randomness: &mut w.randomness,
+            streams: &mut w.streams,
+        };
+        value(b.identify_start(&mut host, decl.as_bytes(), config.as_bytes()))
+    };
+    assert_eq!(code(&identified), "run.identified");
+    let handle = u32::try_from(identified["run"].as_i64().unwrap()).unwrap();
+
+    let reserved = {
+        let mut host = Host {
+            fs: &mut w.fs.0,
+            env: &env,
+            clock: &mut w.clock,
+            randomness: &mut w.randomness,
+            streams: &mut w.streams,
+        };
+        value(b.reserve_start(&mut host, handle))
+    };
+    assert_eq!(code(&reserved), "run.reserved");
+
+    // Simulate an async host resolver mutating the environment after reservation.
+    *env.cwd.borrow_mut() = "/other-work".into();
+    *env.state.borrow_mut() = "/state-changed".into();
+
+    let completed = {
+        let mut host = Host {
+            fs: &mut w.fs.0,
+            env: &env,
+            clock: &mut w.clock,
+            randomness: &mut w.randomness,
+            streams: &mut w.streams,
+        };
+        value(b.complete_start(&mut host, handle, br#"{}"#))
+    };
+    assert_eq!(code(&completed), "run.discovered", "{completed}");
+
+    let file = completed["line"]["paths"]["receipt"].as_str().unwrap();
+    assert_eq!(file.rsplit_once('/').unwrap().0, state_initial.as_str());
+    let bytes = w.fs.0.read(file).unwrap();
+    let head: Value = serde_json::from_slice(bytes.split(|&v| v == b'\n').next().unwrap()).unwrap();
+    let expected = json!([
+        {"op":"create","scope":format!("{repo}/")},
+        {"op":"create","scope":ignore},
+        {"op":"delete","scope":format!("{repo}/")},
+        {"op":"create","scope":format!("{state_initial}/")},
+        {"op":"delete","scope":format!("{state_initial}/")},
+        {"op":"append","scope":format!("{state_initial}/")}
+    ]);
+    assert_eq!(head["effects"]["bookkeeping"], expected);
+    let command = w
+        .stdout()
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .find(|line| line["event"] == "command")
+        .unwrap();
+    assert_eq!(command["effects"]["bookkeeping"], expected);
+}
+
+#[test]
 fn receipt_retention_runs_after_head_before_handler_and_respects_dry_run() {
     let mut w = World::new();
     let mut b = Bridge::new();
