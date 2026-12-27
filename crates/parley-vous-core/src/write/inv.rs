@@ -62,6 +62,13 @@ use crate::write::render::{MAX_DEPTH, render_preimage};
 use crate::write::scrub::{Scrub, scrub_body};
 use crate::write::secrets::SecretSet;
 
+/// The name of the core writer's `inv` derivation (`<name>/<version>`, RFC 0001 Table 5).
+///
+/// Every carrier of `inv` the core emits (`run`, `receipt.head`, `receipt.inputs`) carries this
+/// value beside it. It must change whenever the preimage shape, member ordering, redaction rule,
+/// or number rendering changes.
+pub const INV_DERIVATION: &str = "core/1";
+
 /// What a run was asked, before any input is read: the part of `inv`'s preimage that does not
 /// depend on the inputs.
 #[derive(Clone, Copy)]

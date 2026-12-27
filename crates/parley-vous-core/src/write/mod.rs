@@ -269,7 +269,7 @@ pub use inputs::{
     DeclaredInput, INPUT_DIGESTED_AT_END, INPUT_UNREAD, INPUT_UNREADABLE, InputError, InputWarning,
     Inputs, MAX_TREE_DEPTH, Settled, digest_input, digest_tree,
 };
-pub use inv::Question;
+pub use inv::{INV_DERIVATION, Question};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub(crate) use line::{
     placeholder_producer, render_record_unchecked_with_producer, render_record_with_producer,
