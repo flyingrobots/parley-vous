@@ -8,6 +8,7 @@
 //! performs no I/O: the caller hands it the bytes it captured.
 
 mod alone;
+mod claim;
 mod copies;
 mod envelope;
 mod lines;
@@ -15,6 +16,7 @@ mod records;
 mod start;
 mod terminal;
 
+pub use claim::{Claim, InputsGiven, Obligations, SkippedObligation, Verdict};
 pub use records::records;
 
 use alloc::string::String;
@@ -66,6 +68,8 @@ pub struct Capture<'a> {
     pub stderr: Option<&'a [u8]>,
     /// The run's receipt.
     pub receipt: Receipt<'a>,
+    /// The captured process exit status, when known (spec §3.3).
+    pub exit_status: Option<i64>,
 }
 
 /// One violation of the specification, at one line.
@@ -99,6 +103,17 @@ pub struct LineCounts {
 pub struct Summary {
     /// Whether no violation was found.
     pub passed: bool,
+    /// The verdict for the named claim: `CONFORMS` only when zero violations and every obligation
+    /// of `claim` was checked on `inputs`.
+    pub verdict: Verdict,
+    /// The claim checked.
+    pub claim: Claim,
+    /// The inputs given to the doctor.
+    pub inputs: InputsGiven,
+    /// The obligations checked and skipped.
+    pub obligations: Obligations,
+    /// Material limitations accompanying this verdict.
+    pub limitations: Vec<String>,
     /// How many violations were found.
     pub violations: usize,
     /// The lines each stream held.
@@ -176,8 +191,13 @@ impl Captured {
     }
 }
 
-/// Checks a captured run against the specification.
+/// Checks a captured run against the specification under the default `run.conformance` claim.
 pub fn check(capture: &Capture<'_>) -> Report {
+    check_claim(capture, Claim::RunConformance)
+}
+
+/// Checks a captured run against the specification under the named `claim`.
+pub fn check_claim(capture: &Capture<'_>, claim: Claim) -> Report {
     let mut out = Findings::default();
     let c = Captured::read(capture, &mut out);
     let all: Vec<&Line> = c.all().collect();
@@ -201,10 +221,57 @@ pub fn check(capture: &Capture<'_>) -> Report {
     } else {
         streams(&c, &all, &mut out)
     };
-    let findings = out.0;
+    if let Some(captured_exit) = capture.exit_status
+        && let Some(end_status) = status.as_ref().and_then(Number::as_i64)
+        && end_status != captured_exit
+    {
+        let (source, line) = if receipt_only {
+            (
+                Source::Receipt,
+                c.receipt
+                    .iter()
+                    .find(|l| l.is("end"))
+                    .map_or(c.counts.receipt, |l| l.n),
+            )
+        } else {
+            (
+                Source::Stdout,
+                c.stdout
+                    .last()
+                    .filter(|l| l.is("end"))
+                    .map_or(c.counts.stdout, |l| l.n),
+            )
+        };
+        out.add(
+            ("R7.exit_status_mismatch", "§3.3"),
+            source,
+            line,
+            alloc::format!(
+                "delivered end status {end_status} disagrees with captured exit status {captured_exit}"
+            ),
+        );
+    }
+    let findings: Vec<Finding> = out
+        .0
+        .into_iter()
+        .filter(|f| rule_in_claim(claim, f.rule))
+        .collect();
+    let (inputs, obligations, limitations, verdict) = claim::evaluate(&claim::VerdictContext {
+        claim,
+        capture,
+        receipt_only,
+        partial,
+        has_end_status: status.as_ref().and_then(Number::as_i64).is_some(),
+        findings: &findings,
+    });
     Report {
         summary: Summary {
             passed: findings.is_empty(),
+            verdict,
+            claim,
+            inputs,
+            obligations,
+            limitations,
             violations: findings.len(),
             lines: c.counts,
             run,
@@ -213,6 +280,35 @@ pub fn check(capture: &Capture<'_>) -> Report {
         },
         findings,
     }
+}
+
+fn rule_in_claim(claim: Claim, rule: &str) -> bool {
+    let obligation = if rule.starts_with("R1.") {
+        "R1.lines"
+    } else if rule.starts_with("R2.") {
+        "R2.envelope"
+    } else if rule.starts_with("R3.") {
+        "R3.schema"
+    } else if rule.starts_with("R4.") {
+        "R4.bootstrap"
+    } else if rule.starts_with("R5.") {
+        "R5.receipt_head"
+    } else if rule.starts_with("R6.") {
+        "R6.one_run"
+    } else if rule == "R7.exit_status_mismatch" {
+        "exit_status.agrees"
+    } else if rule.starts_with("R7.") {
+        "R7.terminal"
+    } else if rule.starts_with("R8.") {
+        "R8.redacted"
+    } else if rule.starts_with("R9.") {
+        "R9.retention"
+    } else if rule.starts_with("R10.") {
+        "R10.discovery"
+    } else {
+        return true;
+    };
+    claim.requires(obligation)
 }
 
 /// R4 to R10 over the streams and the receipt beside them.

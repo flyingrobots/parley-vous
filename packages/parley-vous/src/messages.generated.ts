@@ -32,10 +32,24 @@ export interface Commitment {
     /** Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version). */
     hex: string;
 }
+export interface DoctorInputs {
+    stdout: boolean;
+    stderr: boolean;
+    receipt: "present" | "absent" | "not_named";
+    exit_status?: number;
+}
 export interface DoctorLineCounts {
     stdout: number;
     stderr: number;
     receipt: number;
+}
+export interface DoctorObligations {
+    checked: string[];
+    skipped: DoctorSkippedObligation[];
+}
+export interface DoctorSkippedObligation {
+    obligation: string;
+    reason: string;
 }
 export interface EmittedType {
     id: string;
@@ -430,7 +444,7 @@ export interface Command {
     producer: Producer;
 }
 /**
- * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+ * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
  *
  * Message `parley-vous.doctor.summary`, schema version `1.0.0`.
  */
@@ -444,6 +458,16 @@ export interface DoctorSummary {
     run: string;
     /** Whether no violation was found. */
     passed: boolean;
+    /** The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32). */
+    verdict: "CONFORMS" | "PARTIAL" | "NON_CONFORMING";
+    /** The claim the doctor checked. */
+    claim: string;
+    /** The inputs the doctor was given. */
+    inputs: DoctorInputs;
+    /** The obligations the doctor checked and skipped. */
+    obligations: DoctorObligations;
+    /** Material limitations accompanying this verdict (RFC 0001 C10). Empty when none. */
+    limitations: string[];
     /** How many violations were found, and how many `doctor.violation` lines precede this one. */
     violations: number;
     /** How many newline-terminated lines each captured stream held. */

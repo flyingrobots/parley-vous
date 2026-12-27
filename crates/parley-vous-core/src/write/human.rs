@@ -155,6 +155,102 @@ fn default_prose(record: &Value, line: &Line) -> String {
                 .map_or_else(String::new, |s| format!(" ({s})"));
             format!("{label} {code}: {problem}{remedy}\n")
         }
+        "doctor.violation" => render_doctor_violation(record),
+        "doctor.summary" => render_doctor_summary(record),
         _ => format!("{event}: {}\n", line.text()),
     }
+}
+
+fn render_doctor_violation(record: &Value) -> String {
+    let rule = record["rule"].as_str().unwrap_or_default();
+    let section = record["section"].as_str().unwrap_or_default();
+    let stream = record["stream"].as_str().unwrap_or_default();
+    let line = record
+        .get("line")
+        .map_or_else(|| String::from("0"), alloc::string::ToString::to_string);
+    let problem = record["problem"].as_str().unwrap_or_default();
+    format!("violation {rule} ({section}) {stream}:{line}: {problem}\n")
+}
+
+/// Renders a `doctor.summary` record directly from its JSON structure so `--human` and JSON
+/// outputs always state the same verdict, claim, inputs, obligations, and limitations
+/// (flyingrobots/parley-vous#592, RFC 0001 C10 / OG-32).
+fn render_doctor_summary(record: &Value) -> String {
+    use core::fmt::Write as _;
+
+    let mut out = String::new();
+    let verdict = record["verdict"].as_str().unwrap_or_default();
+    let claim = record["claim"].as_str().unwrap_or_default();
+    let _ = writeln!(out, "verdict: {verdict} (claim: {claim})");
+    if let Some(capture) = record.get("capture").and_then(Value::as_str) {
+        let _ = writeln!(out, "capture: {capture}");
+    }
+    if let Some(status) = record.get("status") {
+        let _ = writeln!(out, "status: {status}");
+    }
+    if let Some(inputs) = record.get("inputs") {
+        let stdout = inputs
+            .get("stdout")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let stderr = inputs
+            .get("stderr")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let receipt = inputs["receipt"].as_str().unwrap_or_default();
+        let _ = write!(
+            out,
+            "inputs: stdout={stdout}, stderr={stderr}, receipt={receipt}"
+        );
+        if let Some(exit_status) = inputs.get("exit_status") {
+            let _ = write!(out, ", exit_status={exit_status}");
+        }
+        out.push('\n');
+    }
+    let violations = record
+        .get("violations")
+        .map_or_else(|| String::from("0"), alloc::string::ToString::to_string);
+    let partial = record
+        .get("partial")
+        .map_or_else(|| String::from("0"), alloc::string::ToString::to_string);
+    let _ = writeln!(out, "violations: {violations}, partial: {partial}");
+    if let Some(obligations) = record.get("obligations") {
+        if let Some(checked) = obligations.get("checked").and_then(Value::as_array) {
+            let names: Vec<&str> = checked.iter().filter_map(Value::as_str).collect();
+            let _ = writeln!(
+                out,
+                "checked: {}",
+                if names.is_empty() {
+                    String::from("none")
+                } else {
+                    names.join(", ")
+                }
+            );
+        }
+        if let Some(skipped) = obligations.get("skipped").and_then(Value::as_array) {
+            if skipped.is_empty() {
+                let _ = writeln!(out, "skipped: none");
+            } else {
+                let _ = writeln!(out, "skipped ({}):", skipped.len());
+                for item in skipped {
+                    let ob = item["obligation"].as_str().unwrap_or_default();
+                    let reason = item["reason"].as_str().unwrap_or_default();
+                    let _ = writeln!(out, "  {ob}: {reason}");
+                }
+            }
+        }
+    }
+    if let Some(limitations) = record.get("limitations").and_then(Value::as_array) {
+        if limitations.is_empty() {
+            let _ = writeln!(out, "limitations: none");
+        } else {
+            let _ = writeln!(out, "limitations ({}):", limitations.len());
+            for item in limitations {
+                if let Some(text) = item.as_str() {
+                    let _ = writeln!(out, "  {text}");
+                }
+            }
+        }
+    }
+    out
 }

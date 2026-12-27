@@ -340,7 +340,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.doctor.summary/1.0.0",
       "title": "parley-vous doctor summary",
-      "description": "What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.",
+      "description": "What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.",
       "type": "object",
       "required": [
         "event",
@@ -348,6 +348,11 @@
         "seq",
         "run",
         "passed",
+        "verdict",
+        "claim",
+        "inputs",
+        "obligations",
+        "limitations",
         "violations",
         "lines",
         "partial",
@@ -378,6 +383,91 @@
         "passed": {
           "type": "boolean",
           "description": "Whether no violation was found."
+        },
+        "verdict": {
+          "enum": [
+            "CONFORMS",
+            "PARTIAL",
+            "NON_CONFORMING"
+          ],
+          "description": "The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32)."
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The claim the doctor checked."
+        },
+        "inputs": {
+          "type": "object",
+          "required": [
+            "stdout",
+            "stderr",
+            "receipt"
+          ],
+          "properties": {
+            "stdout": {
+              "type": "boolean"
+            },
+            "stderr": {
+              "type": "boolean"
+            },
+            "receipt": {
+              "enum": [
+                "present",
+                "absent",
+                "not_named"
+              ]
+            },
+            "exit_status": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 9007199254740991
+            }
+          },
+          "description": "The inputs the doctor was given."
+        },
+        "obligations": {
+          "type": "object",
+          "required": [
+            "checked",
+            "skipped"
+          ],
+          "properties": {
+            "checked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "obligation",
+                  "reason"
+                ],
+                "properties": {
+                  "obligation": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          },
+          "description": "The obligations the doctor checked and skipped."
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Material limitations accompanying this verdict (RFC 0001 C10). Empty when none."
         },
         "violations": {
           "type": "integer",

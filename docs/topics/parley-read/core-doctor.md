@@ -47,7 +47,7 @@ The owner chose option A on flyingrobots/parley-vous#554: the command's findings
 A clean capture prints the summary and no violation:
 
 ```json
-{"event":"doctor.summary","t":1797662466546,"seq":2,"run":"01MA6GGRFFMRVN1CX8ZJXCKFCY","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":true,"violations":0,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+{"event":"doctor.summary","t":1797662466546,"seq":2,"run":"01MA6GGRFFMRVN1CX8ZJXCKFCY","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":true,"verdict":"PARTIAL","claim":"run.conformance","inputs":{"stdout":true,"stderr":true,"receipt":"present"},"obligations":{"checked":["R1.lines","R2.envelope","R4.bootstrap","R5.receipt_head","R6.one_run","R7.terminal","R8.redacted","R9.retention","R10.discovery"],"skipped":[{"obligation":"R3.schema","reason":"2 line(s) not validated in full (tool-owned, unknown schema pair, or beyond reader limits)"},{"obligation":"exit_status.agrees","reason":"no captured process exit status given"}]},"limitations":["R3.schema: 2 line(s) not validated in full (tool-owned, unknown schema pair, or beyond reader limits)","exit_status.agrees: no captured process exit status given"],"violations":0,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
 ```
 
 A capture with several violations prints each one, then a summary whose `violations` is that count:
@@ -57,18 +57,29 @@ A capture with several violations prints each one, then a summary whose `violati
 ```
 
 ```json
-{"event":"doctor.summary","t":1797662466561,"seq":5,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":false,"violations":3,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
+{"event":"doctor.summary","t":1797662466561,"seq":5,"run":"01MA6GGRFWXJ6WRKVAB4PM3ME7","producer":{"tool":"parley-vous","v":"0.1.0","hostname":"host"},"passed":false,"verdict":"NON_CONFORMING","claim":"run.conformance","inputs":{"stdout":true,"stderr":true,"receipt":"present"},"obligations":{"checked":["R1.lines","R2.envelope","R4.bootstrap","R5.receipt_head","R6.one_run","R7.terminal","R8.redacted","R9.retention","R10.discovery"],"skipped":[{"obligation":"R3.schema","reason":"2 line(s) not validated in full (tool-owned, unknown schema pair, or beyond reader limits)"},{"obligation":"exit_status.agrees","reason":"no captured process exit status given"}]},"limitations":["R3.schema: 2 line(s) not validated in full (tool-owned, unknown schema pair, or beyond reader limits)","exit_status.agrees: no captured process exit status given"],"violations":3,"lines":{"stdout":3,"stderr":1,"receipt":7},"capture":"01JD3KN8A3B6C1D4E9F2G7H5J8","status":0,"partial":2,"_schema":{"id":"parley-vous.doctor.summary","version":"1.0.0"}}
 ```
 
-The command exits 0 when the summary passed and 1 when it did not. A usage error is the core's `startup.failed` with status 3 (spec §3.2), which is not the TypeScript doctor's exit 2. The flags and the statuses are in [the command's reference](core-cli.md).
+The command exits 0 only when `verdict` is `CONFORMS` and 1 when it is `PARTIAL` or `NON_CONFORMING`. A usage error is the core's `startup.failed` with status 3 (spec §3.2), which is not the TypeScript doctor's exit 2. The flags and the statuses are in [the command's reference](core-cli.md).
 
 ## What is not done
 
 | Piece | Why not yet |
 | --- | --- |
 | `--history SEGMENT` | The segment inspection (`inspectSegment`: projections, gaps, torn lines) is not ported |
-| `--human` | Prose rendering waits for the core's `--human` decision |
 
-_Table 3. The doctor's remaining work. `--history` is outside flyingrobots/parley-vous#436, and `--human` is flyingrobots/parley-vous#138._
+_Table 3. The doctor's remaining work. `--history` is outside flyingrobots/parley-vous#436._
+
+## The claim model and `--human` (RFC 0001 C10, OG-32)
+
+Every `parley-vous.doctor.summary` names the `claim` it checked, the `inputs` it was given (`stdout`, `stderr`, `receipt`, optional `exit_status`), the `obligations` it checked and skipped (with reasons), and any material `limitations` (flyingrobots/parley-vous#592).
+
+- `verdict` is `CONFORMS` only when `violations` is `0` and every obligation required by `claim` was checked in full on the inputs given.
+- `verdict` is `PARTIAL` when `violations` is `0` but at least one obligation required by `claim` was skipped or left unvalidated (`partial > 0` for claims that require `R3.schema`).
+- `verdict` is `NON_CONFORMING` when `violations` is greater than `0`, including `R7.exit_status_mismatch` (§3.3) when `--exit-status N` disagrees with the delivered `end.status`.
+- Supported claims (`--claim`): `run.conformance` (default), `receipt.conformance`, `schema.validation`, and `protocol.envelope`. A narrower claim can report `CONFORMS` (exit `0`) on the same inputs where a broader claim reports `PARTIAL` (exit `1`), while explicitly listing every un-checked obligation as skipped.
+- `--human` / `--humanize` renders prose directly from the `doctor.violation` and `doctor.summary` JSON records, so the human and JSON outputs of one run state the exact same verdict, claim, inputs, obligations, and limitations. Receipts on disk remain canonical JSON Lines.
+
+Hand-written fixtures for OG-32 live under `conformance/og/OG-32/`.
 
 `scripts/doctor.ts` remains the doctor a release runs until a release ships the command (flyingrobots/parley-vous#224). Both new schema versions are drafts under `Unreleased` until that release freezes them.
