@@ -35,7 +35,7 @@ use serde_json::{Map, Value};
 use super::answer::QueryError;
 use super::load::Load;
 use super::recorded::Ports;
-use crate::port::{Clock, Filesystem, Randomness, Streams};
+use crate::port::{Clock, Filesystem, FsErrorKind, Randomness, Streams};
 use crate::write::{Retention, Run};
 
 /// How many receipts of its own reads a reader keeps in the receipt directory a read writes to.
@@ -104,6 +104,9 @@ pub(crate) fn is_recorded_read(head: &Map<String, Value>) -> bool {
 /// A policy that keeps everything does nothing. A deletion that fails does not fail the read: the
 /// step says what remains, as it does for a tool.
 ///
+/// When `other_dir` is supplied (the other receipt location of the working directory), active
+/// reads recorded there also defer deletion.
+///
 /// # Errors
 ///
 /// [`QueryError::Write`] when the run refuses retention (before its head, or after its `end`).
@@ -112,6 +115,7 @@ pub(super) fn retain_reads<F, C, S, R>(
     randomness: &mut R,
     run: &mut Run,
     retention: ReaderRetention,
+    load: &Load,
 ) -> Result<(), QueryError>
 where
     F: Filesystem,
@@ -122,9 +126,49 @@ where
     let Some(policy) = retention.policy() else {
         return Ok(());
     };
-    run.retain(ports.fs, ports.clock, ports.streams, randomness, policy)
+    let other_dir = load
+        .located
+        .locations
+        .iter()
+        .find(|loc| loc.dir != run.started().place.dir)
+        .map(|loc| loc.dir.as_str());
+    let (peer, peer_error) = match other_dir {
+        Some(path) => match ports.fs.open_dir(path) {
+            Ok(dir) => (Some(dir), None),
+            Err(e) if e.kind() == FsErrorKind::NotFound => (None, None),
+            Err(e) => (None, Some(e.kind())),
+        },
+        None => (None, None),
+    };
+    let result = if let Some(kind) = peer_error {
+        run.record_retention_stop(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            policy,
+            crate::write::Stop {
+                at: crate::write::StopAt::Scan,
+                kind,
+            },
+        )
         .map(drop)
         .map_err(QueryError::Write)
+    } else {
+        run.retain_with_peer(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            randomness,
+            policy,
+            peer,
+        )
+        .map(drop)
+        .map_err(QueryError::Write)
+    };
+    if let Some(dir) = peer {
+        ports.fs.close_dir(dir);
+    }
+    result
 }
 
 /// What the load's records of reader retention say of a run no receipt holds.
@@ -197,7 +241,9 @@ pub(super) fn expiry(load: &Load, run: &str) -> Option<Expiry> {
 }
 
 /// The receipts a reader-retention step records deleting: a protocol `receipt.step` whose
-/// decision is retention's and whose `detail.scope` is `reads`, its `detail.receipts`.
+/// decision records actual deletions (`retention: deleted ...`, or `retention: deferred` with
+/// receipts already deleted before deferring — never a dry-run `retention: would delete ...`)
+/// and whose `detail.scope` is `reads`, its `detail.receipts`.
 fn reader_retention_deletions(value: &Value) -> Option<&alloc::vec::Vec<Value>> {
     let line = value.as_object()?;
     if !super::identity::is_protocol_record(line, "receipt.step") {
@@ -205,7 +251,7 @@ fn reader_retention_deletions(value: &Value) -> Option<&alloc::vec::Vec<Value>> 
     }
     line.get("decision")
         .and_then(Value::as_str)
-        .filter(|decision| decision.starts_with("retention:"))?;
+        .filter(|d| d.starts_with("retention: deleted ") || *d == "retention: deferred")?;
     let detail = line.get("detail")?;
     (detail.get("scope").and_then(Value::as_str) == Some("reads"))
         .then(|| detail.get("receipts").and_then(Value::as_array))

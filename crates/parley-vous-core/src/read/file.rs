@@ -19,7 +19,7 @@ use super::scan::{
 };
 use crate::messages::{LineError, sorted_value};
 use crate::port::{Environment, Filesystem, FsError, FsErrorKind};
-use crate::write::quarantined_receipt_stem;
+use crate::write::quarantined_receipt_parts;
 
 /// Which kind of file a read is of, which decides how a defect is attributed (§5, §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -172,6 +172,10 @@ pub struct FileRead {
     /// cannot read it ([`DefectCode::is_held_back`]), which is not invalid and keeps its runs
     /// from being folded. See [`FileRead::quarantined`] and [`FileRead::held_back`].
     pub defects: Vec<Defect>,
+    /// The quarantine token of the `.retention-<token>-<stem>.held` file this receipt was
+    /// recovered from, when `<stem>.jsonl` was missing during read; used to find matching
+    /// quarantined sidecars under the same token.
+    pub(crate) quarantine_token: Option<String>,
 }
 
 impl FileRead {
@@ -786,37 +790,44 @@ pub(super) fn run_of_file_name(path: &str) -> Option<String> {
 /// its own name, so a read loses nothing a pass set aside after the read listed it
 /// (flyingrobots/parley-vous#435). A receipt the pass deleted stays `NotFound`. A history segment
 /// is read once.
-fn read_receipt_lines(fs: &impl Filesystem, path: &str, source: Source) -> Result<Split, FsError> {
+fn read_receipt_lines(
+    fs: &impl Filesystem,
+    path: &str,
+    source: Source,
+) -> Result<(Split, Option<String>), FsError> {
     let first = read_lines(fs, path);
     let gone = matches!(&first, Err(e) if e.kind() == FsErrorKind::NotFound);
     if !gone || source != Source::Receipt {
-        return first;
+        return first.map(|split| (split, None));
     }
     let Some((dir, name)) = path.rsplit_once('/') else {
-        return first;
+        return first.map(|split| (split, None));
     };
     let Some(stem) = name.strip_suffix(".jsonl") else {
-        return first;
+        return first.map(|split| (split, None));
     };
     let dir = if dir.is_empty() { "/" } else { dir };
     if let Ok(mut names) = fs.list_dir(dir) {
         names.sort_unstable();
-        for held in names
-            .iter()
-            .filter(|held| quarantined_receipt_stem(held) == Some(stem))
-        {
+        for held in &names {
+            let Some((token, held_stem)) = quarantined_receipt_parts(held) else {
+                continue;
+            };
+            if held_stem != stem {
+                continue;
+            }
             let at = if dir == "/" {
                 format!("/{held}")
             } else {
                 format!("{dir}/{held}")
             };
             if let Ok(split) = read_lines(fs, &at) {
-                return Ok(split);
+                return Ok((split, Some(token.to_owned())));
             }
         }
     }
     // Given back meanwhile, or never set aside: its own name, once more.
-    read_lines(fs, path)
+    read_lines(fs, path).map(|split| (split, None))
 }
 
 /// Reads one receipt file: buffers it to its newlines, takes each complete line through
@@ -886,10 +897,11 @@ pub(super) fn read_file_for(
             source: error,
         }
     };
-    let split = read_receipt_lines(fs, &path, opts.source).map_err(|e| {
+    let (split, quarantine_token) = read_receipt_lines(fs, &path, opts.source).map_err(|e| {
         let problem = format!("the file could not be read ({:?})", e.kind());
         unreadable(e, problem)
     })?;
+    read.quarantine_token = quarantine_token;
     read.lines = split.lines.len();
     for line in &split.lines {
         match scan_for(&path, line.n, &line.bytes, numbers) {
@@ -1470,6 +1482,7 @@ mod tests {
             runs: runs.clone(),
             records: Vec::new(),
             defects,
+            quarantine_token: None,
         };
         let mut expected = runs;
         expected.push(String::from("run-absent"));

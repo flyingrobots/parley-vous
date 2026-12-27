@@ -94,8 +94,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
-    Judgement, Seen, SidecarName, eligible, head_digest, judge, observe, reads_in_flight,
-    sidecar_name,
+    Judgement, ReadScanCache, Seen, SidecarName, eligible, head_digest, judge, observe,
+    reads_in_flight_in_dirs, sidecar_name,
 };
 use super::head::{HeadRead, read_head, read_identity};
 use super::{EligibleBy, Owner, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
@@ -106,7 +106,10 @@ mod recover;
 
 use names::{Bundle, Part, parse, token};
 
-pub(crate) use names::{quarantined_receipt_stem, quarantined_stem};
+pub(crate) use names::{
+    quarantined_receipt_parts, quarantined_receipt_stem, quarantined_sidecars_matches,
+    quarantined_stem,
+};
 pub(super) use recover::recover;
 
 /// What deleting needs to know of the run: where, whose receipts, the run's own receipt name,
@@ -117,6 +120,8 @@ pub(super) struct Deleting<'a> {
     pub(super) owner: Owner<'a>,
     /// The run's own receipt file name: never a read in flight to defer to.
     pub(super) own: &'a str,
+    /// The other receipt directory for this working directory, when present.
+    pub(super) peer: Option<DirHandle>,
     pub(super) reference: Option<UnixNanos>,
     /// The stems where recovery left something stranded: no bundle there is deleted.
     pub(super) conflicts: &'a [String],
@@ -198,6 +203,7 @@ impl Deleting<'_> {
         candidates: &[Seen],
         excess: u64,
         counted: u64,
+        read_cache: &mut ReadScanCache,
     ) -> (RetentionOutcome, Vec<String>) {
         let mut tally = Tally::default();
         let mut excess = excess;
@@ -228,7 +234,7 @@ impl Deleting<'_> {
                         tally.conflicted.push(candidate.name.clone());
                         continue;
                     }
-                    match self.delete_one(fs, randomness, candidate, &mut tally) {
+                    match self.delete_one(fs, randomness, candidate, &mut tally, read_cache) {
                         Fate::Removed => {
                             removed = removed.saturating_add(1);
                             tally.routes.push(route);
@@ -300,6 +306,7 @@ impl Deleting<'_> {
         randomness: &mut R,
         decided: &Seen,
         tally: &mut Tally,
+        read_cache: &mut ReadScanCache,
     ) -> Fate {
         let quarantine = |kind| Fate::Stopped(stop(StopAt::Quarantine, kind));
         // It moved since the decision, or another tool's file is at the name: not ours to touch.
@@ -381,7 +388,14 @@ impl Deleting<'_> {
         // the quarantine name, just before the deletion, a reader's pass looks again, and gives
         // the bundle back if one is in flight.
         if self.owner.reads {
-            let active = match reads_in_flight(fs, self.dir, self.own, self.reference) {
+            let active = match reads_in_flight_in_dirs(
+                fs,
+                self.dir,
+                self.own,
+                self.peer,
+                self.reference,
+                read_cache,
+            ) {
                 Ok(active) => active,
                 Err(kind) => {
                     let _ = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);

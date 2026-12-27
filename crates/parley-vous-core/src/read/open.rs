@@ -1199,7 +1199,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     let counts = OpenCounts::of(&opened);
     report_and_emit(ports, run, &opened, counts)?;
     // The outcomes are built: retention now cannot delete beneath this drill-down's evaluation.
-    retain_reads(ports, randomness, run, opts.retention)?;
+    retain_reads(ports, randomness, run, opts.retention, &load)?;
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;

@@ -388,7 +388,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         decision(ports, run, digest_bytes)?;
     }
     // The answer is built: retention now cannot delete beneath this read's evaluation.
-    retain_reads(ports, randomness, run, asked.opts.retention)?;
+    retain_reads(ports, randomness, run, asked.opts.retention, &load)?;
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;
