@@ -241,6 +241,19 @@ of writer emission (T10b):
 {"event":"receipt.outputs","t":1795390370294,"seq":4,"run":"01M82SNWFCYTA4NZ7K43TESPAT","outputs":[{"slot":"out-1","path":"dist/bundle.js","op":"produce","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","bytes":4096},{"slot":"secret-out","path":"secrets/token.bin","op":"produce","state":"withheld"}],"complete":"claimed_complete","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.outputs","version":"1.0.0"}}
 ```
 
+## Draft witnessed retention record (`parley-vous.receipt.retention`)
+
+The `parley-vous.receipt.retention` (`1.0.0` draft; RFC 0001 task T11a, contracts Table 5d)
+message records a witnessed retention pass in two phases: `intended` before the transition and
+`observed` after it. `persisted` is reserved-open with the one known value `written` (an unknown
+value stays valid and is read as `unknown`). No writer emits it yet; the schema and hand-written
+OG-64 fixtures (`conformance/og/OG-64/`) pin the contract ahead of writer emission (T11c):
+
+```jsonl
+{"event":"receipt.retention","t":1795390370295,"seq":5,"run":"01M82SNWFCYTA4NZ7K43TESPAT","phase":"intended","pass":"p-1","policy":{"policy":{"id":"parley-vous.retention.count","version":"1.0.0"},"parameters":{"keep":10}},"custody":"repository-receipts","subjects":[{"slot":"s-1","kind":"receipt","run":"01M82SNWFCYTA4NZ7K43TESPAA","tool":"example","id":{"over":"receipt-bytes/1","alg":"sha256","hex":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}],"persisted":"written","producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.retention","version":"1.0.0"}}
+{"event":"receipt.retention","t":1795390370296,"seq":6,"run":"01M82SNWFCYTA4NZ7K43TESPAT","phase":"observed","of":{"run":"01M82SNWFCYTA4NZ7K43TESPAT","seq":5},"outcomes":[{"slot":"s-1","outcome":"observed_present","parts":[{"part":"receipt","outcome":"observed_absent"},{"part":"sidecars","outcome":"observed_present"}]}],"producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},"_schema":{"id":"parley-vous.receipt.retention","version":"1.0.0"}}
+```
+
 The dependency runs one way. The stream consumes the format; the format never requires the
 stream. Querying it is flyingrobots/parley#2, the reader's preference for the least-projected
 copy is flyingrobots/parley#58, and syncing it between machines is nobody's yet.

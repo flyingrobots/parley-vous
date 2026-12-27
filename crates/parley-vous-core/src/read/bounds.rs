@@ -168,6 +168,20 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ, PID, place!(0, M; "outputs", *, "bytes")],
     },
     Shipped {
+        id: "parley-vous.receipt.retention",
+        version: V1,
+        places: &[
+            T,
+            SEQ,
+            PID,
+            place!(1, M; "subject_count"),
+            place!(0, M; "of", "seq"),
+            place!(0, M; "absent_count"),
+            place!(0, M; "present_count"),
+            place!(0, M; "unknown_count"),
+        ],
+    },
+    Shipped {
         id: "parley-vous.receipt.step",
         version: V1,
         places: &[T, SEQ, PID],

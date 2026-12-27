@@ -249,6 +249,58 @@ pub enum ReadQueryView {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum ReceiptRetentionPhase {
+    #[serde(rename = "intended")]
+    Intended,
+    #[serde(rename = "observed")]
+    Observed,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum RetentionOutcomeOutcome {
+    #[serde(rename = "observed_absent")]
+    ObservedAbsent,
+    #[serde(rename = "observed_present")]
+    ObservedPresent,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum RetentionPartOutcomeOutcome {
+    #[serde(rename = "observed_absent")]
+    ObservedAbsent,
+    #[serde(rename = "observed_present")]
+    ObservedPresent,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum RunOutcome {
     #[serde(rename = "failed")]
     Failed,
@@ -343,6 +395,18 @@ pub struct CommandEffects {
     pub idempotent: bool,
     /// Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     pub bookkeeping: ::alloc::vec::Vec<Bookkeeping>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Commitment {
+    /// The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
+    pub over: ::alloc::string::String,
+    /// The digest algorithm. Reserved-open. Known: sha256. Same fallback.
+    pub alg: ::alloc::string::String,
+    /// Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
+    pub hex: ::alloc::string::String,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -949,6 +1013,14 @@ pub struct Page {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PolicyRef {
+    pub id: ::alloc::string::String,
+    pub version: ::alloc::string::String,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Producer {
     /// The program that emitted this line (spec §1.3).
@@ -1245,6 +1317,101 @@ pub struct ReceiptPaths {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
+/// Records a witnessed retention pass: an intended record before the transition and an observed record after it (RFC 0001 C8, contracts Table 5d).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct ReceiptRetention {
+    /// Always `"receipt.retention"`.
+    pub event: ::alloc::string::String,
+    /// POSIX time in milliseconds (spec §1.3).
+    pub t: i64,
+    /// The run's single counter (spec §1.3).
+    pub seq: i64,
+    /// The execution this line belongs to (spec §2.1).
+    pub run: ::alloc::string::String,
+    /// Closed. A further phase is a major version.
+    pub phase: ReceiptRetentionPhase,
+    /// intended: a token unique to this pass within the run, the same one the pass's anchor holds (Table 5e). A run may make more than one pass over one custody.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_pass",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pass: ::core::option::Option<::alloc::string::String>,
+    /// intended: the retention policy's id, version and parameters, as RetentionPolicy: {policy: PolicyRef, parameters: JSONObject}, both required. Absent on observed.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_policy",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub policy: ::core::option::Option<RetentionPolicy>,
+    /// intended: reserved-open. Known: repository-receipts, state-receipts, history. An unknown value: every claim about the subjects is unknown.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_custody",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub custody: ::core::option::Option<::alloc::string::String>,
+    /// intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_subjects",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subjects: ::core::option::Option<::alloc::vec::Vec<RetentionSubject>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_subject_count",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subject_count: ::core::option::Option<i64>,
+    /// intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Reserved-open. Known: written (Table 5c). An unknown value is read as unknown. Covers the receipt copy.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_persisted",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub persisted: ::core::option::Option<::alloc::string::String>,
+    /// observed: the intended record this one settles.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_of",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub of: ::core::option::Option<RecordId>,
+    /// observed: one per intended slot, or, when the intent recorded counts only, absent with the three counts below.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_outcomes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub outcomes: ::core::option::Option<::alloc::vec::Vec<RetentionOutcome>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_absent_count",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub absent_count: ::core::option::Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_present_count",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub present_count: ::core::option::Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_receipt_retention_unknown_count",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub unknown_count: ::core::option::Option<i64>,
+    /// Always `{"id": "parley-vous.receipt.retention", "version": "1.0.0"}`.
+    #[serde(rename = "_schema")]
+    pub schema: SchemaRef,
+    /// The process that emitted this line (spec §1.3).
+    pub producer: Producer,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
 /// One decision the program made while working, with its reason; receipt only (spec §5).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct ReceiptStep {
@@ -1334,6 +1501,73 @@ pub struct Redaction {
     pub schema: SchemaRef,
     /// The process that emitted this line (spec §1.3).
     pub producer: Producer,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RetentionOutcome {
+    /// A slot of the intended record. Each intended slot has exactly one outcome in a settlement.
+    pub slot: ::alloc::string::String,
+    /// Closed: observed_absent, observed_present, unknown. Derived from parts by the lookup rule of contracts Table 5b-i, never chosen.
+    pub outcome: RetentionOutcomeOutcome,
+    /// One entry for each part of the subject (Table 5b). Required: a subject's outcome is not stated without the outcomes of its parts.
+    pub parts: ::alloc::vec::Vec<RetentionPartOutcome>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RetentionPartOutcome {
+    /// Reserved-open. Known: receipt, sidecars (the two parts of a receipt subject), segment. A reader that does not know the value reads the part's outcome as unknown.
+    pub part: ::alloc::string::String,
+    /// Closed: observed_absent, observed_present, unknown.
+    pub outcome: RetentionPartOutcomeOutcome,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RetentionPolicy {
+    pub policy: PolicyRef,
+    pub parameters: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RetentionSubject {
+    /// Unique within this intended record.
+    pub slot: ::alloc::string::String,
+    /// Reserved-open. Known: receipt (a bundle: the receipt file and its sidecar directory), segment (a history segment). A reader that does not know the value reads every claim about the subject as unknown.
+    pub kind: ::alloc::string::String,
+    /// For a receipt: the run and tool of its head, which is how retention identifies a run's receipt today (write/retain.rs).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_retention_subject_run",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub run: ::core::option::Option<::alloc::string::String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_retention_subject_tool",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub tool: ::core::option::Option<::alloc::string::String>,
+    /// For a segment: its name within the custody.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_retention_subject_unit",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub unit: ::core::option::Option<::alloc::string::String>,
+    /// A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_retention_subject_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub id: ::core::option::Option<Commitment>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1704,6 +1938,12 @@ impl ReceiptInputs {
 impl ReceiptOutputs {
     /// The message id this type carries in `_schema.id`.
     pub const SCHEMA_ID: &'static str = "parley-vous.receipt.outputs";
+    /// The schema version this type carries in `_schema.version`.
+    pub const SCHEMA_VERSION: &'static str = "1.0.0";
+}
+impl ReceiptRetention {
+    /// The message id this type carries in `_schema.id`.
+    pub const SCHEMA_ID: &'static str = "parley-vous.receipt.retention";
     /// The schema version this type carries in `_schema.version`.
     pub const SCHEMA_VERSION: &'static str = "1.0.0";
 }
@@ -2088,6 +2328,67 @@ fn deserialize_receipt_outputs_complete<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<FootprintComplete>, D::Error> {
     refuse_null_field(deserializer, "complete")
 }
+fn deserialize_receipt_retention_absent_count<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "absent_count")
+}
+fn deserialize_receipt_retention_custody<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "custody")
+}
+fn deserialize_receipt_retention_of<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<RecordId>, D::Error> {
+    refuse_null_field(deserializer, "of")
+}
+fn deserialize_receipt_retention_outcomes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<RetentionOutcome>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "outcomes")
+}
+fn deserialize_receipt_retention_pass<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "pass")
+}
+fn deserialize_receipt_retention_persisted<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "persisted")
+}
+fn deserialize_receipt_retention_policy<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<RetentionPolicy>, D::Error> {
+    refuse_null_field(deserializer, "policy")
+}
+fn deserialize_receipt_retention_present_count<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "present_count")
+}
+fn deserialize_receipt_retention_subject_count<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "subject_count")
+}
+fn deserialize_receipt_retention_subjects<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<RetentionSubject>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "subjects")
+}
+fn deserialize_receipt_retention_unknown_count<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "unknown_count")
+}
 fn deserialize_receipt_step_detail<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -2112,6 +2413,26 @@ fn deserialize_record_ref_t<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "t")
+}
+fn deserialize_retention_subject_id<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<Commitment>, D::Error> {
+    refuse_null_field(deserializer, "id")
+}
+fn deserialize_retention_subject_run<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "run")
+}
+fn deserialize_retention_subject_tool<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "tool")
+}
+fn deserialize_retention_subject_unit<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "unit")
 }
 fn deserialize_run_bootstrap_dry_run<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
