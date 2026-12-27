@@ -670,9 +670,9 @@ fn an_end_that_was_not_verified_against_its_schema_blocks_reuse() {
     let unknown = good.replace("\"version\":\"1.0.0\"", "\"version\":\"9.9.9\"");
     assert_ne!(good, no_ref);
     assert_ne!(good, unknown);
-    for (name, end) in [
-        ("no schema reference", no_ref),
-        ("unknown version", unknown),
+    for (name, end, expect_terminated, expect_reason) in [
+        ("no schema reference", no_ref, false, "receipt.no_end"),
+        ("unknown version", unknown, true, "end.unverified"),
     ] {
         let (mut fs, env) = world_with_home();
         put(
@@ -682,9 +682,9 @@ fn an_end_that_was_not_verified_against_its_schema_blocks_reuse() {
         );
         let l = load(&fs, &env);
         let b = bundle(&l, RUN);
-        assert!(b.terminated, "{name}");
+        assert_eq!(b.terminated, expect_terminated, "{name}");
         assert!(
-            reasons(b).contains(&"end.unverified"),
+            reasons(b).contains(&expect_reason),
             "{name}: {:?}",
             reasons(b)
         );

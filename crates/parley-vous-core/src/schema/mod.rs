@@ -64,6 +64,7 @@ pub const SUPPORTED_KEYWORDS: &[&str] = &[
     "items",
     "minItems",
     "maxItems",
+    "uniqueItems",
     "minProperties",
     "minLength",
     "minimum",

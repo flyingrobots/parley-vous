@@ -579,7 +579,7 @@ fn rd_33b_a_drill_down_is_recorded_as_a_query_naming_the_ids_it_opens() {
     };
     assert_eq!(
         (schema.id.as_str(), schema.version.as_str()),
-        ("parley-vous.query", "1.0.0")
+        ("parley-vous.query", "2.0.0")
     );
     assert_eq!(
         q.value["records"],

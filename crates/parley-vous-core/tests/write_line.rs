@@ -58,7 +58,7 @@ fn end(status: i64) -> End {
         redacted: false,
         schema: SchemaRef {
             id: "parley-vous.end".into(),
-            version: "1.0.0".into(),
+            version: "2.0.0".into(),
         },
         producer: Producer {
             tool: "test".into(),
@@ -405,7 +405,7 @@ fn a_float_in_an_integer_field_is_refused_however_whole() {
         "9007199254740993",
     ] {
         let text = format!(
-            r#"{{"event":"end","status":{token},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+            r#"{{"event":"end","status":{token},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"2.0.0"}}}}"#
         );
         let refused = w.line(&mut now, &record(&text), &Scrub::Tool).unwrap_err();
         assert!(

@@ -567,7 +567,7 @@ fn a_secret_that_equals_an_integer_field_refuses_the_line_and_never_writes_a_str
     for secret in ["200", "255"] {
         let (mut w, mut now) = bootstrapped(&[secret]);
         let body = format!(
-            r#"{{"event":"end","status":{secret},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+            r#"{{"event":"end","status":{secret},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"2.0.0"}}}}"#
         );
         let refused = w
             .line(
@@ -593,7 +593,7 @@ fn a_secret_that_equals_a_boolean_or_any_typed_field_refuses_the_line() {
     // C-F-4: `redacted: false` with the secret `false` came out as the string "[redacted]", a
     // line the schema forbids. Every typed field is checked, so it is refused, naming the field.
     let (mut w, mut now) = bootstrapped(&["false"]);
-    let body = r#"{"event":"end","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}"#;
+    let body = r#"{"event":"end","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"2.0.0"}}"#;
     let refused = w
         .line(
             &mut now,

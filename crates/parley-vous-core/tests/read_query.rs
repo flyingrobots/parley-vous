@@ -225,7 +225,7 @@ fn rd_14g_plan_query_refuses_and_accepts_without_reading_or_writing_anything() {
     assert!(plan.budget_defaulted());
     assert_eq!(
         serde_json::to_value(plan.window()).unwrap(),
-        json!({"from": WIDE.0, "to": WIDE.1})
+        json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1})
     );
     assert_eq!(plan.view(), View::WhatFailed);
     // planQuery has no port to read or write through: that it is pure is in its signature.
@@ -308,7 +308,7 @@ fn rd_15a_an_accepted_query_leaves_exactly_one_query_record_carried_by_the_reads
         json!({"tool": "t", "cwd": "/work", "task": "flyingrobots/parley#48"})
     );
     assert_eq!(record["view"], json!("everything"));
-    assert_eq!(record["window"], json!({"from": WIDE.0, "to": WIDE.1}));
+    assert_eq!(record["window"], json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1}));
     assert_eq!(record["note"], json!("the golden case"));
     assert_eq!(record["budget"], json!({"records": 20}));
 }
@@ -334,7 +334,7 @@ fn rd_15b_the_recorded_query_loads_as_validated_against_parley_vous_query_1_0_0_
     };
     assert_eq!(
         (schema.id.as_str(), schema.version.as_str()),
-        ("parley-vous.query", "1.0.0")
+        ("parley-vous.query", "2.0.0")
     );
     // Every line the read wrote validates against its exact pair.
     assert!(
@@ -521,7 +521,7 @@ fn rd_16a_a_window_returns_the_records_inside_it_ascending_by_t_and_is_echoed_ve
     let answer = w.answer(&request("everything", window));
     assert_eq!(
         serde_json::to_value(answer.accepted.window()).unwrap(),
-        json!({"from": window.0, "to": window.1})
+        json!({"axis": "writer_t", "from": window.0, "to": window.1})
     );
     let records = answer.ranking.records();
     let mut runs: Vec<&str> = records.iter().map(|r| r.run.as_str()).collect();
@@ -551,7 +551,7 @@ fn rd_16c_a_window_no_record_falls_in_answers_with_no_records() {
     assert_eq!(answer.ranking.ranked.len(), 0);
     assert_eq!(
         serde_json::to_value(answer.accepted.window()).unwrap(),
-        json!({"from": window.0, "to": window.1})
+        json!({"axis": "writer_t", "from": window.0, "to": window.1})
     );
     assert!(answer.counts.scanned > 0);
     assert_eq!(queries(&w).len(), 1);
