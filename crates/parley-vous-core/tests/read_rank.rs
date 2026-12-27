@@ -250,10 +250,10 @@ fn rd_17i_an_undated_failed_peer_precedes_a_dated_succeeded_peer_in_a_change_vie
         .filter(|entry| entry.tier == Tier::Surface)
         .collect();
     assert_eq!(surface.len(), 2);
-    assert_eq!(ids(&[&surface[0].record, &surface[1].record]), [
-        format!("{failed}:2"),
-        format!("{ok}:2"),
-    ]);
+    assert_eq!(
+        ids(&[&surface[0].record, &surface[1].record]),
+        [format!("{failed}:2"), format!("{ok}:2"),]
+    );
     assert_eq!(surface[0].outcome, Outcome::Failed);
     assert_eq!(surface[1].outcome, Outcome::Succeeded);
     assert!(
