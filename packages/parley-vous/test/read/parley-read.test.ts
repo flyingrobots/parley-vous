@@ -863,6 +863,11 @@ describe("RD-14 a query without an asker, a view or a window is refused", () => 
     const { dir, env } = scratch();
     const relative = await queryReceipts({ asker: { tool: "t", cwd: "work" }, view: "everything", window: WIDE }, { cwd: dir, env });
     expect(codes(relative)).toEqual(["query.asker_invalid"]);
+    const emptyCwd = await queryReceipts({ asker: { tool: "t", cwd: "" }, view: "everything", window: WIDE }, { cwd: dir, env });
+    expect(codes(emptyCwd)).toEqual(["query.asker_invalid"]);
+    const rootCwd = planQuery({ asker: { tool: "t", cwd: "/" }, view: "everything", window: WIDE });
+    expect(rootCwd.refused).toBe(false);
+    if (!rootCwd.refused) expect(rootCwd.asker.cwd).toBe("/");
     const emptyTask = await queryReceipts({ asker: { tool: "t", task: "" }, view: "everything", window: WIDE }, { cwd: dir, env });
     expect(codes(emptyTask)).toEqual(["query.asker_invalid"]);
     const emptyNote = await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WIDE, note: "" }, { cwd: dir, env });

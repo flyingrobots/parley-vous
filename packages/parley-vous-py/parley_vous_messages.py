@@ -319,7 +319,7 @@ class EndSchemaRef(_EndSchemaRefRequired):
 _EndRequired = TypedDict('_EndRequired', {'event': Literal['end'], 't': int, 'seq': int, 'run': str, 'status': int, 'receipt': str, 'redacted': bool, '_schema': EndSchemaRef, 'producer': Producer})
 
 class End(_EndRequired):
-    """The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
+    """The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
 
     Message `parley-vous.end`, schema version `1.0.0`.
 
@@ -582,7 +582,7 @@ class Redaction(_RedactionRequired):
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The execution this line belongs to (spec §2.1).
-    in: The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source).
+    in: The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source).
     at: JSON Pointer (RFC 6901) within that record.
     producer: The process that emitted this line (spec §1.3).
     """

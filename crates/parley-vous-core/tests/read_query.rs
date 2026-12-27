@@ -247,9 +247,11 @@ fn rd_14h_an_asker_that_parley_vous_query_could_not_carry_is_refused() {
         ["query.asker_invalid"]
     );
     assert_eq!(
-        codes(w.ask(&with_asker(Some("/"), None))),
+        codes(w.ask(&with_asker(Some(""), None))),
         ["query.asker_invalid"]
     );
+    let root_plan = plan_query(&with_asker(Some("/"), None)).unwrap();
+    assert_eq!(root_plan.asker().cwd.as_deref(), Some("/"));
     assert_eq!(
         codes(w.ask(&with_asker(None, Some("")))),
         ["query.asker_invalid"]

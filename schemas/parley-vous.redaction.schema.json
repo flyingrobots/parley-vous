@@ -39,7 +39,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 9007199254740991,
-      "description": "The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source)."
+      "description": "The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source)."
     },
     "at": {
       "type": "string",

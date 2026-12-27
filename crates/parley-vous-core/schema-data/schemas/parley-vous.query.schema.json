@@ -55,7 +55,7 @@
         },
         "cwd": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 1,
           "format": "parley-vous-absolute-path",
           "description": "Absolute POSIX working directory the read was made from. Inferred from the process; omitted when it is not meaningful."
         },

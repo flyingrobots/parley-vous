@@ -76,7 +76,7 @@
         },
         "cwd": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 1,
           "format": "parley-vous-absolute-path"
         },
         "task": {

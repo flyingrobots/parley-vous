@@ -325,10 +325,10 @@ fn quoted(text: &str) -> String {
     Value::String(text.to_owned()).to_string()
 }
 
-/// What `parley-vous.query` holds an `asker.cwd` to: at least two characters, and the
-/// `parley-vous-absolute-path` format (§4.7).
+/// What `parley-vous.query` holds an `asker.cwd` to: the `parley-vous-absolute-path` format (§4.7),
+/// which accepts POSIX root `/` and rejects empty and relative paths.
 fn absolute_path(text: &str) -> bool {
-    text.chars().nth(1).is_some() && format::absolute_path(text)
+    format::absolute_path(text)
 }
 
 fn plan_view(view: Option<&str>, refusals: &mut Vec<QueryRefusal>) -> Option<View> {

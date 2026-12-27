@@ -393,7 +393,7 @@ export interface DoctorViolation {
     producer: Producer;
 }
 /**
- * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
+ * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
  *
  * Message `parley-vous.end`, schema version `1.0.0`.
  */
@@ -781,7 +781,7 @@ export interface Redaction {
     seq: number;
     /** The execution this line belongs to (spec §2.1). */
     run: string;
-    /** The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source). */
+    /** The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source). */
     in: number;
     /** JSON Pointer (RFC 6901) within that record. */
     at: string;

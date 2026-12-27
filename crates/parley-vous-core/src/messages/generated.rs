@@ -500,7 +500,7 @@ pub struct EmittedType {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
-/// The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
+/// The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct End {
     /// Always `"end"`.
@@ -1492,7 +1492,7 @@ pub struct Redaction {
     pub seq: i64,
     /// The execution this line belongs to (spec §2.1).
     pub run: ::alloc::string::String,
-    /// The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source).
+    /// The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source).
     pub r#in: i64,
     /// JSON Pointer (RFC 6901) within that record.
     pub at: ::alloc::string::String,
