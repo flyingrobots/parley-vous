@@ -379,7 +379,11 @@ fn why(view: View, key: &Key<'_>) -> Vec<String> {
         }));
     }
     reasons.push(String::from(if key.record.t.is_none() {
-        "no usable t, so it sorts last in its tier"
+        if view.implies_change() {
+            "no usable t, so it sorts last in its tier and outcome group"
+        } else {
+            "no usable t, so it sorts last in its tier"
+        }
     } else {
         "then t, run and seq ascending"
     }));

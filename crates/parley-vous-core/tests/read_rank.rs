@@ -218,6 +218,54 @@ fn rd_17h_a_record_with_no_usable_t_sorts_last_in_its_tier_rather_than_anywhere(
     assert_eq!(ranking.ranked.len(), 4);
 }
 
+#[test]
+fn rd_17i_an_undated_failed_peer_precedes_a_dated_succeeded_peer_in_a_change_view() {
+    let mut w = World::new();
+    let failed = run_id(1);
+    let ok = run_id(2);
+    let mut undated_failed = result(&failed, 2, 0);
+    undated_failed["t"] = json!("soon");
+    w.receipt(
+        &failed,
+        &[
+            head(&failed, 1, T0),
+            undated_failed,
+            end(&failed, 3, T0 + 10, 2),
+        ],
+    );
+    w.receipt(
+        &ok,
+        &[
+            head(&ok, 1, T0),
+            result(&ok, 2, T0 + 5),
+            end(&ok, 3, T0 + 10, 0),
+        ],
+    );
+    let load = w.load();
+    let records: Vec<&LoadedRecord> = load.bundles.iter().flat_map(|b| &b.records).collect();
+    let ranking = rank_records(View::WhatChanged, &records);
+    let surface: Vec<_> = ranking
+        .ranked
+        .iter()
+        .filter(|entry| entry.tier == Tier::Surface)
+        .collect();
+    assert_eq!(surface.len(), 2);
+    assert_eq!(ids(&[&surface[0].record, &surface[1].record]), [
+        format!("{failed}:2"),
+        format!("{ok}:2"),
+    ]);
+    assert_eq!(surface[0].outcome, Outcome::Failed);
+    assert_eq!(surface[1].outcome, Outcome::Succeeded);
+    assert!(
+        surface[0]
+            .why
+            .iter()
+            .any(|reason| reason == "no usable t, so it sorts last in its tier and outcome group"),
+        "unexpected why: {:?}",
+        surface[0].why
+    );
+}
+
 // ---- RD-18 a purpose that implies a change puts the failures first -------------------------------
 
 fn seed_pair(w: &mut World) {
