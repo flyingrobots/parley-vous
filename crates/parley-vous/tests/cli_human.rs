@@ -272,11 +272,12 @@ fn query_human_startup_refusal_renders_prose_on_stderr_and_exits_3_or_4_on_broke
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(!out.stderr.trim_start().starts_with('{'), "{}", out.stderr);
     assert!(
-        out.stderr.contains("startup.arguments_invalid"),
+        out.stderr.contains("startup.query_refused"),
         "{}",
         out.stderr
     );
     assert!(out.stderr.contains("query.view_unknown"), "{}", out.stderr);
+    assert!(out.stderr.contains("what-ran"), "{}", out.stderr);
     assert!(scene.receipts().is_empty(), "refusal must leave no receipt");
 
     let (reader, writer) = std::io::pipe().unwrap();

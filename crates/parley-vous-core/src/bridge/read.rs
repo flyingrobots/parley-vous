@@ -154,6 +154,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
         status: None,
         recorded: None,
         left: None,
+        refusals: None,
     }
 }
 
@@ -212,7 +213,14 @@ where
                 .iter()
                 .map(|refusal| format!("/query/{}", field(refusal.field)))
                 .collect();
-            (answer(outcome::pointing(code, pointers)), None)
+            let structured = refusals.into_iter().map(plan::refusal).collect();
+            (
+                ReadAnswer {
+                    refusals: Some(structured),
+                    ..answer(outcome::pointing(code, pointers))
+                },
+                None,
+            )
         }
         Err(error) => (failure(error), None),
     }

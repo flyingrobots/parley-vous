@@ -117,7 +117,14 @@ where
                     format!("/query/{name}")
                 })
                 .collect();
-            answer(outcome::pointing(code, pointers))
+            let structured = refusals
+                .into_iter()
+                .map(super::plan::open_refusal)
+                .collect();
+            ReadAnswer {
+                refusals: Some(structured),
+                ..answer(outcome::pointing(code, pointers))
+            }
         }
         Err(error) => failure(error),
     }

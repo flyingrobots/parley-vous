@@ -285,7 +285,8 @@ fn refused_read_carries_structured_refusals_in_full() {
         let mut world = World::new();
         let answer = read(&mut world, &req);
         assert_eq!(code(&answer), expected[0].0, "{answer}");
-        let expected_pointers: Vec<&str> = expected.iter().map(|(_, _, p)| *p).collect();
+        let mut expected_pointers: Vec<&str> = expected.iter().map(|(_, _, p)| *p).collect();
+        expected_pointers.sort_unstable();
         assert_eq!(pointers(&answer), expected_pointers, "{answer}");
         let refusals = answer["refusals"]
             .as_array()

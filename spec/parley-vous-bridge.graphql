@@ -835,6 +835,8 @@ type ReadAnswer @parley_vous_payload @parley_vous_closed {
   recorded: Boolean @parley_vous_optional
   "Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned."
   left: [String!] @parley_vous_optional
+  "Every refusal the core returned for the question, in evaluation order, with its code, field, problem, remedy and section; absent unless the question was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields."
+  refusals: [ReadPlanRefusal!] @parley_vous_optional
 }
 
 # ---------------------------------------------------------------------------------------------

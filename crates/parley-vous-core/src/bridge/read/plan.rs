@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use super::{field, open, query_fields};
 use crate::bridge::generated::{OpenPlanOutcome, OpenPlanRequest, OpenedId, ReadPlanRefusal};
 use crate::bridge::{Bridge, outcome, payload};
-use crate::read::{AcceptedQuery, OpenRefusalField, plan_open};
+use crate::read::{AcceptedQuery, OpenRefusal, OpenRefusalField, QueryRefusal, plan_open};
 
 impl Bridge {
     /// Checks an unvalidated ranked question without consulting any host port.
@@ -42,18 +42,7 @@ impl Bridge {
                         }
                     }
                     Err(reasons) => QueryPlanOutcome {
-                        refusals: Some(
-                            reasons
-                                .into_iter()
-                                .map(|r| ReadPlanRefusal {
-                                    code: r.code.as_str().to_owned(),
-                                    field: field(r.field).to_owned(),
-                                    problem: r.problem,
-                                    remedy: r.remedy,
-                                    section: r.section.to_owned(),
-                                })
-                                .collect(),
-                        ),
+                        refusals: Some(reasons.into_iter().map(refusal).collect()),
                         ..empty(outcome::code("query.refused"))
                     },
                 }
@@ -114,24 +103,33 @@ fn plan(fields: &Map<alloc::string::String, Value>) -> OpenPlanOutcome {
             ..result(outcome::code("open.planned"))
         },
         Err(reasons) => OpenPlanOutcome {
-            refusals: Some(
-                reasons
-                    .into_iter()
-                    .map(|reason| ReadPlanRefusal {
-                        code: reason.code.as_str().to_owned(),
-                        field: match reason.field {
-                            OpenRefusalField::Query(f) => field(f),
-                            OpenRefusalField::Records => "records",
-                        }
-                        .to_owned(),
-                        problem: reason.problem,
-                        remedy: reason.remedy,
-                        section: reason.section.to_owned(),
-                    })
-                    .collect(),
-            ),
+            refusals: Some(reasons.into_iter().map(open_refusal).collect()),
             ..result(outcome::code("open.refused"))
         },
+    }
+}
+
+pub(super) fn refusal(r: QueryRefusal) -> ReadPlanRefusal {
+    ReadPlanRefusal {
+        code: r.code.as_str().to_owned(),
+        field: field(r.field).to_owned(),
+        problem: r.problem,
+        remedy: r.remedy,
+        section: r.section.to_owned(),
+    }
+}
+
+pub(super) fn open_refusal(r: OpenRefusal) -> ReadPlanRefusal {
+    ReadPlanRefusal {
+        code: r.code.as_str().to_owned(),
+        field: match r.field {
+            OpenRefusalField::Query(f) => field(f),
+            OpenRefusalField::Records => "records",
+        }
+        .to_owned(),
+        problem: r.problem,
+        remedy: r.remedy,
+        section: r.section.to_owned(),
     }
 }
 

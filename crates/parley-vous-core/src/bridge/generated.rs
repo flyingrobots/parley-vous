@@ -1486,6 +1486,13 @@ pub struct ReadAnswer {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub left: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Every refusal the core returned for the question, in evaluation order, with its code, field, problem, remedy and section; absent unless the question was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_answer_refusals",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub refusals: ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3176,6 +3183,14 @@ fn deserialize_read_answer_recorded<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
     refuse_null_field(deserializer, "recorded")
+}
+fn deserialize_read_answer_refusals<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "refusals")
 }
 fn deserialize_read_answer_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

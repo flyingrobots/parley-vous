@@ -476,7 +476,10 @@ fn a_window_the_core_refuses_prints_the_cores_code_problem_and_remedy() {
     let problem = line["problem"].as_str().unwrap();
     let remedy = line["remedy"].as_str().unwrap();
     assert!(problem.contains("query.window_inverted"), "{line}");
-    assert!(problem.contains("to 5") && problem.contains("from 10"), "{line}");
+    assert!(
+        problem.contains("to 5") && problem.contains("from 10"),
+        "{line}"
+    );
     assert!(
         !problem.contains("the arguments could not be interpreted"),
         "{line}"
@@ -501,12 +504,12 @@ fn a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser() {
     let problem = line["problem"].as_str().unwrap();
     let remedy = line["remedy"].as_str().unwrap();
     assert!(problem.contains("query.budget_invalid"), "{line}");
-    assert!(problem.contains("budget.records"), "{line}");
+    assert!(problem.contains("budget bound"), "{line}");
     assert!(
         !problem.contains("the arguments could not be interpreted"),
         "{line}"
     );
-    assert!(remedy.contains("positive integer"), "{line}");
+    assert!(remedy.contains("integer of 1 or more"), "{line}");
 }
 
 #[test]
@@ -537,7 +540,7 @@ fn several_refusals_at_once_each_print_the_cores_code_problem_and_remedy() {
     }
     assert!(remedy.contains("asker.tool"), "{line}");
     assert!(remedy.contains("what-ran"), "{line}");
-    assert!(remedy.contains("positive integer"), "{line}");
+    assert!(remedy.contains("integer of 1 or more"), "{line}");
 }
 
 #[test]
