@@ -981,27 +981,47 @@ struct SidecarEvent {
 /// record is still the stored one exactly when it still has that many members.
 type Verified = (usize, u64, usize, bool);
 
-/// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
-/// names (§5), and says how many were restored. Run before the projections are folded: a restored
-/// record is the receipt's own, and a projection of it never beats it.
+/// Resolves every `sidecar` event held (and any plain-history `sidecar` event that no receipt
+/// copy occupies, so it still produces its `Unchecked` entry), folds each record restored back in
+/// at the `seq` it names (§5), and returns the resolutions and verification state. Run after receipt
+/// copies and before plain history and projections: a restored record is the receipt's own, and
+/// neither plain history nor a projection ever beats it.
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
     held: &mut BTreeMap<u64, Held>,
+    plain_history: &[&Raw<'_>],
     defects: &mut Vec<Defect>,
     read: (bool, super::NumberProfile<'_>),
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
-    let events: Vec<SidecarEvent> = held
+    let mut by_seq: BTreeMap<u64, SidecarEvent> = held
         .iter()
         .filter(|(_, e)| is_protocol_record(&e.base, "sidecar"))
-        .map(|(seq, e)| SidecarEvent {
-            seq: *seq,
-            kind: e.kind,
-            file: e.file.clone(),
-            line: e.line,
-            base: e.base.clone(),
+        .map(|(seq, e)| {
+            (
+                *seq,
+                SidecarEvent {
+                    seq: *seq,
+                    kind: e.kind,
+                    file: e.file.clone(),
+                    line: e.line,
+                    base: e.base.clone(),
+                },
+            )
         })
         .collect();
+    for r in plain_history {
+        if !held.contains_key(&r.seq) && is_protocol_record(r.obj, "sidecar") {
+            by_seq.entry(r.seq).or_insert_with(|| SidecarEvent {
+                seq: r.seq,
+                kind: r.kind,
+                file: r.file.to_owned(),
+                line: r.line,
+                base: r.obj.clone(),
+            });
+        }
+    }
+    let events: Vec<SidecarEvent> = by_seq.into_values().collect();
     let mut sidecars = Vec::new();
     let mut verified = Vec::new();
     for event in events {
@@ -1198,6 +1218,22 @@ fn fold_refusals_of(defects: &[Defect]) -> Vec<FoldRefusal> {
         .collect()
 }
 
+fn fold_raw(held: &mut BTreeMap<u64, Held>, run: &str, defects: &mut Vec<Defect>, r: &Raw<'_>) {
+    let copy = Incoming {
+        obj: r.obj,
+        kind: r.kind,
+        file: r.file,
+        line: r.line,
+        from_sidecar: false,
+        restored_by: None,
+        projected_by: &[],
+        opener: false,
+        violations: &r.record.violations,
+        pair: r.record.pair,
+    };
+    fold(held, r.seq, run, defects, &copy);
+}
+
 /// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
 /// against it.
 pub(super) fn build_bundle(
@@ -1211,29 +1247,31 @@ pub(super) fn build_bundle(
     let mut defects = attributed;
     let (raws, bundle_sources) = gather(run, sources, read_sidecars.1.javascript());
     let mut held: BTreeMap<u64, Held> = BTreeMap::new();
-    // The receipt copy is the record and a projection is a view of it: copies from sources that
-    // say nothing about a transform are folded first and alone, and a projected copy never adds
-    // a field to them.
+    // Receipts come before history, and a projection is a view of the record: fold receipt copies
+    // and restore receipt sidecars first, then fold plain history copies (keeping history as the
+    // fallback where no receipt copy exists), and finally fold projections.
     let mut whole = 0_usize;
+    let mut plain_history = Vec::new();
     for r in raws.iter().filter(|r| r.projection.is_none()) {
         whole += 1;
-        let copy = Incoming {
-            obj: r.obj,
-            kind: r.kind,
-            file: r.file,
-            line: r.line,
-            from_sidecar: false,
-            restored_by: None,
-            projected_by: &[],
-            opener: false,
-            violations: &r.record.violations,
-            pair: r.record.pair,
-        };
-        fold(&mut held, r.seq, run, &mut defects, &copy);
+        if r.kind == Where::History {
+            plain_history.push(r);
+            continue;
+        }
+        fold_raw(&mut held, run, &mut defects, r);
     }
-    let (mut sidecars, verified) =
-        restore_sidecars(fs, run, &mut held, &mut defects, read_sidecars);
+    let (mut sidecars, verified) = restore_sidecars(
+        fs,
+        run,
+        &mut held,
+        &plain_history,
+        &mut defects,
+        read_sidecars,
+    );
     let restored = verified.len();
+    for r in plain_history {
+        fold_raw(&mut held, run, &mut defects, r);
+    }
     let mut notes = fold_projections(run, &raws, &mut held, &mut defects, whole == 0);
     mark_withheld(&mut notes, &raws, &held);
     mark_matches(&mut sidecars, verified, &held);
