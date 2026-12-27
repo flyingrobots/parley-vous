@@ -84,13 +84,11 @@
           "receipt_unit": {
             "type": "string",
             "minLength": 1,
-            "format": "parley-vous-relative-path",
             "description": "For a failed sidecar only: the unit, within that source, of the receipt that names the sidecar. Required on a sidecar's defect entry and forbidden on every other entry."
           },
           "unit": {
             "type": "string",
             "minLength": 1,
-            "format": "parley-vous-relative-path",
             "description": "Its name within that source, relative, as listed; for a failed sidecar, the path its sidecar record states, relative to its receipt's directory. Not an absolute path."
           },
           "copy": {

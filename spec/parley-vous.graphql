@@ -966,9 +966,9 @@ type ManifestEntry @parley_vous_closed
   "The key of the source it was listed in."
   source: String! @parley_vous_minLength(value: 1)
   "For a failed sidecar only: the unit, within that source, of the receipt that names the sidecar. Required on a sidecar's defect entry and forbidden on every other entry."
-  receipt_unit: String @parley_vous_optional @parley_vous_minLength(value: 1) @parley_vous_format(name: "parley-vous-relative-path")
+  receipt_unit: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "Its name within that source, relative, as listed; for a failed sidecar, the path its sidecar record states, relative to its receipt's directory. Not an absolute path."
-  unit: String! @parley_vous_minLength(value: 1) @parley_vous_format(name: "parley-vous-relative-path")
+  unit: String! @parley_vous_minLength(value: 1)
   copy: String @parley_vous_optional @parley_vous_enum(values: ["incomplete", "segment", "projected"])
   code: String @parley_vous_optional @parley_vous_enum(values: ["unavailable", "invalid"])
   "A typed commitment to bytes (RFC 0001 C9). Compared as the whole tuple (over, alg, hex), never by hex alone."
