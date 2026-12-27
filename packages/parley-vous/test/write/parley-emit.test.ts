@@ -1305,6 +1305,44 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     expect(doctor({ stdout, stderr }, SCHEMAS_DIR).filter((v) => v.event === "doctor.violation")).toEqual([]);
   });
 
+  test("the example refuses a repeated command name and counts only direct regular files", () => {
+    const { dir, env } = scratch();
+    const countScript = resolve(import.meta.dir, "../../examples/count.ts");
+    const runEnv = { ...process.env, ...env };
+
+    const repeated = Bun.spawnSync(["bun", countScript, "files", "files"], { cwd: dir, env: runEnv });
+    const repeatedStdout = repeated.stdout.toString(), repeatedStderr = repeated.stderr.toString();
+    expect(repeated.exitCode).toBe(3);
+    expect(repeatedStdout).toBe("");
+    expect(repeatedStderr.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>))
+      .toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
+
+    const repeatedTool = Bun.spawnSync(["bun", countScript, "count"], { cwd: dir, env: runEnv });
+    const repeatedToolStdout = repeatedTool.stdout.toString(), repeatedToolStderr = repeatedTool.stderr.toString();
+    expect(repeatedTool.exitCode).toBe(3);
+    expect(repeatedToolStdout).toBe("");
+    expect(repeatedToolStderr.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>))
+      .toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
+
+    writeFileSync(join(dir, "regular.txt"), "hello");
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "inside.txt"), "world");
+    symlinkSync(join(dir, "regular.txt"), join(dir, "link-to-regular.txt"));
+    symlinkSync(join(dir, "missing.txt"), join(dir, "dangling-link.txt"));
+
+    const ok = Bun.spawnSync(["bun", countScript, "files"], { cwd: dir, env: runEnv });
+    expect(ok.exitCode).toBe(0);
+    const outLines = ok.stdout.toString().trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(outLines.find((l) => l.event === "result")).toMatchObject({ event: "result", files: 1 });
+    const receiptName = readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!;
+    const receiptLines = readFileSync(join(dir, ".parley-vous", "receipts", receiptName), "utf8")
+      .trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+    const step = receiptLines.find((l) => l.event === "receipt.step" && String(l.decision ?? "").startsWith("counted "));
+    expect(step?.detail).toEqual({ names: ["regular.txt"] });
+  });
+
   test("a throwing human renderer falls back to the default rendering and the run completes", async () => {
     const { dir, env } = scratch();
     const s = streams();
