@@ -144,4 +144,43 @@ describe("validator(schemas) with tool-owned records (#624)", () => {
     if (bad.state !== "invalid") return;
     expect(bad.errors.some((e) => e.includes("/value"))).toBe(true);
   });
+
+  test("enforces envelope t and seq bounds before selecting a supplied tool schema", () => {
+    const looseToolSchema = {
+      id: "gh-profile.loose",
+      version: "1.0.0",
+      schema: {
+        type: "object",
+        required: ["_schema"],
+        properties: {
+          _schema: { type: "object" },
+        },
+      },
+    };
+    const v = validator([looseToolSchema]);
+
+    const overBigint = v.validate({
+      ...baseEnvelope,
+      t: 9007199254740992n,
+      seq: 1n,
+      _schema: { id: "gh-profile.loose", version: "1.0.0" },
+    });
+    expect(overBigint).toEqual({
+      state: "invalid",
+      schema: { id: "gh-profile.loose", version: "1.0.0" },
+      errors: ["/t must be <= 9007199254740991"],
+    });
+
+    const overNumber = v.validate({
+      ...baseEnvelope,
+      t: 1,
+      seq: 9007199254740992,
+      _schema: { id: "gh-profile.loose", version: "1.0.0" },
+    });
+    expect(overNumber).toEqual({
+      state: "invalid",
+      schema: { id: "gh-profile.loose", version: "1.0.0" },
+      errors: ["/seq must be <= 9007199254740991"],
+    });
+  });
 });
