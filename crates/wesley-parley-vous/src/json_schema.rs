@@ -344,7 +344,23 @@ fn when_schema(catalog: &Catalog, o: &Object, w: &When) -> Json {
     for (n, v) in &w.set {
         props.insert(n.clone(), json!({"const": v}));
     }
-    then.insert("properties".into(), Json::Object(props));
+    if !props.is_empty() || w.forbid.is_empty() {
+        then.insert("properties".into(), Json::Object(props));
+    }
+    match w.forbid.as_slice() {
+        [] => {}
+        [single] => {
+            then.insert("not".into(), json!({"required": [single]}));
+        }
+        many => {
+            // Each field gets its own `not`: `not: { required: [a, b] }` would only forbid both together.
+            let clauses: Vec<Json> = many
+                .iter()
+                .map(|n| json!({"not": {"required": [n]}}))
+                .collect();
+            then.insert("allOf".into(), Json::Array(clauses));
+        }
+    }
     let mut then = Json::Object(then);
     // The forbidden form names each ancestor as required, or an object without the parent would
     // satisfy `then` vacuously and `not` would reject it.
