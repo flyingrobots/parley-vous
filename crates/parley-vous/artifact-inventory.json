@@ -1,0 +1,35 @@
+{
+  "artifact": "parley-vous",
+  "kind": "crate",
+  "exact": {
+    ".cargo_vcs_info.json": "manifest",
+    "Cargo.toml": "manifest",
+    "Cargo.toml.orig": "manifest",
+    "core-identity.json": "wasm-core",
+    "LICENSE": "legal",
+    "NOTICE": "legal",
+    "README.md": "documentation",
+    "src/adapter.rs": "runtime-module",
+    "src/bin/parley-vous/arguments.rs": "runtime-module",
+    "src/bin/parley-vous/declaration.rs": "runtime-module",
+    "src/bin/parley-vous/doctor.rs": "runtime-module",
+    "src/bin/parley-vous/human.rs": "runtime-module",
+    "src/bin/parley-vous/main.rs": "entrypoint",
+    "src/bin/parley-vous/refusal.rs": "runtime-module",
+    "src/filesystem.rs": "runtime-module",
+    "src/filesystem/held.rs": "runtime-module",
+    "src/filesystem/io.rs": "runtime-module",
+    "src/host_context/config.rs": "runtime-module",
+    "src/host_context/mod.rs": "runtime-module",
+    "src/host_context/tests.rs": "runtime-module",
+    "src/host_context/unix.rs": "runtime-module",
+    "src/lib.rs": "entrypoint",
+    "src/ports.rs": "runtime-module"
+  },
+  "patterns": [],
+  "required": [
+    "Cargo.toml",
+    "core-identity.json",
+    "src/lib.rs"
+  ]
+}

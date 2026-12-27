@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_report/1.1.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_report/1.2.0",
   "title": "release report",
   "description": "What one release of one package is, written by scripts/release-gate.ts beside the artifact and attached to the GitHub release: a JSON document, not a line. It is never inside the artifact it describes. Tooling output, not a protocol message.",
   "type": "object",
@@ -30,7 +30,7 @@
           "const": "parley-vous.tooling.release_report"
         },
         "version": {
-          "const": "1.1.0"
+          "const": "1.2.0"
         }
       }
     },
@@ -190,7 +190,11 @@
         "sha256",
         "sha1",
         "integrity",
-        "files"
+        "compressed_bytes",
+        "unpacked_bytes",
+        "dependency_footprint",
+        "files",
+        "inventory"
       ],
       "additionalProperties": false,
       "properties": {
@@ -216,13 +220,56 @@
           "pattern": "^sha512-",
           "description": "What a lockfile records, and what npm prints as integrity."
         },
+        "compressed_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unpacked_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dependency_footprint": {
+          "type": "object",
+          "required": [
+            "count",
+            "dependencies"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dependencies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "spec"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "spec": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
         "files": {
           "type": "array",
           "items": {
             "type": "object",
             "required": [
               "path",
-              "sha256"
+              "sha256",
+              "bytes"
             ],
             "additionalProperties": false,
             "properties": {
@@ -233,7 +280,98 @@
               "sha256": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
               }
+            }
+          }
+        },
+        "inventory": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "artifact",
+            "kind",
+            "passed",
+            "entries",
+            "unexpected",
+            "missing",
+            "unpacked_bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "enum": [
+                "npm",
+                "wheel",
+                "crate"
+              ]
+            },
+            "passed": {
+              "type": "boolean"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "sha256",
+                  "bytes",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "enum": [
+                      "manifest",
+                      "entrypoint",
+                      "runtime-module",
+                      "wasm-core",
+                      "native-binary",
+                      "type-declaration",
+                      "legal",
+                      "documentation"
+                    ]
+                  }
+                }
+              }
+            },
+            "unexpected": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unpacked_bytes": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         }

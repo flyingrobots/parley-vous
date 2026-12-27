@@ -419,7 +419,7 @@ The same run for `parley-emit` and `parley-read` exited `1` with the same two bl
 
 ### The release report
 
-One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.1.0
+One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.2.0
 (`scripts/release-report.schema.json`). It is written beside the artifact and attached to the
 GitHub release; it is never inside the artifact it describes.
 
@@ -431,9 +431,19 @@ GitHub release; it is never inside the artifact it describes.
 | `spec_release` | The latest dated heading of the root `CHANGELOG.md` at the commit: version and date |
 | `schema_source` | The commit the artifact's bundled schemas were copied from, as the artifact states it |
 | `schemas` | Every schema the artifact bundles: the pair, whether the artifact's code stamps it, its snapshot path, the SHA-256 of that snapshot file (null for a draft), the release that names it, and `definition`: what the gate found comparing the bundled definition with the snapshot as a JSON value, `same_json_value`, `differs` or `unreadable` (null when no released snapshot was compared). The digest is the snapshot's, not the bundle's: under rule (A) the bundled bytes need not be the snapshot's |
-| `artifact` | File name, size, SHA-256, SHA-1 (what npm prints as `shasum`), `integrity` (what a lockfile records), and every file inside by digest |
+| `artifact` | File name, compressed size (`bytes`, `compressed_bytes`), unpacked size (`unpacked_bytes`), declared runtime `dependency_footprint`, SHA-256, SHA-1 (what npm prints as `shasum`), `integrity` (what a lockfile records), every file inside by digest and byte size, and the `inventory` verification result when `artifact-inventory.json` is present |
 | `gate` | The phase, the verdict, the checker's schema version, both references with their commits, how the frozen-since reference was chosen, and every refusal |
 | `consumer` | With `--consumer`: the directory, the reader as installed, the dependency's exact version, resolution and integrity, and the smoke read's counts; otherwise null |
+
+### Packed artifact file inventories
+
+Each distributable package and crate carries an explicit `artifact-inventory.json` mapping every
+packed file to one of the eight FlyingRobots Engineering Standard §2 inclusion reasons:
+`manifest`, `entrypoint`, `runtime-module`, `wasm-core`, `native-binary`, `type-declaration`,
+`legal`, and `documentation`. When `artifact-inventory.json` is present, `scripts/release-gate.ts`
+checks the unpacked artifact contents against it and emits `gate.inventory_unexpected` for any
+unlisted file or `gate.inventory_missing` for any absent required file (such as
+`core/parley-vous.wasm`).
 
 It does not carry a stage id. The job that stages on npm authenticates by OIDC, and that token
 cannot list or view what it staged, so the id is read by the owner with `npm stage list`
