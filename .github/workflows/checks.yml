@@ -326,7 +326,7 @@ jobs:
   generate:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.outputs.spec_gen != 'false' }}
-    runs-on: [self-hosted, Linux, ARM64, mac-desk, parley-vous]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
