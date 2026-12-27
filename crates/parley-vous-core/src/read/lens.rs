@@ -678,6 +678,7 @@ fn build_lens(
     runs: Vec<RunSection>,
     counts: (usize, usize),
     evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
 ) -> Lens {
     let (total, folded) = counts;
     let excluded = total.saturating_sub(kept.len());
@@ -704,7 +705,7 @@ fn build_lens(
             on_behalf_of: asker.on_behalf_of.clone(),
             extra: asker.extra.clone(),
         },
-        authority: Authority {
+        authority: authority.cloned().unwrap_or_else(|| Authority {
             policy: PolicyRef {
                 id: String::from("local-user"),
                 version: String::from("1.0.0"),
@@ -713,7 +714,7 @@ fn build_lens(
             disclosure: String::from("authorized_scope"),
             narrowing: String::from("none"),
             extra: Map::new(),
-        },
+        }),
         evidence: evidence.cloned().unwrap_or_else(|| LensEvidence {
             identity: LensEvidenceIdentity::Unidentified,
             id: None,
@@ -818,7 +819,7 @@ pub(crate) fn sufficient_bytes_with_producer(
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
-    sufficient_bytes_with_evidence(spec, accounting, producer, total, folded, None)
+    sufficient_bytes_with_evidence(spec, accounting, producer, total, folded, None, None)
 }
 
 pub(crate) fn sufficient_bytes_with_evidence(
@@ -828,6 +829,7 @@ pub(crate) fn sufficient_bytes_with_evidence(
     total: usize,
     folded: usize,
     evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
 ) -> Result<u64, Refusal> {
     let owned_fallback = LoadAccounting::from_unread(spec.unread);
     let accounting = accounting.unwrap_or(&owned_fallback);
@@ -842,6 +844,7 @@ pub(crate) fn sufficient_bytes_with_evidence(
             Vec::new(),
             (total, folded),
             evidence,
+            authority,
         ))
         .map(|n| u64::try_from(n).unwrap_or(u64::MAX))
     };
@@ -898,10 +901,14 @@ pub(crate) fn digest_for_with_producer<'a>(
     held_back: &BTreeSet<String>,
 ) -> Result<Digested<'a>, Refusal> {
     digest_for_with_evidence(
-        spec, accounting, producer, ranked, outcomes, held_back, None,
+        spec, accounting, producer, ranked, outcomes, held_back, None, None,
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal digest entry point wires optional evidence and effective authority alongside spec and ranking"
+)]
 pub(crate) fn digest_for_with_evidence<'a>(
     spec: &DigestSpec<'_>,
     accounting: Option<&LoadAccounting>,
@@ -910,6 +917,7 @@ pub(crate) fn digest_for_with_evidence<'a>(
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
     evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
 ) -> Result<Digested<'a>, Refusal> {
     let owned_fallback = LoadAccounting::from_unread(spec.unread);
     let accounting = accounting.unwrap_or(&owned_fallback);
@@ -965,6 +973,7 @@ pub(crate) fn digest_for_with_evidence<'a>(
             runs,
             counts,
             evidence,
+            authority,
         )
     };
     let limit = stated.and_then(|b| usize::try_from(b).ok());

@@ -256,6 +256,19 @@ impl SourceSelection {
     }
 }
 
+/// Internal representation of which runs the effective policy withholds (contracts Table 3d row 1).
+///
+/// Always [`RunWithholding::None`] for every shipped policy (`local-user` excludes nothing).
+/// The `Runs` variant exists only in unit tests to exercise Table 3d against the real reader
+/// implementation without making any withholding policy selectable from any released entry point.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum RunWithholding {
+    #[default]
+    None,
+    #[cfg(test)]
+    Runs(BTreeSet<String>),
+}
+
 /// Unforgeable witness that policy selection, host context, and source selection all passed before
 /// any listing, open, or probe. Created only by [`fix_sources`].
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +276,7 @@ pub struct AdmittedSources {
     policy: PolicyRef,
     sources: Vec<String>,
     allow_builtin_discovery: bool,
+    withholding: RunWithholding,
 }
 
 impl AdmittedSources {
@@ -286,9 +300,90 @@ impl AdmittedSources {
         LOCAL_USER_DISCLOSURE
     }
 
-    /// Effective narrowing value (`none` for `local-user`).
-    pub const fn narrowing(&self) -> &'static str {
-        LOCAL_USER_NARROWING
+    /// Effective narrowing value (`none` for `local-user`; `possible` when the effective policy
+    /// may withhold runs, per contracts Table 3a-iv row 1).
+    pub fn narrowing(&self) -> &'static str {
+        if self.withholds_runs() {
+            "possible"
+        } else {
+            LOCAL_USER_NARROWING
+        }
+    }
+
+    /// Decides whether `run` is withheld under the effective policy (contracts Table 3d row 1).
+    ///
+    /// This is the **single** statement of the withheld-run rule in the reader. Every component
+    /// (window filtering, run entries, accounting, evidence identity, fold, ranking, warnings,
+    /// drill-down) consults this boundary. The decision depends only on the effective policy and
+    /// permitted query context, never on whether a record is held.
+    pub fn is_run_withheld(&self, run: &str) -> bool {
+        let _ = run;
+        match &self.withholding {
+            RunWithholding::None => false,
+            #[cfg(test)]
+            RunWithholding::Runs(runs) => runs.contains(run),
+        }
+    }
+
+    /// Whether this policy withholds any run's entry (contracts Table 3d rows 5 & 6).
+    pub fn withholds_runs(&self) -> bool {
+        match &self.withholding {
+            RunWithholding::None => false,
+            #[cfg(test)]
+            RunWithholding::Runs(runs) => !runs.is_empty(),
+        }
+    }
+
+    /// The policy's identity disclosure mode (contracts Table 2; Table 3d row 5).
+    ///
+    /// A policy that withholds any run's entry is a withholding policy for identity:
+    /// `withheld` in every answer under it, whatever is held.
+    pub fn identity_mode(&self) -> super::evidence::IdentityMode {
+        if self.withholds_runs() {
+            super::evidence::IdentityMode::Withhold
+        } else {
+            super::evidence::IdentityMode::Disclose
+        }
+    }
+
+    /// Whether `defect` is attributed to a withheld run by coordinates readable without its
+    /// content (its `run` field or the `<run>.jsonl` file name), per contracts Table 3d row 3.
+    pub(crate) fn is_defect_withheld(&self, defect: &super::defect::Defect) -> bool {
+        if !self.withholds_runs() {
+            return false;
+        }
+        if let Some(run) = defect.run.as_deref()
+            && self.is_run_withheld(run)
+        {
+            return true;
+        }
+        defect
+            .file
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.strip_suffix(".jsonl"))
+            .is_some_and(|run| self.is_run_withheld(run))
+    }
+
+    /// Test-only constructor injecting a withholding policy through the internal testing boundary.
+    ///
+    /// Compiled only under `#[cfg(test)]`; unreachable from any released entry point, CLI flag,
+    /// environment variable, configuration file, or public policy registry.
+    #[cfg(test)]
+    pub(crate) fn for_test_with_withheld_runs(
+        sources: Vec<String>,
+        withheld_runs: BTreeSet<String>,
+    ) -> Self {
+        Self {
+            policy: PolicyRef {
+                id: String::from("test-withhold"),
+                version: String::from("1.0.0"),
+                extra: Map::new(),
+            },
+            sources,
+            allow_builtin_discovery: false,
+            withholding: RunWithholding::Runs(withheld_runs),
+        }
     }
 
     /// Whether `path` is within the admitted source set for this read.
@@ -329,7 +424,7 @@ impl AdmittedSources {
         Authority {
             policy: self.policy.clone(),
             disclosure: String::from(LOCAL_USER_DISCLOSURE),
-            narrowing: String::from(LOCAL_USER_NARROWING),
+            narrowing: String::from(self.narrowing()),
             extra: Map::new(),
         }
     }
@@ -449,6 +544,7 @@ pub fn fix_sources(
         },
         sources: admitted,
         allow_builtin_discovery,
+        withholding: RunWithholding::None,
     })
 }
 
