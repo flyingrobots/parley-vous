@@ -438,13 +438,50 @@ fn a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure() {
 }
 
 #[test]
-fn a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag() {
+fn a_query_the_core_refuses_is_a_startup_failure_with_the_cores_diagnostic() {
     let scene = Scene::new();
     let printed = scene.cli(&["query", "--asker", "cli-test", "--view", "no-such-view"]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("query.view_unknown"), "{problem}");
-    assert!(problem.contains("--view"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.view_unknown"), "{line}");
+    assert!(problem.contains("no-such-view"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(
+        remedy.contains("what-ran") && remedy.contains("everything"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_window_the_core_refuses_prints_the_cores_code_problem_and_remedy() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--from",
+        "10",
+        "--to",
+        "5",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.window_inverted"), "{line}");
+    assert!(problem.contains("to 5") && problem.contains("from 10"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(remedy.contains("to"), "{line}");
 }
 
 #[test]
@@ -459,9 +496,48 @@ fn a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser() {
         "--records",
         "many",
     ]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("query.budget_invalid"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.budget_invalid"), "{line}");
+    assert!(problem.contains("budget.records"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(remedy.contains("positive integer"), "{line}");
+}
+
+#[test]
+fn several_refusals_at_once_each_print_the_cores_code_problem_and_remedy() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--view",
+        "no-such-view",
+        "--from",
+        "10",
+        "--to",
+        "5",
+        "--records",
+        "many",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    for code in [
+        "query.asker_unnamed",
+        "query.view_unknown",
+        "query.window_inverted",
+        "query.budget_invalid",
+    ] {
+        assert!(problem.contains(code), "missing {code} in {line}");
+    }
+    assert!(remedy.contains("asker.tool"), "{line}");
+    assert!(remedy.contains("what-ran"), "{line}");
+    assert!(remedy.contains("positive integer"), "{line}");
 }
 
 #[test]
@@ -482,9 +558,16 @@ fn an_id_without_a_seq_is_refused_before_the_bootstrap_line() {
 fn open_with_no_ids_is_the_drill_downs_refusal() {
     let scene = Scene::new();
     let printed = scene.cli(&["open", "--asker", "cli-test", "--view", "everything"]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("open.records_missing"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("open.records_missing"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(!remedy.is_empty(), "{line}");
 }
 
 #[test]
