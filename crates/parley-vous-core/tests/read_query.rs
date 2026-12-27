@@ -308,7 +308,10 @@ fn rd_15a_an_accepted_query_leaves_exactly_one_query_record_carried_by_the_reads
         json!({"tool": "t", "cwd": "/work", "task": "flyingrobots/parley#48"})
     );
     assert_eq!(record["view"], json!("everything"));
-    assert_eq!(record["window"], json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1}));
+    assert_eq!(
+        record["window"],
+        json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1})
+    );
     assert_eq!(record["note"], json!("the golden case"));
     assert_eq!(record["budget"], json!({"records": 20}));
 }

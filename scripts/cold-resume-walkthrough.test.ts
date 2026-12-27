@@ -53,16 +53,16 @@ describe("cold-resume walkthrough (#139)", () => {
     const runSections = whatRan?.digest?.runs ?? [];
     expect(runSections).toHaveLength(6);
 
-    const divASection = runSections.find((s) => s.run === divA?.runId);
-    const divBSection = runSections.find((s) => s.run === divB?.runId);
-    expect(divASection?.outcome).toBe("succeeded");
-    expect(divBSection?.outcome).toBe("succeeded");
+    const divASection = runSections.find((s) => s.run === divA?.runId) as Record<string, unknown> | undefined;
+    const divBSection = runSections.find((s) => s.run === divB?.runId) as Record<string, unknown> | undefined;
+    expect((divASection?.assessment as { status?: string } | undefined)?.status).toBe("succeeded");
+    expect((divBSection?.assessment as { status?: string } | undefined)?.status).toBe("succeeded");
     expect(divASection?.folded).toBeUndefined();
     expect(divBSection?.folded).toBeUndefined();
 
-    const interruptedSection = runSections.find((s) => s.run === interrupted?.runId);
-    expect(interruptedSection?.outcome).toBe("undetermined");
-    expect(interruptedSection?.reason).toBe("no_end_in_window");
+    const interruptedSection = runSections.find((s) => s.run === interrupted?.runId) as Record<string, unknown> | undefined;
+    expect((interruptedSection?.assessment as { status?: string } | undefined)?.status).toBe("not_established");
+    expect((interruptedSection?.assessment as { reason?: string } | undefined)?.reason).toBe("no_terminal_in_window");
 
     // Reader drill-down opens supporting records and records bytes returned.
     const drillDown = result.reads.find((r) => r.kind === "open");

@@ -84,7 +84,7 @@ describe("RD-120 an integer beyond a double's range is loaded exactly and compar
     const r = await ask("9007199254740992", "9007199254740993");
     expect(r.sections).toBe(2);
     expect(r.folded).toBe(0);
-    expect(r.answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(r.answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(r.a).toBe(9007199254740992n);
     expect(r.b).toBe(9007199254740993n);
     expect(String(r.b)).toBe("9007199254740993");
@@ -723,7 +723,7 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
     });
     const runs = [1, 2, 3].map(runId);
     const ranked = runs.flatMap((run, i) => [
-      rec(run, 1, "receipt.head", T0 + i, { inv: "inv_same", resolved: {} }), rec(run, 2, "result", T0 + i, { value: 1 }), rec(run, 3, "end", T0 + i, { status: 0, redacted: false }),
+      rec(run, 1, "receipt.head", T0 + i, { inv: "inv_same", inv_derivation: "core/1", resolved: {} }), rec(run, 2, "result", T0 + i, { value: 1 }), rec(run, 3, "end", T0 + i, { status: 0, redacted: false }),
     ]);
     const outcomes = Object.fromEntries(runs.map((r) => [r, "succeeded" as const]));
     expect(foldRuns(ranked, outcomes, "everything").folds.get(runs[2]!)!.others).toBe(2);
@@ -866,8 +866,9 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digest.runs[1]!.folded).toEqual({ others: 1, records: 3, stands_for: [runId(1)] });
     // The text that went out, not an object in memory.
     const written = lensLine(answer);
-    expect(written).toContain(`{"run":"${runId(2)}","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count","limit":9007199254740992},"inv":"inv_same","outcome":"succeeded"}`);
-    expect(written).toContain(`{"run":"${runId(3)}","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count","limit":9007199254740993},"inv":"inv_same","outcome":"succeeded","folded":`);
+    expect(written).toContain(`"resolved":{"command":"count","limit":9007199254740992}`);
+    expect(written).toContain(`"resolved":{"command":"count","limit":9007199254740993}`);
+    expect(written).toContain(`"assessment":{"status":"succeeded"}`);
     expect(written).not.toContain(`"dropped"`);
     // The same line reached the read's stdout.
     expect(exactJson(answer.lines.find((l) => l.event === "lens"))).toBe(written);
@@ -977,7 +978,8 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     receipt(receipts, 1, "1", `{"command":"count","limit":9007199254740993,"pad":"${"x".repeat(10_000)}"}`);
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW }, { cwd: dir, env }));
     const written = lensLine(answer);
-    expect(written).toContain(`{"run":"${runId(1)}","tool":"t","v":"0.0.1","argv":["t","count"],"inv":"inv_same","outcome":"succeeded","dropped":["resolved"]}`);
+    expect(written).toContain(`"dropped":["resolved"]`);
+    expect(written).toContain(`"assessment":{"status":"succeeded"}`);
     expect(written).not.toContain("9007199254740993");
     // The head it was read off still holds it, exactly.
     const head = answer.records.find((x) => x.event === "receipt.head")!;

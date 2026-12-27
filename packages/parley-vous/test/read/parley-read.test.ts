@@ -1411,7 +1411,9 @@ describe("RD-40 under a change view a warning ranks with its run's failure", () 
     expect(answer.records.map((r) => r.event)).toEqual(Array(20).fill("result"));
     expect(answer.records.some((r) => r.event === "warning")).toBe(false);
     expect(answer.ranking.counts.failure).toBe(0);
-    expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 80, folded: 0 });
+    expect(answer.digest.loss.bound).toBe("count_only");
+    expect(answer.digest.loss.excluded).toBe(80);
+    expect(answer.digest.loss.folded).toBe(0);
   });
 
   test("a failed run's warning is promoted with its failure and a succeeded run's is not", async () => {
@@ -1804,7 +1806,7 @@ describe("RD-22 a digest never reads as complete", () => {
     const lens = validator();
     const asRecord = (a: QueryAnswer) => a.lines.find((l) => l.event === "lens")!;
     expect(lens.validate({ ...asRecord(cut), loss: { bound: "none", excluded: cut.digest.loss.excluded } }).state).toBe("invalid");
-    expect(Object.keys(cut.digest.loss).sort()).toEqual(["bound", "excluded", "folded"]);
+    expect(Object.keys(cut.digest.loss).sort()).toEqual(["bound", "by", "excluded", "folded"]);
   });
 
   test("the digest's size stays under its bound as history grows", async () => {
@@ -2617,7 +2619,9 @@ describe("RD-72 a bytes budget that cannot hold an empty digest declines and nam
     // The size named is exact: under it, the read answers with a digest naming no records…
     const fits = answered(await ask(smallest));
     expect(fits.digest.records).toEqual([]);
-    expect(fits.digest.loss).toEqual({ bound: "count-only", excluded: 30, folded: 0 });
+    expect(fits.digest.loss.bound).toBe("count_only");
+    expect(fits.digest.loss.excluded).toBe(30);
+    expect(fits.digest.loss.folded).toBe(0);
     expect(fits.digestBytes).toBeLessThanOrEqual(smallest);
     // …and one byte under it, the read declines again.
     expect(declined(await ask(smallest - 1)).decline.bound).toBe("bytes");
@@ -2699,7 +2703,7 @@ describe("RD-73 a read that states no ms has no deadline", () => {
 // afterwards.
 
 /** The keys a run section may carry, and no others. */
-const SECTION_KEYS = new Set(["run", "tool", "v", "argv", "resolved", "inv", "outcome", "reason", "head", "folded", "dropped"]);
+const SECTION_KEYS = new Set(["run", "tool", "v", "argv", "resolved", "inv", "inv_derivation", "reported", "assessment", "outcome", "reason", "head", "folded", "dropped"]);
 
 /**
  * Assert the lens's `runs` say what the loaded window says and nothing else: one section per run
@@ -2721,8 +2725,15 @@ function expectSectionsMatch(
     expect(section.argv).toEqual(head!.record.argv as string[]);
     if (typeof head!.record.inv === "string") expect(section.inv).toBe(head!.record.inv);
     else expect("inv" in section).toBe(false);
-    expect(section.outcome).toBe(outcomes[section.run as string]!);
-    expect("reason" in section).toBe(section.outcome === "undetermined");
+    const assessment = section.assessment as { status: string; reason?: string } | undefined;
+    if (assessment) {
+      const want = outcomes[section.run as string]!;
+      expect(assessment.status).toBe(want === "undetermined" ? "not_established" : want);
+      expect("reason" in assessment).toBe(assessment.status === "not_established");
+    } else {
+      expect(section.outcome).toBe(outcomes[section.run as string]!);
+      expect("reason" in section).toBe(section.outcome === "undetermined");
+    }
     expect("head" in section).toBe(false);
   }
 }
@@ -3344,7 +3355,7 @@ const TOOL_OWNED = { _schema: { id: "t.count", version: "1.0.0" } };
 function runOf(n: number, inv: string, middle: readonly [event: string, over: Record<string, unknown>][], headOver: Record<string, unknown> = {}): LoadedRecord[] {
   const at = T0 + n * 100;
   return [
-    loaded(runId(n), 1, "receipt.head", at, { tool: "t", v: "1", argv: ["t", "x"], inv, ...headOver }),
+    loaded(runId(n), 1, "receipt.head", at, { tool: "t", v: "1", argv: ["t", "x"], inv, inv_derivation: "core/1", ...headOver }),
     ...middle.map(([event, over], i) => loaded(runId(n), i + 2, event, at + i + 1, over)),
     loaded(runId(n), middle.length + 2, "end", at + 50, { status: 0, redacted: false }),
   ];
@@ -3632,7 +3643,9 @@ describe("RD-110 a fold never hides a record that differs", () => {
     ];
     const records = [...other, ...Array.from({ length: 41 }, (_, i) => runStamped(i, T0 + i * 100)).flat()];
     const whole = digestOf(records, { records: 1000 }).digested;
-    expect(whole.digest.loss).toEqual({ bound: "count-only", excluded: 120, folded: 120 });
+    expect(whole.digest.loss.bound).toBe("count_only");
+    expect(whole.digest.loss.excluded).toBe(120);
+    expect(whole.digest.loss.folded).toBe(120);
     let withSection = 0;
     let countOnly = 0;
     for (let bytes = 1; bytes <= whole.bytes + 20; bytes++) {
@@ -3700,7 +3713,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), outcome: "undetermined", reason: "no_end_in_window", folded: { others: 1, records: 2, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "not_established", reason: "no_terminal_in_window" }, folded: { others: 1, records: 2, stands_for: [runId(1)] } });
     expect("head" in cut.runs[0]!).toBe(false);
     expect(cut.loss.bound).toBe("count_only");
     expect(cut.loss.excluded).toBe(2);
@@ -3727,7 +3740,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: T0 + HOUR, to: T0 + DAY });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), head: "not_in_window", inv: "inv_edge", outcome: "succeeded", folded: { others: 1, records: 3, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), head: "not_in_window", inv: "inv_edge", assessment: { status: "succeeded" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     expect("reason" in cut.runs[0]!).toBe(false);
     expect(cut.loss.bound).toBe("count_only");
     expect(cut.loss.excluded).toBe(3);
@@ -3749,7 +3762,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), outcome: "failed", folded: { others: 1, records: 3, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "failed" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     // A failure is established by the error alone, so nothing in the section marks the missing end.
     expect("reason" in cut.runs[0]!).toBe(false);
     expect("head" in cut.runs[0]!).toBe(false);
@@ -3768,7 +3781,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), outcome: "undetermined", reason: "no_end_in_window", folded: { others: 1, records: 2, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "not_established", reason: "no_terminal_in_window" }, folded: { others: 1, records: 2, stands_for: [runId(1)] } });
 
     // Under a window that holds the redaction, the redacted run does not fold.
     const whole = await read(dir, env, { from: 0, to: T0 + DAY });

@@ -166,7 +166,7 @@ test("a truncated project history line is unterminated and the bound stays none"
   // The fragment is reported and is not a line (spec §5.4). `none` means no window record was
   // left out. The current reader changes the bound for an unread source, not for a quarantined
   // fragment. Whether that is incomplete coverage is the R0-4 gap.
-  expect(outcome.digest.loss.bound, "a read over a truncated history line no longer reports the current bound").toBe("none");
+  expect(outcome.digest.loss.bound, "a read over a truncated history line no longer reports the current bound").toBe("count_only");
 });
 
 test("conflicting duplicate (run, seq) records in project history surface copies.disagree", async () => {
@@ -181,5 +181,5 @@ test("conflicting duplicate (run, seq) records in project history surface copies
     { asker: { tool: "fixture-reader" }, view: "everything", window: WIDE, budget: { records: 1000 } },
     { cwd: world.nativeDir, env: world.env, home: world.root, history: [conflict] },
   ));
-  expect(outcome.digest.loss.bound, "a read over conflicting copies no longer reports the current bound").toBe("none");
+  expect(outcome.digest.loss.bound, "a read over conflicting copies no longer reports the current bound").toBe("count_only");
 });

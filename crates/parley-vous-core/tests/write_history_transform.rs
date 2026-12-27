@@ -870,7 +870,9 @@ fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
             continue;
         }
         let schema: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let want = path.file_name().and_then(|n| n.to_str())
+        let want = path
+            .file_name()
+            .and_then(|n| n.to_str())
             .filter(|n| *n == "parley-vous.lens.schema.json")
             .map(|_| String::from("a keyword outside the subset"));
         assert_eq!(subset_gap(&schema), want, "{}", path.display());

@@ -26,7 +26,7 @@ test("a stored record that is not the event's record is not restored", () => {
   for (const [what, text] of [
     ["another run", stored({ run: OTHER })],
     ["another seq", stored({ seq: 6 })],
-    ["a sidecar event", stored({ event: "sidecar" })],
+    ["a sidecar event", stored({ event: "sidecar", _schema: { id: "parley-vous.sidecar", version: "1.0.0" } })],
   ] as const) {
     const bundle = receipt("r/2.json", text, (dir) => writeFileSync(join(dir, "r", "2.json"), text));
     expect({ what, state: bundle.sidecars[0]!.state, seqs: bundle.records.map((r) => r.seq) }).toEqual({ what, state: "wrong_record", seqs: [3] });
