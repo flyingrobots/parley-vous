@@ -654,3 +654,109 @@ test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("pathPorts.createNew and append handle partial progress, zero-length writes, and errors after progress (#501)", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-write-counts-"));
+  try {
+    const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+          import { mock } from "bun:test";
+          import * as realFs from "node:fs";
+          import { join } from "node:path";
+
+          const root = ${JSON.stringify(root)};
+          const realWriteSync = realFs.writeSync;
+          let script = [];
+          let calls = 0;
+          let afterEnd = "real";
+
+          mock.module("node:fs", () => ({
+            ...realFs,
+            writeSync(fd, buf, offset = 0, length = buf.byteLength - offset) {
+              const step = script[calls++];
+              if (step === undefined) {
+                if (afterEnd === "zero") return 0;
+                return realWriteSync(fd, buf, offset, length);
+              }
+              if (step.throw) throw Object.assign(new Error(step.throw), { code: "ENOSPC" });
+              const n = step.write;
+              if (n > 0) realWriteSync(fd, buf, offset, Math.min(n, length));
+              return n;
+            },
+          }));
+
+          const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
+          const ports = pathPorts({ cwd: root });
+          const payload = new TextEncoder().encode("0123456789");
+
+          // 1. createNew succeeds after partial progress and persists exact bytes.
+          script = [{ write: 4 }, { write: 3 }, { write: 3 }];
+          calls = 0;
+          const partialPath = join(root, "partial.json");
+          const partialOk = ports.createNew(partialPath, payload, "owner-only");
+          const partialBytes = realFs.readFileSync(partialPath, "utf8");
+
+          // 2. createNew fails promptly on a zero-length write instead of looping forever.
+          script = [{ write: 4 }, { write: 0 }];
+          afterEnd = "zero";
+          calls = 0;
+          const zeroPath = join(root, "zero.json");
+          const zeroErr = ports.createNew(zeroPath, payload, "owner-only");
+          const zeroCalls = calls;
+          afterEnd = "real";
+
+          // 3. createNew fails when writeSync throws after partial progress.
+          script = [{ write: 5 }, { throw: "disk full" }];
+          calls = 0;
+          const errPath = join(root, "err.json");
+          const errAfterProgress = ports.createNew(errPath, payload, "owner-only");
+          const errCalls = calls;
+
+          // 4. append reports short-write on partial write and zero-length write.
+          const appendPath = join(root, "append.jsonl");
+          realFs.writeFileSync(appendPath, "");
+          script = [{ write: 4 }];
+          calls = 0;
+          const appendPartial = ports.append(appendPath, payload, { tag: "fail" });
+
+          script = [{ write: 0 }];
+          calls = 0;
+          const appendZero = ports.append(appendPath, payload, { tag: "fail" });
+
+          console.log(JSON.stringify({
+            partialOk,
+            partialBytes,
+            zeroErr,
+            zeroCalls,
+            errAfterProgress,
+            errCalls,
+            appendPartial: "err" in appendPartial
+              ? { err: { kind: { tag: appendPartial.err.kind.tag, written: Number(appendPartial.err.kind.written) } } }
+              : appendPartial,
+            appendZero: "err" in appendZero
+              ? { err: { kind: { tag: appendZero.err.kind.tag, written: Number(appendZero.err.kind.written) } } }
+              : appendZero,
+          }));
+        `,
+      ],
+      { encoding: "utf8", timeout: 2000 },
+    );
+    expect(probe.signal, `probe timed out or signaled: ${probe.stderr}`).toBeNull();
+    expect(probe.status, probe.stderr).toBe(0);
+    const out = JSON.parse(probe.stdout.trim());
+    expect(out.partialOk).toEqual({ ok: null });
+    expect(out.partialBytes).toBe("0123456789");
+    expect(out.zeroErr).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(out.zeroCalls).toBe(2);
+    expect(out.errAfterProgress).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(out.errCalls).toBe(2);
+    expect(out.appendPartial).toEqual({ err: { kind: { tag: "short-write", written: 4 } } });
+    expect(out.appendZero).toEqual({ err: { kind: { tag: "short-write", written: 0 } } });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

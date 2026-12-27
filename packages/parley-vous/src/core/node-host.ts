@@ -253,7 +253,14 @@ export function appendHistorySegment(path: string, line: string, createDirectory
 
 function writeAll(fd: number, bytes: Uint8Array): void {
   let at = 0;
-  while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+  while (at < bytes.length) {
+    const remaining = bytes.length - at;
+    const written = writeSync(fd, bytes, at, remaining);
+    if (written <= 0 || written > remaining) {
+      throw new Error(`incomplete write: wrote ${written} of ${remaining} remaining bytes (${at} of ${bytes.length} total)`);
+    }
+    at += written;
+  }
 }
 
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
