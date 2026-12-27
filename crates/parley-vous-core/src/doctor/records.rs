@@ -49,7 +49,7 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
     record.insert("event".to_owned(), json!("doctor.summary"));
     record.insert(
         "_schema".to_owned(),
-        json!({"id": "parley-vous.doctor.summary", "version": "1.0.0"}),
+        json!({"id": "parley-vous.doctor.summary", "version": "2.0.0"}),
     );
     record.insert("passed".to_owned(), json!(summary.passed));
     record.insert("verdict".to_owned(), json!(summary.verdict.as_str()));

@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type { Messages } from "../src/index.ts";
 import type { InputDescriptor, Messages as WriteMessages } from "../src/write/index.ts";
 import type { Bookkeeping } from "../src/core/contracts.ts";
-import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
+import { DROPPABLE, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
 
 // Oracle: the line shapes are spec §1.3 and each message's schema under `schemas/`; the run id and
 // receipt path follow the `parley-vous-run-id` and `parley-vous-absolute-path` formats.
@@ -23,7 +23,7 @@ const bootstrap: Messages.RunBootstrap = {
 };
 const end: Messages.End = {
   event: "end", t: 2, seq: 3, run: RUN, producer: PRODUCER, status: 0, receipt: "/tmp/receipts/demo.jsonl", redacted: false,
-  _schema: SCHEMA("parley-vous.end"),
+  _schema: { id: "parley-vous.end", version: "1.0.1" },
 };
 const error: Messages.Error = {
   event: "error", t: 2, seq: 2, run: RUN, producer: PRODUCER, code: "demo.failed", problem: "it failed", remedy: "run it again",
@@ -88,22 +88,20 @@ export const asker: Asker = { tool: "demo" };
 // @ts-expect-error a read's budget states `records`.
 export const budgetNoRecords: Budget = { bytes: 1024 };
 // @ts-expect-error a window's `to` is a number, never null.
-export const windowNullTo: QueryWindow = { from: 0, to: null };
+export const windowNullTo: QueryWindow = { axis: "writer_t", from: 0, to: null };
 export const ref: RecordRef = { run: RUN, seq: 1 };
 // @ts-expect-error a lens entry's `code` is absent when unknown, never null.
 export const entryNullCode: LensEntry = { run: RUN, seq: 1, code: null };
-// @ts-expect-error a run section's `reason` is one of the lens's reasons.
-export const sectionReason: RunSection = { run: RUN, outcome: "undetermined", reason: "lost" };
+// @ts-expect-error a run section's `assessment.status` is one of the closed verdicts.
+export const sectionStatus: RunSection = { run: RUN, reported: { terminal: "none_in_window" }, assessment: { status: "lost" } };
 // @ts-expect-error a run section's `tool` is absent when unknown, never null.
-export const sectionNullTool: RunSection = { run: RUN, tool: null };
+export const sectionNullTool: RunSection = { run: RUN, tool: null, reported: { terminal: "none_in_window" }, assessment: { status: "not_assessed" } };
 
 // --- The reader's runtime vocabularies list every token of the generated unions. ---
 // Each list `satisfies` its union, so it holds no other token; these hold when it leaves none out.
 type Covers<Union, Listed> = [Exclude<Union, Listed>] extends [never] ? true : false;
 export const viewsCovered: Covers<Messages.ReadQuery["view"], (typeof VIEWS)[number]> = true;
 export const lensViewsCovered: Covers<Messages.Lens["view"], (typeof VIEWS)[number]> = true;
-export const outcomesCovered: Covers<Messages.RunOutcome, (typeof OUTCOMES)[number]> = true;
-export const reasonsCovered: Covers<Messages.RunReason, (typeof UNDETERMINED_REASONS)[number]> = true;
 export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;
 
 // --- The reader's types stay readonly where they were before they were generated: every named

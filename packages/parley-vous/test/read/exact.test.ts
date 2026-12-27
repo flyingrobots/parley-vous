@@ -21,7 +21,7 @@ liftDefaultTimeout();
 
 const T0 = 1795326412346;
 const DAY = 86_400_000;
-const WINDOW = { from: 0, to: T0 + 1000 };
+const WINDOW = { axis: "writer_t", from: 0, to: T0 + 1000 };
 const runId = (n: number) => `01M81NYC9E28S33150VJB${String(n).padStart(5, "0")}`;
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 
@@ -84,7 +84,7 @@ describe("RD-120 an integer beyond a double's range is loaded exactly and compar
     const r = await ask("9007199254740992", "9007199254740993");
     expect(r.sections).toBe(2);
     expect(r.folded).toBe(0);
-    expect(r.answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(r.answer.digest.loss).toEqual({ bound: "none_in_scope", excluded: 0, folded: 0, by: [] });
     expect(r.a).toBe(9007199254740992n);
     expect(r.b).toBe(9007199254740993n);
     expect(String(r.b)).toBe("9007199254740993");

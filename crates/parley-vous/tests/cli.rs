@@ -199,7 +199,7 @@ fn query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_stat
     // The default window is the whole history: every time a line can carry (spec §1.5).
     assert_eq!(
         query["window"],
-        json!({"from": 0, "to": 9_007_199_254_740_991_u64})
+        json!({"axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_u64})
     );
     let lens = &printed.stdout[2];
     let named: BTreeSet<&str> = lens["records"]
@@ -244,7 +244,10 @@ fn query_passes_the_window_budget_fold_note_and_task_to_the_read() {
     assert_eq!(query["event"], "query");
     assert_eq!(query["asker"]["task"], "t-1");
     assert_eq!(query["view"], "what-ran");
-    assert_eq!(query["window"], json!({"from": 5, "to": 9}));
+    assert_eq!(
+        query["window"],
+        json!({"axis": "writer_t", "from": 5, "to": 9})
+    );
     assert_eq!(
         query["budget"],
         json!({"records": 3, "bytes": 4096, "ms": 60000})
@@ -817,9 +820,12 @@ fn discovery_declares_doctor_and_both_message_identities() {
             )
         })
         .collect();
-    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+    for (id, version) in [
+        ("parley-vous.doctor.violation", "1.0.0"),
+        ("parley-vous.doctor.summary", "2.0.0"),
+    ] {
         assert!(
-            emits.contains(&(id.to_owned(), "1.0.0".to_owned())),
+            emits.contains(&(id.to_owned(), version.to_owned())),
             "doctor emits {emits:?}, missing {id}"
         );
     }
@@ -834,9 +840,12 @@ fn discovery_declares_doctor_and_both_message_identities() {
             )
         })
         .collect();
-    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+    for (id, version) in [
+        ("parley-vous.doctor.violation", "1.0.0"),
+        ("parley-vous.doctor.summary", "2.0.0"),
+    ] {
         assert!(
-            described.contains(&(id.to_owned(), "1.0.0".to_owned())),
+            described.contains(&(id.to_owned(), version.to_owned())),
             "discovery schemas {described:?}, missing {id}"
         );
     }
@@ -863,7 +872,13 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         } else {
             oracle
         };
-        let want_status = i32::from(expected["summary"]["passed"] != true);
+        // OG-32: `parley-vous doctor` exits 0 only on `CONFORMS`, and 1 on `PARTIAL` or `NON_CONFORMING`.
+        let summary_verdict = printed
+            .stdout
+            .iter()
+            .find(|line| line["event"] == "doctor.summary")
+            .and_then(|line| line["verdict"].as_str());
+        let want_status = i32::from(summary_verdict != Some("CONFORMS"));
         if printed.status != Some(want_status) {
             wrong.push(format!(
                 "{name}: status {:?}, want {want_status}: {printed:?}",

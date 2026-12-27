@@ -55,14 +55,14 @@ describe("cold-resume walkthrough (#139)", () => {
 
     const divASection = runSections.find((s) => s.run === divA?.runId);
     const divBSection = runSections.find((s) => s.run === divB?.runId);
-    expect(divASection?.outcome).toBe("succeeded");
-    expect(divBSection?.outcome).toBe("succeeded");
+    expect(divASection?.assessment.status).toBe("succeeded");
+    expect(divBSection?.assessment.status).toBe("succeeded");
     expect(divASection?.folded).toBeUndefined();
     expect(divBSection?.folded).toBeUndefined();
 
     const interruptedSection = runSections.find((s) => s.run === interrupted?.runId);
-    expect(interruptedSection?.outcome).toBe("undetermined");
-    expect(interruptedSection?.reason).toBe("no_end_in_window");
+    expect(interruptedSection?.assessment.status).toBe("not_established");
+    expect(interruptedSection?.assessment.reason).toBe("no_terminal_in_window");
 
     // Reader drill-down opens supporting records and records bytes returned.
     const drillDown = result.reads.find((r) => r.kind === "open");

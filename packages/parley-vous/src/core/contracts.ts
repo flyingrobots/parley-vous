@@ -7,7 +7,6 @@ import type {
   LensLoss,
   RecordId,
   RecordRef as LensRecordRef,
-  RunReason,
   RunSection as GeneratedRunSection,
   SchemaRef,
 } from "../messages.generated.ts";
@@ -81,7 +80,7 @@ export type RecordRef = Readonly<RecordId>;
 export type LensEntry = Readonly<LensRecordRef>;
 
 export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const satisfies readonly UndeterminedReason[];
-export type UndeterminedReason = RunReason;
+export type UndeterminedReason = "no_end_in_window" | "end_status_unusable";
 
 export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const satisfies readonly Droppable[];
 export type Droppable = DroppedField;

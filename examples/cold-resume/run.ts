@@ -26,7 +26,7 @@ export interface ReadSummary {
   readonly kind: "query" | "open";
   readonly view: string;
   readonly asker: { readonly tool: string; readonly cwd?: string; readonly task?: string };
-  readonly window: { readonly from: number; readonly to: number };
+  readonly window: { readonly axis: string; readonly from?: number; readonly to?: number };
   readonly budget: { readonly records?: number; readonly bytes?: number; readonly ms?: number };
   readonly bytesReturned: number;
   readonly digest?: Digest;
