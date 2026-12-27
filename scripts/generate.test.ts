@@ -470,16 +470,19 @@ describe("the Docker comparison lists a schema directory only when it is a real 
 
 describe("the bundle is packaging, not a schema identity", () => {
   const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
+  // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+  // live under schemas/ without `$id` and are not message schemas embedded in the bundle.
+  const messageSchemaFiles = () => schemaFiles("schemas").filter((p) => typeof (JSON.parse(readFileSync(p, "utf8")) as { $id?: unknown }).$id === "string");
   test("it has no $id of its own, and no version", () => {
     expect(bundle.$id).toBeUndefined();
     expect(bundle.version).toBeUndefined();
   });
   test("no check counts it as a message schema: it is not among the schema files", () => {
     expect(schemaFiles("schemas").some((p) => p.includes("bundle") || p === BUNDLE)).toBe(false);
-    expect(schemaFiles("schemas")).toHaveLength(20);
+    expect(messageSchemaFiles()).toHaveLength(20);
   });
   test("it embeds each message schema, unchanged, under its id", () => {
-    const files = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
+    const files = messageSchemaFiles().filter((p) => !p.startsWith("schemas/released/"));
     expect(Object.keys(bundle.$defs).sort()).toEqual(files.map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort());
     for (const p of files) {
       const id = p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "");
