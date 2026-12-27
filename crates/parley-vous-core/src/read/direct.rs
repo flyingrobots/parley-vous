@@ -24,13 +24,15 @@
 //!    any bundle is.
 //! 6. **A run another receipt names is looked for everywhere.** Before a run is reported as
 //!    resolved directly, every other receipt listed, in both locations, is searched for its id as
-//!    bytes, with nothing parsed: a receipt named for another run may hold a copy of its lines,
-//!    which the full load folds in. When one holds it, the whole history is loaded, as for a run
-//!    not located ([`UnlocatedWhy::HeldElsewhere`]). The id is searched as JSON spells it, and a
-//!    `\u` escape of any of its characters counts as holding it, so no spelling the full load
-//!    reads as the id is missed; a receipt that cannot be read holds nothing the full load sees.
-//!    The receipt of the run the caller is writing, the drill-down's own, is not searched: it
-//!    names the ids it opens, and its lines are its own run's.
+//!    bytes: a receipt named for another run may hold a copy of its lines, which the full load
+//!    folds in. When a line holds the id (as JSON spells it, or a `\u` escape of any of its
+//!    characters), its top-level `run` member is checked with [`lenient_top_level_string`]. A line
+//!    whose own unique top-level `run` is another run's (such as a finished drill-down's `query`
+//!    record or step mentioning the ids it opened) is skipped; a line whose top-level `run` is the
+//!    run's, or cannot be read as another run's, sends the run to the whole history
+//!    ([`UnlocatedWhy::HeldElsewhere`]). A receipt that cannot be read holds nothing the full load
+//!    sees. The receipt of the run the caller is writing, the drill-down's own, is not searched:
+//!    it names the ids it opens, and its lines are its own run's.
 //!
 //! Nothing is kept between calls: no index, no cache.
 
@@ -45,6 +47,7 @@ use super::locate::{
     Loaded, LocateError, LocateOptions, LocatedFile, Where, locate_history, locate_named_receipts,
     locate_receipt_files, read_files_for, resolve_cwd,
 };
+use super::scan::lenient_top_level_string;
 use crate::port::{ByteWindow, Environment, Filesystem};
 
 /// How the runs named were found.
@@ -278,49 +281,77 @@ impl Id {
     }
 }
 
-/// Marks each of `ids` the file at `path` holds, reading it [`CHUNK_BYTES`] at a time and keeping
-/// enough of each chunk's end that a spelling across two chunks is still found. A file that
-/// cannot be read holds nothing the full load sees.
+/// Marks each of `ids` that `path` holds on a line whose own top-level `run` is that id (or
+/// cannot be read as another run's), reading the file [`CHUNK_BYTES`] at a time and buffering each
+/// incomplete trailing line across chunk boundaries so a line straddling two reads is checked
+/// whole. A file that cannot be read holds nothing the full load sees.
 fn search(fs: &impl Filesystem, path: &str, ids: &mut [&mut Id]) {
-    // `\uXXXX` is six bytes.
-    let keep = ids
-        .iter()
-        .map(|id| id.spelt.len())
-        .max()
-        .unwrap_or(0)
-        .max(6)
-        .saturating_sub(1);
-    let mut window: Vec<u8> = Vec::new();
+    let mut line_buf: Vec<u8> = Vec::new();
     let mut offset: u64 = 0;
     loop {
         let Ok(bytes) = fs.read_at(path, ByteWindow::new(offset, CHUNK_BYTES)) else {
             return;
         };
         if bytes.is_empty() {
+            if !line_buf.is_empty() {
+                check_line(&line_buf, ids);
+            }
             return;
         }
         offset = offset.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        window.extend_from_slice(&bytes);
-        for id in ids.iter_mut().filter(|id| !id.held) {
-            id.held = holds(&window, id);
+        let mut rest = bytes.as_slice();
+        while let Some((head, tail)) = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .and_then(|pos| Some((rest.get(..pos)?, rest.get(pos + 1..)?)))
+        {
+            let line = if line_buf.is_empty() {
+                head
+            } else {
+                line_buf.extend_from_slice(head);
+                &line_buf
+            };
+            check_line(line, ids);
+            line_buf.clear();
+            if ids.iter().all(|id| id.held) {
+                return;
+            }
+            rest = tail;
         }
-        if ids.iter().all(|id| id.held) {
-            return;
-        }
-        let drop = window.len().saturating_sub(keep);
-        window.drain(..drop);
+        line_buf.extend_from_slice(rest);
     }
 }
 
-/// Whether `bytes` spell `id`, or hold a `\u` escape that could spell one of its characters.
-fn holds(bytes: &[u8], id: &Id) -> bool {
-    let spelt = !id.spelt.is_empty() && bytes.windows(id.spelt.len()).any(|w| w == id.spelt);
-    spelt
-        || bytes.windows(6).any(|w| match w {
-            [b'\\', b'u', hex @ ..] => core::str::from_utf8(hex)
+/// Checks one receipt line against every unheld `id`. The line's top-level `run` is scanned at
+/// most once, and only when an `id` (or a `\u` escape of one of its characters) appears in the
+/// line's bytes.
+fn check_line(line: &[u8], ids: &mut [&mut Id]) {
+    let may_have_escape = line.windows(2).any(|w| w == b"\\u");
+    let mut owner: Option<Option<String>> = None;
+    for id in ids.iter_mut().filter(|id| !id.held) {
+        let spelt = !id.spelt.is_empty() && line.windows(id.spelt.len()).any(|w| w == id.spelt);
+        if !(spelt || may_have_escape && holds_escape(line, id)) {
+            continue;
+        }
+        let line_run = owner.get_or_insert_with(|| {
+            core::str::from_utf8(line)
                 .ok()
-                .and_then(|h| u16::from_str_radix(h, 16).ok())
-                .is_some_and(|unit| id.escapes(unit)),
-            _ => false,
-        })
+                .and_then(|text| lenient_top_level_string(text, "run"))
+        });
+        match line_run.as_deref() {
+            Some(run) if run != id.run => {}
+            _ => id.held = true,
+        }
+    }
+}
+
+/// Whether `bytes` hold a `\u` escape that could spell one of `id`'s characters.
+fn holds_escape(bytes: &[u8], id: &Id) -> bool {
+    bytes.windows(6).any(|w| match w {
+        [b'\\', b'u', hex @ ..] => core::str::from_utf8(hex)
+            .ok()
+            .and_then(|h| u16::from_str_radix(h, 16).ok())
+            .is_some_and(|unit| id.escapes(unit)),
+        _ => false,
+    })
 }
