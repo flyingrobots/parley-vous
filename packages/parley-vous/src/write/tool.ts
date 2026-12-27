@@ -1,6 +1,6 @@
 // A tool: its commands, their declarations, and the entry point that turns argv and a handler
 // into a conforming run (spec §3, §4, §6).
-import { closeSync, openSync, readSync, readdirSync, rmSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandEffects, EmittedType as Emitted } from "../messages.generated.ts";
 import { mainWithCoreRouting } from "./core-main.ts";
@@ -165,45 +165,152 @@ function headTool(path: string): string | null {
   } catch { return null; } finally { if (fd !== null) closeSync(fd); }
 }
 
+const PENDING_PREFIX = ".parley-retention-pending-";
+const PENDING_SUFFIX = ".json";
+
+type RemoveFn = (path: string, opts?: { recursive?: boolean; force?: boolean }) => void;
+
+interface PendingCleanup {
+  readonly markerPath: string;
+  readonly receipt: string;
+  readonly sidecar: string;
+}
+
+function isSafeBaseName(base: string): boolean {
+  return base.length > 0 && base !== "." && base !== ".." && !base.includes("/") && !base.includes("\\") && !base.includes("\0");
+}
+
+function pendingMarkerName(base: string): string {
+  return `${PENDING_PREFIX}${base}${PENDING_SUFFIX}`;
+}
+
+function pathExists(path: string): boolean {
+  try { lstatSync(path); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
+function sidecarState(path: string): "absent" | "dir" | "other" {
+  try { return lstatSync(path).isDirectory() ? "dir" : "other"; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "other"; }
+}
+
+function readPendingCleanups(receiptDir: string, tool: string, runId: string, dryRun: boolean, remove: RemoveFn): PendingCleanup[] {
+  const pending: PendingCleanup[] = [];
+  let entries: string[];
+  try { entries = readdirSync(receiptDir); } catch { return pending; }
+  for (const entry of entries) {
+    if (!entry.startsWith(PENDING_PREFIX) || !entry.endsWith(PENDING_SUFFIX)) continue;
+    const markerPath = join(receiptDir, entry);
+    try {
+      if (!lstatSync(markerPath).isFile()) continue;
+      const parsed = JSON.parse(readFileSync(markerPath, "utf8")) as { tool?: unknown; receipt?: unknown; sidecar?: unknown };
+      if (parsed.tool !== tool || typeof parsed.receipt !== "string" || typeof parsed.sidecar !== "string") continue;
+      if (!isSafeBaseName(parsed.sidecar) || parsed.sidecar === runId) continue;
+      if (parsed.receipt !== `${parsed.sidecar}.jsonl` || entry !== pendingMarkerName(parsed.sidecar)) continue;
+      if (pathExists(join(receiptDir, parsed.receipt))) {
+        if (!dryRun) try { remove(markerPath, { force: true }); } catch { /* leave stale marker if unremovable */ }
+        continue;
+      }
+      pending.push({ markerPath, receipt: parsed.receipt, sidecar: parsed.sidecar });
+    } catch { /* unreadable or malformed marker: leave untouched */ }
+  }
+  return pending.sort((a, b) => a.receipt.localeCompare(b.receipt));
+}
+
 /**
  * §5.1: delete the oldest completed bundles of this tool beyond `count` in this location (another
  * tool's receipts are never counted or deleted); never a receipt still in flight; never on a dry
  * run; recorded as a decision. Exported for the package's own tests, not from the index:
  * `afterScan` runs between the listing and the decisions, where another run can append.
+ * `remove` defaults to `rmSync` and is injectable for tests simulating partial bundle deletion.
  */
-export function retain(run: Pick<Run, "id" | "tool" | "step">, receiptDir: string, count: number, dryRun: boolean, at: number, afterScan?: () => void, step = run.step.bind(run)): void {
+export function retain(
+  run: Pick<Run, "id" | "tool" | "step">,
+  receiptDir: string,
+  count: number,
+  dryRun: boolean,
+  at: number,
+  afterScan?: () => void,
+  step = run.step.bind(run),
+  remove: RemoveFn = rmSync,
+): void {
+  const pending = readPendingCleanups(receiptDir, run.tool, run.id, dryRun, remove);
   let files: { name: string; mtime: number }[];
   try {
     files = readdirSync(receiptDir).filter((f) => f.endsWith(".jsonl") && headTool(join(receiptDir, f)) === run.tool).map((name) => ({ name, mtime: statSync(join(receiptDir, name)).mtimeMs }));
   } catch { return; }
   afterScan?.();
   const excess = files.length - count;
-  if (excess <= 0) return;
-  const candidates = files.filter((f) => f.name !== `${run.id}.jsonl`).sort((a, b) => a.mtime - b.mtime || a.name.localeCompare(b.name));
-  // The scan orders the candidates; each decision re-observes its receipt, because another run can
-  // append between the scan and here (flyingrobots/parley#112). The observation is compared again
-  // just before the unlink.
   const chosen: { name: string; seen: string }[] = [];
-  for (const f of candidates) {
-    if (chosen.length >= excess) break;
-    const p = join(receiptDir, f.name);
-    const seen = observe(p);
-    if (seen === null) continue;
-    if (hasEnded(p) || at - seen.mtime > INCOMPLETE_GRACE_MS) chosen.push({ name: f.name, seen: seen.key });
+  if (excess > 0) {
+    const candidates = files.filter((f) => f.name !== `${run.id}.jsonl`).sort((a, b) => a.mtime - b.mtime || a.name.localeCompare(b.name));
+    // The scan orders the candidates; each decision re-observes its receipt, because another run can
+    // append between the scan and here (flyingrobots/parley#112). The observation is compared again
+    // just before the unlink.
+    for (const f of candidates) {
+      if (chosen.length >= excess) break;
+      const p = join(receiptDir, f.name);
+      const seen = observe(p);
+      if (seen === null) continue;
+      if (hasEnded(p) || at - seen.mtime > INCOMPLETE_GRACE_MS) chosen.push({ name: f.name, seen: seen.key });
+    }
   }
   const victims = chosen.map((c) => c.name);
-  if (!victims.length) { step("retention: nothing to delete", `${files.length} of this tool's receipts exceed the retention count of ${count}, but every excess receipt is still in flight (no end line yet); only completed bundles, or incomplete ones older than a day, are deleted (§5.1)`); return; }
-  if (dryRun) { step(`retention: would delete ${victims.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceed the retention count of ${count}; a dry run performs no retention deletion (§4.3)`, { receipts: victims }); return; }
+  if (!pending.length && !victims.length) {
+    if (excess > 0) step("retention: nothing to delete", `${files.length} of this tool's receipts exceed the retention count of ${count}, but every excess receipt is still in flight (no end line yet); only completed bundles, or incomplete ones older than a day, are deleted (§5.1)`);
+    return;
+  }
+  if (dryRun) {
+    if (!pending.length) {
+      step(`retention: would delete ${victims.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceed the retention count of ${count}; a dry run performs no retention deletion (§4.3)`, { receipts: victims });
+      return;
+    }
+    const planned = [...pending.map((p) => p.receipt), ...victims];
+    step(`retention: would delete ${planned.length} receipt bundle(s)`, `dry run performs no retention deletion or pending sidecar cleanup (§4.3, §5.1)`, { receipts: planned });
+    return;
+  }
   const deleted: string[] = [];
+  const partial: string[] = [];
+  for (const { markerPath, receipt, sidecar } of pending) {
+    const sidecarPath = join(receiptDir, sidecar);
+    const state = sidecarState(sidecarPath);
+    if (state === "other") { partial.push(receipt); continue; }
+    try {
+      if (state === "dir") remove(sidecarPath, { recursive: true, force: true });
+      remove(markerPath, { force: true });
+      deleted.push(receipt);
+    } catch { partial.push(receipt); }
+  }
   for (const { name, seen } of chosen) {
     const p = join(receiptDir, name);
     if (observe(p)?.key !== seen) continue; // it moved since the decision: its run may be alive (flyingrobots/parley#112)
     const base = name.slice(0, -".jsonl".length);
+    if (!isSafeBaseName(base)) continue;
+    const markerPath = join(receiptDir, pendingMarkerName(base));
+    const sidecarPath = join(receiptDir, base);
+    try {
+      writeFileSync(markerPath, JSON.stringify({ tool: run.tool, receipt: name, sidecar: base }) + "\n");
+    } catch { continue; }
     // One bundle (§5): rmSync with force ignores only an absent receipt, so a receipt that cannot be
     // unlinked throws here and keeps its sidecars.
-    try { rmSync(p, { force: true }); rmSync(join(receiptDir, base), { recursive: true, force: true }); deleted.push(name); } catch { /* a bundle another run is deleting */ }
+    try { remove(p, { force: true }); } catch {
+      try { remove(markerPath, { force: true }); } catch { /* leave marker; receipt presence guards retry */ }
+      continue;
+    }
+    const state = sidecarState(sidecarPath);
+    if (state === "other") { partial.push(name); continue; }
+    try {
+      if (state === "dir") remove(sidecarPath, { recursive: true, force: true });
+      remove(markerPath, { force: true });
+      deleted.push(name);
+    } catch { partial.push(name); }
   }
-  step(`retention: deleted ${deleted.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceeded the retention count of ${count}; the oldest completed bundles are deleted with their sidecars (§5.1)`, { receipts: deleted });
+  if (partial.length > 0) {
+    step(`retention: deleted ${deleted.length} receipt bundle(s); ${partial.length} partial cleanup(s) pending`, `${partial.length} receipt bundle(s) had their receipt removed but sidecar cleanup could not finish; pending cleanup markers remain for retry on a later run (§5.1)`, { receipts: deleted, partial });
+    return;
+  }
+  const because = excess > 0
+    ? `${files.length} of this tool's receipts exceeded the retention count of ${count}; the oldest completed bundles are deleted with their sidecars (§5.1)`
+    : `completed pending sidecar cleanup from a prior partial retention deletion (§5.1)`;
+  step(`retention: deleted ${deleted.length} receipt bundle(s)`, because, { receipts: deleted });
 }
 
 export type { Bookkeeping };
