@@ -80,4 +80,5 @@ pub use outcome::{
     READ_UNRECORDED, RECORD_UNCONFIRMED, RECORD_WRITTEN, RUN_ABANDONED, RUN_ABORTED, RUN_CLOSED,
     RUN_DISCOVERED, RUN_ENDED, RUN_OPEN, RUN_STARTED, UNKNOWN_HANDLE, UNKNOWN_SCHEMA,
 };
+pub(crate) use read::opened_record;
 pub use session::{Bridge, Host};

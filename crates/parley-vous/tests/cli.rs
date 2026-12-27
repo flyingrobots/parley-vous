@@ -269,15 +269,35 @@ fn open_opens_the_named_ids_through_the_drill_down() {
         "everything",
     ]);
     assert_eq!(printed.status, Some(0), "{printed:?}");
-    // core-drilldown.md step 3: what a drill-down writes to stdout.
-    assert_eq!(printed.events(), ["run", "query", "end"], "{printed:?}");
+    // core-drilldown.md step 3: what a drill-down writes to stdout, including one page per id.
+    assert_eq!(
+        printed.events(),
+        ["run", "query", "page", "page", "end"],
+        "{printed:?}"
+    );
     assert_eq!(printed.stdout[0]["tool"], "parley-vous");
     assert_eq!(
         printed.stdout[1]["records"],
         json!([{"run": sample, "seq": 1}, {"run": sample, "seq": 2}])
     );
-    // The outcome of each id is recorded in the drill-down's receipt, in its counts step.
     let own = printed.stdout[0]["run"].as_str().unwrap();
+    let first_page = &printed.stdout[2];
+    let second_page = &printed.stdout[3];
+    assert_eq!(first_page["run"], own);
+    assert_eq!(first_page["id"], json!({"run": sample, "seq": 1}));
+    assert_eq!(first_page["outcome"], "opened");
+    assert_eq!(first_page["record"]["run"], sample);
+    assert_eq!(first_page["record"]["seq"], 1);
+    assert_eq!(first_page["has_more"], true);
+    assert!(first_page["cursor"].as_str().is_some_and(|c| !c.is_empty()));
+    assert_eq!(second_page["run"], own);
+    assert_eq!(second_page["id"], json!({"run": sample, "seq": 2}));
+    assert_eq!(second_page["outcome"], "opened");
+    assert_eq!(second_page["record"]["run"], sample);
+    assert_eq!(second_page["record"]["seq"], 2);
+    assert_eq!(second_page["has_more"], false);
+    assert!(second_page.get("cursor").is_none());
+    // The outcome of each id is recorded in the drill-down's receipt, in its counts step.
     let receipt = scene
         .receipts()
         .into_iter()
