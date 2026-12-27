@@ -734,7 +734,7 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
     for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
   }, SLOW);
 
-  test("RLC-56: a released TypeScript bundle stating an unrepresentable integer matching its snapshot, tree, and pin is copy.inexact in tree and artifact modes", () => {
+  test("RLC-57: a released TypeScript bundle stating an unrepresentable integer matching its snapshot, tree, and pin is copy.inexact in tree and artifact modes", () => {
     const dir = fixture("released");
     const doc = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
     put(dir, top("parley-vous.error"), doc);
@@ -769,7 +769,7 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
     }
   }, SLOW);
 
-  test("RLC-57: a differing pin with an inexact integer is not suppressed when the tree copy check reports no copy.inexact", () => {
+  test("RLC-58: a differing pin with an inexact integer is not suppressed when the tree copy check reports no copy.inexact", () => {
     const dir = fixture("released");
     const oldDoc = text({ ...schemaDoc("parley-vous.error", "2.0.0"), title: "old" }).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
     put(dir, top("parley-vous.error"), oldDoc);
