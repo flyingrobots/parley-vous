@@ -57,7 +57,7 @@ fn lenses(w: &World) -> Vec<LoadedRecord> {
 
 fn validated_as_lens(validation: &Validation) -> bool {
     matches!(validation, Validation::Validated { schema }
-        if schema.id == "parley-vous.lens" && schema.version == "1.0.0")
+        if schema.id == "parley-vous.lens" && schema.version == "2.0.0")
 }
 
 fn seed_days(w: &mut World, runs: u32) {

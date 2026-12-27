@@ -1030,7 +1030,7 @@ describe("RD-16 the window, echoed verbatim, and the read's own records left out
 
     const window = { from: T0 - 21 * DAY, to: T0 - 9 * DAY };
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window }, { cwd: dir, env }));
-    expect(answer.window).toEqual(window);
+    expect(answer.window).toEqual({ axis: "writer_t", ...window });
     expect([...new Set(answer.records.map((r) => r.run))]).toEqual([runId(1), runId(2)]);
     expect(answer.records.length).toBe(6);
     const times = answer.records.map((r) => r.t!);
@@ -1055,7 +1055,7 @@ describe("RD-16 the window, echoed verbatim, and the read's own records left out
     const window = { from: T0 - 10 * DAY, to: T0 - 5 * DAY };
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window }, { cwd: dir, env }));
     expect(answer.records).toEqual([]);
-    expect(answer.window).toEqual(window);
+    expect(answer.window).toEqual({ axis: "writer_t", ...window });
     expect(answer.counts.scanned).toBeGreaterThan(0);
     const load = loadReceipts({ cwd: dir, env });
     expect(load.bundles.flatMap((b) => b.records).filter((r) => r.event === "query").length).toBe(1);
@@ -3580,7 +3580,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     const records = Array.from({ length: 3 }, (_, i) => runOf(i, "inv_same", [result(1)])).flat();
     const { digested, envelope } = digestOf(records);
     const line = JSON.parse(digestLine(digested.digest, envelope)) as Record<string, unknown> & { runs: Record<string, unknown>[] };
-    expect(line._schema).toEqual({ id: "parley-vous.lens", version: "2.0.0" });
+    expect(line._schema).toEqual({ id: "parley-vous.lens", version: "1.0.0" });
     expect(index.validate(line).state).toBe("validated");
     // A line a pre-rename reader wrote is outside the reserved prefix, so it is a tool's, not protocol evidence.
     const old = { ...line, _schema: { id: "parley.lens", version: "1.1.0" } };
