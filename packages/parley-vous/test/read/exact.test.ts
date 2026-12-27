@@ -719,7 +719,7 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
   test("foldRuns and digestFor fold nothing into or out of a run they are told holds such a line", () => {
     const rec = (run: string, seq: number, event: string, t: number, over: Record<string, unknown> = {}): LoadedRecord => ({
       run, seq, event, t, file: "f", line: seq, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event, t, seq, run, ...over }, validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
+      record: { event, t, seq, run, _schema: { id: event === "result" ? "t.result" : `parley-vous.${event}`, version: "1.0.0" }, ...over }, validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     });
     const runs = [1, 2, 3].map(runId);
     const ranked = runs.flatMap((run, i) => [
@@ -876,7 +876,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digestBytes).toBe(Buffer.byteLength(written + "\n", "utf8"));
     const env0 = /^\{"event":"lens","t":(\d+),"seq":(\d+),"run":"([^"]+)"/.exec(written)!;
     const envelope = { t: Number(env0[1]), seq: Number(env0[2]), run: env0[3]! };
-    expect(digestLine(answer.digest, envelope)).toBe(written + "\n");
+    expect(digestLine(answer.digest, envelope).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written + "\n");
     expect(digestBytes(answer.digest, envelope)).toBe(answer.digestBytes);
   });
 

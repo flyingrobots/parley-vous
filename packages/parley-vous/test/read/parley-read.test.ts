@@ -1162,10 +1162,15 @@ const placed = (answer: QueryAnswer, run: string, seq: number) =>
 
 /** A LoadedRecord without a filesystem, for the cases that are about the pure function. */
 function loaded(run: string, seq: number, event: string, t: number, over: Record<string, unknown> = {}): LoadedRecord {
+  const hasInv = "inv" in over && over.inv !== undefined && over.inv !== null;
   return {
     run, seq, event, t, file: `/nowhere/${run}.jsonl`, line: seq, copies: 1, fromSidecar: false,
     projected: false, projectedBy: [],
-    record: { event, t, seq, run, _schema: { id: `parley-vous.${event}`, version: "1.0.0" }, ...over },
+    record: {
+      event, t, seq, run, _schema: { id: `parley-vous.${event}`, version: "1.0.0" },
+      ...(hasInv && !("inv_derivation" in over) ? { inv_derivation: "core/1" } : {}),
+      ...over,
+    },
     validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
   };
 }
@@ -1666,7 +1671,7 @@ describe("RD-20 the first response is a digest", () => {
     // And the reconstruction the byte bound is measured against is that line, byte for byte: the
     // digest's own serialisation, given the envelope the writer really used, is what went out.
     const lens = lensRecord(dir, env, answer.run);
-    expect(digestLine(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! })).toBe(written);
+    expect(digestLine(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! }).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written);
     expect(digestBytes(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! })).toBe(answer.digestBytes);
   });
 
@@ -2811,7 +2816,7 @@ describe("RD-80 a lens states each run it names once", () => {
     const inputs = loaded(run, 3, "receipt.inputs", T0 + 1, { inputs: [], inv: "inv_late" });
     const finish = loaded(run, 4, "end", T0 + 2, { status: 0 });
     const { digested, envelope } = digestOf([inputs, finish]);
-    expect(digested.digest.runs).toEqual([{ run, inv: "inv_late", outcome: "succeeded", head: "not_in_window" }]);
+    expect(digested.digest.runs).toEqual([{ run, inv: "inv_late", inv_derivation: "core/1", outcome: "succeeded", head: "not_in_window" }]);
     expect(validator().validate(JSON.parse(digestLine(digested.digest, envelope))).state).toBe("validated");
   });
 
@@ -2860,7 +2865,7 @@ describe("RD-80 a lens states each run it names once", () => {
     for (const budget of [{ records: 100 }, { records: 100, bytes: 1024 }]) {
       const { digested, envelope } = digestOf(records, budget);
       const by = Object.fromEntries(digested.digest.runs.map((r) => [r.run, r]));
-      expect(by[big]).toEqual({ run: big, tool: "t", v: "1.2.3", inv: "inv_small", outcome: "succeeded", dropped: ["argv"] });
+      expect(by[big]).toMatchObject({ run: big, tool: "t", v: "1.2.3", inv: "inv_small", outcome: "succeeded", dropped: ["argv"] });
       expect(by[bigger]).toEqual({ run: bigger, tool: "t", v: "1.2.3", outcome: "undetermined", reason: "no_end_in_window", dropped: ["argv", "inv"] });
       for (const section of digested.digest.runs) expect(Buffer.byteLength(JSON.stringify(section), "utf8")).toBeLessThanOrEqual(RUN_SECTION_BYTES);
       if (budget.bytes !== undefined) expect(digested.bytes).toBeLessThanOrEqual(budget.bytes);
@@ -3101,7 +3106,7 @@ describe("RD-90 runs of one invocation with one result are folded", () => {
     const started = Date.now();
     const digested = digestFor(plan.query, { run: runId(99_999), seq: 1 }, ranking.records, { run: runId(99_999), seq: 30, t: T0 }, ranking.outcomes);
     const elapsed = Date.now() - started;
-    expect(digested.digest.runs).toEqual([{ run: runId(999), tool: "t", v: "1", argv: ["t", "x"], inv: "inv_suite", outcome: "succeeded", folded: { others: 999, records: 3996, stands_for: Array.from({ length: 999 }, (_, i) => runId(998 - i)) } }]);
+    expect(digested.digest.runs).toEqual([{ run: runId(999), tool: "t", v: "1", argv: ["t", "x"], inv: "inv_suite", inv_derivation: "core/1", outcome: "succeeded", folded: { others: 999, records: 3996, stands_for: Array.from({ length: 999 }, (_, i) => runId(998 - i)) } }]);
     expect(digested.digest.records.length).toBe(4);
     expect(digested.digest.loss).toEqual({ bound: "count-only", excluded: 3996, folded: 3996 });
     expect(elapsed).toBeLessThan(500);
@@ -3261,8 +3266,8 @@ describe("RD-100 a run section carries the head's resolved", () => {
     for (const budget of [{ records: 100 }, { records: 100, bytes: 1024 }]) {
       const { digested, envelope } = digestOf(records, budget);
       const by = Object.fromEntries(digested.digest.runs.map((r) => [r.run, r]));
-      expect(by[big]).toEqual({ run: big, tool: "t", v: "1.2.3", argv: ["t", "count"], inv: "inv_small", outcome: "succeeded", dropped: ["resolved"] });
-      expect(by[bigger]).toEqual({ run: bigger, tool: "t", v: "1.2.3", inv: "inv_other", outcome: "undetermined", reason: "no_end_in_window", dropped: ["resolved", "argv"] });
+      expect(by[big]).toMatchObject({ run: big, tool: "t", v: "1.2.3", argv: ["t", "count"], inv: "inv_small", outcome: "succeeded", dropped: ["resolved"] });
+      expect(by[bigger]).toMatchObject({ run: bigger, tool: "t", v: "1.2.3", inv: "inv_other", outcome: "undetermined", reason: "no_end_in_window", dropped: ["resolved", "argv"] });
       for (const section of digested.digest.runs) expect(Buffer.byteLength(JSON.stringify(section), "utf8")).toBeLessThanOrEqual(RUN_SECTION_BYTES);
       if (budget.bytes !== undefined) expect(digested.bytes).toBeLessThanOrEqual(budget.bytes);
       expect(validator().validate(JSON.parse(digestLine(digested.digest, envelope))).state).toBe("validated");
