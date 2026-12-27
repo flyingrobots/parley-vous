@@ -157,6 +157,49 @@ export function schemaRef(record: Record<string, unknown>): SchemaRef | null {
   return { id: stamp.id, version: stamp.version };
 }
 
+const BRANCHING_KEYWORDS: ReadonlySet<string> = new Set([
+  "if", "then", "else", "dependentSchemas", "dependencies",
+  "anyOf", "oneOf", "not",
+  "contains", "minContains", "maxContains", "uniqueItems",
+  "unevaluatedProperties", "unevaluatedItems",
+]);
+
+interface SchemaAnalysis {
+  readonly hasIntegerType: boolean;
+  readonly branchy: boolean;
+}
+
+const schemaAnalyses = new WeakMap<object, SchemaAnalysis>();
+
+function analyzeSchema(root: Record<string, unknown>): SchemaAnalysis {
+  const cached = schemaAnalyses.get(root);
+  if (cached) return cached;
+  let hasIntegerType = false;
+  let branchy = false;
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0 && !(hasIntegerType && branchy)) {
+    const node = stack.pop();
+    if (node === null || typeof node !== "object") continue;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) stack.push(node[i]);
+      continue;
+    }
+    const obj = node as Record<string, unknown>;
+    const t = obj.type;
+    if (t === "integer" || (Array.isArray(t) && t.includes("integer"))) hasIntegerType = true;
+    for (const [key, value] of Object.entries(obj)) {
+      if (BRANCHING_KEYWORDS.has(key)) branchy = true;
+      if (value !== null && typeof value === "object") stack.push(value);
+    }
+  }
+  const result: SchemaAnalysis = { hasIntegerType, branchy };
+  schemaAnalyses.set(root, result);
+  return result;
+}
+
 /**
  * A validator over the schemas this package ships. Compilation is lazy and cached, so a load of a
  * thousand receipts compiles each schema once.
@@ -209,21 +252,96 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
     Object.defineProperty(copy, head as string, { value: withFraction(copy[head as string], rest), enumerable: true, writable: true, configurable: true });
     return copy;
   };
+  /** Copy each container touched by `places` at most once and set every leaf in `places` to `0.5`. */
+  const withAllFractions = (root: unknown, places: ReadonlyArray<Path>): unknown => {
+    const cloned = new WeakSet<object>();
+    const cloneContainer = (value: unknown): unknown => {
+      if (Array.isArray(value)) {
+        if (cloned.has(value)) return value;
+        const copy = [...value];
+        cloned.add(copy);
+        return copy;
+      }
+      if (value !== null && typeof value === "object") {
+        if (cloned.has(value)) return value;
+        const copy: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+        cloned.add(copy);
+        return copy;
+      }
+      return value;
+    };
+    let nextRoot = root;
+    for (const path of places) {
+      if (path.length === 0) { nextRoot = 0.5; continue; }
+      nextRoot = cloneContainer(nextRoot);
+      let cursor = nextRoot;
+      for (let i = 0; i < path.length - 1; i++) {
+        const key = path[i]!;
+        if (Array.isArray(cursor)) {
+          const idx = key as number;
+          const child = cloneContainer(cursor[idx]);
+          cursor[idx] = child;
+          cursor = child;
+        } else if (cursor !== null && typeof cursor === "object") {
+          const obj = cursor as Record<string, unknown>;
+          const child = cloneContainer(obj[key as string]);
+          Object.defineProperty(obj, key as string, { value: child, enumerable: true, writable: true, configurable: true });
+          cursor = child;
+        } else {
+          cursor = null;
+          break;
+        }
+      }
+      const leaf = path[path.length - 1]!;
+      if (Array.isArray(cursor)) {
+        cursor[leaf as number] = 0.5;
+      } else if (cursor !== null && typeof cursor === "object") {
+        Object.defineProperty(cursor as Record<string, unknown>, leaf as string, { value: 0.5, enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return nextRoot;
+  };
   return {
     has: (id, version) => byPair.has(`${id}@${version}`),
     integerPlaces(record, places) {
+      if (places.length === 0) return [];
       const schema = schemaRef(record);
-      if (!schema || !byPair.has(`${schema.id}@${schema.version}`)) return [];
+      if (!schema) return [];
       const pair = `${schema.id}@${schema.version}`;
+      const doc = byPair.get(pair);
+      if (!doc) return [];
+      const analysis = analyzeSchema(doc);
+      if (!analysis.hasIntegerType) return [];
+      if (!analysis.branchy) {
+        const probe = withAllFractions(record, places) as Record<string, unknown>;
+        const integerAt = new Set<string>();
+        if (holdsExact(probe)) {
+          const { errors } = decideExact(doc, probe);
+          for (const e of errors) {
+            const idx = e.indexOf(" must be integer");
+            if (idx > 0) integerAt.add(e.slice(0, idx));
+          }
+        } else {
+          const fn = compile(pair);
+          fn(probe);
+          for (const e of fn.errors ?? []) {
+            if (e.keyword === "type" && String(e.params.type).split(",").includes("integer")) {
+              integerAt.add(e.instancePath);
+            }
+          }
+        }
+        return places.filter((place) => integerAt.has(pointerOf(place)));
+      }
       return places.filter((place) => {
         const probe = withFraction(record, place) as Record<string, unknown>;
         const at = pointerOf(place);
         if (holdsExact(probe)) {
-          const { errors } = decideExact(byPair.get(pair), probe);
+          const { errors } = decideExact(doc, probe);
           return errors.some((e) => e.startsWith(`${at} must be integer`));
         }
-        compile(pair)(probe);
-        return (compile(pair).errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
+        const fn = compile(pair);
+        fn(probe);
+        return (fn.errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
       });
     },
     validate(record) {
