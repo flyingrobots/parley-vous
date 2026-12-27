@@ -5,13 +5,20 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "2c1cf2cd5292f90930fdffe40497cdf93cd95c815be61bdce0f3d1a8682da7ca"
+    "sha256": "2c1cf2cd5292f90930fdffe40497cdf93cd95c815be61bdce0f3d1a8682da7ca",
+    "baseImageDigest": "sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
+    "buildkitFrontendDigest": "sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
     "wesleyParleyVous": "0.1.0-alpha.3",
     "wesleyParleyVousPy": "0.1.0a3",
     "wesleyPython": "0.1.0a1"
+  },
+  "contracts": {
+    "irVersion": "1.0.0",
+    "wesleyCore": "0.3.0-alpha.4",
+    "targetVersion": "0.1.0-alpha.3"
   },
   "schemas": {
     "schemas/EvidenceManifest.schema.json": "a1f19d2103672a3391c59b63dc8470307976e9ccb24aa7148a2dad988c905fc6",

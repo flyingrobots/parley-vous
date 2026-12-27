@@ -10,8 +10,8 @@ import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
-  manifestText, outputRefusal, readConfig, readGeneratorInputs, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
+  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  manifestText, outputRefusal, readConfig, readContracts, readGeneratorInputs, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
 liftDefaultTimeout();
@@ -21,7 +21,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
+  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, SCHEMAS, "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -110,7 +110,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(f, forged);
     const schemas: Record<string, Buffer> = {};
     for (const n of readdirSync(join(r, SCHEMAS))) if (n.endsWith(".schema.json")) schemas[`${SCHEMAS}/${n}`] = readFileSync(join(r, SCHEMAS, n));
-    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)), bridge: bridgeArgs(r, image(r)) })));
+    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), contracts: readContracts(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)), bridge: bridgeArgs(r, image(r)) })));
     expect(checkFresh(r)).toEqual([]);
     const h = harness(r, () => ({ dir: image(".") }));
     expect(run(["--check"], h.deps)).toBe(1);
@@ -171,7 +171,7 @@ describe("writeOutput", () => {
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
     for (const n of readdirSync(join(out, SCHEMAS))) schemaBytes[`${SCHEMAS}/${n}`] = readFileSync(join(out, SCHEMAS, n));
-    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)), bridge: bridgeArgs(r, out) })));
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), contracts: readContracts(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)), bridge: bridgeArgs(r, out) })));
   });
 
   test("removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone", () => {
