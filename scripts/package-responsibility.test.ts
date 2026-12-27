@@ -535,3 +535,63 @@ test("nested function-scoped var declarations shadow outer bridge bindings", () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("uninitialized var redeclaration preserves bridge provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-uninit-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "export function run() {",
+        "  var reader = loadWriterBridge();",
+        "  {",
+        "    var reader;",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("conditional nested var non-core write retains possible core provenance for fallback detection", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-cond-fallback-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "declare const localFormatter: { render(): string };",
+        "declare const useLocal: boolean;",
+        "export function run() {",
+        "  var reader = loadWriterBridge();",
+        "  if (useLocal) {",
+        "    var reader = localFormatter;",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

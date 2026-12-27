@@ -728,6 +728,7 @@ function resolveBindingInBlock(
         inFunctionScope,
         false,
         requireUnconditional,
+        !requireUnconditional && verdict === true,
       );
       if (nestedReassignment !== undefined) verdict = nestedReassignment;
     }
@@ -744,6 +745,7 @@ function findLatestReassignment(
   inFunctionScope: boolean,
   inConditional: boolean,
   requireUnconditional: boolean,
+  preserveCoreOnConditional = false,
 ): boolean | undefined {
   if (NESTED_SCOPE_BARRIER_TYPES.has(root.type)) return undefined;
   if (blockShadowsBinding(root, receiverName, lang)) return undefined;
@@ -755,16 +757,19 @@ function findLatestReassignment(
       if (declarator.endIndex > beforeIndex) continue;
       const nameNode = declarator.childForFieldName(lang.spec.bindingNameField);
       if (!extractBindingNames(nameNode, lang).includes(receiverName)) continue;
+      const valueNode = declarator.childForFieldName(lang.spec.bindingValueField);
+      if (valueNode === null) continue;
       if (requireUnconditional && inConditional) {
         varVerdict = false;
         continue;
       }
-      const valueNode = declarator.childForFieldName(lang.spec.bindingValueField);
-      const isLoader = valueNode !== null && isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
-      varVerdict =
+      const isLoader = isBridgeLoaderCall(unwrapExpression(valueNode, lang), lang);
+      const declVerdict =
         expectedMethod === undefined
           ? isLoader
           : isLoader && matchesDestructuredProperty(nameNode, receiverName, expectedMethod, lang);
+      if (preserveCoreOnConditional && inConditional && !declVerdict) continue;
+      varVerdict = declVerdict;
     }
     if (varVerdict !== undefined) return varVerdict;
   }
@@ -803,6 +808,7 @@ function findLatestReassignment(
       inFunctionScope,
       nextConditional,
       requireUnconditional,
+      preserveCoreOnConditional,
     );
     if (nested !== undefined) verdict = nested;
   }
