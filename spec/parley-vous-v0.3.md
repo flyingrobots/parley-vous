@@ -992,14 +992,21 @@ derivation is part of the protocol, and an implementation **MUST** derive it as 
    finds. If no directory holds one, the root is the working directory itself. An error probing for
    `.git` (a permission error, an I/O error) is the same as the entry not being there.
 3. Canonicalise the root: replace it with the path the operating system's `realpath(3)` returns
-   for it, every symbolic link, `.` and `..` resolved. That is the path *as the volume stores it*:
-   on a case-insensitive volume, a root typed `/work/Repo` that is stored as `/work/repo` is `/work/repo`,
-   and the case that is kept is the stored one, never the one that was typed. A library function
-   that resolves links but keeps the typed case (Python's `os.path.realpath`, Node's JavaScript
-   `fs.realpathSync`) is not `realpath(3)`, and neither is one that succeeds on a path that does not
-   exist. If the host cannot canonicalise the root (it does not exist, a permission error), the root
-   keeps the text step 2 gave it. Nothing else is normalised: a path is not Unicode-normalised, and
-   case is not folded.
+   for it, every symbolic link, `.` and `..` resolved, and keep the spelling that `realpath(3)`
+   returns. The protocol does **not** require recovering on-disk component case beyond what the
+   host's `realpath(3)` returns: on case-insensitive volumes, host implementations differ. On
+   macOS (APFS, verified on Darwin 25.6.0), libc `realpath(3)` and Node's `fs.realpathSync.native`
+   return the stored spelling (a directory stored as `CaseDir` reached as `casedir` resolves to
+   `CaseDir`). On Linux with glibc, `realpath(3)` does not read directory entries to recover stored
+   spelling on per-directory case-insensitive filesystems such as ext4 `casefold`, so two
+   different-case spellings of the same directory remain distinct canonical paths and produce
+   distinct state keys and `receipts` directories. Case-sensitive volumes are unaffected. A library
+   function that resolves links but preserves the caller's typed case (Python's `os.path.realpath`,
+   Node's JavaScript `fs.realpathSync`) agrees with glibc's behavior on `casefold` directories but
+   differs from macOS `realpath(3)` when a wrong-case spelling is supplied; a function that succeeds
+   on a path that does not exist is still not `realpath(3)`. If the host cannot canonicalise the
+   root (it does not exist, a permission error), the root keeps the text step 2 gave it. Nothing
+   else is normalised: a path is not Unicode-normalised, and case is not folded.
 4. Encode the canonical root as UTF-8 and take its SHA-256. The key is the first 16 digits of the
    digest as lowercase hexadecimal (the first 8 bytes).
 5. The state directory is `<base>/parley-vous/<key>/receipts`, where `<base>` is `XDG_STATE_HOME`
