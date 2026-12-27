@@ -206,6 +206,17 @@ function pairOf(doc: unknown): Pair | null {
   const pin = (doc as { properties?: { _schema?: { properties?: { id?: { const?: unknown }; version?: { const?: unknown } } } } } | undefined)?.properties?._schema?.properties;
   return typeof pin?.id?.const === "string" && typeof pin.version?.const === "string" ? { id: pin.id.const, version: pin.version.const } : null;
 }
+/**
+ * Whether a top-level schema document is a non-message payload schema (`@parley_vous_payload`,
+ * e.g. `EvidenceManifest.schema.json`): a valid exact JSON object schema carrying no `$id` and no
+ * `_schema` envelope. Payload schemas stay inside the core's schema set digest (so any change
+ * moves the set identity), while only `(id, version)` message schemas enter the release bundle.
+ */
+function isPayloadDoc(doc: unknown, problem: string | null): boolean {
+  if (problem || !doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const o = doc as { $id?: unknown; type?: unknown; properties?: { _schema?: unknown } };
+  return o.$id === undefined && o.properties?._schema === undefined && o.type === "object";
+}
 
 class Git {
   private shown = new Map<string, Buffer | null>();
@@ -481,7 +492,7 @@ function treeSetOf(repo: string): Context["treeSet"] {
     const bytes = readFileSync(join(dir, f)), text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
     files[f] = sha256(bytes);
     if (pair) bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
-    else unpinned.push(`schemas/${f}`);
+    else if (!isPayloadDoc(doc.value, doc.problem)) unpinned.push(`schemas/${f}`);
   }
   return { digest: pinnedSetDigest(files), bundled, unpinned };
 }
@@ -535,9 +546,9 @@ function readCrateDir(root: string, as: Pick<Inventory, "source" | "path" | "sha
       const bytes = readRegular(join(data, f));
       if (!bytes) return unreadable(`schema-data/schemas/${f} is not a regular file`);
       const text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
-      if (!pair) return unreadable(`schema-data/schemas/${f} pins no (id, version) by const, so the identity the crate embeds cannot be read from it`);
       files[f] = sha256(bytes);
-      bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
+      if (pair) bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
+      else if (!isPayloadDoc(doc.value, doc.problem)) return unreadable(`schema-data/schemas/${f} pins no (id, version) by const, so the identity the crate embeds cannot be read from it`);
     }
     const stated = (parseJson(readRegular(join(root, "schema-data/generated/manifest.json")) ?? "") as { bundle?: { schemaSetDigest?: unknown } } | undefined)?.bundle?.schemaSetDigest;
     if (!hex64(stated)) return unreadable("the crate embeds schema-data/schemas/, and schema-data/generated/manifest.json states no schemaSetDigest, so the set the core reports as its identity cannot be compared with the files it embeds");
@@ -785,6 +796,7 @@ function pinFindings(w: World, rules: "tree" | "base", inv: Inventory): Finding[
     if (sha256(bytes) !== digest) out.push({ code: "pin.content_differs", path, problem: `${path} at the pinned commit ${pin.commit} has digest ${sha256(bytes)}, and the pin records ${digest}` });
     if (byFile) continue;
     const { value, problem } = readDef(bytes), pair = pairOf(value);
+    if (!pair && !file.includes("/") && isPayloadDoc(value, problem)) continue;
     const b = pair ? inv.bundled.find((x) => key(x) === key(pair)) : undefined;
     if (!b) { out.push({ code: "pin.malformed", path, problem: `the source pin records ${file}, which at the pinned commit defines ${pair ? key(pair) : "no pair"}; the package bundles no such schema` }); continue; }
     covered.add(b);

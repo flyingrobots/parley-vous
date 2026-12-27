@@ -40,13 +40,19 @@ function walk(node: Schema, at: string, out: Shape): void {
 }
 
 export function shapes(dir = join(ROOT, "schemas")): Shape[] {
-  return readdirSync(dir).filter((f) => f.endsWith(".schema.json")).sort().map((file) => {
-    const schema = JSON.parse(readFileSync(join(dir, file), "utf8")) as Schema & { properties: { _schema: { properties: { id: { const: string }; version: { const: string } } } } };
-    const stamp = schema.properties._schema.properties;
+  const all: Shape[] = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".schema.json")).sort()) {
+    const schema = JSON.parse(readFileSync(join(dir, file), "utf8")) as Schema & { $id?: unknown; properties?: { _schema?: { properties: { id: { const: string }; version: { const: string } } } } };
+    // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+    // carry no `$id` and no `_schema` envelope.
+    if (typeof schema.$id !== "string") continue;
+    const stamp = schema.properties?._schema?.properties;
+    if (stamp === undefined) throw new Error(`${file}: message schema has $id but no _schema.properties`);
     const out: Shape = { id: stamp.id.const, version: stamp.version.const, integers: [], types: [], neverNull: [] };
     walk(schema, "", out);
-    return out;
-  });
+    all.push(out);
+  }
+  return all;
 }
 
 /** An integer as a Rust literal clippy accepts: digits in threes from 100000. */

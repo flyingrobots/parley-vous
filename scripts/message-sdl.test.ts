@@ -47,9 +47,15 @@ describe("interim directives are declared and documented (SDL-5)", () => {
   test("SDL-1a: the SDL declares exactly the messages the manifest records, one schema each", () => {
     const sdl = readFileSync("spec/parley-vous.graphql", "utf8");
     const ids = [...sdl.matchAll(/@parley_vous_message\(\s*id:\s*"([^"]+)"/g)].map((m) => m[1]!).sort();
+    const payloadNames = [...sdl.matchAll(/^type\s+(\w+)\s+[^{]*@parley_vous_payload\b/gm)].map((m) => m[1]!).sort();
     const manifest = JSON.parse(readFileSync("generated/manifest.json", "utf8"));
-    const recorded = Object.keys(manifest.schemas).map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort();
+    const recordedPaths = Object.keys(manifest.schemas);
+    const messagePaths = recordedPaths.filter((p) => /\/schemas\/([^/]+)\/([^/]+)$/.test(String(JSON.parse(readFileSync(p, "utf8")).$id ?? "")));
+    const stem = (p: string) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "");
+    const recorded = messagePaths.map(stem).sort();
+    const payloadRecorded = recordedPaths.filter((p) => !messagePaths.includes(p)).map(stem).sort();
     expect(ids).toEqual(recorded);
+    expect(payloadRecorded).toEqual(payloadNames);
     expect(ids).toHaveLength(20);
   });
 
@@ -77,7 +83,11 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
       }
       for (const [k, v] of Object.entries(o)) walk(v, `${where}/${k}`);
     };
-    const files = readdirSync("schemas").filter((f) => f.endsWith(".schema.json"));
+    const files = readdirSync("schemas").filter((f) => {
+      if (!f.endsWith(".schema.json")) return false;
+      const doc = JSON.parse(readFileSync(`schemas/${f}`, "utf8"));
+      return /\/schemas\/([^/]+)\/([^/]+)$/.test(String(doc.$id ?? ""));
+    });
     expect(files).toHaveLength(20);
     for (const f of files) {
       // the digits are read from the text as well, so a bound a parser rounded would show

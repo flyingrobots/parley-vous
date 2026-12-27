@@ -140,7 +140,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(e, readFileSync(e, "utf8").replace("POSIX time", "Unix time"));
     const h = harness(r, () => ({ dir: out }));
     expect(run([], h.deps)).toBe(0);
-    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 19 });
+    expect(result(h)).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 20 });
     expect(existsSync(join(r, SCHEMAS, "parley-vous.page.schema.json"))).toBe(false);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.end.schema.json"), "utf8")).toContain("Unix time");
     expect(checkFresh(r)).toEqual([]);
@@ -166,7 +166,7 @@ describe("writeOutput", () => {
     const f = join(out, SCHEMAS, "parley-vous.error.schema.json");
     writeFileSync(f, readFileSync(f, "utf8") + "\n");
     const { schemas } = writeOutput(r, out);
-    expect(schemas).toBe(20);
+    expect(schemas).toBe(21);
     expect(readFileSync(join(r, SCHEMAS, "parley-vous.error.schema.json"), "utf8")).toBe(readFileSync(f, "utf8"));
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
@@ -628,7 +628,7 @@ describe("the generator versions are exact, and the build args come from them (M
   });
   test("the wheel fetch stops at the first wheel that fails its download or its checksum, whatever else is in the && chain", () => {
     const text = readFileSync(DOCKERFILE, "utf8").replace(/\\\n/g, " ");
-    const loop = /for wheel in .*?;\s*done/s.exec(text.slice(text.indexOf("cargo install wesley-parley-vous")))![0]!;
+    const loop = /for wheel in .*?;\s*done/s.exec(text.slice(text.indexOf("cargo install --path /src/crates/wesley-parley-vous")))![0]!;
     const bin = tmp("fetchbin");
     // Stubs: curl writes the file it was asked to, sha256sum fails for the wheel named in FAIL, python3 records its calls.
     writeFileSync(join(bin, "curl"), '#!/bin/bash\nwhile [ $# -gt 0 ]; do case "$1" in --output) shift; o="$1"; echo x > "$1";; esac; shift; done\n[ -n "${CURL_FAIL:-}" ] && [[ "$o" == *"$CURL_FAIL"* ]] && exit 22\nexit 0\n', { mode: 0o755 });
@@ -782,25 +782,31 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     }
     expect(stages().length).toBeGreaterThan(1);
   });
-  test("every cargo install is --locked, at exactly the version of a build arg the script passes", () => {
+  test("every cargo install is --locked, pinned either to an exact build arg version or the in-workspace crate", () => {
     const installs = lines.filter((l) => /\bcargo install\b/.test(l)).flatMap((l) => l.split("&&").map((x) => x.trim()).filter((x) => x.startsWith("RUN ") ? /cargo install/.test(x) : x.startsWith("cargo install")));
     expect(installs.length).toBe(2);
     const args = dockerBuildArgs({ wesley: "1.2.3", wesleyParleyVous: "4.5.6", wesleyParleyVousPy: "7.8.9", wesleyPython: "1.1.1" }, "/o").filter((a) => /^[A-Z_]+=/.test(a)).map((a) => a.split("=")[0]!);
     const used = new Set<string>();
+    let workspaceCrate = false;
     for (const i of installs) {
       expect(i, i).toContain("--locked");
+      if (i.includes("--path /src/crates/wesley-parley-vous")) {
+        workspaceCrate = true;
+        continue;
+      }
       const m = /--version "=\$\{([A-Z_]+)\}"/.exec(i);
       expect(m, `${i}: version is not an exact =\${ARG}`).not.toBeNull();
       expect(args).toContain(m![1]!);
       used.add(m![1]!);
     }
+    expect(workspaceCrate).toBe(true);
     // The two Python wheels take the other two build args, by the version in their file names.
     const wheels = lines.find((l) => /\bcargo install\b/.test(l))!;
     for (const a of ["WESLEY_PARLEY_VOUS_PY", "WESLEY_PYTHON"]) {
       expect(wheels, a).toContain(`-\${${a}}-py3-none-any.whl`);
       used.add(a);
     }
-    expect([...used].sort()).toEqual([...args].sort());
+    expect([...used].sort()).toEqual(args.filter((a) => a !== "WESLEY_PARLEY_VOUS").sort());
   });
   test("each Python wheel is refused unless its SHA-256 matches, is unpacked and never installed", () => {
     const l = lines.find((x) => /\bcargo install\b/.test(x))!;
@@ -971,7 +977,7 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     const r = stale();
     const p = proc(r, []);
     expect(p.status, p.stderr).toBe(0);
-    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 20 });
+    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 21 });
     expect(checkFresh(r)).toEqual([]);
   });
 });

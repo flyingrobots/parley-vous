@@ -21,12 +21,13 @@ fn schemas() -> Vec<(String, Value)> {
         .expect("schemas/")
         .filter_map(Result::ok)
         .filter(|e| e.file_name().to_string_lossy().ends_with(".schema.json"))
-        .map(|e| {
+        .filter_map(|e| {
             let text = std::fs::read_to_string(e.path()).expect("a schema");
-            (
-                e.file_name().to_string_lossy().into_owned(),
-                serde_json::from_str(&text).expect("JSON"),
-            )
+            let schema: Value = serde_json::from_str(&text).expect("JSON");
+            // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+            // carry no `$id` and are not message schemas checked by `check_line`.
+            schema.get("$id").and_then(Value::as_str)?;
+            Some((e.file_name().to_string_lossy().into_owned(), schema))
         })
         .collect();
     found.sort_by(|a, b| a.0.cmp(&b.0));

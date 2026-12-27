@@ -56,7 +56,7 @@ describe("PV-1 one package, two subpaths", () => {
   test("the writer and the reader ship one schema bundle: the reader's, every message and every other released version of it", () => {
     expect(write.SCHEMAS).toBe(read.SCHEMAS);
     expect(write.SCHEMA_SOURCE).toBe(read.SCHEMA_SOURCE);
-    expect(Object.keys(write.SCHEMA_SOURCE.files)).toHaveLength(write.SCHEMAS.length);
+    expect(Object.keys(write.SCHEMA_SOURCE.files).length).toBeGreaterThanOrEqual(write.SCHEMAS.length);
   });
 });
 

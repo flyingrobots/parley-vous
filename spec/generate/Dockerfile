@@ -5,9 +5,10 @@
 # The SDLs are the source; this image is the only thing that turns them into the files under
 # schemas/, the bundle and the three modules under generated/, and the bridge's under bridge/.
 #
-# The one step that uses the network is the install of the generators: two from the crates.io
-# registry, each at exactly the version package.json `config` names (`wesley`, `wesleyParleyVous`),
-# with `--locked`, so the crates they build from are the ones their own lockfiles name; and the two
+# The one step that uses the network is the install of the generators: `wesley-cli` from the
+# crates.io registry at exactly the version package.json `config` names (`wesley`), with
+# `--locked`; `wesley-parley-vous` built from the in-workspace crate `crates/wesley-parley-vous`
+# with `--locked` against the workspace `Cargo.lock` (context `repo`); and the two
 # pure-Python wheels that render the Python module (`wesleyParleyVousPy`, `wesleyPython`), each
 # downloaded from PyPI at the version `config` names and refused unless its SHA-256, written below,
 # matches. A wheel is a zip of Python source: it is unpacked, never installed, so no installer runs.
@@ -15,15 +16,16 @@
 # after it runs with --network=none, as an ordinary user, and reads only the SDL. The one base image
 # (used by both stages, so the binaries meet the C library they were linked against) and the
 # BuildKit frontend named on the first line are pinned by digest, so nothing the build starts from
-# floats; the crates come from crates.io, fixed by `--locked` and the exact versions.
+# floats; the crates are fixed by `--locked` and the exact versions/lockfile.
 # scripts/generate-entry.test.ts holds this file to those properties.
 #
-# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions, the
-# SDL's directory as the named context `spec` and the released snapshots as the named context
-# `released` (the snapshots the release checker's baseline holds, copied out of git, never the
-# candidate's own; an empty directory when the baseline holds none):
+# Build it through `bun run generate` (scripts/generate.ts), which passes the versions, the
+# repository root as the named context `repo`, the SDL's directory as the named context `spec`,
+# and the released snapshots as the named context `released` (the snapshots the release checker's
+# baseline holds, copied out of git, never the candidate's own; an empty directory when the
+# baseline holds none):
 #
-#   docker build -f spec/generate/Dockerfile --build-context spec=spec \
+#   docker build -f spec/generate/Dockerfile --build-context repo=. --build-context spec=spec \
 #     --build-context released=DIR --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
 
 # rust:1 on Debian bookworm, 1.100.0.
@@ -34,9 +36,12 @@ ARG WESLEY_PARLEY_VOUS_PY
 ARG WESLEY_PYTHON
 SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
 RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}" && test -n "${WESLEY_PARLEY_VOUS_PY}" && test -n "${WESLEY_PYTHON}"
+COPY --from=repo Cargo.toml Cargo.lock /src/
+COPY --from=repo crates /src/crates
+COPY --from=repo examples/hello/rust /src/examples/hello/rust
 # The network is used here and nowhere below.
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
- && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators \
+ && cargo install --path /src/crates/wesley-parley-vous --locked --root /opt/generators \
  && mkdir -p /opt/pygen \
  && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl 04a94c37421db2313f0700aba6189adc68ea6240f59371b859c20e1661097480" \
                  "wesley-python wesley_python-${WESLEY_PYTHON}-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do \

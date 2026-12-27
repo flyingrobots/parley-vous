@@ -616,7 +616,7 @@ describe("RD-10 shipped schemas", () => {
   test("shipped schemas match the repository drafts", () => {
     expect(SCHEMA_SOURCE.commit).toMatch(/^[0-9a-f]{40}$/);
     const files = Object.entries(SCHEMA_SOURCE.files);
-    expect(files.length).toBe(SCHEMAS.length);
+    expect(files.length).toBeGreaterThanOrEqual(SCHEMAS.length);
     for (const [file, digest] of files) expect(sha(readFileSync(join(SCHEMAS_DIR, file)))).toBe(digest);
     const index = validator();
     for (const s of SCHEMAS) expect(index.has(s.id, s.version)).toBe(true);
@@ -625,7 +625,15 @@ describe("RD-10 shipped schemas", () => {
   test("the copy holds only protocol messages: a snapshot released under another id is not a version of one (flyingrobots/parley-vous#212)", () => {
     const top = new Set(readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".schema.json")).map((f) => f.replace(/\.schema\.json$/, "")));
     for (const s of SCHEMAS) expect([s.id, top.has(s.id)]).toEqual([s.id, true]);
-    for (const file of Object.keys(SCHEMA_SOURCE.files)) expect(file.replace(/^released\//, "").startsWith("parley-vous.")).toBe(true);
+    for (const file of Object.keys(SCHEMA_SOURCE.files)) {
+      if (file.startsWith("released/")) {
+        expect(file.replace(/^released\//, "").startsWith("parley-vous.")).toBe(true);
+      } else if (!file.startsWith("parley-vous.")) {
+        const doc = JSON.parse(readFileSync(join(SCHEMAS_DIR, file), "utf8")) as { $id?: unknown; properties?: { _schema?: unknown } };
+        expect(doc.$id).toBeUndefined();
+        expect(doc.properties?._schema).toBeUndefined();
+      }
+    }
   });
 });
 

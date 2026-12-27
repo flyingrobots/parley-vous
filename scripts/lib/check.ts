@@ -26,7 +26,7 @@ const SUPPORTED = new Set([
 ]);
 /** The names of the formats spec §4.7 defines that are Parley-vous's own. */
 export const PARLEY_VOUS_FORMATS: readonly string[] = [
-  "parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
+  "parley-vous-sha256", "parley-vous-hex", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
   "parley-vous-absolute-path", "parley-vous-relative-path",
 ];
 /** The formats this checker asserts. Any other is reported as unsupported, not waved through. */
