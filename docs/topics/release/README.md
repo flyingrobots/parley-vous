@@ -29,10 +29,12 @@ first change after a release, a description included, moves the top-level file t
 under `## [Unreleased]`, and may change in place until the next release snapshots it.
 
 The loader every check uses (`scripts/check-examples.ts`, `loadSchemas`) refuses two files that
-claim one pair with different JSON values, and `scripts/schemas.test.ts` refuses a top-level version that
-is neither snapshotted nor named under `Unreleased`. So editing a released schema without moving
-its version fails `bun test`. The loader, `scripts/schemas.test.ts` and the release-eligibility
-checker compare through one module, `scripts/json-value.ts`.
+claim one pair with different JSON values, and `scripts/schemas.test.ts` refuses a top-level version
+that is neither snapshotted nor named under `Unreleased`. Those tree-local checks compare only the
+candidate tree with itself, so editing the top-level file alone without moving its version fails
+`bun test`, while a same-version edit applied to both the top-level file and its snapshot agrees
+with itself there. The loader, `scripts/schemas.test.ts` and the release-eligibility checker
+compare JSON values through one module, `scripts/json-value.ts`.
 
 The repository's checks read every number in a schema exactly, by the rules in
 [`conformance/numbers`](../../../conformance/numbers/README.md), and refuse a member name repeated
@@ -50,9 +52,25 @@ today.
 
 The first release, `0.2.0` in the root changelog, released all seventeen schemas at once.
 
-Those checks compare the tree with itself, and they admit a draft. Whether a package may be
-released as stable is a separate question with its own checker, which compares released snapshots
-with a baseline and refuses a package that carries a draft:
+Those tree-local checks compare the tree with itself, and they admit a draft. What protects
+published snapshot bytes against a coordinated edit is the separate release-eligibility checker
+(`scripts/release-check.ts`), which compares released snapshots byte for byte against an
+independent baseline (`--base`, defaulting to `merge-base(HEAD, origin/main)`) and refuses a
+package that carries a draft. `scripts/release-check.test.ts` runs it in `development` phase as
+part of `bun test`, and its **RLC-3** regression edits a released snapshot, its top-level file and
+every bundled copy together: the candidate passes when compared with `HEAD` itself, and is refused
+with `snapshot.modified` in every phase against the independent baseline.
+
+On the default branch itself, `merge-base(HEAD, origin/main)` is `HEAD`, so a coordinated edit
+that has already merged passes `publication` unless `--frozen-since REF` names an earlier ancestor
+of `HEAD`. That flag checks every snapshot present at `REF` for identical bytes (reporting
+`snapshot.modified` or `snapshot.deleted`) without changing which releases `--base` accepts, as
+exercised by **RLC-26** in `scripts/release-check.test.ts`. An older `--base` cannot stand in for
+it in `publication`, because `publication` refuses releases made since `--base`.
+[The release gate](../../workflows/release-spec/README.md#the-release-gate) supplies the previous
+release tag of the package being released as `--frozen-since`. See
+[The baseline](../../workflows/release-spec/README.md#the-baseline) and
+[The frozen-since reference](../../workflows/release-spec/README.md#the-frozen-since-reference) in
 [Releasing the spec and its schemas](../../workflows/release-spec/README.md).
 
 ## A package depends on a package here by range

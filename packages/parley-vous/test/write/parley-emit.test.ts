@@ -1,6 +1,7 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
-import { describe, expect, test } from "bun:test";
-import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert/strict";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, rmSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -15,6 +16,7 @@ import { retain } from "../../src/write/tool.ts";
 import { digestTree } from "../../../../scripts/lib/inv.ts";
 import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
+import { readClock } from "../../src/write/ulid.ts";
 
 liftDefaultTimeout();
 
@@ -52,10 +54,18 @@ function tool(over: Partial<ToolSpec> = {}): ToolSpec {
   });
 }
 
+const scratchRoots: string[] = [];
+afterEach(() => {
+  while (scratchRoots.length > 0) {
+    rmSync(scratchRoots.pop()!, { recursive: true, force: true });
+  }
+});
+
 function scratch() { return scratchAnywhere(); }
 function scratchAnywhere() {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-emit-"));
   const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-state-"));
+  scratchRoots.push(dir, state);
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
@@ -185,6 +195,7 @@ describe("PE-2 inv", () => {
     const { dir, env } = scratch();
     const a = await runCount(dir, env, ["count", "--token", "s3cret-one"], body);
     const b = await runCount(dir, env, ["count", "--token", "s3cret-two"], body);
+    expect(a.stdout.objs[0]!.inv).toMatch(/^[0-9a-f]{64}$/);
     expect(a.stdout.objs[0]!.inv).toBe(b.stdout.objs[0]!.inv);
   });
 
@@ -1078,16 +1089,72 @@ describe("PE-12d --human verbatim (ToolSpec.humanVerbatim)", () => {
   });
 });
 
+type SchemaSource = { commit: string; files: Readonly<Record<string, string>> };
+type EmbeddedSchema = { id: string; version: string; schema: Record<string, unknown> };
+
+function assertShippedSchemasMatch(
+  schemasDir: string,
+  schemaSource: SchemaSource,
+  embedded: ReadonlyArray<EmbeddedSchema>,
+): void {
+  expect(schemaSource.commit).toMatch(/^[0-9a-f]{40}$/);
+  for (const [file, digest] of Object.entries(schemaSource.files)) {
+    expect(createHash("sha256").update(readFileSync(join(schemasDir, file))).digest("hex")).toBe(digest);
+  }
+  const topFiles = readdirSync(schemasDir).filter((f) => f.endsWith(".schema.json"));
+  expect(Object.keys(schemaSource.files).filter((f) => !f.includes("/")).length).toBe(topFiles.length);
+
+  const sourceByPair = new Map<string, Record<string, unknown>>();
+  for (const file of Object.keys(schemaSource.files)) {
+    const doc = JSON.parse(readFileSync(join(schemasDir, file), "utf8")) as {
+      $id?: unknown;
+      properties?: { _schema?: { properties?: { id?: { const?: unknown }; version?: { const?: unknown } } } };
+    };
+    if (doc.$id === undefined && doc.properties?._schema === undefined) continue;
+    const id = doc.properties?._schema?.properties?.id?.const;
+    const version = doc.properties?._schema?.properties?.version?.const;
+    if (typeof id !== "string" || typeof version !== "string") {
+      throw new Error(`schemas/${file} pins no (id, version) by const`);
+    }
+    const key = `${id}@${version}`;
+    if (sourceByPair.has(key)) {
+      throw new Error(`duplicate source schema for ${key}: ${file}`);
+    }
+    sourceByPair.set(key, doc as Record<string, unknown>);
+  }
+
+  expect(embedded.length).toBe(sourceByPair.size);
+  const seen = new Set<string>();
+  for (const entry of embedded) {
+    const key = `${entry.id}@${entry.version}`;
+    if (seen.has(key)) {
+      throw new Error(`duplicate embedded schema for ${key}`);
+    }
+    seen.add(key);
+    const expected = sourceByPair.get(key);
+    if (expected === undefined) {
+      throw new Error(`missing source schema for ${key}`);
+    }
+    deepStrictEqual(entry.schema, expected, `embedded schema body mismatch for ${key}`);
+  }
+}
+
 describe("PE-13 shipped schemas", () => {
   test("shipped schemas match the drafts", () => {
-    for (const [file, digest] of Object.entries(SCHEMA_SOURCE.files)) {
-      expect(createHash("sha256").update(readFileSync(join(SCHEMAS_DIR, file))).digest("hex")).toBe(digest);
-    }
-    const topFiles = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".schema.json"));
-    const messageFiles = topFiles.filter((f) => JSON.parse(readFileSync(join(SCHEMAS_DIR, f), "utf8")).$id !== undefined);
-    expect(Object.keys(SCHEMA_SOURCE.files).filter((f) => !f.includes("/")).length).toBe(topFiles.length);
-    expect(SCHEMAS.length).toBe(messageFiles.length);
-    expect(SCHEMA_SOURCE.commit).toMatch(/^[0-9a-f]{40}$/);
+    assertShippedSchemasMatch(SCHEMAS_DIR, SCHEMA_SOURCE, SCHEMAS);
+  });
+
+  test("a changed embedded schema body fails even when entry count and source digests stay the same", () => {
+    const target = SCHEMAS[0]!;
+    const tampered = SCHEMAS.map((entry) =>
+      entry.id === target.id && entry.version === target.version
+        ? { ...entry, schema: { ...structuredClone(entry.schema), description: "tampered" } }
+        : entry,
+    );
+    expect(tampered.length).toBe(SCHEMAS.length);
+    expect(() => assertShippedSchemasMatch(SCHEMAS_DIR, SCHEMA_SOURCE, tampered)).toThrow(
+      `embedded schema body mismatch for ${target.id}@${target.version}`,
+    );
   });
 
   test("run ids are ULIDs, unique and sortable", () => {
@@ -1096,6 +1163,47 @@ describe("PE-13 shipped schemas", () => {
     expect(new Set(ids).size).toBe(50);
     const a = ulid(1000), b = ulid(2000);
     expect(a < b).toBe(true);
+  });
+
+  test("ulid accepts both timestamp endpoints and refuses non-finite, fractional, and out-of-range timestamps (#498)", () => {
+    const strictUlid = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+    const min = ulid(0);
+    expect(min).toMatch(strictUlid);
+    expect(min.slice(0, 10)).toBe("0000000000");
+
+    const max = ulid(2 ** 48 - 1);
+    expect(max).toMatch(strictUlid);
+    expect(max.slice(0, 10)).toBe("7ZZZZZZZZZ");
+
+    const invalid = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      -0.5,
+      0.5,
+      1.5,
+      2 ** 48,
+      2 ** 50,
+      Number.MAX_SAFE_INTEGER,
+      Number.MIN_SAFE_INTEGER,
+    ];
+    for (const bad of invalid) {
+      expect(() => ulid(bad)).toThrow(TypeError);
+      expect(() => ulid(bad)).toThrow(`ULID time must be a safe integer between 0 and ${2 ** 48 - 1} (spec §2.1)`);
+      const before = Date.now();
+      const got = readClock(() => bad);
+      const after = Date.now();
+      expect(got).toBeGreaterThanOrEqual(before);
+      expect(got).toBeLessThanOrEqual(after);
+    }
+    expect(readClock(() => 0)).toBe(0);
+    expect(readClock(() => 2 ** 48 - 1)).toBe(2 ** 48 - 1);
+    const beforeThrow = Date.now();
+    const afterThrowVal = readClock(() => { throw new Error("clock failed"); });
+    const afterThrow = Date.now();
+    expect(afterThrowVal).toBeGreaterThanOrEqual(beforeThrow);
+    expect(afterThrowVal).toBeLessThanOrEqual(afterThrow);
   });
 });
 
@@ -1248,6 +1356,44 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     expect(doctor({ stdout, stderr }, SCHEMAS_DIR).filter((v) => v.event === "doctor.violation")).toEqual([]);
   });
 
+  test("the example refuses a repeated command name and counts only direct regular files", () => {
+    const { dir, env } = scratch();
+    const countScript = resolve(import.meta.dir, "../../examples/count.ts");
+    const runEnv = { ...process.env, ...env };
+
+    const repeated = Bun.spawnSync(["bun", countScript, "files", "files"], { cwd: dir, env: runEnv });
+    const repeatedStdout = repeated.stdout.toString(), repeatedStderr = repeated.stderr.toString();
+    expect(repeated.exitCode).toBe(3);
+    expect(repeatedStdout).toBe("");
+    expect(repeatedStderr.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>))
+      .toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
+
+    const repeatedTool = Bun.spawnSync(["bun", countScript, "count"], { cwd: dir, env: runEnv });
+    const repeatedToolStdout = repeatedTool.stdout.toString(), repeatedToolStderr = repeatedTool.stderr.toString();
+    expect(repeatedTool.exitCode).toBe(3);
+    expect(repeatedToolStdout).toBe("");
+    expect(repeatedToolStderr.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>))
+      .toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
+
+    writeFileSync(join(dir, "regular.txt"), "hello");
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "inside.txt"), "world");
+    symlinkSync(join(dir, "regular.txt"), join(dir, "link-to-regular.txt"));
+    symlinkSync(join(dir, "missing.txt"), join(dir, "dangling-link.txt"));
+
+    const ok = Bun.spawnSync(["bun", countScript, "files"], { cwd: dir, env: runEnv });
+    expect(ok.exitCode).toBe(0);
+    const outLines = ok.stdout.toString().trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(outLines.find((l) => l.event === "result")).toMatchObject({ event: "result", files: 1 });
+    const receiptName = readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!;
+    const receiptLines = readFileSync(join(dir, ".parley-vous", "receipts", receiptName), "utf8")
+      .trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+    const step = receiptLines.find((l) => l.event === "receipt.step" && String(l.decision ?? "").startsWith("counted "));
+    expect(step?.detail).toEqual({ names: ["regular.txt"] });
+  });
+
   test("a throwing human renderer falls back to the default rendering and the run completes", async () => {
     const { dir, env } = scratch();
     const s = streams();
@@ -1367,6 +1513,69 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
     const past = await runCount(dir, env, ["count"], (run) => { retain(run, run.receiptDir, 2, false, written + 24 * HOUR + 1); });
     expect(existsSync(crashed)).toBe(false);
     expect(retentionStep(past.receiptLines)?.decision).toBe("retention: deleted 1 receipt bundle(s)");
+  });
+
+  test("partial bundle deletion is recorded and retried by a later run, counting the bundle once (#504)", () => {
+    const { dir } = scratch();
+    const rdir = join(dir, ".parley-vous", "receipts");
+    mkdirSync(rdir, { recursive: true });
+    const written = wholeSecond(Date.now() - 2 * HOUR);
+    const done = plant(rdir, 5, true, written);
+    const doneName = basename(done);
+    const doneBase = basename(done, ".jsonl");
+    const side = join(rdir, doneBase);
+    mkdirSync(side);
+    writeFileSync(join(side, "3.json"), "{}");
+
+    // Unrelated directory and foreign-tool pending marker must stay untouched.
+    const unrelated = join(rdir, "unrelated-dir");
+    mkdirSync(unrelated);
+    writeFileSync(join(unrelated, "keep.txt"), "keep");
+    const foreignBase = "01FOREIGN00000000000000000";
+    const foreignSide = join(rdir, foreignBase);
+    mkdirSync(foreignSide);
+    writeFileSync(join(rdir, `.parley-retention-pending-${foreignBase}.json`), JSON.stringify({ tool: "other", receipt: `${foreignBase}.jsonl`, sidecar: foreignBase }));
+    const traversalName = ".parley-retention-pending-escape.json";
+    writeFileSync(join(rdir, traversalName), JSON.stringify({ tool: "t", receipt: "../escape.jsonl", sidecar: "../escape" }));
+
+    const makeRun = (n: number) => {
+      const steps: { decision: string; because: string; detail?: Record<string, unknown> }[] = [];
+      const id = ulid(n);
+      const p = join(rdir, `${id}.jsonl`);
+      writeFileSync(p, JSON.stringify({ event: "receipt.head", t: 1, seq: 1, run: id, tool: "t", v: "0.0.1", argv: [], resolved: {}, inputs: [], _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } }) + "\n");
+      const run = { id, tool: "t", step: (decision: string, because: string, detail?: Record<string, unknown>) => { steps.push({ decision, because, detail }); return steps.length; } };
+      return { run, steps };
+    };
+
+    const failSidecar = (p: string, opts?: { recursive?: boolean; force?: boolean }) => {
+      if (p === side) throw new Error("EACCES: injected sidecar removal failure");
+      rmSync(p, opts);
+    };
+
+    const first = makeRun(10);
+    retain(first.run, rdir, 1, false, written + HOUR, undefined, undefined, failSidecar);
+    expect(existsSync(done)).toBe(false);
+    expect(existsSync(side)).toBe(true);
+    expect(first.steps[0]?.decision).toBe("retention: deleted 0 receipt bundle(s); 1 partial cleanup(s) pending");
+    expect(first.steps[0]?.detail?.receipts).toEqual([]);
+    expect(first.steps[0]?.detail?.partial).toEqual([doneName]);
+
+    // Later run within count still completes the pending sidecar cleanup and counts the bundle once.
+    const second = makeRun(11);
+    retain(second.run, rdir, 10, false, written + 2 * HOUR);
+    expect(existsSync(side)).toBe(false);
+    expect(second.steps[0]?.decision).toBe("retention: deleted 1 receipt bundle(s)");
+    expect(second.steps[0]?.detail?.receipts).toEqual([doneName]);
+    expect(second.steps[0]?.detail?.partial).toBeUndefined();
+
+    // A third run has nothing left to retry or count.
+    const third = makeRun(12);
+    retain(third.run, rdir, 10, false, written + 3 * HOUR);
+    expect(third.steps).toEqual([]);
+
+    // Unrelated paths and foreign-tool markers were never broadened into retention.
+    expect(existsSync(unrelated)).toBe(true);
+    expect(existsSync(foreignSide)).toBe(true);
   });
 });
 
@@ -1615,9 +1824,10 @@ describe("PE-21 found by the blind pass over the repaired head", () => {
 const tool = defineTool({ name: "t", version: "0.0.1", commands: { count: { intent: "count", effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: "t.count", version: "1.0.0" }] } }, retention: { count: 10 } });
 process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch console so the runtime may flip fd 1"); for (let i = 0; i < 60; i++) run.result({ event: "result", value: i, pad: "x".repeat(5000) }, { id: "t.count", version: "1.0.0" }); }));`);
     // A shell pipe whose reader sleeps first: the 64 KiB pipe buffer fills while the writer is still writing.
-    const proc = Bun.spawn(["bash", "-c", `bun ${JSON.stringify(script)} 2>${JSON.stringify(join(dir, "err.txt"))} | (sleep 1.5; cat); exit \${PIPESTATUS[0]}`], { cwd: dir, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+    const errPath = join(dir, "err.txt");
+    const proc = Bun.spawn(["bash", "-c", 'bun "$1" 2>"$2" | (sleep 1.5; cat); exit "${PIPESTATUS[0]}"', "--", script, errPath], { cwd: dir, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
     const [out, status] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    expect(readFileSync(join(dir, "err.txt"), "utf8")).toBe("");
+    expect(readFileSync(errPath, "utf8")).toBe("");
     expect(status).toBe(0);
     const lines = out.trimEnd().split("\n");
     expect(lines.length).toBe(62);
@@ -3722,6 +3932,76 @@ describe("PE-40 Parley-vous names", () => {
     const { dir, env } = scratch();
     const r = await runCount(dir, { ...env, PARLEY_VOUS_SESSION: "ses_vous" }, ["count"], () => {});
     expect((r.stdout.objs[0] as { session?: string }).session).toBe("ses_vous");
+  });
+
+  test("stdout and receipt retain the startup session when options.session or env changes during awaited callbacks", async () => {
+    const first = scratch();
+    const optCalled: string[] = [];
+    const optEnv: Record<string, string | undefined> = { ...first.env, PARLEY_VOUS_SESSION: "ses_env_start" };
+    const optCap = streams();
+    const opts: MainOptions = {
+      cwd: first.dir,
+      env: optEnv,
+      session: "ses_opt_start",
+      ...optCap,
+      resolved: async (args) => {
+        await Promise.resolve();
+        optCalled.push("resolved");
+        opts.session = "ses_opt_after_resolved";
+        optEnv.PARLEY_VOUS_SESSION = "ses_env_after_resolved";
+        return { command: "count", args };
+      },
+    };
+    const spec = tool({
+      sources: {
+        netrc: async () => {
+          await Promise.resolve();
+          optCalled.push("source");
+          opts.session = "ses_opt_after_source";
+          optEnv.PARLEY_VOUS_SESSION = "ses_env_after_source";
+          return true;
+        },
+      },
+    });
+    expect(await main(spec, ["t", "count"], () => {}, opts)).toBe(0);
+    expect(optCalled).toEqual(["source", "resolved"]);
+    const optChecked = check(first.dir, optCap);
+    expect(optChecked.violations).toEqual([]);
+    expect((optCap.stdout.objs[0] as { session?: string }).session).toBe("ses_opt_start");
+    const optHead = JSON.parse(optChecked.receipt.split("\n")[0]!) as { session?: string };
+    expect(optHead.session).toBe("ses_opt_start");
+
+    const second = scratch();
+    const envCalled: string[] = [];
+    const envOnly: Record<string, string | undefined> = { ...second.env, PARLEY_VOUS_SESSION: "ses_env_validated" };
+    const envCap = streams();
+    const envSpec = tool({
+      sources: {
+        netrc: async () => {
+          await Promise.resolve();
+          envCalled.push("source");
+          envOnly.PARLEY_VOUS_SESSION = "ses_env_mutated_source";
+          return true;
+        },
+      },
+    });
+    expect(await main(envSpec, ["t", "count"], () => {}, {
+      cwd: second.dir,
+      env: envOnly,
+      ...envCap,
+      resolved: async (args) => {
+        await Promise.resolve();
+        envCalled.push("resolved");
+        envOnly.PARLEY_VOUS_SESSION = "ses_env_mutated_resolved";
+        return { command: "count", args };
+      },
+    })).toBe(0);
+    expect(envCalled).toEqual(["source", "resolved"]);
+    const envChecked = check(second.dir, envCap);
+    expect(envChecked.violations).toEqual([]);
+    expect((envCap.stdout.objs[0] as { session?: string }).session).toBe("ses_env_validated");
+    const envHead = JSON.parse(envChecked.receipt.split("\n")[0]!) as { session?: string };
+    expect(envHead.session).toBe("ses_env_validated");
   });
 
   test("PARLEY_SESSION is not read", async () => {

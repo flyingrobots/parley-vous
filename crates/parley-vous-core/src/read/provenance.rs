@@ -192,6 +192,14 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
         if has_conflicting_heads(bundle) {
             conflicting_runs.insert(bundle.run.clone());
         }
+        let conflicting_output_seqs: BTreeSet<u64> = bundle
+            .defects
+            .iter()
+            .filter(|d| {
+                d.code == DefectCode::CopiesDisagree && d.problem.contains("disagree on outputs:")
+            })
+            .filter_map(|d| d.seq)
+            .collect();
         for record in &bundle.records {
             held_records.insert((record.run.clone(), record.seq));
             let Some(obj) = record.value.as_object() else {
@@ -200,6 +208,7 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
             index_record(
                 record,
                 obj,
+                conflicting_output_seqs.contains(&record.seq),
                 &mut bindings,
                 &mut uninterpreted_outputs_runs,
                 &mut output_seqs_by_run,
@@ -247,10 +256,7 @@ fn has_conflicting_heads(bundle: &Bundle) -> bool {
         if record.event.as_deref() != Some("receipt.head") {
             continue;
         }
-        if matches!(
-            record.validation,
-            Validation::Invalid { .. } | Validation::Unvalidated { .. }
-        ) {
+        if !matches!(record.validation, Validation::Validated { .. }) {
             continue;
         }
         let tool = record.value.get("tool").and_then(Value::as_str);
@@ -287,6 +293,7 @@ fn is_schema_id(record: &LoadedRecord, obj: &Map<String, Value>, expected: &str)
 fn index_record<'a>(
     record: &'a LoadedRecord,
     obj: &'a Map<String, Value>,
+    outputs_copy_disagreed: bool,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -301,6 +308,7 @@ fn index_record<'a>(
         index_outputs(
             record,
             obj,
+            outputs_copy_disagreed,
             bindings,
             uninterpreted_outputs_runs,
             output_seqs_by_run,
@@ -327,6 +335,7 @@ fn index_record<'a>(
 fn index_outputs(
     record: &LoadedRecord,
     obj: &Map<String, Value>,
+    outputs_copy_disagreed: bool,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -344,7 +353,17 @@ fn index_outputs(
                 let Some(slot) = entry.get("slot").and_then(Value::as_str) else {
                     continue;
                 };
+                // Contracts Table 5a: `op: "delete"` must not carry `sha256`.
+                if entry.get("op").and_then(Value::as_str) == Some("delete")
+                    && entry.get("sha256").is_some()
+                {
+                    continue;
+                }
                 let key = (record.run.clone(), slot.to_owned());
+                if outputs_copy_disagreed {
+                    bindings.insert(key, SlotBinding::Conflicting);
+                    continue;
+                }
                 match bindings.get_mut(&key) {
                     None => {
                         bindings.insert(
@@ -536,14 +555,14 @@ fn build_causal_edges(
     edges
 }
 
-fn in_cycle(start: &Node, edges: &BTreeMap<Node, Vec<Node>>) -> bool {
+fn can_reach(start: &Node, target: &Node, edges: &BTreeMap<Node, Vec<Node>>) -> bool {
     let mut stack: Vec<&Node> = match edges.get(start) {
         Some(nexts) => nexts.iter().collect(),
         None => return false,
     };
     let mut visited: BTreeSet<&Node> = BTreeSet::new();
     while let Some(node) = stack.pop() {
-        if node == start {
+        if node == target {
             return true;
         }
         if !visited.insert(node) {
@@ -579,9 +598,11 @@ fn resolve_one_from(
                 if req.corroborating_seq.is_some_and(|s| s != *seq) {
                     invalid_reason = Some(FromInvalidReason::SeqMismatch);
                     FromStatus::Invalid
-                } else if req.target_run == req.consumer_run
-                    || in_cycle(&(req.consumer_run.clone(), req.consumer_seq), edges)
-                {
+                } else if can_reach(
+                    &(req.consumer_run.clone(), req.consumer_seq),
+                    &(req.target_run.clone(), *seq),
+                    edges,
+                ) {
                     cycle = true;
                     invalid_reason = Some(FromInvalidReason::Cycle);
                     FromStatus::Invalid

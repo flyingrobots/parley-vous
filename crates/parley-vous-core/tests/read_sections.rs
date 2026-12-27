@@ -559,3 +559,78 @@ fn an_unwritable_section_refuses_only_a_digest_that_names_its_run() {
         parley_vous_core::read::BudgetBound::Bytes
     );
 }
+
+#[test]
+fn a_long_run_id_exceeds_the_section_bound_whole_and_the_lens_budget_still_applies() {
+    let long_run = "r".repeat(600);
+    // With no droppable fields, a 600-byte run id and `head: "not_in_window"` serialise to 633
+    // bytes: mandatory fields are never dropped or cut to fit `RUN_SECTION_BYTES`.
+    let bare = run_section(&long_run, &[], None, None).unwrap();
+    assert_eq!(bare.run, long_run);
+    assert_eq!(bare.head.as_deref(), Some("not_in_window"));
+    assert_eq!(bare.dropped, None);
+    assert_eq!(section_bytes(&bare), 633);
+    assert!(section_bytes(&bare) > RUN_SECTION_BYTES);
+
+    // When all five optional fields are present, they are dropped whole in the exact order
+    // `resolved`, `argv`, `inv`, `v`, `tool`, while mandatory fields stay intact above 512 bytes.
+    let mut w = World::new();
+    let mut full_head = head(&long_run, 1, T0);
+    full_head["inv"] = json!("i");
+    full_head["resolved"] = json!({"command": "count"});
+    w.receipt(&long_run, &[full_head, end(&long_run, 2, T0 + 1, 0)]);
+    let load = w.load();
+    let records: Vec<&LoadedRecord> = load.bundles.iter().flat_map(|b| b.records.iter()).collect();
+    let with_opt = run_section(&long_run, &records, Some(Outcome::Succeeded), None).unwrap();
+    assert_eq!(with_opt.run, long_run);
+    assert_eq!(with_opt.outcome, Some(RunOutcome::Succeeded));
+    assert_eq!(
+        with_opt.dropped,
+        Some(vec![
+            DroppedField::Resolved,
+            DroppedField::Argv,
+            DroppedField::Inv,
+            DroppedField::V,
+            DroppedField::Tool,
+        ])
+    );
+    assert!(section_bytes(&with_opt) > RUN_SECTION_BYTES);
+
+    // The full lens line still obeys or refuses `budget.bytes` separately.
+    let ranking = rank_records(parley_vous_core::read::View::Everything, &records);
+    let ranked = ranking.records();
+    let answers = QueryId {
+        run: run_id(9),
+        seq: 2,
+    };
+    let envelope = LineEnvelope {
+        run: run_id(9),
+        seq: 5,
+        t: T0 + DAY,
+    };
+    let under = |bytes: Option<u64>| {
+        let query = plan_query(&budgeted("everything", PAST, 20, bytes, None)).unwrap();
+        let spec = DigestSpec {
+            query: &query,
+            answers: &answers,
+            session: None,
+            envelope: &envelope,
+            unread: false,
+        };
+        digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap()
+    };
+    let full = under(None);
+    assert_eq!(full.records.len(), 2);
+    assert_eq!(full.lens.runs.as_deref().unwrap()[0].run, long_run);
+    let tight = under(Some(500));
+    assert!(tight.fits);
+    assert!(tight.bytes <= 500);
+    assert_eq!(tight.records.len(), 0);
+    let refused = under(Some(1));
+    assert!(!refused.fits);
+    assert_eq!(refused.records.len(), 0);
+    let exact = under(Some(u64::try_from(full.bytes).unwrap() + 16));
+    assert!(exact.fits);
+    assert!(exact.bytes <= full.bytes + 16);
+    assert_eq!(exact.lens.runs.as_deref().unwrap()[0].run, long_run);
+}

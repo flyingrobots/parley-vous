@@ -661,3 +661,28 @@ fn runs_stamped_the_same_millisecond_are_ordered_by_the_bytes_of_their_ids() {
         [format!("{upper}:1"), format!("{lower}:1")]
     );
 }
+
+#[test]
+fn a_null_schema_stamp_does_not_abort_ranking_and_agrees_with_unattributed_contract() {
+    let mut w = World::new();
+    let run = run_id(1);
+    let mut null_result = result(&run, 2, T0 + 1);
+    null_result["_schema"] = Value::Null;
+    let mut null_error = error(&run, 3, T0 + 2);
+    null_error["_schema"] = Value::Null;
+    let valid_neighbor = result(&run, 4, T0 + 3);
+    w.receipt(
+        &run,
+        &[head(&run, 1, T0), null_result, null_error, valid_neighbor],
+    );
+    let answer = read(&mut w, "what-changed");
+    assert_eq!(answer.ranking.ranked.len(), 4);
+    // The null-stamped result is unattributed (no string _schema.id) and non-protocol, so it is
+    // tool-owned on what-changed's surface, matching its valid neighboring result.
+    assert_eq!(placed(&answer, &run, 2).tier, Tier::Surface);
+    assert_eq!(placed(&answer, &run, 4).tier, Tier::Surface);
+    // The null-stamped error has no string _schema.id, so it is identified by its event token and
+    // promotes to the failure tier, establishing the run as failed.
+    assert_eq!(placed(&answer, &run, 3).tier, Tier::Failure);
+    assert_eq!(answer.ranking.outcomes[&run], Outcome::Failed);
+}

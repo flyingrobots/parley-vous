@@ -2,8 +2,18 @@
 // sort lexicographically by creation time (spec §2.1).
 const ENC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+/** The latest time a ULID's 48 bits of time hold: 2^48-1 ms, in the year 10889. */
+export const MAX_ULID_TIME = 2 ** 48 - 1;
+
+function isUlidTime(time: unknown): time is number {
+  return typeof time === "number" && Number.isSafeInteger(time) && time >= 0 && time <= MAX_ULID_TIME;
+}
+
 export function ulid(time: number = Date.now()): string {
-  let t = Math.max(0, Math.floor(time));
+  if (!isUlidTime(time)) {
+    throw new TypeError(`ULID time must be a safe integer between 0 and ${MAX_ULID_TIME} (spec §2.1)`);
+  }
+  let t = time;
   let head = "";
   for (let i = 0; i < 10; i++) { head = ENC[t % 32] + head; t = Math.floor(t / 32); }
   const rnd = crypto.getRandomValues(new Uint8Array(16));
@@ -11,9 +21,6 @@ export function ulid(time: number = Date.now()): string {
   for (let i = 0; i < 16; i++) tail += ENC[rnd[i]! & 31];
   return head + tail;
 }
-
-/** The latest time a ULID's 48 bits of time hold: 2^48-1 ms, in the year 10889. */
-export const MAX_ULID_TIME = 2 ** 48 - 1;
 
 /**
  * The clock's reading when it is a time a run id can hold: an integer number of milliseconds from
@@ -25,7 +32,7 @@ export const MAX_ULID_TIME = 2 ** 48 - 1;
 export function readClock(clock: () => number): number {
   let t: unknown;
   try { t = clock(); } catch { return Date.now(); }
-  return typeof t === "number" && Number.isSafeInteger(t) && t >= 0 && t <= MAX_ULID_TIME ? t : Date.now();
+  return isUlidTime(t) ? t : Date.now();
 }
 
 /**

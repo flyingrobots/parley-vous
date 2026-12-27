@@ -163,9 +163,14 @@ pub struct Defect {
     pub line: usize,
     /// What is wrong, in a sentence.
     pub problem: String,
-    /// The run the defect is attributed to, when it can be (§1.4): the run a held-back line names,
-    /// or the file's run (see [`FileRead::run`](super::FileRead::run)). `None` leaves it
-    /// unattributed rather than guessed.
+    /// The run the defect is attributed to, when it can be (§1.4, §1.5). A usable run named by
+    /// the line's own text takes precedence, even when it differs from the filename. When a
+    /// non-held-back defect names no usable run, [`read_receipt_file`](super::read_receipt_file)
+    /// attributes it to the filename's run when the file holds that run, else to the sole record
+    /// run in the file (even when the filename names a different run), else leaves it `None`. A
+    /// held-back defect that names no usable run stays `None` rather than being assigned to the
+    /// file's run. This value is therefore not equivalent to
+    /// [`FileRead::run`](super::FileRead::run).
     pub run: Option<String>,
     /// The `seq` the line states, when it states one that can be read without reading the line
     /// (a held-back line names its place by `(run, seq)` so that a drill-down can find it); for a

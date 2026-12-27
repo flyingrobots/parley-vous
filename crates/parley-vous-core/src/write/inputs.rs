@@ -7,19 +7,17 @@
 //!   `stdin` input nobody supplied.
 //! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file,
 //!   where:
-//!   - **Order.** All entries are sorted by their scrubbed relative paths, component by component
-//!     by UTF-16 code unit (the port promises no order, so the core sorts what it found), and
-//!     entries whose scrubbed paths are equal by their content digest, so the order never depends
-//!     on a secret. With no secret in a name this is a depth-first walk of sorted siblings, a
-//!     directory's whole subtree before the next sibling: it is **not** a sort of the complete
-//!     relative paths, so `a/x` comes before `a.txt` (whole-path order puts `a.txt` first, as `.`
-//!     is below `/`). With secrets it need not be a walk: directories `1111/` and `2222/` that
-//!     both scrub to `[redacted]/` have their entries interleaved (`1111/a`, `2222/b`, `1111/z`
-//!     are `[redacted]/a`, `[redacted]/b`, `[redacted]/z`). The order is pinned by a literal
-//!     digest and by a test of the interleaving.
+//!   - **Order.** All entries are sorted by their full scrubbed relative paths by UTF-16 code
+//!     unit (the port promises no order, so the core sorts what it found), and entries whose
+//!     scrubbed paths are equal by their content digest, so the order never depends on a secret.
+//!     Because `.` (0x002E) is below `/` (0x002F), `a.txt` comes before `a/x`, and directories
+//!     `1111/` and `2222/` that both scrub to `[redacted]/` have their entries interleaved
+//!     (`[redacted]/a`, `[redacted]/b`, `[redacted]/z`). The order is pinned by a literal digest
+//!     and by a test of the interleaving.
 //!   - **Skipped.** A directory named `.parley-vous`, at any depth (a regular file of that name is
-//!     content), and every path under an `exclude` entry, matched on the name as the host gives it.
-//!     A `.parley` directory is content.
+//!     content), and every path under an `exclude` entry, normalised to root-relative spelling
+//!     (redundant `.` segments and repeated or trailing `/` removed) with a directory-prefix
+//!     boundary check. A `.parley` directory is content.
 //!   - **Names are redacted.** The relative paths in the preimage have every declared secret
 //!     replaced as the descriptors' paths do, so the digest is over scrubbed names.
 //!   - **No links.** A symbolic link inside a tree makes the whole tree unreadable (no digest, so
@@ -251,14 +249,31 @@ fn digest_path(
     (digest, Some(kind))
 }
 
+/// Normalise a relative `exclude` entry to the root-relative spelling the walk produces:
+/// strip redundant `.` segments and repeated or trailing `/`.
+fn normalise_exclude(entry: &str) -> Option<String> {
+    if entry.starts_with('/') {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for segment in entry.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        parts.push(segment);
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// Whether `relative` is one of `exclude`, or under one.
 fn excluded(relative: &str, exclude: &[String]) -> bool {
-    exclude.iter().any(|entry| {
-        let entry = entry.trim_end_matches('/');
-        relative == entry
-            || relative
-                .strip_prefix(entry)
-                .is_some_and(|rest| rest.starts_with('/'))
+    exclude.iter().any(|raw| {
+        normalise_exclude(raw).is_some_and(|entry| {
+            relative == entry
+                || relative
+                    .strip_prefix(&entry)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
     })
 }
 
@@ -267,16 +282,15 @@ fn excluded(relative: &str, exclude: &[String]) -> bool {
 /// to `root` with every declared secret replaced (as a descriptor's path is) and the lines are in
 /// the order of those scrubbed names.
 ///
-/// - **Order.** All entries are sorted by their scrubbed relative paths, component by component
-///   by UTF-16 code unit, and entries whose scrubbed paths are equal by their content digest, so
-///   the order never depends on a secret. With no secret in a name this is the order of a
-///   depth-first walk with each directory's names sorted (`a/x` before `a.txt`). With secrets it
-///   need not be a walk: directories `1111/` and `2222/` that both scrub to `[redacted]/` have
-///   their entries interleaved (`1111/a`, `2222/b`, `1111/z` are `[redacted]/a`, `[redacted]/b`,
-///   `[redacted]/z`), not one directory after the other.
+/// - **Order.** All entries are sorted by their full scrubbed relative paths by UTF-16 code unit,
+///   and entries whose scrubbed paths are equal by their content digest, so the order never
+///   depends on a secret. Because `.` (0x002E) is below `/` (0x002F), `a.txt` comes before `a/x`,
+///   and directories `1111/` and `2222/` that both scrub to `[redacted]/` have their entries
+///   interleaved (`[redacted]/a`, `[redacted]/b`, `[redacted]/z`).
 /// - **Skipped.** A directory named `.parley-vous` at any depth (a regular file of that name is
-///   content), and every path under an `exclude` entry (relative to `root`, matched on the name as
-///   the host gives it).
+///   content), and every path under an `exclude` entry (relative to `root`, normalised to
+///   root-relative spelling with redundant `.` segments and repeated or trailing `/` removed,
+///   matched on a directory-prefix boundary).
 /// - **Links.** A symbolic link inside the tree, to a file or a directory, makes the tree
 ///   unreadable: no digest, so no `inv`. The declared `root` itself may be a link. A directory
 ///   nested deeper than [`MAX_TREE_DEPTH`] is unreadable too.
@@ -302,7 +316,7 @@ pub fn digest_tree(
     // followed beneath it: an entry that becomes a link after it was looked at is refused when it
     // is read, never followed (spec §2.2: a credential's contents never reach the digest).
     let held = fs.open_dir_to_read(root)?;
-    let mut entries: Vec<(Vec<Vec<u16>>, String, String)> = Vec::new();
+    let mut entries: Vec<(Vec<u16>, String, String)> = Vec::new();
     let walked = walk(
         fs,
         &Tree {
@@ -316,10 +330,10 @@ pub fn digest_tree(
     );
     fs.close_dir(held);
     walked?;
-    // The order is a function of the scrubbed names and the contents alone, never of a secret:
-    // component by component by UTF-16 code unit (which is the depth-first walk of sorted
-    // siblings), and entries whose scrubbed names are equal by their content digest. The port's
-    // own order, which it does not promise, plays no part.
+    // The order is a function of the scrubbed full relative paths and the contents alone, never
+    // of a secret: UTF-16 code units of the full scrubbed path, and entries whose scrubbed paths
+    // are equal by their content digest. The port's own order, which it does not promise, plays no
+    // part.
     entries.sort();
     let mut preimage: Vec<u8> = Vec::new();
     for (_, named, content) in &entries {
@@ -354,7 +368,7 @@ fn walk(
     tree: &Tree<'_>,
     relative: &str,
     depth: usize,
-    entries: &mut Vec<(Vec<Vec<u16>>, String, String)>,
+    entries: &mut Vec<(Vec<u16>, String, String)>,
 ) -> Result<(), FsError> {
     // No link is followed beneath the root, so no directory can repeat; only depth is bounded.
     if depth > MAX_TREE_DEPTH {
@@ -386,10 +400,7 @@ fn walk(
                     .secrets
                     .replace(&name_relative)
                     .unwrap_or_else(|| name_relative.clone());
-                let key = named
-                    .split('/')
-                    .map(|c| c.encode_utf16().collect())
-                    .collect();
+                let key = named.encode_utf16().collect();
                 entries.push((key, named, sha256_hex(&bytes)));
             }
             // A link is not followed, and not digested: its target is not known to lie outside

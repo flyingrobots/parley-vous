@@ -92,7 +92,7 @@ function chain(dir: string): string[] {
 }
 
 /** What the secure-path walk needs to know of one name, without following it. */
-export type PathEntry = { uid: number; mode: number; kind: "directory" | "link" | "other" };
+export type PathEntry = { uid: number; mode: number; kind: "directory" | "link" | "other"; dev?: bigint; ino?: bigint };
 
 /** The filesystem as the secure-path walk sees it: injectable, so a test can give it owners. */
 export interface PathView {
@@ -109,12 +109,18 @@ const realView = (): PathView => ({
   lstat: (path) => {
     let st;
     try {
-      st = lstatSync(path);
+      st = lstatSync(path, { bigint: true });
     } catch (error) {
       if (errnoCode(error) === "ENOENT") return null;
       throw error;
     }
-    return { uid: st.uid, mode: st.mode, kind: st.isSymbolicLink() ? "link" : st.isDirectory() ? "directory" : "other" };
+    return {
+      uid: Number(st.uid),
+      mode: Number(st.mode),
+      kind: st.isSymbolicLink() ? "link" : st.isDirectory() ? "directory" : "other",
+      dev: st.dev,
+      ino: st.ino,
+    };
   },
   readlink: (path) => new Uint8Array(readlinkSync(path, { encoding: "buffer" })),
 });
@@ -134,6 +140,8 @@ function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, use
   return writable;
 }
 
+type AdmittedTarget = { shared: boolean; dev?: bigint; ino?: bigint };
+
 /**
  * The secure-path rule of `Filesystem::creates_anchored`, for a host that creates by path. It walks
  * `path` from `/` one name at a time, as the operating system will resolve it, looking at each
@@ -149,6 +157,10 @@ function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, use
  * another user could make it in between. A link target that is not UTF-8 is refused.
  */
 export function secureWalk(path: string, followFinal: boolean, view: PathView): void {
+  secureWalkTarget(path, followFinal, view);
+}
+
+function secureWalkTarget(path: string, followFinal: boolean, view: PathView): AdmittedTarget | null {
   const root = view.lstat("/");
   if (root === null) throw other("there is no /");
   const rootShared = directoryPasses("/", root, false, view.user);
@@ -172,13 +184,13 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
     if (entry === null) {
       // A missing last name is what an exclusive create makes. A missing directory on the way is
       // refused now: in a shared directory another user could make it before the open.
-      if (last) return;
+      if (last) return null;
       throw new Refused({ kind: { tag: "not-found" }, message: `${here} does not exist` });
     }
     const owned = entry.uid === view.user || (entry.kind === "link" && entry.uid === 0);
     if (shared && !owned) throw other(`${here} is in a shared directory and not this user's`);
     if (entry.kind === "link") {
-      if (last && !followFinal) return;
+      if (last && !followFinal) return { shared, dev: entry.dev, ino: entry.ino };
       if (++links > MAX_LINKS) throw other(`${path} passes through more than ${MAX_LINKS} links`);
       // Read as bytes and refused unless UTF-8: text decoded with replacement would name another
       // path than the one the system follows.
@@ -199,13 +211,14 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
       rest = [...target.split("/").filter((n) => n !== ""), ...rest];
       continue;
     }
-    if (entry.kind !== "directory") return;
+    if (entry.kind !== "directory") return { shared, dev: entry.dev, ino: entry.ino };
     const nextShared = directoryPasses(here, entry, shared, view.user);
-    if (last) return;
+    if (last) return { shared: nextShared, dev: entry.dev, ino: entry.ino };
     above.push({ at, shared });
     shared = nextShared;
     at = here;
   }
+  return { shared, dev: root.dev, ino: root.ino };
 }
 
 function checkSecurePath(path: string, followFinal: boolean): void {
@@ -240,7 +253,14 @@ export function appendHistorySegment(path: string, line: string, createDirectory
 
 function writeAll(fd: number, bytes: Uint8Array): void {
   let at = 0;
-  while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+  while (at < bytes.length) {
+    const remaining = bytes.length - at;
+    const written = writeSync(fd, bytes, at, remaining);
+    if (written <= 0 || written > remaining) {
+      throw new Error(`incomplete write: wrote ${written} of ${remaining} remaining bytes (${at} of ${bytes.length} total)`);
+    }
+    at += written;
+  }
 }
 
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
@@ -263,6 +283,8 @@ export function pathPorts(options: {
   beforeCreate?: (path: string) => void;
   onReadError?: (path: string, error: unknown) => void;
   beforeReopen?: (path: string) => void;
+  /** Override the filesystem view used by secure-path checks (for tests). */
+  pathView?: PathView;
 }): Ports {
   const env = options.env ?? process.env;
   const sinks = { stdout: options.stdout ?? fdSink(1), stderr: options.stderr ?? fdSink(2) };
@@ -307,7 +329,15 @@ export function pathPorts(options: {
         }
         return { ok: names };
       }),
-    canonicalize: (path) => byPath(path, () => ({ ok: realpathSync(path) })),
+    canonicalize: (path) =>
+      byPath<string>(path, () => {
+        const raw = realpathSync(path, { encoding: "buffer" });
+        try {
+          return { ok: strictUtf8.decode(raw) };
+        } catch {
+          return { err: { kind: { tag: "not-unicode" }, message: path } };
+        }
+      }),
     createDirAll: (path, access) =>
       byPath(path, () => {
         // Anything in the way, a dangling link included, is `other`: `already-exists` would read
@@ -353,11 +383,14 @@ export function pathPorts(options: {
       byPath(path, () => {
         // Both `if-absent` cases may open an existing file through a final link, so the walk
         // follows it and checks where it leads.
-        checkSecurePath(path, true);
-        const write = (fd: number): Done => {
+        const view = options.pathView ?? realView();
+        secureWalkTarget(path, true, view);
+        const write = (fd: number, verify?: (st: { uid: bigint; dev: bigint; ino: bigint }) => void): Done => {
           let written: number;
           try {
-            if (!fstatSync(fd).isFile()) throw other(`${path} is not a regular file`);
+            const st = fstatSync(fd, { bigint: true });
+            if (!st.isFile()) throw other(`${path} is not a regular file`);
+            verify?.(st);
             written = writeSync(fd, bytes);
           } finally {
             closeSync(fd);
@@ -374,8 +407,17 @@ export function pathPorts(options: {
             if (errnoCode(error) !== "EEXIST") throw error;
           }
           options.beforeReopen?.(path);
+          const admitted = secureWalkTarget(path, true, view);
           try {
-            return write(openSync(path, plain));
+            return write(openSync(path, plain), (st) => {
+              if (admitted === null) throw other(`${path} changed while it was opened`);
+              if (admitted.shared && Number(st.uid) !== view.user) {
+                throw other(`${path} is in a shared directory and not this user's`);
+              }
+              if (admitted.dev !== undefined && admitted.ino !== undefined && (st.dev !== admitted.dev || st.ino !== admitted.ino)) {
+                throw other(`${path} changed while it was opened`);
+              }
+            });
           } catch (error) {
             if (errnoCode(error) !== "ENOENT") throw error;
             let found;

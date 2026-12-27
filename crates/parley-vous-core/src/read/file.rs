@@ -15,7 +15,7 @@ use super::defect::{Defect, DefectCode};
 use super::lines::{Split, read_lines};
 use super::path::normalise;
 use super::scan::{
-    Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
+    Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, TopLevelRun, inspect, lenient_top_level_string,
 };
 use crate::messages::{LineError, sorted_value};
 use crate::port::{Environment, Filesystem, FsError, FsErrorKind};
@@ -61,9 +61,11 @@ pub struct Record {
     pub run: String,
     /// The `seq` the line states.
     pub seq: u64,
-    /// The line, verbatim.
+    /// The line, verbatim (exact source text, including number spelling).
     pub raw: String,
-    /// The line as a value, numbers kept as written.
+    /// The line as a value. Preserves numeric precision (arbitrary precision, never rounded to a
+    /// float), but may change a number's original spelling (for example, `1E+2` renders as `1e+2`).
+    /// Use [`Record::raw`] when exact source text is required.
     pub value: Value,
     /// The integers of the line that break their bounds; empty when none does.
     pub violations: Vec<Violation>,
@@ -184,30 +186,68 @@ impl FileRead {
         self.defects.iter().filter(|d| d.code.is_held_back())
     }
 
-    /// The runs a line of this file was held back from (spec §1.5): a run a held-back line
-    /// names, and, for one that names none, every run the file holds, since it could be any of
-    /// them. Sorted.
+    /// The decoded runs a line of this file was held back from (spec §1.5): a decoded run a
+    /// held-back line names (`!defect.run_is_escaped`), and, for one that names none, every run
+    /// the file holds, since it could be any of them. Sorted.
+    ///
+    /// Escaped lone-surrogate run spellings (`defect.run_is_escaped`) are excluded so they cannot
+    /// collide with a decoded run whose text matches the escape spelling. Use
+    /// [`FileRead::held_back_run_identities`] to include escaped identities.
     pub fn held_back_runs(&self) -> Vec<String> {
+        self.collect_held_back_runs(|| {})
+    }
+
+    /// The run identities a line of this file was held back from (spec §1.5), distinguishing
+    /// decoded names (`(run, false)`) from escaped lone-surrogate spellings (`(run, true)`).
+    /// Sorted.
+    pub fn held_back_run_identities(&self) -> Vec<(String, bool)> {
+        self.collect_held_back_run_identities(|| {})
+    }
+
+    fn collect_held_back_runs(&self, on_expand: impl FnMut()) -> Vec<String> {
+        self.collect_held_back_run_identities(on_expand)
+            .into_iter()
+            .filter_map(|(run, escaped)| (!escaped).then_some(run))
+            .collect()
+    }
+
+    fn collect_held_back_run_identities(&self, mut on_expand: impl FnMut()) -> Vec<(String, bool)> {
         let mut runs = BTreeSet::new();
+        let mut has_unnamed = false;
         for defect in self.held_back() {
             match &defect.run {
                 Some(run) => {
-                    runs.insert(run.clone());
+                    runs.insert((run.clone(), defect.run_is_escaped));
                 }
-                None => runs.extend(self.runs.iter().cloned()),
+                None => has_unnamed = true,
             }
+        }
+        if has_unnamed {
+            on_expand();
+            runs.extend(self.runs.iter().cloned().map(|run| (run, false)));
         }
         runs.into_iter().collect()
     }
 
-    /// The quarantined lines that count against `run`: the ones attributed to it, and a
-    /// held-back line that names no run, which could be any run of the file's.
+    /// The quarantined lines that count against the decoded `run`: the ones attributed to it
+    /// (`!defect.run_is_escaped`), and a held-back line that names no run, which could be any run
+    /// of the file's.
+    ///
+    /// Escaped lone-surrogate run spellings (`defect.run_is_escaped`) never match a decoded run
+    /// query. Use [`FileRead::defects_for_run_identity`] to query them under their own identity.
     pub fn defects_for_run(&self, run: &str) -> Vec<&Defect> {
+        self.defects_for_run_identity(run, false)
+    }
+
+    /// The defects attributed to `(run, escaped)`, where `escaped` matches
+    /// [`Defect::run_is_escaped`]. An unnamed held-back line matches only decoded runs
+    /// (`escaped == false`) that the file holds.
+    pub fn defects_for_run_identity(&self, run: &str, escaped: bool) -> Vec<&Defect> {
         self.defects
             .iter()
             .filter(|d| match &d.run {
-                Some(named) => named == run,
-                None => d.code.is_held_back() && self.runs.iter().any(|r| r == run),
+                Some(named) => d.run_is_escaped == escaped && named == run,
+                None => !escaped && d.code.is_held_back() && self.runs.iter().any(|r| r == run),
             })
             .collect()
     }
@@ -339,9 +379,10 @@ fn is_top_level(hit: &Hit, name: &str) -> bool {
     matches!(hit.path.as_slice(), [Seg::Key(k)] if k == name)
 }
 
-/// The run a line names, when it names exactly one: a repeated `run` states no single run.
+/// The run a line names, when it names exactly one: a repeated top-level `run` states no single
+/// run. Nested duplicate `run` keys do not clear a unique top-level `run`.
 fn stated_run(ins: &Inspection) -> Option<String> {
-    if ins.repeated.iter().any(|k| k == "run") {
+    if ins.top_level_run == TopLevelRun::Repeated {
         None
     } else {
         ins.run.clone().filter(|r| !r.is_empty())
@@ -783,15 +824,23 @@ fn read_receipt_lines(fs: &impl Filesystem, path: &str, source: Source) -> Resul
 ///
 /// `path` may be relative or hold `..`: it is resolved first, against the stated working
 /// directory when `opts` has one and the environment's otherwise, and only the normalised path
-/// reaches the port. A file that cannot be read is not an error but a defect of the result
-/// (`unreadable`), so one bad file does not lose the others.
+/// reaches the port. A missing file or a failed read (including a partial read failure) returns
+/// `Err(ReadError::Unreadable { defect, source })`, not a successful [`FileRead`] containing a
+/// defect; callers that inspect only `Ok` results will miss it and must extract `defect` from the
+/// error and continue with the next file.
 ///
-/// A quarantined line is attributed (§1.4) to the run the file's name names when that run is one
-/// the file holds, else to the only run it holds, else left unattributed rather than guessed.
+/// A defect is attributed (§1.4, §1.5) to the usable run its own text names first, even when that
+/// differs from the filename. When a non-held-back defect names no usable run, it is attributed to
+/// the run the file's name names when that run is one the file holds, else to the only record run
+/// the file holds (even when the filename names a different run), else left unattributed rather
+/// than guessed. A held-back defect naming no usable run stays unattributed (`None`).
 ///
 /// # Errors
 ///
-/// [`ReadError`] when the path cannot be normalised.
+/// - [`ReadError::Path`] when the path cannot be normalised.
+/// - [`ReadError::NoCurrentDir`] when the path is relative and no working directory is available.
+/// - [`ReadError::Unreadable`] when the file is missing or cannot be read (carrying the
+///   `receipt.unreadable` or `history.unreadable` [`Defect`] and the underlying port error).
 pub fn read_receipt_file(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -1344,5 +1393,91 @@ mod tests {
             )),
             DefectCode::Quarantined
         );
+    }
+
+    #[test]
+    fn stated_run_tracks_top_level_duplicate_run_past_diagnostic_cap_and_ignores_nested_duplicate()
+    {
+        let truncated_root_dup =
+            br#"{"a":0,"a":1,"b":0,"b":1,"c":0,"c":1,"run":"A","run":"B","seq":1}"#;
+        let d = match scan_for("f.jsonl", 1, truncated_root_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run, None,
+            "top-level duplicate run must clear attribution even when truncated from diagnostics"
+        );
+
+        let escaped_root_dup =
+            br#"{"a":0,"a":1,"b":0,"b":1,"c":0,"c":1,"run":"A","\u0072un":"B","seq":1}"#;
+        let d = match scan_for("f.jsonl", 1, escaped_root_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run, None,
+            "escaped top-level duplicate run must clear attribution even when truncated from diagnostics"
+        );
+
+        let nested_dup = br#"{"run":"B","seq":1,"x":{"run":"X","run":"Y"}}"#;
+        let d = match scan_for("f.jsonl", 1, nested_dup, NumberProfile::Exact) {
+            LineOutcome::Defect(d) => d,
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        };
+        assert_eq!(d.code, DefectCode::Quarantined);
+        assert_eq!(
+            d.run.as_deref(),
+            Some("B"),
+            "nested duplicate run must not discard a unique top-level run"
+        );
+    }
+
+    #[test]
+    fn held_back_runs_expands_file_runs_once_and_keeps_named_runs() {
+        use super::{Defect, FileRead, defect};
+
+        let runs: Vec<String> = (0..500).map(|i| alloc::format!("run-{i:04}")).collect();
+        let mut defects: Vec<Defect> = (0..500)
+            .map(|i| {
+                defect(
+                    DefectCode::BeyondReaderLimit,
+                    "§1.5",
+                    "h.jsonl",
+                    i + 1,
+                    String::new(),
+                    b"{}",
+                )
+            })
+            .collect();
+        let mut named = defect(
+            DefectCode::BeyondReaderLimit,
+            "§1.5",
+            "h.jsonl",
+            501,
+            String::new(),
+            b"{}",
+        );
+        named.run = Some(String::from("run-absent"));
+        defects.push(named);
+
+        let file_read = FileRead {
+            path: String::from("h.jsonl"),
+            run: None,
+            lines: 501,
+            runs: runs.clone(),
+            records: Vec::new(),
+            defects,
+        };
+        let mut expected = runs;
+        expected.push(String::from("run-absent"));
+        expected.sort();
+        let mut expansions = 0_usize;
+        let actual = file_read.collect_held_back_runs(|| expansions += 1);
+        assert_eq!(expansions, 1, "file runs must be expanded at most once");
+        assert_eq!(actual, expected);
+        assert_eq!(file_read.held_back_runs(), expected);
     }
 }

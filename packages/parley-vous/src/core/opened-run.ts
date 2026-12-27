@@ -50,6 +50,7 @@ export class OpenedRun {
   private released = false;
   private delivery: DeliveryState;
   private finalStatus: number | null = null;
+  private inFlight = 0;
 
   readonly id: string;
   readonly receiptPath: string;
@@ -87,9 +88,20 @@ export class OpenedRun {
     if (this.ended || this.released) throw new ParleyClosed();
   }
 
+  private withBridgeCall<T>(call: () => T): T {
+    this.inFlight += 1;
+    try {
+      return call();
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+
   private observe(request: InputRequest, success: string): InputOutcome {
     this.requireOpen();
-    const result = response<InputOutcome>(this.bridge.input(this.handle, utf8.encode(exactText(request))));
+    const result = this.withBridgeCall(() =>
+      response<InputOutcome>(this.bridge.input(this.handle, utf8.encode(exactText(request)))),
+    );
     this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (result.outcome.code === "input.read_failed") {
@@ -142,7 +154,9 @@ export class OpenedRun {
       record: { ...record, _schema: pair },
       ...(extra === undefined ? {} : { receiptExtra: extra }),
     };
-    const { outcome, line, withheld } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
+    const { outcome, line, withheld } = this.withBridgeCall(() =>
+      response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request)))),
+    );
     this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (outcome.code === REDACTION_CONFLICT_CODE || outcome.code === REDACTION_UNCHECKED_CODE) {
@@ -163,7 +177,9 @@ export class OpenedRun {
     this.requireOpen();
     const invalid = unwritablePlain(request.record, false) ?? unwritablePlain(request.receiptExtra, false);
     if (invalid) throw new TypeError(unwritableClause(invalid));
-    const answer = response<EmitOutcome>(this.bridge.writerOperation(this.handle, utf8.encode(exactText(request))));
+    const answer = this.withBridgeCall(() =>
+      response<EmitOutcome>(this.bridge.writerOperation(this.handle, utf8.encode(exactText(request)))),
+    );
     this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (answer.outcome.code !== "write.written" && answer.outcome.code !== "write.unconfirmed") {
@@ -252,27 +268,37 @@ export class OpenedRun {
 
   [CAPTURE](request: CaptureRequest): void {
     this.requireOpen();
-    const { outcome } = response<EmitOutcome>(this.bridge.capture(this.handle, utf8.encode(exactText(request))));
+    const { outcome } = this.withBridgeCall(() =>
+      response<EmitOutcome>(this.bridge.capture(this.handle, utf8.encode(exactText(request)))),
+    );
     this.delivery = this.observeDelivery();
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
   }
 
   [REPORT](request: UncaughtRequest): void {
     this.requireOpen();
-    const { outcome } = response<EmitOutcome>(this.bridge.uncaught(this.handle, utf8.encode(exactText(request))));
+    const { outcome } = this.withBridgeCall(() =>
+      response<EmitOutcome>(this.bridge.uncaught(this.handle, utf8.encode(exactText(request)))),
+    );
     this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (!["write.written", "write.unconfirmed", "write.failure_recorded"].includes(outcome.code)) throw refusal(outcome);
   }
 
   end(status?: number): number {
+    if (this.inFlight > 0) {
+      throw new TypeError("cannot end a run while another operation is in progress");
+    }
     if (this.finalStatus !== null) return this.finalStatus;
     this.requireOpen();
     checkRequestedStatus(status);
-    let result = response<EndOutcome>(this.bridge.end(this.handle, status === undefined ? 0 : status));
-    if (status === undefined && result.outcome.code === "write.status_contradicts_error") {
-      result = response<EndOutcome>(this.bridge.end(this.handle, 2));
-    }
+    const result = this.withBridgeCall(() => {
+      let answer = response<EndOutcome>(this.bridge.end(this.handle, status === undefined ? 0 : status));
+      if (status === undefined && answer.outcome.code === "write.status_contradicts_error") {
+        answer = response<EndOutcome>(this.bridge.end(this.handle, 2));
+      }
+      return answer;
+    });
     if (result.outcome.code !== "run.ended") throw refusal(result.outcome);
     if (typeof result.status !== "number") throw new TypeError("core end returned no status");
     this.delivery = this.observeDelivery();

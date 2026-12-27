@@ -266,6 +266,7 @@ impl Bridge {
             Err(e) => Begun::Over(Box::new(not_started(e, human))),
             Ok(started) => opened(
                 host,
+                &pending.cache,
                 &pending.declaration,
                 &config,
                 &pending.spec,

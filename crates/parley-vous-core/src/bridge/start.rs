@@ -252,6 +252,7 @@ where
     };
     opened(
         host,
+        &cache,
         declaration,
         configuration,
         spec,
@@ -261,8 +262,13 @@ where
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal start handoff carries host, reservation cache, and phased-start inputs"
+)]
 fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
     host: &mut Host<'_, F, E, C, R, S>,
+    cache: &ReadCache,
     declaration: &ToolDeclaration,
     configuration: &StartConfiguration,
     spec: &ToolSpec,
@@ -288,7 +294,8 @@ fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         .and_then(|policy| u64::try_from(policy.count).ok())
         .and_then(core::num::NonZeroU64::new)
         .map(Retention::by_count);
-    let mut bookkeeping = bookkeeping(host.fs, host.env, &run.started().place, retention.is_some());
+    let env = cache.reading(host.env);
+    let mut bookkeeping = bookkeeping(host.fs, &env, &run.started().place, retention.is_some());
     bookkeeping.extend(
         configuration
             .capture_directories

@@ -1043,10 +1043,15 @@ Released schema versions:
 - `parley.lens` 1.0.0
 - `parley.history.transform` 1.0.0
 
-Released alongside, each versioned on its own: `@flyingrobots/parley-emit` 0.2.0 and
-`@flyingrobots/parley-read` 0.1.0 on npm (parley-read depends on parley-emit `^0.2.0`, so parley-emit
-is published first), and `parley_emit.py` 0.1.0, a vendorable file pinned by its SHA-256 and not
-published to a registry. Each package's changelog says what changed in it. The spec version does
+Source cut alongside this release, each versioned on its own (distinct from registry publication):
+`@flyingrobots/parley-emit` 0.2.0 (tagged `parley-emit-v0.2.0`, GitHub release
+`2026-11-23T03:15:12Z`; never reached npm—the public registry has no `0.2.0` entry, and `0.2.4`
+at `2026-11-24T00:41:22.671Z` is the first `0.2.x` version published there),
+`@flyingrobots/parley-read` 0.1.0 (tagged `parley-read-v0.1.0`, GitHub release
+`2026-11-24T00:43:49Z`; published on npm at `2026-11-24T01:01:49.941Z`, after this cut, with a
+`^0.2.0` dependency on `@flyingrobots/parley-emit` that resolved to `0.2.4` until `0.1.1` moved
+the range to `^0.2.4`), and `parley_emit.py` 0.1.0, a vendorable file pinned by its SHA-256 and
+not published to a registry. Each package's changelog says what changed in it. The spec version does
 not move with this release: the spec status line now says what implements it and §4.5 no longer
 says nothing is released, and no normative sentence changed (flyingrobots/parley#85).
 

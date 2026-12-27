@@ -119,7 +119,7 @@ const kinds = (answer: OpenAnswer) => answer.opened.map((o) => o.outcome);
 const recordOf = (o: Opened) => { if (!o.record) throw new Error(`no record for ${o.id.run}:${o.id.seq}: ${o.outcome}`); return o.record; };
 
 /** The writer's own example tool, run as a real process so the receipts under test are real. */
-const COUNT_EXAMPLE = resolve(import.meta.dir, "../../examples/count.ts");
+const COUNT_EXAMPLE = resolve(import.meta.dir, "count-stat-fixture.ts");
 
 function realRun(dir: string, state: string) {
   const spawned = Bun.spawnSync({

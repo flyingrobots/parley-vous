@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 // The smallest conforming tool: count the regular files under the working directory.
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import { defineTool, main } from "../src/write/index.ts";
 
 const COUNT = {
@@ -40,7 +39,7 @@ function interpret(args: string[], command: string): Record<string, unknown> {
 }
 
 const status = await main(tool, ["count", ...process.argv.slice(2)], (run) => {
-  const names = readdirSync(run.cwd).filter((n) => statSync(join(run.cwd, n)).isFile());
+  const names = readdirSync(run.cwd, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
   run.step(`counted ${names.length} regular file(s)`, "directories and special files are not files; only regular files count", { names });
   run.result({ event: "result", files: names.length }, { id: "count.result", version: "1.0.0" });
 }, { resolved: interpret });

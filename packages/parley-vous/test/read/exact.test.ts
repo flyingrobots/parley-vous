@@ -920,6 +920,58 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(exactJson(over)).toBe(`{"run":"${runId(1)}","tool":"t","v":"1","argv":["t"],"inv":"i","dropped":["resolved"]}`);
   });
 
+  test("a 600-byte run id keeps mandatory fields whole above 512 bytes while the lens budget still applies", () => {
+    const longRun = "r".repeat(600);
+    const bare = runSection(longRun, []);
+    expect(bare.run).toBe(longRun);
+    expect(bare.head).toBe("not_in_window");
+    expect(bare.dropped).toBeUndefined();
+    expect(Buffer.byteLength(exactJson(bare), "utf8")).toBe(633);
+    expect(Buffer.byteLength(exactJson(bare), "utf8")).toBeGreaterThan(RUN_SECTION_BYTES);
+
+    const headRec: LoadedRecord = {
+      run: longRun, seq: 1, event: "receipt.head", t: T0, file: "f", line: 1, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
+      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", resolved: { command: "count" } },
+      validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
+    };
+    const withOpt = runSection(longRun, [headRec], { [longRun]: "succeeded" });
+    expect(withOpt.run).toBe(longRun);
+    expect(withOpt.outcome).toBe("succeeded");
+    expect(withOpt.dropped).toEqual(["resolved", "argv", "inv", "v", "tool"]);
+    expect(Buffer.byteLength(exactJson(withOpt), "utf8")).toBeGreaterThan(RUN_SECTION_BYTES);
+
+    const envelope = { run: runId(9), seq: 5, t: T0 + 100 };
+    const answers = { run: runId(9), seq: 2 };
+    const full = digestFor(
+      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20 }, budgetDefaulted: false },
+      answers,
+      [headRec],
+      envelope,
+      { [longRun]: "succeeded" },
+    );
+    expect(full.fits).toBe(true);
+    expect(full.digest.runs[0]!.run).toBe(longRun);
+    const tight = digestFor(
+      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 500 }, budgetDefaulted: false },
+      answers,
+      [headRec],
+      envelope,
+      { [longRun]: "succeeded" },
+    );
+    expect(tight.fits).toBe(true);
+    expect(tight.bytes).toBeLessThanOrEqual(500);
+    expect(tight.records.length).toBe(0);
+    const refused = digestFor(
+      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 1 }, budgetDefaulted: false },
+      answers,
+      [headRec],
+      envelope,
+      { [longRun]: "succeeded" },
+    );
+    expect(refused.fits).toBe(false);
+    expect(refused.records.length).toBe(0);
+  });
+
   test("an oversized resolved holding such an integer is left out for size and named, in the line that was written", async () => {
     const { dir, receipts, env } = scratch();
     receipt(receipts, 1, "1", `{"command":"count","limit":9007199254740993,"pad":"${"x".repeat(10_000)}"}`);

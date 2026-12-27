@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendHistorySegment, nodePorts, pathPorts } from "../src/core/node-host.ts";
+import { appendHistorySegment, nodePorts, pathPorts, type PathEntry, type PathView } from "../src/core/node-host.ts";
 import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
 import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
@@ -282,6 +282,137 @@ test("pathPorts.hardLink enforces checkSecurePath on existing and created paths"
   }
 });
 
+test("pathPorts.append refuses a symlink to a world-writable directory planted after the initial walk", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-link-"));
+  const open = join(cwd, "open");
+  try {
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    const target = join(open, "target.jsonl");
+    writeFileSync(target, "kept\n");
+    const link = join(cwd, "segment.jsonl");
+    const ports = pathPorts({
+      cwd,
+      beforeCreate(path) {
+        if (!existsSync(path)) symlinkSync(target, path);
+      },
+    });
+    const result = ports.append(link, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("kept\n");
+  } finally {
+    try { chmodSync(open, 0o700); } catch { /* ignore */ }
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append refuses a foreign-owned file created after the initial walk in a shared sticky directory", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-uid-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const them = me + 1;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "theirs\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: them, mode: 0o666, kind: "other", dev: st.dev, ino: st.ino };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("theirs\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append refuses a reopened descriptor whose identity no longer matches the admitted object", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-ino-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "original\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: me, mode: 0o600, kind: "other", dev: st.dev, ino: st.ino + 1n };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("mine\n"), { tag: "create", access: "owner-only" });
+    expect(result).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(readFileSync(target, "utf8")).toBe("original\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.append preserves ordinary append after creation conflict when the reopened object matches", () => {
+  if (process.platform === "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "parley-append-race-ok-"));
+  try {
+    const me = process.getuid?.() ?? 501;
+    const target = join(cwd, "segment.jsonl");
+    let created: PathEntry | null = null;
+    const pathView: PathView = {
+      user: me,
+      lstat(p) {
+        if (p === cwd) return { uid: 0, mode: 0o1777, kind: "directory" };
+        if (p === target) return created;
+        return { uid: 0, mode: 0o755, kind: "directory" };
+      },
+      readlink() {
+        return new Uint8Array();
+      },
+    };
+    const ports = pathPorts({
+      cwd,
+      pathView,
+      beforeCreate(p) {
+        writeFileSync(p, "first\n");
+        const st = statSync(p, { bigint: true });
+        created = { uid: me, mode: 0o600, kind: "other", dev: st.dev, ino: st.ino };
+      },
+    });
+    const result = ports.append(target, new TextEncoder().encode("second\n"), { tag: "create", access: "owner-only" });
+    expect(result).toEqual({ ok: null });
+    expect(readFileSync(target, "utf8")).toBe("first\nsecond\n");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("human renderer returning undefined falls back to default prose without disabling later events", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "parley-human-undef-"));
   const state = mkdtempSync(join(tmpdir(), "parley-human-undef-state-"));
@@ -472,6 +603,159 @@ test("digestTree refuses an entry replaced by a symlink between listing and read
       expect(closed).toBe(1);
       unlinkSync(target);
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8 resolved paths with not-unicode", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-canonicalize-utf8-"));
+  try {
+    const dir = join(root, "\uFEFFcaf\u00e9");
+    mkdirSync(dir);
+    const link = join(root, "link");
+    symlinkSync(dir, link);
+    const ports = pathPorts({ cwd: root });
+    const okResult = ports.canonicalize(link);
+    expect("ok" in okResult).toBe(true);
+    if ("ok" in okResult) {
+      expect(okResult.ok.endsWith("/\uFEFFcaf\u00e9")).toBe(true);
+    }
+
+    const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+          import { mock } from "bun:test";
+          import * as realFs from "node:fs";
+          mock.module("node:fs", () => ({
+            ...realFs,
+            realpathSync: (_path, options) => {
+              const bytes = Buffer.from([0x2f, 0x62, 0x61, 0x64, 0x2f, 0xff]);
+              return options === "buffer" || (options && options.encoding === "buffer")
+                ? bytes
+                : bytes.toString("utf8");
+            },
+          }));
+          const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
+          const res = pathPorts({ cwd: "/tmp" }).canonicalize("/good/link");
+          console.log(JSON.stringify(res));
+        `,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(JSON.parse(probe.stdout.trim())).toEqual({
+      err: { kind: { tag: "not-unicode" }, message: "/good/link" },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pathPorts.createNew and append handle partial progress, zero-length writes, and errors after progress (#501)", () => {
+  const root = mkdtempSync(join(tmpdir(), "parley-write-counts-"));
+  try {
+    const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+          import { mock } from "bun:test";
+          import * as realFs from "node:fs";
+          import { join } from "node:path";
+
+          const root = ${JSON.stringify(root)};
+          const realWriteSync = realFs.writeSync;
+          let script = [];
+          let calls = 0;
+          let afterEnd = "real";
+
+          mock.module("node:fs", () => ({
+            ...realFs,
+            writeSync(fd, buf, offset = 0, length = buf.byteLength - offset) {
+              const step = script[calls++];
+              if (step === undefined) {
+                if (afterEnd === "zero") return 0;
+                return realWriteSync(fd, buf, offset, length);
+              }
+              if (step.throw) throw Object.assign(new Error(step.throw), { code: "ENOSPC" });
+              const n = step.write;
+              if (n > 0) realWriteSync(fd, buf, offset, Math.min(n, length));
+              return n;
+            },
+          }));
+
+          const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
+          const ports = pathPorts({ cwd: root });
+          const payload = new TextEncoder().encode("0123456789");
+
+          // 1. createNew succeeds after partial progress and persists exact bytes.
+          script = [{ write: 4 }, { write: 3 }, { write: 3 }];
+          calls = 0;
+          const partialPath = join(root, "partial.json");
+          const partialOk = ports.createNew(partialPath, payload, "owner-only");
+          const partialBytes = realFs.readFileSync(partialPath, "utf8");
+
+          // 2. createNew fails promptly on a zero-length write instead of looping forever.
+          script = [{ write: 4 }, { write: 0 }];
+          afterEnd = "zero";
+          calls = 0;
+          const zeroPath = join(root, "zero.json");
+          const zeroErr = ports.createNew(zeroPath, payload, "owner-only");
+          const zeroCalls = calls;
+          afterEnd = "real";
+
+          // 3. createNew fails when writeSync throws after partial progress.
+          script = [{ write: 5 }, { throw: "disk full" }];
+          calls = 0;
+          const errPath = join(root, "err.json");
+          const errAfterProgress = ports.createNew(errPath, payload, "owner-only");
+          const errCalls = calls;
+
+          // 4. append reports short-write on partial write and zero-length write.
+          const appendPath = join(root, "append.jsonl");
+          realFs.writeFileSync(appendPath, "");
+          script = [{ write: 4 }];
+          calls = 0;
+          const appendPartial = ports.append(appendPath, payload, { tag: "fail" });
+
+          script = [{ write: 0 }];
+          calls = 0;
+          const appendZero = ports.append(appendPath, payload, { tag: "fail" });
+
+          console.log(JSON.stringify({
+            partialOk,
+            partialBytes,
+            zeroErr,
+            zeroCalls,
+            errAfterProgress,
+            errCalls,
+            appendPartial: "err" in appendPartial
+              ? { err: { kind: { tag: appendPartial.err.kind.tag, written: Number(appendPartial.err.kind.written) } } }
+              : appendPartial,
+            appendZero: "err" in appendZero
+              ? { err: { kind: { tag: appendZero.err.kind.tag, written: Number(appendZero.err.kind.written) } } }
+              : appendZero,
+          }));
+        `,
+      ],
+      { encoding: "utf8", timeout: 2000 },
+    );
+    expect(probe.signal, `probe timed out or signaled: ${probe.stderr}`).toBeNull();
+    expect(probe.status, probe.stderr).toBe(0);
+    const out = JSON.parse(probe.stdout.trim());
+    expect(out.partialOk).toEqual({ ok: null });
+    expect(out.partialBytes).toBe("0123456789");
+    expect(out.zeroErr).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(out.zeroCalls).toBe(2);
+    expect(out.errAfterProgress).toMatchObject({ err: { kind: { tag: "other" } } });
+    expect(out.errCalls).toBe(2);
+    expect(out.appendPartial).toEqual({ err: { kind: { tag: "short-write", written: 4 } } });
+    expect(out.appendZero).toEqual({ err: { kind: { tag: "short-write", written: 0 } } });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

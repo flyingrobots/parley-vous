@@ -13,7 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
 import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, checkFresh, compareOutput, extractDockerfileDigests, readConfig, readContracts, run, stamp, type Problem } from "./generate.ts";
@@ -550,7 +550,12 @@ describe("the bundle is packaging, not a schema identity", () => {
   const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
   // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
   // live under schemas/ without `$id` and are not message schemas embedded in the bundle.
-  const messageSchemaFiles = () => schemaFiles("schemas").filter((p) => typeof (JSON.parse(readFileSync(p, "utf8")) as { $id?: unknown }).$id === "string");
+  const messageSchemaFiles = (dir = "schemas") =>
+    schemaFiles(dir).filter(
+      (p) =>
+        dirname(relative(dir, p)) === "." &&
+        typeof (JSON.parse(readFileSync(p, "utf8")) as { $id?: unknown }).$id === "string",
+    );
   test("it has no $id of its own, and no version", () => {
     expect(bundle.$id).toBeUndefined();
     expect(bundle.version).toBeUndefined();
@@ -559,8 +564,23 @@ describe("the bundle is packaging, not a schema identity", () => {
     expect(schemaFiles("schemas").some((p) => p.includes("bundle") || p === BUNDLE)).toBe(false);
     expect(messageSchemaFiles().filter((p) => !p.startsWith("schemas/released/"))).toHaveLength(21);
   });
+  test("adding an unrelated released snapshot does not change the top-level message inventory", () => {
+    const root = fixture();
+    const schemasDir = join(root, "schemas");
+    const releasedDir = join(schemasDir, "released", "parley-vous.unrelated");
+    mkdirSync(releasedDir, { recursive: true });
+    writeFileSync(
+      join(releasedDir, "1.0.0.schema.json"),
+      JSON.stringify({ $id: "https://flyingrobots.dev/parley-vous/schemas/parley-vous.unrelated/1.0.0" }),
+      "utf8",
+    );
+    expect(messageSchemaFiles(schemasDir)).toHaveLength(21);
+    expect(messageSchemaFiles(schemasDir).map((p) => relative(schemasDir, p))).toEqual(
+      messageSchemaFiles("schemas").map((p) => relative("schemas", p)),
+    );
+  });
   test("it embeds each message schema, unchanged, under its id", () => {
-    const files = messageSchemaFiles().filter((p) => !p.startsWith("schemas/released/"));
+    const files = messageSchemaFiles();
     expect(Object.keys(bundle.$defs).sort()).toEqual(files.map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort());
     for (const p of files) {
       const id = p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "");
