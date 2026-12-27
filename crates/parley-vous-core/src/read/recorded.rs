@@ -440,7 +440,11 @@ fn bookkeeping(place: &Place, retains: bool, history: &[crate::write::Bookkeepin
 
 /// The `parley-vous.query@1.0.0` message of an accepted read, carrying the caller's session when
 /// one was supplied (§2.1). The writer owns the envelope.
-pub(super) fn query_message(accepted: &AcceptedQuery, session: Option<&str>) -> ReadQuery {
+pub(super) fn query_message(
+    accepted: &AcceptedQuery,
+    session: Option<&str>,
+    admitted: Option<&super::AdmittedSources>,
+) -> ReadQuery {
     ReadQuery {
         event: String::from("query"),
         t: 0,
@@ -448,11 +452,14 @@ pub(super) fn query_message(accepted: &AcceptedQuery, session: Option<&str>) -> 
         run: String::new(),
         session: session.map(String::from),
         asker: accepted.asker().clone(),
-        authority: crate::messages::RequestedAuthority {
-            source: String::from("none"),
-            policy: None,
-            extra: Map::new(),
-        },
+        authority: admitted.map_or_else(
+            || crate::messages::RequestedAuthority {
+                source: String::from("none"),
+                policy: None,
+                extra: Map::new(),
+            },
+            super::AdmittedSources::to_requested_authority,
+        ),
         view: match accepted.view() {
             View::WhatRan => ReadQueryView::WhatRan,
             View::WhatFailed => ReadQueryView::WhatFailed,
