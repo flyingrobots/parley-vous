@@ -1,0 +1,20 @@
+{
+  "case": "OG-32",
+  "name": "receipt-only",
+  "about": "OG-32 receipt-only capture (no stdout, no stderr, no exit status): run.conformance must not emit CONFORMS because stream and exit-status obligations were skipped.",
+  "claim": "run.conformance",
+  "exit_status": null,
+  "expected": {
+    "verdict": "PARTIAL",
+    "cli_exit": 1,
+    "passed": true,
+    "violations": 0,
+    "partial": 0,
+    "skipped_obligations_must_include": [
+      "R4.bootstrap",
+      "R9.retention",
+      "R10.discovery",
+      "exit_status.agrees"
+    ]
+  }
+}

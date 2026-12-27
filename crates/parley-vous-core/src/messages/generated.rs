@@ -29,6 +29,42 @@ pub enum BookkeepingOp {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum DoctorInputsReceipt {
+    #[serde(rename = "present")]
+    Present,
+    #[serde(rename = "absent")]
+    Absent,
+    #[serde(rename = "not_named")]
+    NotNamed,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum DoctorSummaryVerdict {
+    #[serde(rename = "CONFORMS")]
+    Conforms,
+    #[serde(rename = "PARTIAL")]
+    Partial,
+    #[serde(rename = "NON_CONFORMING")]
+    NonConforming,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum DoctorViolationStream {
     #[serde(rename = "stdout")]
     Stdout,
@@ -532,6 +568,21 @@ pub struct Commitment {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorInputs {
+    pub stdout: bool,
+    pub stderr: bool,
+    pub receipt: DoctorInputsReceipt,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_doctor_inputs_exit_status",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub exit_status: ::core::option::Option<i64>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct DoctorLineCounts {
     pub stdout: i64,
     pub stderr: i64,
@@ -540,7 +591,23 @@ pub struct DoctorLineCounts {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
-/// What \`parley-vous doctor\` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before \`end\`. \`passed\` is true exactly when \`violations\` is 0. \`capture\` is the run the capture is about, absent when none is named: the line's own \`run\` is the doctor's execution (spec §2.1) and cannot also name the capture. \`status\` is the status the capture's \`end\` gave, when it has one that is an integer, and is absent otherwise. \`capture\` and \`status\` are never null: an optional field is absent when unset.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorObligations {
+    pub checked: ::alloc::vec::Vec<::alloc::string::String>,
+    pub skipped: ::alloc::vec::Vec<DoctorSkippedObligation>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DoctorSkippedObligation {
+    pub obligation: ::alloc::string::String,
+    pub reason: ::alloc::string::String,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+/// What \`parley-vous doctor\` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before \`end\`. \`passed\` is true exactly when \`violations\` is 0. \`verdict\` is \`CONFORMS\` only when \`violations\` is 0 and every obligation of the named \`claim\` was checked on the inputs given (RFC 0001 C10, OG-32). \`capture\` is the run the capture is about, absent when none is named: the line's own \`run\` is the doctor's execution (spec §2.1) and cannot also name the capture. \`status\` is the status the capture's \`end\` gave, when it has one that is an integer, and is absent otherwise. \`capture\` and \`status\` are never null: an optional field is absent when unset.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct DoctorSummary {
     /// Always `"doctor.summary"`.
@@ -553,6 +620,16 @@ pub struct DoctorSummary {
     pub run: ::alloc::string::String,
     /// Whether no violation was found.
     pub passed: bool,
+    /// The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32).
+    pub verdict: DoctorSummaryVerdict,
+    /// The claim the doctor checked.
+    pub claim: ::alloc::string::String,
+    /// The inputs the doctor was given.
+    pub inputs: DoctorInputs,
+    /// The obligations the doctor checked and skipped.
+    pub obligations: DoctorObligations,
+    /// Material limitations accompanying this verdict (RFC 0001 C10). Empty when none.
+    pub limitations: ::alloc::vec::Vec<::alloc::string::String>,
     /// How many violations were found, and how many \`doctor.violation\` lines precede this one.
     pub violations: i64,
     /// How many newline-terminated lines each captured stream held.
@@ -2354,6 +2431,11 @@ fn deserialize_cache_hit_receipt<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "receipt")
+}
+fn deserialize_doctor_inputs_exit_status<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "exit_status")
 }
 fn deserialize_doctor_summary_capture<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

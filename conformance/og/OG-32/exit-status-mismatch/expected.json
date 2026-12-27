@@ -1,0 +1,22 @@
+{
+  "case": "OG-32",
+  "name": "exit-status-mismatch",
+  "about": "Spec §3.3: delivered end.status is 0 while captured process exit status is 1; doctor reports R7.exit_status_mismatch.",
+  "claim": "run.conformance",
+  "exit_status": 1,
+  "expected": {
+    "verdict": "NON_CONFORMING",
+    "cli_exit": 1,
+    "passed": false,
+    "violations": 1,
+    "partial": 0,
+    "findings": [
+      {
+        "rule": "R7.exit_status_mismatch",
+        "section": "§3.3",
+        "stream": "stdout",
+        "line": 2
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@ const MESSAGE_VERSION: &str = "1.0.0";
 
 const QUERY_INTENT: &str = "Answer a question of the working directory's receipts with a digest: query [--human|--humanize] --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--records N] [--bytes N] [--ms N] [--fold BOOL] [--note TEXT]; VIEW is everything, what-ran, what-failed, how-it-decided or what-changed; the window defaults to the whole history and the budget to the core's 20 records";
 const OPEN_INTENT: &str = "Open records in full by the ids a digest names: open [--human|--humanize] RUN:SEQ... --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--bytes N] [--ms N] [--note TEXT]; each id's outcome is recorded in the drill-down's receipt";
-const DOCTOR_INTENT: &str = "Check a captured run against the specification: doctor [--stdout FILE] [--stderr FILE] [--receipt FILE]; at least one file; a named receipt that is not there is a finding, not a refusal";
+const DOCTOR_INTENT: &str = "Check a captured run against the specification: doctor [--human|--humanize] [--stdout FILE] [--stderr FILE] [--receipt FILE] [--claim CLAIM] [--exit-status N]; CLAIM is run.conformance (default), receipt.conformance, schema.validation or protocol.envelope; CONFORMS is emitted only when every obligation of CLAIM was checked with zero violations; a named receipt that is not there is a finding, not a refusal";
 
 fn message(name: &str) -> DeclaredType {
     DeclaredType {

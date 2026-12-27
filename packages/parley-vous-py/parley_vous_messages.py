@@ -28,9 +28,22 @@ class Commitment(_CommitmentRequired):
     alg: The digest algorithm. Reserved-open. Known: sha256. Same fallback.
     hex: Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
     """
+_DoctorInputsRequired = TypedDict('_DoctorInputsRequired', {'stdout': bool, 'stderr': bool, 'receipt': Literal['present', 'absent', 'not_named']})
+_DoctorInputsOptional = TypedDict('_DoctorInputsOptional', {'exit_status': int}, total=False)
+
+class DoctorInputs(_DoctorInputsRequired, _DoctorInputsOptional):
+    pass
 _DoctorLineCountsRequired = TypedDict('_DoctorLineCountsRequired', {'stdout': int, 'stderr': int, 'receipt': int})
 
 class DoctorLineCounts(_DoctorLineCountsRequired):
+    pass
+_DoctorObligationsRequired = TypedDict('_DoctorObligationsRequired', {'checked': List[str], 'skipped': List['DoctorSkippedObligation']})
+
+class DoctorObligations(_DoctorObligationsRequired):
+    pass
+_DoctorSkippedObligationRequired = TypedDict('_DoctorSkippedObligationRequired', {'obligation': str, 'reason': str})
+
+class DoctorSkippedObligation(_DoctorSkippedObligationRequired):
     pass
 _EmittedTypeRequired = TypedDict('_EmittedTypeRequired', {'id': str, 'version': str})
 
@@ -361,11 +374,11 @@ _DoctorSummarySchemaRefRequired = TypedDict('_DoctorSummarySchemaRefRequired', {
 
 class DoctorSummarySchemaRef(_DoctorSummarySchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef, 'producer': Producer})
+_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'verdict': Literal['CONFORMS', 'PARTIAL', 'NON_CONFORMING'], 'claim': str, 'inputs': DoctorInputs, 'obligations': DoctorObligations, 'limitations': List[str], 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef, 'producer': Producer})
 _DoctorSummaryOptional = TypedDict('_DoctorSummaryOptional', {'capture': str, 'status': int}, total=False)
 
 class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
-    """What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+    """What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
 
     Message `parley-vous.doctor.summary`, schema version `1.0.0`.
 
@@ -373,6 +386,11 @@ class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
     seq: The run's single counter (spec §1.3).
     run: The doctor's own execution (spec §2.1).
     passed: Whether no violation was found.
+    verdict: The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32).
+    claim: The claim the doctor checked.
+    inputs: The inputs the doctor was given.
+    obligations: The obligations the doctor checked and skipped.
+    limitations: Material limitations accompanying this verdict (RFC 0001 C10). Empty when none.
     violations: How many violations were found, and how many `doctor.violation` lines precede this one.
     lines: How many newline-terminated lines each captured stream held.
     capture: The run the capture is about, when one is named. Absent when none is; never null.
