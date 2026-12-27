@@ -168,7 +168,7 @@ export interface LockstepResult {
   problems: LockstepProblem[];
 }
 
-export const LOCKSTEP_CRATES = ["parley-vous-core", "parley-vous"] as const;
+export const LOCKSTEP_CRATES = ["parley-vous-core", "parley-vous", "wesley-parley-vous"] as const;
 export const LOCKSTEP_PACKAGES = ["parley-vous", "parley-vous-py"] as const;
 
 interface CargoManifest {

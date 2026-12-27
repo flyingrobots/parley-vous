@@ -599,6 +599,7 @@ describe("LOCKSTEP crates scan (flyingrobots/parley-vous#224)", () => {
       write("packages/parley-vous-py/pyproject.toml", '[project]\nname = "parley-vous-py"\nversion = "0.1.0"\n');
       write("crates/parley-vous-core/Cargo.toml", '[package]\nname = "parley-vous-core"\nversion = "0.1.0"\ndescription = "core"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
       write("crates/parley-vous/Cargo.toml", '[package]\nname = "parley-vous"\nversion = "0.1.0"\ndescription = "host"\npublish = false\nlicense.workspace = true\nrepository.workspace = true\n[dependencies]\nparley-vous-core = { path = "../parley-vous-core", version = "=0.1.0" }\n');
+      write("crates/wesley-parley-vous/Cargo.toml", '[package]\nname = "wesley-parley-vous"\nversion = "0.1.0"\ndescription = "target"\npublish = true\nlicense.workspace = true\nrepository.workspace = true\n');
 
       const aligned = checkLockstep(root, { expectedVersion: "0.1.0" });
       expect(aligned.passed).toBe(true);
