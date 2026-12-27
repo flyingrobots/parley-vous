@@ -11,7 +11,7 @@
 # Environment overrides:
 #   PARLEY_VOUS_CONFORMANCE_RUST_BIN  pre-built `conformance_lines` binary
 #   PARLEY_VOUS_CONFORMANCE_PY        Python executable (defaults to python3)
-#   PARLEY_VOUS_WASM_MODULE           path to `parley_vous_wasm.wasm` for Python
+#   PARLEY_VOUS_WASM_MODULE           path to `parley-vous.wasm` for Python
 #   PARLEY_VOUS_REQUIRE_WASM=1        fail instead of skipping Python when Wasm/wasmtime is absent
 
 REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -93,7 +93,7 @@ python_available() {
   if [[ -n "${PARLEY_VOUS_WASM_MODULE:-}" && -f "${PARLEY_VOUS_WASM_MODULE}" ]]; then
     return 0
   fi
-  [[ -f "${REPO_ROOT}/packages/parley-vous-py/parley_vous/core/parley_vous_wasm.wasm" ]] && return 0
+  [[ -f "${REPO_ROOT}/packages/parley-vous-py/parley_vous/core/parley-vous.wasm" ]] && return 0
   return 1
 }
 
