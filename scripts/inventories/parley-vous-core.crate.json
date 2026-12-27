@@ -74,6 +74,12 @@
       "reason": "runtime_asset",
       "required": true,
       "note": "Embedded bridge payload JSON Schemas"
+    },
+    {
+      "pattern": "src/write/retain/anchor/fixtures/*",
+      "reason": "build_provenance",
+      "required": false,
+      "note": "In-tree retention anchor unit-test fixtures"
     }
   ]
 }
