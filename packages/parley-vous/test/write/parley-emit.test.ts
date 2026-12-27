@@ -16,6 +16,7 @@ import { retain } from "../../src/write/tool.ts";
 import { digestTree } from "../../../../scripts/lib/inv.ts";
 import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
+import { readClock } from "../../src/write/ulid.ts";
 
 liftDefaultTimeout();
 
@@ -1153,6 +1154,47 @@ describe("PE-13 shipped schemas", () => {
     expect(new Set(ids).size).toBe(50);
     const a = ulid(1000), b = ulid(2000);
     expect(a < b).toBe(true);
+  });
+
+  test("ulid accepts both timestamp endpoints and refuses non-finite, fractional, and out-of-range timestamps (#498)", () => {
+    const strictUlid = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+    const min = ulid(0);
+    expect(min).toMatch(strictUlid);
+    expect(min.slice(0, 10)).toBe("0000000000");
+
+    const max = ulid(2 ** 48 - 1);
+    expect(max).toMatch(strictUlid);
+    expect(max.slice(0, 10)).toBe("7ZZZZZZZZZ");
+
+    const invalid = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      -0.5,
+      0.5,
+      1.5,
+      2 ** 48,
+      2 ** 50,
+      Number.MAX_SAFE_INTEGER,
+      Number.MIN_SAFE_INTEGER,
+    ];
+    for (const bad of invalid) {
+      expect(() => ulid(bad)).toThrow(TypeError);
+      expect(() => ulid(bad)).toThrow(`ULID time must be a safe integer between 0 and ${2 ** 48 - 1} (spec §2.1)`);
+      const before = Date.now();
+      const got = readClock(() => bad);
+      const after = Date.now();
+      expect(got).toBeGreaterThanOrEqual(before);
+      expect(got).toBeLessThanOrEqual(after);
+    }
+    expect(readClock(() => 0)).toBe(0);
+    expect(readClock(() => 2 ** 48 - 1)).toBe(2 ** 48 - 1);
+    const beforeThrow = Date.now();
+    const afterThrowVal = readClock(() => { throw new Error("clock failed"); });
+    const afterThrow = Date.now();
+    expect(afterThrowVal).toBeGreaterThanOrEqual(beforeThrow);
+    expect(afterThrowVal).toBeLessThanOrEqual(afterThrow);
   });
 });
 
