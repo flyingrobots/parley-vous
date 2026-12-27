@@ -3,7 +3,7 @@
 Installs and exercises the three conforming packages consumers actually install:
   - Rust:       `crates/parley-vous` (`native_tool` example, linked directly to `parley-vous-core`)
   - TypeScript: packed `parley-vous-*.tgz` installed into a clean npm consumer prefix
-  - Python:     built `parley_vous_py-*.whl` (`scripts/build-py-wheel.ts`) run via
+  - Python:     built `parley_vous-*.whl` (`scripts/build-py-wheel.ts`) run via
                 `uv run --no-project --with wasmtime --with <wheel>`
 
 Each package runs `start`, `emit` (including an integer beyond 2^53 - 1 and warning diagnostic),
@@ -16,7 +16,7 @@ Environment variables (all optional):
     `target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm` if present).
   - `PARLEY_VOUS_REQUIRE_WASM=1`: fail instead of skipping when the Wasm module is absent.
   - `PARLEY_VOUS_NPM_TGZ`: pre-built `parley-vous-*.tgz` to install instead of packing.
-  - `PARLEY_VOUS_PY_WHEEL`: pre-built `parley_vous_py-*.whl` to install instead of building.
+  - `PARLEY_VOUS_PY_WHEEL`: pre-built `parley_vous-*.whl` to install instead of building.
   - `PARLEY_VOUS_RUST_BIN`: pre-built `native_tool` binary to run instead of `cargo install`.
   - `PARLEY_VOUS_CARGO`: path to cargo binary (defaults to `cargo`).
   - `PARLEY_VOUS_RUSTC`: path to rustc binary (passed through as `RUSTC` if set).
@@ -992,7 +992,7 @@ class InstalledArtifactIntegration(unittest.TestCase):
             cwd=ROOT,
             check=True,
         )
-        wheels = sorted(wheel_dir.glob("parley_vous_py-*.whl"))
+        wheels = sorted(wheel_dir.glob("parley_vous-*.whl"))
         self.assertEqual(len(wheels), 1, f"expected 1 wheel in {wheel_dir}, found {wheels}")
         return wheels[0]
 

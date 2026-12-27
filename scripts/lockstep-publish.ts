@@ -30,7 +30,7 @@ export interface SurfaceId {
  */
 export const LOCKSTEP_SURFACES: readonly SurfaceId[] = [
   { id: "npm-parley-vous", package: "parley-vous", registry: "npm" },
-  { id: "pypi-parley-vous-py", package: "parley-vous-py", registry: "pypi" },
+  { id: "pypi-parley-vous", package: "parley-vous", registry: "pypi" },
   { id: "crates-parley-vous-core", package: "parley-vous-core", registry: "crates.io" },
   { id: "crates-parley-vous", package: "parley-vous", registry: "crates.io" },
 ] as const;
@@ -717,7 +717,7 @@ async function main(argv: string[]): Promise<void> {
       version,
       files: {
         "npm-parley-vous": resolve(npm),
-        "pypi-parley-vous-py": resolve(python),
+        "pypi-parley-vous": resolve(python),
         "crates-parley-vous-core": resolve(cratesCore),
         "crates-parley-vous": resolve(cratesMain),
       },

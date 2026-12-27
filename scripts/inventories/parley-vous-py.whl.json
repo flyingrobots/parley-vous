@@ -1,5 +1,5 @@
 {
-  "artifact": "parley-vous-py",
+  "artifact": "parley-vous",
   "format": "python-wheel",
   "standard": "FlyingRobots Engineering Standard Draft 1 §2",
   "entries": [

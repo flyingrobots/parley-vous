@@ -356,8 +356,8 @@ publication` alone, which reads the set from its own files.
 
 ### Python wheel and sdist verification
 
-`scripts/build-py-wheel.ts` builds both the runtime wheel (`parley_vous_py-*.whl`) and, with
-`--sdist`, the source distribution (`parley_vous_py-*.tar.gz`) from a clean staging copy of
+`scripts/build-py-wheel.ts` builds both the runtime wheel (`parley_vous-*.whl`) and, with
+`--sdist`, the source distribution (`parley_vous-*.tar.gz`) from a clean staging copy of
 `packages/parley-vous-py` with `parley_vous/core/{parley-vous.wasm,identity.json}` staged. Its
 `--verify` check enforces valid ZIP and `.dist-info/RECORD` digests, required typing and core
 members, and rejects runtime wheels containing test suites (`tests/`, `test/`), examples,

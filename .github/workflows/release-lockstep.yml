@@ -6,7 +6,7 @@ name: Release lockstep
 #
 # A tag `vX.Y.Z` on main releases every public surface at one version:
 #   - npm:       parley-vous
-#   - PyPI:      parley-vous-py
+#   - PyPI:      parley-vous
 #   - crates.io: parley-vous-core, parley-vous
 #
 # Runner isolation (D3):
@@ -21,7 +21,7 @@ name: Release lockstep
 #   build-core        compiles the parley-vous-wasm core module once.
 #   build-directories compiles the darwin-arm64 and linux-x64 native N-API directory bindings.
 #   build-npm         packs parley-vous once and runs release-gate on that tarball.
-#   build-python      builds the parley_vous_py wheel once and runs release-gate on that wheel.
+#   build-python      builds the parley_vous wheel once and runs release-gate on that wheel.
 #   build-crates      packages parley-vous-core and parley-vous (or checks them when publish = false
 #                     during pre-release dry runs).
 #   evidence          downloads all built artifacts, computes `artifacts.json` SHA-256 digests,
@@ -241,7 +241,7 @@ jobs:
         with:
           name: lockstep-core-wasm
           path: ${{ runner.temp }}/parley-core
-      - name: Build and verify the parley_vous_py wheel
+      - name: Build and verify the parley_vous wheel
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release-py" --wasm "$PARLEY_VOUS_WASM_MODULE"
@@ -378,7 +378,7 @@ jobs:
             --report release-meta/release-evidence.json \
             --commit "${{ github.sha }}" \
             --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
-            --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
+            --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
@@ -476,7 +476,7 @@ jobs:
             --report release-assets/evidence/release-evidence.json \
             --commit "${{ github.sha }}" \
             --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
-            --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
+            --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
