@@ -1,0 +1,16 @@
+{
+  "case": "OG-32",
+  "name": "fully-checked",
+  "about": "Golden capture where every obligation of run.conformance is checked with 0 violations and 0 unvalidated lines.",
+  "claim": "run.conformance",
+  "exit_status": 0,
+  "expected": {
+    "verdict": "CONFORMS",
+    "cli_exit": 0,
+    "passed": true,
+    "violations": 0,
+    "partial": 0,
+    "skipped_obligations": [],
+    "limitations": []
+  }
+}

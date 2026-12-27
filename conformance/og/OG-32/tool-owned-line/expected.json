@@ -1,0 +1,17 @@
+{
+  "case": "OG-32",
+  "name": "tool-owned-line",
+  "about": "OG-32 capture with a tool-owned line (theme-book.count@1.0.0): two copies are unvalidated (partial: 2), so run.conformance must report PARTIAL and never CONFORMS.",
+  "claim": "run.conformance",
+  "exit_status": 0,
+  "expected": {
+    "verdict": "PARTIAL",
+    "cli_exit": 1,
+    "passed": true,
+    "violations": 0,
+    "partial": 2,
+    "skipped_obligations_must_include": [
+      "R3.schema"
+    ]
+  }
+}
