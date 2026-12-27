@@ -133,6 +133,20 @@ the adapter crate and a wheel only: for a wheel it loads the module and compares
 export; for the adapter crate it holds `core-identity.json` and the exact dependency to the release
 tree. The core crate has no such step; `release-check --phase publication` is its check.
 
+To verify the `.crate` archives outside the workspace (packaging lists, `LICENSE`/`NOTICE` symlink
+resolution, `cargo test --doc`, `--no-default-features`, registry dependency pinning, and a
+standalone consumer crate using `[patch.crates-io]`), run:
+
+```sh
+python3 scripts/check-rust-packages.py
+python3 scripts/check-rust-packages.py --toolchain 1.100.0
+```
+
+Replace `1.100.0` with the `.0` release matching `workspace.package.rust-version` in `Cargo.toml`.
+The underlying `cargo` checks run `cargo package --list --locked` and `cargo package --locked` on
+`parley-vous-core` first, vendor that verified archive in place of crates.io, then pack and test
+`parley-vous` and the standalone consumer against the extracted directories.
+
 ### What `candidate` and `publication` require
 
 For every identity a package bundles or declares:

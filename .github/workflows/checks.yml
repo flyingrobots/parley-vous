@@ -427,6 +427,19 @@ jobs:
           path: packages/parley-vous/native
       - name: Verify the packaged native crates outside the checkout
         run: python3 scripts/check-rust-packages.py
+      - name: Verify the packaged native crates on the stated MSRV
+        shell: bash
+        run: |
+          set -euo pipefail
+          msrv="$(python3 -c 'import re, pathlib; m = re.search(r"(?m)^rust-version\s*=\s*\"([^\"]+)\"", pathlib.Path("Cargo.toml").read_text()); v = m.group(1); print(v if v.count(".") == 2 else f"{v}.0")')"
+          pinned="$(python3 -c 'import re, pathlib; m = re.search(r"(?m)^channel\s*=\s*\"([^\"]+)\"", pathlib.Path("rust-toolchain.toml").read_text()); print(m.group(1))')"
+          echo "stated MSRV: $msrv (pinned: $pinned)"
+          if [ "$msrv" != "$pinned" ]; then
+            rustup toolchain install "$msrv" --profile minimal
+            rustup run "$msrv" cargo --version
+            rustup run "$msrv" rustc --version
+            python3 scripts/check-rust-packages.py --toolchain "$msrv"
+          fi
       - name: Check an installed native Rust tool with the doctor
         run: python3 scripts/check-rust-adapter.py
       - name: Refuse incompatible linked Rust cores
