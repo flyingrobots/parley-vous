@@ -65,6 +65,10 @@ on:
         description: "Path to the verified release evidence report JSON (default: release-evidence.json)"
         type: string
         default: "release-evidence.json"
+      publish_pypi_only:
+        description: "Publish only the verified Python wheel to PyPI via OIDC (for completing an already-bootstrapped lockstep release)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -320,7 +324,7 @@ jobs:
 
   evidence:
     needs: [gate, build-npm, build-python, build-crates]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -396,7 +400,7 @@ jobs:
 
   publish:
     needs: [gate, build-npm, build-python, build-crates, evidence]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
     # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
     # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
     runs-on: ubuntu-latest
@@ -629,3 +633,42 @@ jobs:
         run: |
           TARBALL="$GITHUB_WORKSPACE/release-assets/npm/${{ needs.build-npm.outputs.tarball }}"
           npx -y npm@latest stage publish "$TARBALL" --dry-run --access public
+
+  publish-pypi-only:
+    needs: [gate, build-python]
+    if: inputs.publish_pypi_only == true && needs.gate.outputs.dry_run != 'true'
+    # D3: Strictly GitHub-hosted runner for OIDC trusted publishing.
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: release-assets/python
+
+      - name: Verify Python wheel SHA-256
+        run: (cd release-assets/python && sha256sum -c SHA256SUMS)
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Publish Python wheel to PyPI via OIDC trusted publishing
+        env:
+          WHEEL: ${{ needs.build-python.outputs.wheel }}
+        run: uv publish "release-assets/python/$WHEEL" --trusted-publishing always
+
+      - name: Verify parley-vous is live on PyPI
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          for i in $(seq 1 18); do
+            if curl -fsS "https://pypi.org/pypi/parley-vous/${VERSION}/json" >/dev/null; then
+              echo "Verified parley-vous==${VERSION} live on PyPI"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::parley-vous==${VERSION} did not appear on PyPI within 90s" >&2
+          exit 1
