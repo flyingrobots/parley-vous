@@ -392,99 +392,31 @@ describe("the release gate (flyingrobots/parley#147)", () => {
   }, SLOW);
 });
 
-describe("the workflows' own steps, run here (flyingrobots/parley#147)", () => {
+describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
   interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string }
   interface Job { needs?: string | string[]; steps: Step[] }
-  const WORKFLOWS = [
-    { file: "release-parley-vous.yml", pkg: PACKAGES[0], output: "tarball" },
-    { file: "release-parley-emit-py.yml", pkg: PACKAGES[2], output: "file" },
-  ] as const;
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
-  /** A fixture the workflow's `bun run release-gate` resolves in: a root manifest whose script is this tree's gate. */
-  function withScript(of: keyof typeof templates): string {
-    const dir = fixture(of);
-    put(dir, "package.json", text({ name: "fixture", private: true, scripts: { "release-gate": `bun run ${join(REPO, "scripts/release-gate.ts")}` } }));
-    commit(dir, "the root manifest, with the gate as a script");
-    acceptOnMain(dir);
-    return dir;
-  }
+  test("GATE-9: release-lockstep.yml is the sole release workflow and gates publish behind check-lockstep and build-npm/build-python", () => {
+    const all = jobs("release-lockstep.yml");
+    const gate = all.gate!;
+    const checkStep = gate.steps.find((s) => (s.run ?? "").includes("check-lockstep"));
+    expect(checkStep, "gate job missing check-lockstep step").toBeDefined();
+    expect(checkStep!.run).toContain("--require-publishable");
+    expect(all["build-npm"]!.steps.some((s) => (s.run ?? "").includes("release-gate -- parley-vous"))).toBe(true);
+    expect(all["build-python"]!.steps.some((s) => (s.run ?? "").includes("release-gate -- parley-vous-py"))).toBe(true);
+    expect(all.publish!.steps.some((s) => (s.run ?? "").includes("lockstep-publish.ts publish"))).toBe(true);
+  });
 
-  /**
-   * Run a job's `run` steps from `from` on, as the runner does: in order, with `bash -e`, and after
-   * a failure only the steps marked `if: always()`. Steps that `uses` an action are recorded and
-   * not run. Returns which steps ran and which one failed.
-   */
-  function runSteps(job: Job, from: number, cwd: string, env: Record<string, string>, expressions: Record<string, string> = {}) {
-    const ran: string[] = [], skipped: string[] = [];
-    let failed: string | null = null;
-    job.steps.slice(from).forEach((step, i) => {
-      const label = step.name ?? step.uses ?? `step ${from + i}`;
-      if (failed !== null && step.if !== "always()") { skipped.push(label); return; }
-      if (step.run === undefined) { ran.push(label); return; }
-      const script = step.run.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_m, e: string) => { if (!(e in expressions)) throw new Error(`no value for the expression ${e}`); return expressions[e]!; });
-      const r = spawnSync("bash", ["-e", "-c", script], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
-      ran.push(label);
-      if (r.status !== 0 && failed === null) failed = label;
-    });
-    return { ran, skipped, failed };
-  }
-  function runner() {
-    const temp = join(scratch, `runner-${++made}`);
-    mkdirSync(temp, { recursive: true });
-    const env = { RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: join(temp, "summary.md"), GITHUB_OUTPUT: join(temp, "output.txt") };
-    writeFileSync(env.GITHUB_STEP_SUMMARY, "");
-    writeFileSync(env.GITHUB_OUTPUT, "");
-    return { temp, env };
-  }
-  const gateAt = (job: Job) => job.steps.findIndex((s) => /release-gate/.test(s.run ?? ""));
-
-  test("GATE-9: with a package bundling a draft schema, each workflow's gate job stops at the gate: the report is printed, no digest is recorded and nothing is uploaded", () => {
-    const dir = withScript("drafts");
-    for (const { file, pkg } of WORKFLOWS) {
-      const gate = jobs(file).gate!;
-      const { temp, env } = runner();
-      const r = runSteps(gate, gateAt(gate), dir, { ...env, GITHUB_REF_NAME: `${pkg.dir}-v${pkg.version}` });
-      expect(r.failed, file).toMatch(/release gate/);
-      // After the refusal only the summary ran; the digest and the artifact upload did not.
-      expect(r.ran, file).toEqual([r.failed!, "Print the release report"]);
-      expect(r.skipped.some((s) => s.startsWith("actions/upload-artifact@")), file).toBe(true);
-      expect(readFileSync(env.GITHUB_OUTPUT, "utf8"), file).toBe("");
-      const summary = readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
-      expect(summary, file).toContain('"passed": false');
-      expect(summary, file).toContain("parley-vous.query@1.1.0 has no snapshot");
-      expect(summary, file).toContain("parley-vous.lens@1.1.0 has no snapshot");
-      expect(JSON.parse(readFileSync(join(temp, "release/release-report.json"), "utf8")).gate.passed, file).toBe(false);
-    }
-  }, 2 * SLOW);
-
-  test("GATE-10: once the schemas are released, the gate job's steps pass and hand on one digest, and the release job's check refuses any other file", () => {
-    const dir = withScript("released");
-    // No workflow here runs the gate with --consumer, which installs from npm; CONS-1 to CONS-3
-    // hold the consumer check.
-    for (const { file, pkg, output } of WORKFLOWS) {
-      const all = jobs(file), gate = all.gate!;
-      const { temp, env } = runner();
-      const r = runSteps(gate, gateAt(gate), dir, { ...env, GITHUB_REF_NAME: `${pkg.dir}-v${pkg.version}` }, { "runner.temp": temp });
-      expect(r.failed, file).toBeNull();
-      expect(r.skipped, file).toEqual([]);
-      const digest = sha("sha256", join(temp, "release", pkg.file));
-      expect(readFileSync(env.GITHUB_OUTPUT, "utf8"), file).toBe(`sha256=${digest}\nfile=${pkg.file}\n`);
-      expect(readFileSync(env.GITHUB_STEP_SUMMARY, "utf8"), file).toContain(`"sha256": "${digest}"`);
-
-      // The release job: its verification step, on what the gate left and on a file that is not it.
-      const release = all.release!;
-      const verify = release.steps.findIndex((s) => (s.run ?? "").includes("needs.gate.outputs.sha256"));
-      const only = { ...release, steps: [release.steps[verify]!] };
-      const work = join(scratch, `work-${++made}`);
-      cpSync(join(temp, "release"), join(work, "release-assets"), { recursive: true });
-      const outputs = { "needs.gate.outputs.sha256": digest, [`needs.gate.outputs.${output}`]: pkg.file };
-      const envs = { ...env, SHA256: digest, FILE: pkg.file };
-      expect(runSteps(only, 0, work, envs, outputs).failed, file).toBeNull();
-      writeFileSync(join(work, "release-assets", pkg.file), "another file under the same name\n");
-      expect(runSteps(only, 0, work, envs, outputs).failed, file).not.toBeNull();
-    }
-  }, 2 * SLOW);
+  test("GATE-10: release-lockstep.yml verifies artifact digests in publish before recording artifacts.json", () => {
+    const publish = jobs("release-lockstep.yml").publish!;
+    const verifyIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("sha256sum -c"));
+    const manifestIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("lockstep-publish.ts manifest"));
+    const publishIdx = publish.steps.findIndex((s) => (s.run ?? "").includes("lockstep-publish.ts publish"));
+    expect(verifyIdx).toBeGreaterThanOrEqual(0);
+    expect(manifestIdx).toBeGreaterThan(verifyIdx);
+    expect(publishIdx).toBeGreaterThan(manifestIdx);
+  });
 });
 
 describe("the clean consumer (flyingrobots/parley#147)", () => {

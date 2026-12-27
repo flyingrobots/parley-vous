@@ -1,10 +1,19 @@
 name: Release lockstep
 
 # Unified lockstep release workflow for flyingrobots/parley-vous#224.
+# Legacy per-package workflows (release-parley-vous.yml, release-parley-emit-py.yml)
+# have been retired per D4 (b); this is the single release workflow.
+#
 # A tag `vX.Y.Z` on main releases every public surface at one version:
 #   - npm:       parley-vous
 #   - PyPI:      parley-vous-py
 #   - crates.io: parley-vous-core, parley-vous
+#
+# Runner isolation (D3):
+#   ALL privileged publication jobs run strictly on GitHub-hosted `ubuntu-latest` runners.
+#   Do NOT move `publish`, `verify`, or `github-release` to self-hosted runners:
+#   npm explicitly excludes self-hosted runners from trusted publishing
+#   (https://docs.npmjs.com/trusted-publishers/).
 #
 # Pipeline:
 #   gate              verifies lockstep versions/metadata across packages/ and crates/,
@@ -15,12 +24,18 @@ name: Release lockstep
 #   build-python      builds the parley_vous_py wheel once and runs release-gate on that wheel.
 #   build-crates      packages parley-vous-core and parley-vous (or checks them when publish = false
 #                     during pre-release dry runs).
-#   publish           single protected environment (`release`) approval gate; publishes npm, PyPI,
-#                     and crates.io from the verified artifacts without rebuilding.
-#   verify            confirms each registry serves the released version.
-#   github-release    creates the `vX.Y.Z` GitHub release with all artifacts, digests, and reports.
-#   dry-run-verify    on workflow_dispatch dry runs, verifies artifact digests and runs npm dry-run
-#                     without touching any registry, protected environment, or GitHub release.
+#   publish           single protected environment (`release`) approval gate on `ubuntu-latest`;
+#                     records immutable `artifacts.json` SHA-256 manifest, runs preflight for all
+#                     4 surfaces, publishes in order (`parley-vous-core` verified before
+#                     `parley-vous`) with digest-verified resume via scripts/lockstep-publish.ts,
+#                     and uploads `receipts/*.json` and `verdict.json`.
+#   verify            independently confirms all 4 registries serve the exact recorded digests
+#                     and emits the completion verdict (`complete`).
+#   github-release    creates the `vX.Y.Z` GitHub release with all artifacts, digests,
+#                     `artifacts.json`, `receipts/*.json`, `verdict.json`, and release reports.
+#   dry-run-verify    on workflow_dispatch dry runs, builds `artifacts.json`, verifies artifact
+#                     digests, and runs npm dry-run without touching any registry, protected
+#                     environment, or GitHub release.
 #
 # Before cutting the first live `vX.Y.Z` tag:
 #   1. Align versions across packages/parley-vous, packages/parley-vous-py,
@@ -28,7 +43,6 @@ name: Release lockstep
 #   2. Flip `publish = true` in crates/parley-vous-core/Cargo.toml and crates/parley-vous/Cargo.toml.
 #   3. Configure GitHub environment `release` with required reviewers and OIDC trusted publishers
 #      for npm, PyPI, and crates.io.
-#   4. Retire per-package release workflows once #765 compatibility is no longer needed.
 
 on:
   push:
@@ -274,6 +288,8 @@ jobs:
   publish:
     needs: [gate, build-npm, build-python, build-crates]
     if: needs.gate.outputs.dry_run != 'true'
+    # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
+    # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -281,10 +297,14 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      - uses: astral-sh/setup-uv@v5
       - run: rustup toolchain install
       - uses: actions/download-artifact@v4
         with:
@@ -299,63 +319,91 @@ jobs:
           name: lockstep-crates
           path: release-assets/crates
 
-      - name: Verify all artifact digests before publishing
+      - name: Verify all artifact digests before recording manifest
         run: |
           (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
           (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
           (cd release-assets/crates && sha256sum -c SHA256SUMS)
 
-      - name: Stage npm tarball with OIDC provenance
+      - name: Record immutable artifact manifest (artifacts.json)
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
-          TARBALL="$GITHUB_WORKSPACE/release-assets/npm/${{ needs.build-npm.outputs.tarball }}"
-          npx -y npm@latest stage publish "$TARBALL" --access public --provenance
+          mkdir -p release-meta/receipts
+          bun scripts/lockstep-publish.ts manifest \
+            --version "$VERSION" \
+            --npm "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" \
+            --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
+            --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
+            --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --out release-meta/artifacts.json
 
-      - name: Publish Python wheel to PyPI with OIDC
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: release-assets/python
+      - name: Verify local artifacts match artifacts.json
+        run: |
+          bun scripts/lockstep-publish.ts verify-local \
+            --manifest release-meta/artifacts.json \
+            --artifacts-dir release-assets
 
       - name: Authenticate with crates.io (OIDC trusted publishing)
         uses: rust-lang/crates-io-auth-action@v1
         id: crates-auth
 
-      - name: Publish Rust crates in dependency order
+      - name: Preflight all 4 registries
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: |
-          cargo publish -p parley-vous-core --locked
-          cargo publish -p parley-vous --locked
+          bun scripts/lockstep-publish.ts preflight \
+            --manifest release-meta/artifacts.json
+
+      - name: Publish all 4 surfaces in order with receipts and digest-verified resume
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: |
+          bun scripts/lockstep-publish.ts publish \
+            --manifest release-meta/artifacts.json \
+            --artifacts-dir release-assets \
+            --receipts-dir release-meta/receipts \
+            --verdict release-meta/verdict.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lockstep-meta
+          path: release-meta
+          if-no-files-found: warn
+          retention-days: 30
 
   verify:
     needs: [gate, publish]
     if: needs.gate.outputs.dry_run != 'true'
+    # D3: GitHub-hosted runner for independent post-publish verification.
     runs-on: ubuntu-latest
     steps:
-      - name: Verify npm, PyPI, and crates.io serve the released version
-        env:
-          VERSION: ${{ needs.gate.outputs.version }}
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-meta
+          path: release-meta
+      - name: Independently verify all 4 published surfaces and emit completion verdict
         run: |
-          set -euo pipefail
-          check_url() {
-            local label="$1" url="$2"
-            for i in 1 2 3 4 5 6; do
-              if curl -sf -H "User-Agent: parley-vous-release-verify" "$url" > /dev/null; then
-                echo "OK: $label ($url)"
-                return 0
-              fi
-              sleep 10
-            done
-            echo "::error::timed out verifying $label ($url)"
-            return 1
-          }
-          check_url "npm parley-vous@${VERSION}" "https://registry.npmjs.org/parley-vous/${VERSION}"
-          check_url "PyPI parley-vous-py==${VERSION}" "https://pypi.org/pypi/parley-vous-py/${VERSION}/json"
-          check_url "crates.io parley-vous-core==${VERSION}" "https://crates.io/api/v1/crates/parley-vous-core/${VERSION}"
-          check_url "crates.io parley-vous==${VERSION}" "https://crates.io/api/v1/crates/parley-vous/${VERSION}"
+          bun scripts/lockstep-publish.ts verify \
+            --manifest release-meta/artifacts.json \
+            --receipts-dir release-meta/receipts \
+            --verdict release-meta/verdict.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockstep-verified-meta
+          path: release-meta
+          if-no-files-found: error
+          retention-days: 30
 
   github-release:
     needs: [gate, build-npm, build-python, build-crates, verify]
     if: needs.gate.outputs.dry_run != 'true'
+    # D3: GitHub-hosted runner for privileged release creation.
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -373,6 +421,10 @@ jobs:
         with:
           name: lockstep-crates
           path: release-assets/crates
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-verified-meta
+          path: release-meta
 
       - name: Verify artifact digests before creating GitHub release
         run: |
@@ -407,7 +459,10 @@ jobs:
               release-assets/python/SHA256SUMS \
               release-assets/python/release-report.json \
               release-assets/crates/*.crate \
-              release-assets/crates/SHA256SUMS
+              release-assets/crates/SHA256SUMS \
+              release-meta/artifacts.json \
+              release-meta/verdict.json \
+              release-meta/receipts/*.json
           fi
 
   dry-run-verify:
