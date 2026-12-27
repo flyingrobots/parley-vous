@@ -904,7 +904,7 @@ fn a_receipt_that_is_a_link_to_a_file_elsewhere_is_read_through_and_its_text_is_
         .unwrap();
     let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
     assert_eq!(
-        loaded.reads[0].1.defects[0].raw,
+        loaded.reads[0].1.defects[0].raw.as_ref(),
         b"NOT-A-RECORD-just-a-secret"
     );
 }

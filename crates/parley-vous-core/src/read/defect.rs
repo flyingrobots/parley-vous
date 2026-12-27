@@ -1,7 +1,7 @@
 //! The defects a read reports, and the spec's names for them.
 
 use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::sync::Arc;
 
 /// What kind of defect a read found. The names are the vocabulary of `docs/topics/parley-read`
 /// (the TypeScript reader's `DefectCode`), so a consumer sees the same word from either reader.
@@ -173,7 +173,8 @@ pub struct Defect {
     /// disagree, that event's `seq`.
     pub seq: Option<u64>,
     /// The line's bytes, verbatim, for a quarantine; empty for a file that could not be read.
-    pub raw: Vec<u8>,
+    /// Shared across `load.quarantined` and every bundle the defect is attributed to.
+    pub raw: Arc<[u8]>,
     /// Set when `run` holds a surrogate escape no Rust string can hold, so `run` is the run's
     /// text as the line spelt it, escapes unread (`A\\ud800B`), not a decoded name: the core
     /// never rewrites a run into another.
