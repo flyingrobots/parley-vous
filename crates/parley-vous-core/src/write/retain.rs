@@ -199,6 +199,7 @@ mod head;
 mod json_check;
 mod overlay;
 mod step;
+mod witnessed;
 pub(crate) use delete::{quarantined_receipt_stem, quarantined_stem};
 pub(crate) use step::unjudged_step;
 

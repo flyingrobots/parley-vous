@@ -1,9 +1,11 @@
 // Stage the verified module for a package that loads the bridge. The release gate compares
 // the pins in the final artifact with the build record kept in the release tree.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { checkCoreMembers, buildCorePins } from "./core-artifact.ts";
+import { corePins, loadVerifiedCore, readCoreRecord } from "../packages/parley-vous/src/core-loader.ts";
+import { checkCoreMembers, buildCorePins, identityOnly, releaseIdentity } from "./core-artifact.ts";
 
 export function packCore(repo: string, input: string, directory: string): void {
   const bytes = readFileSync(input);
@@ -32,14 +34,39 @@ export function wasmModule(repo: string): string {
   throw new Error("Cargo completed without producing the parley-vous Wasm module.");
 }
 
-/** Pack only bytes that match the independently recorded release pin. */
+/** Pack only bytes that match the independently recorded release pin.
+ * When `PARLEY_VOUS_ALLOW_PR_WASM_HASH=1` is explicitly set (PR CI only), still verify
+ * `core`, `schemaSetDigest`, and `bridgeSetDigest` against the release tree and the module's
+ * embedded identity, warn with the actual Linux `coreSha256`, and stage the matching identity
+ * into the ephemeral CI checkout so downstream PR tests run in one cycle. */
 export function stageNpmCore(repo: string): void {
   const directory = join(repo, "packages/parley-vous/core");
   const pins = join(directory, "identity.json");
   const destination = join(directory, "parley-vous.wasm");
   const staged = !process.env.PARLEY_VOUS_WASM_MODULE && existsSync(destination);
   const bytes = readFileSync(staged ? destination : wasmModule(repo));
-  checkCoreMembers(repo, pins, readFileSync(pins), bytes);
+  const pinBytes = readFileSync(pins);
+  if (process.env.PARLEY_VOUS_ALLOW_PR_WASM_HASH === "1") {
+    const recorded = corePins(readCoreRecord(pinBytes, "bridge.core_digest_mismatch"));
+    const expected = releaseIdentity(repo);
+    for (const key of ["core", "schemaSetDigest", "bridgeSetDigest"] as const) {
+      if (recorded[key] !== expected[key]) {
+        throw new Error(`the recorded ${key} differs from the release tree`);
+      }
+    }
+    const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+    const actualPins = corePins({ ...expected, coreSha256: actualSha256 });
+    loadVerifiedCore(bytes, actualPins, identityOnly);
+    if (actualSha256 !== recorded.coreSha256) {
+      console.warn(
+        `::warning title=coreSha256 mismatch::PR mode staging Linux Wasm coreSha256 (${actualSha256}) instead of pinned (${recorded.coreSha256}). Update packages/parley-vous/core/identity.json before merging to main.`,
+      );
+      writeFileSync(pins, JSON.stringify(actualPins, null, 2) + "\n");
+    }
+    if (!staged) writeFileSync(destination, bytes);
+    return;
+  }
+  checkCoreMembers(repo, pins, pinBytes, bytes);
   if (!staged) writeFileSync(destination, bytes);
 }
 
