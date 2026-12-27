@@ -16,6 +16,13 @@ class CommandEffects(_CommandEffectsRequired):
     """writes: Subject-matter writes only (spec §4.3).
     bookkeeping: Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3).
     """
+_CommitmentRequired = TypedDict('_CommitmentRequired', {'over': str, 'alg': str, 'hex': str})
+
+class Commitment(_CommitmentRequired):
+    """over: The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching.
+    alg: The digest algorithm. Reserved-open. Known: sha256. Same fallback.
+    hex: Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
+    """
 _DoctorLineCountsRequired = TypedDict('_DoctorLineCountsRequired', {'stdout': int, 'stderr': int, 'receipt': int})
 
 class DoctorLineCounts(_DoctorLineCountsRequired):
@@ -116,6 +123,10 @@ class OutputDescriptor(_OutputDescriptorRequired, _OutputDescriptorOptional):
     sha256: The bytes observed after the effect. Absent on a delete.
     state: Present when no digest is given. Closed. unknown: the effect was attempted and its result is not established. withheld: the content was observed and its digest and size are not disclosed, because a digest of short or guessable bytes confirms a guess.
     """
+_PolicyRefRequired = TypedDict('_PolicyRefRequired', {'id': str, 'version': str})
+
+class PolicyRef(_PolicyRefRequired):
+    pass
 _ProducerRequired = TypedDict('_ProducerRequired', {'tool': str, 'v': str, 'hostname': str})
 _ProducerOptional = TypedDict('_ProducerOptional', {'pid': int, 'instance': str}, total=False)
 
@@ -164,6 +175,33 @@ class RecordRef(_RecordRefRequired, _RecordRefOptional):
     event: The named record's event token as the loader read it, a tool's own token included verbatim (flyingrobots/parley#77). Absent when the record carries none; never filled in.
     t: The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one.
     code: On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in.
+    """
+_RetentionOutcomeRequired = TypedDict('_RetentionOutcomeRequired', {'slot': str, 'outcome': Literal['observed_absent', 'observed_present', 'unknown'], 'parts': List['RetentionPartOutcome']})
+
+class RetentionOutcome(_RetentionOutcomeRequired):
+    """slot: A slot of the intended record. Each intended slot has exactly one outcome in a settlement.
+    outcome: Closed: observed_absent, observed_present, unknown. Derived from parts by the lookup rule of contracts Table 5b-i, never chosen.
+    parts: One entry for each part of the subject (Table 5b). Required: a subject's outcome is not stated without the outcomes of its parts.
+    """
+_RetentionPartOutcomeRequired = TypedDict('_RetentionPartOutcomeRequired', {'part': str, 'outcome': Literal['observed_absent', 'observed_present', 'unknown']})
+
+class RetentionPartOutcome(_RetentionPartOutcomeRequired):
+    """part: Reserved-open. Known: receipt, sidecars (the two parts of a receipt subject), segment. A reader that does not know the value reads the part's outcome as unknown.
+    outcome: Closed: observed_absent, observed_present, unknown.
+    """
+_RetentionPolicyRequired = TypedDict('_RetentionPolicyRequired', {'policy': PolicyRef, 'parameters': Dict[str, Any]})
+
+class RetentionPolicy(_RetentionPolicyRequired):
+    pass
+_RetentionSubjectRequired = TypedDict('_RetentionSubjectRequired', {'slot': str, 'kind': str})
+_RetentionSubjectOptional = TypedDict('_RetentionSubjectOptional', {'run': str, 'tool': str, 'unit': str, 'id': Commitment}, total=False)
+
+class RetentionSubject(_RetentionSubjectRequired, _RetentionSubjectOptional):
+    """slot: Unique within this intended record.
+    kind: Reserved-open. Known: receipt (a bundle: the receipt file and its sidecar directory), segment (a history segment). A reader that does not know the value reads every claim about the subject as unknown.
+    run: For a receipt: the run and tool of its head, which is how retention identifies a run's receipt today (write/retain.rs).
+    unit: For a segment: its name within the custody.
+    id: A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it.
     """
 _RunFoldedRequired = TypedDict('_RunFoldedRequired', {'others': int, 'records': int})
 _RunFoldedOptional = TypedDict('_RunFoldedOptional', {'stands_for': List[str]}, total=False)
@@ -488,6 +526,31 @@ class ReceiptOutputs(_ReceiptOutputsRequired, _ReceiptOutputsOptional):
     complete: The run's claim about its write footprint so far, present only when the run makes one. Closed: claimed_complete, known_partial, unknown. Absent means the run made no claim.
     producer: The process that emitted this line (spec §1.3).
     """
+_ReceiptRetentionSchemaRefRequired = TypedDict('_ReceiptRetentionSchemaRefRequired', {'id': Literal['parley-vous.receipt.retention'], 'version': Literal['1.0.0']})
+
+class ReceiptRetentionSchemaRef(_ReceiptRetentionSchemaRefRequired):
+    """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
+_ReceiptRetentionRequired = TypedDict('_ReceiptRetentionRequired', {'event': Literal['receipt.retention'], 't': int, 'seq': int, 'run': str, 'phase': Literal['intended', 'observed'], '_schema': ReceiptRetentionSchemaRef, 'producer': Producer})
+_ReceiptRetentionOptional = TypedDict('_ReceiptRetentionOptional', {'pass': str, 'policy': RetentionPolicy, 'custody': str, 'subjects': List[RetentionSubject], 'subject_count': int, 'persisted': str, 'of': RecordId, 'outcomes': List[RetentionOutcome], 'absent_count': int, 'present_count': int, 'unknown_count': int}, total=False)
+
+class ReceiptRetention(_ReceiptRetentionRequired, _ReceiptRetentionOptional):
+    """Records a witnessed retention pass: an intended record before the transition and an observed record after it (RFC 0001 C8, contracts Table 5d).
+
+    Message `parley-vous.receipt.retention`, schema version `1.0.0`.
+
+    t: POSIX time in milliseconds (spec §1.3).
+    seq: The run's single counter (spec §1.3).
+    run: The execution this line belongs to (spec §2.1).
+    phase: Closed. A further phase is a major version.
+    pass: intended: a token unique to this pass within the run, the same one the pass's anchor holds (Table 5e). A run may make more than one pass over one custody.
+    policy: intended: the retention policy's id, version and parameters, as RetentionPolicy: {policy: PolicyRef, parameters: JSONObject}, both required. Absent on observed.
+    custody: intended: reserved-open. Known: repository-receipts, state-receipts, history. An unknown value: every claim about the subjects is unknown.
+    subjects: intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present.
+    persisted: intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Reserved-open. Known: written (Table 5c). An unknown value is read as unknown. Covers the receipt copy.
+    of: observed: the intended record this one settles.
+    outcomes: observed: one per intended slot, or, when the intent recorded counts only, absent with the three counts below.
+    producer: The process that emitted this line (spec §1.3).
+    """
 _ReceiptStepSchemaRefRequired = TypedDict('_ReceiptStepSchemaRefRequired', {'id': Literal['parley-vous.receipt.step'], 'version': Literal['1.0.0']})
 
 class ReceiptStepSchemaRef(_ReceiptStepSchemaRefRequired):
@@ -606,5 +669,5 @@ class Warning(_WarningRequired, _WarningOptional):
     remedy_target: What the remedy applies to.
     producer: The process that emitted this line (spec §1.3).
     """
-Line = Union[CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
+Line = Union[CacheHit, Command, DoctorSummary, DoctorViolation, End, Error, HistoryTransform, Lens, MessageSchema, Page, ReadQuery, ReceiptHead, ReceiptInputs, ReceiptOutputs, ReceiptRetention, ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning]
 'Any Parley-vous message, told apart by `event`.'

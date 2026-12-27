@@ -18,6 +18,14 @@ export interface CommandEffects {
     /** Evidence writes: receipts, sidecars, the local ignore file, retention (spec §4.3). */
     bookkeeping: Bookkeeping[];
 }
+export interface Commitment {
+    /** The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching. */
+    over: string;
+    /** The digest algorithm. Reserved-open. Known: sha256. Same fallback. */
+    alg: string;
+    /** Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version). */
+    hex: string;
+}
 export interface DoctorLineCounts {
     stdout: number;
     stderr: number;
@@ -139,6 +147,10 @@ export interface OutputDescriptor {
     /** Present when no digest is given. Closed. unknown: the effect was attempted and its result is not established. withheld: the content was observed and its digest and size are not disclosed, because a digest of short or guessable bytes confirms a guess. */
     state?: OutputState;
 }
+export interface PolicyRef {
+    id: string;
+    version: string;
+}
 export interface Producer {
     /** The program that emitted this line (spec §1.3). */
     tool: string;
@@ -192,6 +204,37 @@ export interface RecordRef {
     t?: number;
     /** On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in. */
     code?: string;
+}
+export interface RetentionOutcome {
+    /** A slot of the intended record. Each intended slot has exactly one outcome in a settlement. */
+    slot: string;
+    /** Closed: observed_absent, observed_present, unknown. Derived from parts by the lookup rule of contracts Table 5b-i, never chosen. */
+    outcome: "observed_absent" | "observed_present" | "unknown";
+    /** One entry for each part of the subject (Table 5b). Required: a subject's outcome is not stated without the outcomes of its parts. */
+    parts: RetentionPartOutcome[];
+}
+export interface RetentionPartOutcome {
+    /** Reserved-open. Known: receipt, sidecars (the two parts of a receipt subject), segment. A reader that does not know the value reads the part's outcome as unknown. */
+    part: string;
+    /** Closed: observed_absent, observed_present, unknown. */
+    outcome: "observed_absent" | "observed_present" | "unknown";
+}
+export interface RetentionPolicy {
+    policy: PolicyRef;
+    parameters: Record<string, unknown>;
+}
+export interface RetentionSubject {
+    /** Unique within this intended record. */
+    slot: string;
+    /** Reserved-open. Known: receipt (a bundle: the receipt file and its sidecar directory), segment (a history segment). A reader that does not know the value reads every claim about the subject as unknown. */
+    kind: string;
+    /** For a receipt: the run and tool of its head, which is how retention identifies a run's receipt today (write/retain.rs). */
+    run?: string;
+    tool?: string;
+    /** For a segment: its name within the custody. */
+    unit?: string;
+    /** A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it. */
+    id?: Commitment;
 }
 export interface RunFolded {
     /** How many other runs this section stands for, this run excluded: the section reads as this run plus others like it, so it stands for others + 1 runs (flyingrobots/parley#100). */
@@ -661,6 +704,47 @@ export interface ReceiptOutputs {
     producer: Producer;
 }
 /**
+ * Records a witnessed retention pass: an intended record before the transition and an observed record after it (RFC 0001 C8, contracts Table 5d).
+ *
+ * Message `parley-vous.receipt.retention`, schema version `1.0.0`.
+ */
+export interface ReceiptRetention {
+    event: "receipt.retention";
+    /** POSIX time in milliseconds (spec §1.3). */
+    t: number;
+    /** The run's single counter (spec §1.3). */
+    seq: number;
+    /** The execution this line belongs to (spec §2.1). */
+    run: string;
+    /** Closed. A further phase is a major version. */
+    phase: "intended" | "observed";
+    /** intended: a token unique to this pass within the run, the same one the pass's anchor holds (Table 5e). A run may make more than one pass over one custody. */
+    pass?: string;
+    /** intended: the retention policy's id, version and parameters, as RetentionPolicy: {policy: PolicyRef, parameters: JSONObject}, both required. Absent on observed. */
+    policy?: RetentionPolicy;
+    /** intended: reserved-open. Known: repository-receipts, state-receipts, history. An unknown value: every claim about the subjects is unknown. */
+    custody?: string;
+    /** intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present. */
+    subjects?: RetentionSubject[];
+    subject_count?: number;
+    /** intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Reserved-open. Known: written (Table 5c). An unknown value is read as unknown. Covers the receipt copy. */
+    persisted?: string;
+    /** observed: the intended record this one settles. */
+    of?: RecordId;
+    /** observed: one per intended slot, or, when the intent recorded counts only, absent with the three counts below. */
+    outcomes?: RetentionOutcome[];
+    absent_count?: number;
+    present_count?: number;
+    unknown_count?: number;
+    _schema: {
+        id: "parley-vous.receipt.retention";
+        /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
+        version: "1.0.0";
+    };
+    /** The process that emitted this line (spec §1.3). */
+    producer: Producer;
+}
+/**
  * One decision the program made while working, with its reason; receipt only (spec §5).
  *
  * Message `parley-vous.receipt.step`, schema version `1.0.0`.
@@ -834,4 +918,4 @@ export interface Warning {
     producer: Producer;
 }
 /** Any Parley-vous message, told apart by `event`. */
-export type Line = CacheHit | Command | DoctorSummary | DoctorViolation | End | Error | HistoryTransform | Lens | MessageSchema | Page | ReadQuery | ReceiptHead | ReceiptInputs | ReceiptOutputs | ReceiptStep | Redaction | RunBootstrap | Sidecar | StartupFailed | Warning;
+export type Line = CacheHit | Command | DoctorSummary | DoctorViolation | End | Error | HistoryTransform | Lens | MessageSchema | Page | ReadQuery | ReceiptHead | ReceiptInputs | ReceiptOutputs | ReceiptRetention | ReceiptStep | Redaction | RunBootstrap | Sidecar | StartupFailed | Warning;
