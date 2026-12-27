@@ -333,3 +333,28 @@ describe("REL-8 the release workflows", () => {
     }
   });
 });
+
+// flyingrobots/parley-vous#507: the 0.2.0 root changelog entry must distinguish the 2026-11-22
+// spec/schema source cut from npm registry publication for the legacy packages.
+describe("historical 0.2.0 release record", () => {
+  test("distinguishes the 0.2.0 source cut from npm publication of legacy packages", () => {
+    const root = readFileSync("CHANGELOG.md", "utf8");
+    const section = root.match(/## \[0\.2\.0\] — 2026-11-22([\s\S]*?)### Changed in a draft schema/);
+    expect(section).not.toBeNull();
+    const entry = section![1]!.replace(/\s+/g, " ");
+    expect(entry).not.toContain("`@flyingrobots/parley-emit` 0.2.0 and `@flyingrobots/parley-read` 0.1.0 on npm");
+    expect(entry).toContain("`parley-emit-v0.2.0`");
+    expect(entry).toContain("never reached npm");
+    expect(entry).toContain("`parley-read-v0.1.0`");
+    expect(entry).toContain("2026-11-24T01:01:49.941Z");
+
+    const pkg = readFileSync("packages/parley-vous/CHANGELOG.md", "utf8");
+    const readHistory = pkg.slice(pkg.indexOf("### `@flyingrobots/parley-read`"));
+    const pkgSection = readHistory.match(/#### \[0\.1\.0\] — 2026-11-22([\s\S]*?)##### Added/);
+    expect(pkgSection).not.toBeNull();
+    const pkgEntry = pkgSection![1]!.replace(/\s+/g, " ");
+    expect(pkgEntry).not.toContain("so parley-emit 0.2.0 is published first");
+    expect(pkgEntry).toContain("never reached npm");
+    expect(pkgEntry).toContain("0.2.4");
+  });
+});
