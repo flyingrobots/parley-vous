@@ -392,9 +392,11 @@ authorises skipping an effect or reusing an answer; it is one input to that deci
 Eligibility is checked on **both** sides. A program **MUST NOT** short-circuit when a declared
 secret was supplied to the current invocation, or when the cached receipt carries `redacted` (§5.3).
 Either run may have depended on which secret was used, and `inv` cannot tell, because §2.2 keeps
-secrets out of it. Whether a declared secret was supplied is known from `argv` and the environment,
-and from resolving every declared credential source, before the head is written (§5.3), so both
-sides are decidable at the moment of choice. The rule reaches declared secrets, which include a
+secrets out of it. Whether a declared secret was supplied is known from `argv` and the environment — checking
+arguments and environment variables declared by any of the program's commands — and from resolving
+every credential source declared by the running command, before the head is written (§5.3), so both
+sides are decidable at the moment of choice. Sources declared only by another command **MUST NOT**
+be resolved (§5.3). The rule reaches declared secrets, which include a
 credential source declared by logical name (§4.3): a `.netrc` entry, a keychain item or a helper's
 token counts as supplied when the program has a credential from it, and the head records that in
 `redacted.sources`. A credential the program obtains from a source it did not declare is outside the
