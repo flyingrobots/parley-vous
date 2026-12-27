@@ -1,6 +1,6 @@
 """Build and verify the Python wheel and sdist in isolation outside the repository checkout.
 
-Mirrors ``scripts/check-rust-packages.py`` for ``packages/parley-emit-py`` (``parley-vous-py``):
+Mirrors ``scripts/check-rust-packages.py`` for ``packages/parley-vous-py`` (``parley-vous-py``):
   1. Builds both the runtime wheel and the source distribution via ``scripts/build-py-wheel.ts``.
   2. Verifies the wheel archive (required core + typing members, RECORD digests, no ``tests/`` or
      build-only files) and asserts the verifier rejects leaked test/build-only files.
