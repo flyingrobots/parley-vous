@@ -85,7 +85,7 @@ fn token(n: u8) -> String {
 }
 
 fn digest_prefix(line_without_nl: &[u8]) -> String {
-    sha256_hex(line_without_nl)[..16].to_owned()
+    sha256_hex(line_without_nl).chars().take(16).collect()
 }
 
 /// Item 1: directory enumeration recovers quarantined `.held` receipts when `<stem>.jsonl` is absent.

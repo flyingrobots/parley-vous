@@ -1,5 +1,11 @@
 //! Reader-side legal-combinations checks for `parley-vous.lens` (issue #566, OG-46).
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
 use parley_vous_core::read::{Validation, Validator};
 use serde_json::Value;
 
@@ -19,8 +25,8 @@ fn check_corpus(name: &str, text: &str) {
         let line = &case["line"];
         let verdict = validator.validate(line);
         match (expect, &verdict) {
-            ("valid", Validation::Validated { .. }) => {}
-            ("invalid" | "invalid_reader_check", Validation::Invalid { .. }) => {}
+            ("valid", Validation::Validated { .. })
+            | ("invalid" | "invalid_reader_check", Validation::Invalid { .. }) => {}
             _ => failures.push(format!("{name}/{id}: expected {expect}, got {verdict:?}")),
         }
     }

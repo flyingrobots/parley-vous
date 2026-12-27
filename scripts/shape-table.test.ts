@@ -16,7 +16,7 @@ test("every message schema has a row, and the derivation finds the fields the sp
   const all = shapes();
   expect(all.length).toBe(21);
   const end = all.find((s) => s.id === "parley-vous.end")!;
-  expect(end.version).toBe("1.0.0");
+  expect(end.version).toBe("1.0.1");
   expect(end.integers).toEqual([
     { at: "/t", min: 0, max: 9007199254740991 },
     { at: "/seq", min: 1, max: 9007199254740991 },

@@ -468,7 +468,7 @@ fn golden_clean_receipt_states_listing_unknown_whole_none_in_scope() {
     assert_eq!(lens.coverage.inventory, LensCoverageInventory::Established);
     assert_eq!(lens.coverage.examined, LensCoverageExamined::Whole);
     assert_eq!(lens.loss.bound, LensLossBound::NoneInScope);
-    assert!(lens.loss.by.is_empty());
+    assert_eq!(lens.loss.by, []);
     assert_eq!(lens.validation.unvalidated, 0);
 }
 
@@ -559,7 +559,7 @@ fn og19_empty_authorized_scope_differs_from_unlistable_scope() {
     );
     assert_eq!(empty_lens.coverage.examined, LensCoverageExamined::Whole);
     assert_eq!(empty_lens.loss.bound, LensLossBound::NoneInScope);
-    assert!(empty_lens.loss.by.is_empty());
+    assert_eq!(empty_lens.loss.by, []);
 
     let mut w_bad = World::new();
     w_bad.fs.create_dir_all(RECEIPTS, Access::Default).unwrap();
@@ -581,7 +581,7 @@ fn og19_empty_authorized_scope_differs_from_unlistable_scope() {
         LensCoverageExamined::Unknown
     );
     assert_eq!(unlistable_lens.loss.bound, LensLossBound::Unknown);
-    assert!(unlistable_lens.loss.by.is_empty());
+    assert_eq!(unlistable_lens.loss.by, []);
 }
 
 #[test]
@@ -601,7 +601,7 @@ fn validation_unvalidated_counts_unknown_pair_once_across_two_copies_with_no_los
     w.receipt(run, &[head(run, 1, T0), unknown_pair.clone(), unknown_pair]);
     let lens = w.answer(&request("everything", PAST)).digest;
     assert_eq!(lens.validation.unvalidated, 1);
-    assert!(lens.loss.by.is_empty());
+    assert_eq!(lens.loss.by, []);
     assert_eq!(lens.coverage.inventory, LensCoverageInventory::Established);
     assert_eq!(lens.coverage.examined, LensCoverageExamined::Whole);
     assert_eq!(lens.loss.bound, LensLossBound::NoneInScope);

@@ -1,6 +1,8 @@
 //! Tests for contracts Tables 3b-i to 3b-iii, `support` disclosure, and cases OG-15, OG-36,
 //! OG-59, OG-63 (flyingrobots/parley-vous#584).
 
+#![allow(clippy::unwrap_used, reason = "test code fails loudly")]
+
 mod read_common;
 
 use parley_vous_core::messages::{OutcomeAssessmentStatus, ReportedOutcomeTerminal};
@@ -25,7 +27,7 @@ fn make_record(
         event: Some(event.to_owned()),
         t: Some(1_000 + seq),
         file: "r.jsonl".to_owned(),
-        line: seq as usize,
+        line: usize::try_from(seq).unwrap(),
         copies: if copies_disagree { 2 } else { 1 },
         from_sidecar: false,
         restored_by: Vec::new(),
@@ -71,6 +73,10 @@ fn partial(id: &str, version: &str) -> Validation {
     }
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "test helper takes json!(...) values directly"
+)]
 fn end_rec(seq: u64, status: Value, validation: Validation, disagree: bool) -> LoadedRecord {
     let val = json!({
         "event": "end",
@@ -135,8 +141,8 @@ fn warn_rec(seq: u64) -> LoadedRecord {
 }
 
 fn section_for(recs: &[LoadedRecord]) -> parley_vous_core::messages::RunSection {
-    let refs: Vec<&LoadedRecord> = recs.iter().collect();
-    run_section(RUN, &refs, Some(Outcome::Undetermined), None).unwrap()
+    let record_refs: Vec<&LoadedRecord> = recs.iter().collect();
+    run_section(RUN, &record_refs, Some(Outcome::Undetermined), None).unwrap()
 }
 
 fn seqs(refs: Option<&[parley_vous_core::messages::RecordRef]>) -> Vec<i64> {
@@ -458,8 +464,8 @@ fn not_assessed_still_transcribes_reported() {
         validated("parley-vous.end", "1.0.0"),
         false,
     )];
-    let refs: Vec<&LoadedRecord> = recs.iter().collect();
-    let s = run_section(RUN, &refs, None, None).unwrap();
+    let record_refs: Vec<&LoadedRecord> = recs.iter().collect();
+    let s = run_section(RUN, &record_refs, None, None).unwrap();
     assert_eq!(s.reported.terminal, ReportedOutcomeTerminal::End);
     assert_eq!(s.reported.code, Some(0));
     assert_eq!(s.reported.source.as_ref().map(|r| r.seq), Some(2));

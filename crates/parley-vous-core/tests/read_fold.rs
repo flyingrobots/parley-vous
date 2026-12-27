@@ -1388,7 +1388,7 @@ fn a_sidecar_event_that_names_no_pair_is_not_resolved_as_protocol() {
     put(&mut fs, &format!("{RECEIPTS}/r/3.json"), stored.as_bytes());
     let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
     let b = &l.bundles[0];
-    assert!(b.sidecars.is_empty());
+    assert_eq!(b.sidecars, []);
     assert!(b.records.iter().all(|r| r.seq != 3));
 }
 

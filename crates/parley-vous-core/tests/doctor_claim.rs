@@ -126,7 +126,8 @@ fn og32_receipt_only_refuses_conforms_and_names_skipped_obligations() {
             "expected {name} in skipped: {skipped:?}"
         );
     }
-    assert!(!summary["limitations"].as_array().unwrap().is_empty());
+    let empty: &[Value] = &[];
+    assert_ne!(summary["limitations"].as_array().unwrap().as_slice(), empty);
 }
 
 #[test]
@@ -156,7 +157,8 @@ fn og32_tool_owned_line_refuses_conforms() {
         skipped.contains(&"R3.schema"),
         "expected R3.schema in skipped: {skipped:?}"
     );
-    assert!(!summary["limitations"].as_array().unwrap().is_empty());
+    let empty: &[Value] = &[];
+    assert_ne!(summary["limitations"].as_array().unwrap().as_slice(), empty);
 }
 
 #[test]
