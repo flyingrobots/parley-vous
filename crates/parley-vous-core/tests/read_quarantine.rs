@@ -217,6 +217,38 @@ fn rd_2e_a_file_that_cannot_be_read_is_an_error_a_caller_cannot_mistake_for_an_e
 }
 
 #[test]
+fn unreadable_display_omits_raw_port_message_and_keeps_internal_source() {
+    let (mut fs, env) = world();
+    let path = format!("/work/{RUN}.jsonl");
+    let secret = "/private/home/alice/secret-receipt.jsonl: permission denied";
+    put(&mut fs, &path, ok_end(RUN, 1).as_bytes());
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&path),
+        Fault::Refuse(FsErrorKind::Other, secret.to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let err = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap_err();
+    let displayed = err.to_string();
+    assert!(
+        !displayed.contains("/private/home/alice/secret-receipt.jsonl"),
+        "public Display leaked raw port path: {displayed}"
+    );
+    assert!(
+        !displayed.contains("permission denied"),
+        "public Display leaked raw port message: {displayed}"
+    );
+    let (d, source) = unreadable(err);
+    assert_eq!(displayed, format!("{}: {}", d.code.as_str(), d.problem));
+    assert_eq!(
+        (source.kind(), source.message()),
+        (FsErrorKind::Other, secret)
+    );
+}
+
+#[test]
 fn a_file_that_fails_after_a_good_chunk_is_an_error_and_gives_none_of_its_lines() {
     let (mut fs, env) = world();
     let line = format!("{}\n", ok_end(RUN, 1));

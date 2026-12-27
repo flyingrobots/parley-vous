@@ -135,8 +135,8 @@ impl fmt::Display for ReadError {
         match self {
             Self::Path(e) => write!(f, "{e}"),
             Self::NoCurrentDir(why) => write!(f, "no working directory: {why}"),
-            Self::Unreadable { defect, source } => {
-                write!(f, "{}: {source}", defect.code.as_str())
+            Self::Unreadable { defect, .. } => {
+                write!(f, "{}: {}", defect.code.as_str(), defect.problem)
             }
         }
     }
