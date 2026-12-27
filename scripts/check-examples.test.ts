@@ -52,6 +52,13 @@ describe("check-examples", () => {
     expect(only(vs, "example.invalid")).toEqual([]);
     const sk = only(vs, "example.skipped") as Extract<Verdict, { event: "example.skipped" }>[];
     expect(sk[0]?.reason).toBe("illustrative");
+    expect(summary(vs).passed).toBe(true);
+
+    const malformed = check([F("illustrative-malformed.md")], "schemas");
+    const bad = only(malformed, "example.invalid") as Extract<Verdict, { event: "example.invalid" }>[];
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.reason).toBe("parse");
+    expect(summary(malformed).passed).toBe(false);
   });
 
   test("a schema version that does not exist is a failure", () => {
@@ -105,7 +112,7 @@ describe("check-examples", () => {
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
     const all = [
       ...check(["README.md", "spec", "docs"], "schemas"),
-      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md"), F("fence-forms.md"), F("tilde-labeled.md"), F("unclosed-eof.md")], "schemas"),
+      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("illustrative-malformed.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md"), F("fence-forms.md"), F("tilde-labeled.md"), F("unclosed-eof.md")], "schemas"),
       { event: "error", code: "check.crashed", problem: "x" } as Verdict,
     ];
     for (const v of all) {
