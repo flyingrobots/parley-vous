@@ -807,11 +807,13 @@ that put the end of the load 3 ms after the call.
   `excluded` counts only those. The read also writes one `warning` on its own run, code
   `read.source_unreadable`, whose `detail` gives `sources`, their `codes`, the `runs` their files
   are named for (the first twenty) and `runs_total`. The exit status is unchanged.
-- The answer's `records`, and the ranking it carries, **stop at the bound**. What the budget cut
-  is not returned by another route and is named nowhere, so a drill-down cannot open it: a caller
-  reaches it by reading again under a wider budget, which the count tells them to do. What a fold
-  left out is named by run in `folded.stands_for`, so a drill-down can open it, and a read with
-  `fold: false` returns it under the budget.
+- The answer's `records`, and the ranking it carries, **stop at the bound**. The digest does not
+  name what the budget cut, so a caller holding only the digest reaches it by reading again under a
+  wider budget, which the count tells them to do. The read's `load` still retains those excluded
+  records with their `(run, seq)` identities, and `openRecords` opens any `(run, seq)` present in
+  the load without restricting lookup to digest membership. What a fold left out is named by run in
+  `folded.stands_for`, so a drill-down can open it, and a read with `fold: false` returns it under
+  the budget.
 - `counts.inWindow`, and the ranking's per-run outcomes and tier census, still describe the
   **whole window** the digest was drawn from. That is the asymmetry on purpose: a caller can see
   the digest is not the whole without being handed what it excluded, and a run's outcome stays
@@ -1014,9 +1016,10 @@ still ranks above a succeeded run's. `what-failed` is unaffected: every warning 
 - Project. A read cuts its answer at the budget and says what it cut, but the records it does name
   it returns whole: no view reduces a record to fewer fields
   ([flyingrobots/parley#59](https://github.com/flyingrobots/parley/issues/59)).
-- Hand back what the bound excluded. The digest states the count and names only the records it
-  kept, so the [drill-down](#opening-records-by-identity) opens those and nothing else; the excluded
-  tail is reached by a wider read.
+- Hand back what the bound excluded in the digest. The digest states the count and names only the
+  records it kept, so a caller holding only the digest reaches the excluded tail by a wider read.
+  The query's `load` still retains excluded records, and the [drill-down](#opening-records-by-identity)
+  opens any `(run, seq)` present in the load rather than restricting lookup to digest membership.
 - Interrupt a phase. `budget.ms` is checked between the load, the ranking and the digest, so a
   read past its deadline declines at the next check rather than abandoning a load part-way; it
   never answers from part of the history
