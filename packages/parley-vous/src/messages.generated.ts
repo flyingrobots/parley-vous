@@ -5,6 +5,7 @@ export type FootprintComplete = "claimed_complete" | "known_partial" | "unknown"
 export type OutputState = "unknown" | "withheld";
 export type RunOutcome = "failed" | "undetermined" | "succeeded";
 export type RunReason = "no_end_in_window" | "end_status_unusable";
+export type TransformLossesKnown = "declared" | "unknown" | "withheld";
 export interface Bookkeeping {
     op: BookkeepingOp;
     scope: string;
@@ -273,6 +274,18 @@ export interface SchemaRef {
     /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
     version: string;
 }
+export interface TransformLossEntry {
+    /** JSON Pointer template naming the affected position. */
+    pointer: string;
+    /** Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it. */
+    effect: string;
+}
+export interface TransformLosses {
+    /** Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything. */
+    known: TransformLossesKnown;
+    /** Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise. */
+    entries?: TransformLossEntry[];
+}
 /**
  * Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).
  *
@@ -287,10 +300,14 @@ export interface CacheHit {
     /** The execution this line belongs to (spec §2.1). */
     run: string;
     inv: string;
+    /** The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4). */
+    inv_derivation: string;
     /** The run whose receipt supplied the answer. */
     served_run: string;
-    /** That receipt's path. */
-    receipt: string;
+    /** Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6). */
+    receipt_id: Commitment;
+    /** That receipt's path. Optional: a locator, absent where the policy withholds it. */
+    receipt?: string;
     _schema: {
         id: "parley-vous.cache.hit";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
@@ -470,6 +487,8 @@ export interface HistoryTransform {
     name: string;
     /** SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it. */
     sha256: string;
+    /** What the transform's contract says it can lose from the lines it projects (contracts Table 6). */
+    losses: TransformLosses;
     _schema: {
         id: "parley-vous.history.transform";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */

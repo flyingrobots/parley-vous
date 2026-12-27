@@ -10,8 +10,9 @@
     "seq",
     "run",
     "inv",
+    "inv_derivation",
     "served_run",
-    "receipt",
+    "receipt_id",
     "_schema",
     "producer"
   ],
@@ -40,15 +41,46 @@
       "type": "string",
       "minLength": 1
     },
+    "inv_derivation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4)."
+    },
     "served_run": {
       "type": "string",
       "minLength": 1,
       "description": "The run whose receipt supplied the answer."
     },
+    "receipt_id": {
+      "type": "object",
+      "required": [
+        "over",
+        "alg",
+        "hex"
+      ],
+      "properties": {
+        "over": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+        },
+        "alg": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+        },
+        "hex": {
+          "type": "string",
+          "format": "parley-vous-hex",
+          "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+        }
+      },
+      "description": "Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6)."
+    },
     "receipt": {
       "type": "string",
       "minLength": 1,
-      "description": "That receipt's path."
+      "description": "That receipt's path. Optional: a locator, absent where the policy withholds it."
     },
     "_schema": {
       "type": "object",

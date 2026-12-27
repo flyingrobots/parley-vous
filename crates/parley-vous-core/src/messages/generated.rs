@@ -325,6 +325,24 @@ pub enum RunReason {
     #[serde(rename = "end_status_unusable")]
     EndStatusUnusable,
 }
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum TransformLossesKnown {
+    #[serde(rename = "declared")]
+    Declared,
+    #[serde(rename = "unknown")]
+    Unknown,
+    #[serde(rename = "withheld")]
+    Withheld,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct Bookkeeping {
     pub op: BookkeepingOp,
@@ -345,10 +363,19 @@ pub struct CacheHit {
     /// The execution this line belongs to (spec §2.1).
     pub run: ::alloc::string::String,
     pub inv: ::alloc::string::String,
+    /// The derivation that produced inv, as \<name\>/\<version\>. Required because cache.hit.inv is required (contracts Table 4).
+    pub inv_derivation: ::alloc::string::String,
     /// The run whose receipt supplied the answer.
     pub served_run: ::alloc::string::String,
-    /// That receipt's path.
-    pub receipt: ::alloc::string::String,
+    /// Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6).
+    pub receipt_id: Commitment,
+    /// That receipt's path. Optional: a locator, absent where the policy withholds it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_cache_hit_receipt",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub receipt: ::core::option::Option<::alloc::string::String>,
     /// Always `{"id": "parley-vous.cache.hit", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
@@ -693,6 +720,8 @@ pub struct HistoryTransform {
     pub name: ::alloc::string::String,
     /// SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it.
     pub sha256: ::alloc::string::String,
+    /// What the transform's contract says it can lose from the lines it projects (contracts Table 6).
+    pub losses: TransformLosses,
     /// Always `{"id": "parley-vous.history.transform", "version": "1.0.0"}`.
     #[serde(rename = "_schema")]
     pub schema: SchemaRef,
@@ -1805,6 +1834,31 @@ pub struct StartupFailed {
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct TransformLossEntry {
+    /// JSON Pointer template naming the affected position.
+    pub pointer: ::alloc::string::String,
+    /// Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it.
+    pub effect: ::alloc::string::String,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct TransformLosses {
+    /// Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything.
+    pub known: TransformLossesKnown,
+    /// Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_transform_losses_entries",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub entries: ::core::option::Option<::alloc::vec::Vec<TransformLossEntry>>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
 /// A recovered condition: the same shape as an error, on stderr and in the receipt, never changing the exit status (spec §6.1).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct Warning {
@@ -2016,6 +2070,11 @@ where
             )
         }
     }
+}
+fn deserialize_cache_hit_receipt<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "receipt")
 }
 fn deserialize_doctor_summary_capture<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2537,6 +2596,14 @@ fn deserialize_startup_failed_remedy_target<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "remedy_target")
+}
+fn deserialize_transform_losses_entries<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<TransformLossEntry>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "entries")
 }
 fn deserialize_warning_remedy<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

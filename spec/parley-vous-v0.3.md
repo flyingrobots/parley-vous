@@ -380,11 +380,21 @@ examples show:
 
 ```json
 {"event":"cache.hit","t":1795326412350,"seq":2,"run":"01JD3KS9T4U8V1W5X2Y7Z3A6B9",
- "inv":"inv_7f3a9c1e","served_run":"01JD3KP5W2X8Y4Z1A7B3C9D6E2",
+ "inv":"inv_7f3a9c1e","inv_derivation":"parley-vous-core/1","served_run":"01JD3KP5W2X8Y4Z1A7B3C9D6E2",
+ "receipt_id":{"over":"receipt-bytes/1","alg":"sha256","hex":"c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb"},
  "receipt":"/work/site/.parley-vous/receipts/01JD3KP5W2X8Y4Z1A7B3C9D6E2.jsonl",
  "producer":{"tool":"example","v":"0.1.0","hostname":"localhost"},
  "_schema":{"id":"parley-vous.cache.hit","version":"1.0.0"}}
 ```
+`receipt_id` is a required `Commitment` whose `over` is `receipt-bytes/1`, and `inv_derivation` is
+required alongside `inv`. `receipt` is an optional locator, absent where policy withholds it.
+In this version of `parley-vous.cache.hit`, `receipt_id` asserts **identification only**: the
+identity of the bytes that were served. A consumer **MUST NOT** read `receipt_id` as a statement
+that anything was verified against an expected commitment (for example, when a component computed
+its own `receipt_id`). A reused result makes no claim of fresh execution. The first component that
+serves a cached answer **MUST** verify the bytes it serves against an expected commitment before
+serving; a later minor version of the message will carry that verification claim explicitly.
+
 Short-circuiting **SHOULD NOT** be the default, because inputs can be identical while the world is
 not — a declared input set never captures everything. A matching `inv` on its own never
 authorises skipping an effect or reusing an answer; it is one input to that decision.
@@ -1384,6 +1394,17 @@ nothing a projection does changes the envelope or puts a line on the stream that
 validates against its own schema. A reader that finds the same record in more than one copy
 should then prefer the least-projected one, because the receipt copy is the record and a
 projection is a view of it.
+
+A stream projection is identified by `(run, transform.sha256)`, and each line by `(run, seq)`; it
+is not one byte sequence, so `artifact-bytes/1` is for copies that are files rather than stream
+projections. Its source receipt is unbound (named only by the envelope's `run`, because
+`receipt-bytes/1` covers `end`, which does not exist yet when the opening `history.transform` line
+is written). A projected copy is a derived artifact, not original history, and is **never**
+eligible for reuse as the original; its source claims are not strengthened by projection. The
+opening `history.transform` line requires `losses` with `known` in `declared`, `unknown`, or
+`withheld`, and `entries` required (possibly empty) exactly when `known` is `declared` and
+forbidden otherwise. A transform that declares nothing states `unknown`; a missing `losses` field
+is invalid and is never read as no loss.
 
 Unlike a repository-scoped activity log, the shared stream spans tools, repositories, agents and
 people, so a session can see that one agent was working here while another worked there, on one

@@ -553,10 +553,14 @@ type CacheHit @parley_vous_message(id: "parley-vous.cache.hit", version: "1.0.0"
   "The execution this line belongs to (spec §2.1)."
   run: String! @parley_vous_minLength(value: 1)
   inv: String! @parley_vous_minLength(value: 1)
+  "The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4)."
+  inv_derivation: String! @parley_vous_minLength(value: 1)
   "The run whose receipt supplied the answer."
   served_run: String! @parley_vous_minLength(value: 1)
-  "That receipt's path."
-  receipt: String! @parley_vous_minLength(value: 1)
+  "Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6)."
+  receipt_id: Commitment!
+  "That receipt's path. Optional: a locator, absent where the policy withholds it."
+  receipt: String @parley_vous_optional @parley_vous_minLength(value: 1)
   _schema: SchemaRef! @parley_vous_message_ref
   "The process that emitted this line (spec §1.3)."
   producer: Producer!
@@ -836,6 +840,27 @@ type Lens @parley_vous_message(id: "parley-vous.lens", version: "1.0.0", title: 
 # parley-vous.history.transform
 # ---------------------------------------------------------------------------------------------
 
+enum TransformLossesKnown {
+  declared
+  unknown
+  withheld
+}
+
+type TransformLossEntry @parley_vous_open {
+  "JSON Pointer template naming the affected position."
+  pointer: String! @parley_vous_minLength(value: 1)
+  "Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it."
+  effect: String! @parley_vous_minLength(value: 1)
+}
+
+type TransformLosses @parley_vous_open
+  @parley_vous_when(path: ["known"], equals: "declared", guarded: true, require: ["entries"], forbidOtherwise: true) {
+  "Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything."
+  known: TransformLossesKnown!
+  "Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise."
+  entries: [TransformLossEntry!] @parley_vous_optional
+}
+
 "The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line."
 type HistoryTransform @parley_vous_message(id: "parley-vous.history.transform", version: "1.0.0", title: "parley-vous history transform") @parley_vous_open {
   event: String! @parley_vous_const(string: "history.transform")
@@ -849,6 +874,8 @@ type HistoryTransform @parley_vous_message(id: "parley-vous.history.transform", 
   name: String! @parley_vous_minLength(value: 1)
   "SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it."
   sha256: String! @parley_vous_format(name: "parley-vous-sha256")
+  "What the transform's contract says it can lose from the lines it projects (contracts Table 6)."
+  losses: TransformLosses!
   _schema: SchemaRef! @parley_vous_message_ref
   "The process that emitted this line (spec §1.3)."
   producer: Producer!

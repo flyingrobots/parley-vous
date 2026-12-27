@@ -6,6 +6,7 @@ FootprintComplete = Literal['claimed_complete', 'known_partial', 'unknown']
 OutputState = Literal['unknown', 'withheld']
 RunOutcome = Literal['failed', 'undetermined', 'succeeded']
 RunReason = Literal['no_end_in_window', 'end_status_unusable']
+TransformLossesKnown = Literal['declared', 'unknown', 'withheld']
 _BookkeepingRequired = TypedDict('_BookkeepingRequired', {'op': BookkeepingOp, 'scope': str})
 
 class Bookkeeping(_BookkeepingRequired):
@@ -231,13 +232,27 @@ _SchemaRefRequired = TypedDict('_SchemaRefRequired', {'id': str, 'version': str}
 
 class SchemaRef(_SchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
+_TransformLossEntryRequired = TypedDict('_TransformLossEntryRequired', {'pointer': str, 'effect': str})
+
+class TransformLossEntry(_TransformLossEntryRequired):
+    """pointer: JSON Pointer template naming the affected position.
+    effect: Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it.
+    """
+_TransformLossesRequired = TypedDict('_TransformLossesRequired', {'known': TransformLossesKnown})
+_TransformLossesOptional = TypedDict('_TransformLossesOptional', {'entries': List[TransformLossEntry]}, total=False)
+
+class TransformLosses(_TransformLossesRequired, _TransformLossesOptional):
+    """known: Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything.
+    entries: Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise.
+    """
 _CacheHitSchemaRefRequired = TypedDict('_CacheHitSchemaRefRequired', {'id': Literal['parley-vous.cache.hit'], 'version': Literal['1.0.0']})
 
 class CacheHitSchemaRef(_CacheHitSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_CacheHitRequired = TypedDict('_CacheHitRequired', {'event': Literal['cache.hit'], 't': int, 'seq': int, 'run': str, 'inv': str, 'served_run': str, 'receipt': str, '_schema': CacheHitSchemaRef, 'producer': Producer})
+_CacheHitRequired = TypedDict('_CacheHitRequired', {'event': Literal['cache.hit'], 't': int, 'seq': int, 'run': str, 'inv': str, 'inv_derivation': str, 'served_run': str, 'receipt_id': Commitment, '_schema': CacheHitSchemaRef, 'producer': Producer})
+_CacheHitOptional = TypedDict('_CacheHitOptional', {'receipt': str}, total=False)
 
-class CacheHit(_CacheHitRequired):
+class CacheHit(_CacheHitRequired, _CacheHitOptional):
     """Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).
 
     Message `parley-vous.cache.hit`, schema version `1.0.0`.
@@ -245,8 +260,10 @@ class CacheHit(_CacheHitRequired):
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The execution this line belongs to (spec §2.1).
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4).
     served_run: The run whose receipt supplied the answer.
-    receipt: That receipt's path.
+    receipt_id: Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6).
+    receipt: That receipt's path. Optional: a locator, absent where the policy withholds it.
     producer: The process that emitted this line (spec §1.3).
     """
 _CommandSchemaRefRequired = TypedDict('_CommandSchemaRefRequired', {'id': Literal['parley-vous.command'], 'version': Literal['1.0.0']})
@@ -358,7 +375,7 @@ _HistoryTransformSchemaRefRequired = TypedDict('_HistoryTransformSchemaRefRequir
 
 class HistoryTransformSchemaRef(_HistoryTransformSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_HistoryTransformRequired = TypedDict('_HistoryTransformRequired', {'event': Literal['history.transform'], 't': int, 'seq': int, 'run': str, 'name': str, 'sha256': str, '_schema': HistoryTransformSchemaRef, 'producer': Producer})
+_HistoryTransformRequired = TypedDict('_HistoryTransformRequired', {'event': Literal['history.transform'], 't': int, 'seq': int, 'run': str, 'name': str, 'sha256': str, 'losses': TransformLosses, '_schema': HistoryTransformSchemaRef, 'producer': Producer})
 
 class HistoryTransform(_HistoryTransformRequired):
     """The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.
@@ -370,6 +387,7 @@ class HistoryTransform(_HistoryTransformRequired):
     run: The execution whose copy on this stream is a projection (spec §2.1).
     name: What the transform is called: the name its configuration gave it, or the function's own name.
     sha256: SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it.
+    losses: What the transform's contract says it can lose from the lines it projects (contracts Table 6).
     producer: The process that emitted this line (spec §1.3).
     """
 _LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.0.0']})

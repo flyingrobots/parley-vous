@@ -7,6 +7,12 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Changed
+
+- **`parley-vous.cache.hit` draft 1.0.0 requires `receipt_id` and `inv_derivation`; `receipt` is optional** (flyingrobots/parley-vous#567, RFC 0001 task T5, gate row F5, contracts Table 4, ruling B6). `receipt_id` is a required `Commitment` (`over: "receipt-bytes/1"`), asserting identification only and never verification against an expected commitment. `spec/parley-vous-v0.3.md` §2.3 documents the identification-only rule and the verify-before-serving obligation for any future component that serves cached answers.
+
+- **`parley-vous.history.transform` draft 1.0.0 requires `losses`** (flyingrobots/parley-vous#569, RFC 0001 task T6, gate row F6, contracts Table 6). Adds `TransformLosses` (`known`: `declared` | `unknown` | `withheld`; `entries`: required exactly when `known` is `declared`, forbidden otherwise). The Rust writer emits `losses.known: "unknown"` by default for transforms that declare nothing, and `losses.known: "declared"` entries for built-in secret transforms. `spec/parley-vous-v0.3.md` §8 documents that a stream projection is identified by `(run, transform.sha256)`, its source is unbound, and it is never eligible for reuse as the original.
+
 ### Added
 
 - **Language-agnostic conformance corpus runner (`bats`)** (flyingrobots/parley-vous#226). Adds `conformance/lines/lines.bats` and three thin package runners implementing the `conformance/README.md` stdout/exit contract: `conformance/runners/ts-lines.ts` (TypeScript `readReceiptFile`), `crates/parley-vous/examples/conformance_lines.rs` (Rust `scan_line` + `Validator::shipped()`), and `conformance/runners/py_lines.py` (Python `load_receipts` over the Wasm core). The Bats suite verifies every verdict in `conformance/lines/cases.jsonl`, confirms a deliberately flipped expected verdict fails every runner, and checks exit code `2` on missing input files. Wired into the `wasm-host-tests` CI job with `PARLEY_VOUS_REQUIRE_WASM=1`.

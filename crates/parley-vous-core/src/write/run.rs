@@ -1231,6 +1231,7 @@ impl Run {
             // `name` is a place the writer's scrub leaves alone: it is scrubbed here.
             name: self.started.writer.scrubbed(identity.name()),
             sha256: String::from(identity.sha256()),
+            losses: identity.losses().clone(),
             schema: SchemaRef {
                 id: String::from(HistoryTransformLine::SCHEMA_ID),
                 version: String::from(HistoryTransformLine::SCHEMA_VERSION),

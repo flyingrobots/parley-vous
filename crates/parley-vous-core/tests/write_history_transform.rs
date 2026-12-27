@@ -603,6 +603,26 @@ fn the_transforms_identity_is_its_name_and_the_digest_of_its_source() {
     assert_eq!(TransformIdentity::new("  wide ", "x").name(), "wide");
     assert_eq!(TransformIdentity::new(" \t", "x").name(), "anonymous");
     assert_eq!(TransformIdentity::new("", "x").name(), "anonymous");
+    assert_eq!(
+        serde_json::to_value(a.losses()).unwrap(),
+        serde_json::json!({ "known": "unknown" })
+    );
+    assert_eq!(
+        serde_json::to_value(parley_vous_core::write::DeclaredProjection::identity().losses())
+            .unwrap(),
+        serde_json::json!({
+            "known": "declared",
+            "entries": [{ "pointer": "/*", "effect": "narrowed" }]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(parley_vous_core::write::SuspectedSecrets::identity().losses())
+            .unwrap(),
+        serde_json::json!({
+            "known": "declared",
+            "entries": [{ "pointer": "/*", "effect": "removed" }]
+        })
+    );
 }
 
 // PE-23n

@@ -62,6 +62,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use crate::digest::{sha256, sha256_hex};
+use crate::messages::{TransformLosses, TransformLossesKnown};
 use crate::read::Validator;
 use crate::schema::{Declared, evaluate_declared};
 use crate::write::check::check_line;
@@ -103,22 +104,34 @@ const NUMBER_CHARS: usize = 40;
 /// The digest is of the source text as the transform's runtime renders it, which an adapter
 /// supplies: it is not a build identity. Two transforms with one source and different closed-over
 /// values have one digest, so name the configuration when that matters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TransformIdentity {
     name: String,
     sha256: String,
+    losses: TransformLosses,
 }
 
 impl TransformIdentity {
     /// The identity of a transform named `name` whose source text is `source`. The name is
     /// trimmed of white space, and an empty one is `anonymous`; the digest is SHA-256, hex, of the
-    /// source's UTF-8 bytes.
+    /// source's UTF-8 bytes. `losses` defaults to `unknown` (contracts Table 6).
     pub fn new(name: &str, source: &str) -> Self {
         let name = name.trim();
         Self {
             name: String::from(if name.is_empty() { "anonymous" } else { name }),
             sha256: sha256_hex(source.as_bytes()),
+            losses: TransformLosses {
+                known: TransformLossesKnown::Unknown,
+                entries: None,
+                extra: Map::new(),
+            },
         }
+    }
+
+    /// Sets the transform's declared loss contract (`losses` on `parley-vous.history.transform`).
+    pub fn with_losses(mut self, losses: TransformLosses) -> Self {
+        self.losses = losses;
+        self
     }
 
     /// What the transform is called.
@@ -129,6 +142,11 @@ impl TransformIdentity {
     /// The SHA-256, hex, of its source text.
     pub fn sha256(&self) -> &str {
         &self.sha256
+    }
+
+    /// What the transform's contract says it can lose from the lines it projects.
+    pub fn losses(&self) -> &TransformLosses {
+        &self.losses
     }
 }
 
