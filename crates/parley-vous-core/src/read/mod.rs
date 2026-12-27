@@ -47,6 +47,7 @@
 //! The integer bounds of a pair come from a table of the shipped schemas' integer fields
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
+mod accounting;
 mod answer;
 mod authority;
 mod bounds;
@@ -82,6 +83,11 @@ mod validate;
 
 pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
+};
+pub use accounting::{
+    ConsumerReading, DefectDisposition, EntryGroup, LensLedger, LoadAccounting, account_load,
+    compute_examined, compute_loss_bound, consumer_reading, defect_disposition, drilldown_ledger,
+    drilldown_loss_entries, entry_group,
 };
 pub(crate) use answer::query_with_profile;
 pub use answer::{

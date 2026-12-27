@@ -34,6 +34,7 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
+use super::accounting::LoadAccounting;
 use super::answer::QueryId;
 use super::bundle::LoadedRecord;
 use super::fold::{Outcome, RunFold, View, fold_runs};
@@ -41,9 +42,8 @@ use super::query::AcceptedQuery;
 use super::validate::Validation;
 use crate::format;
 use crate::messages::{
-    Authority, DroppedField, Lens, LensAsker, LensBudget, LensCoverage, LensCoverageExamined,
-    LensCoverageInventory, LensEvidence, LensEvidenceIdentity, LensEvidenceStable, LensLoss,
-    LensLossBound, LensQueryRef, LensValidation, LensView, LensWindow, OutcomeAssessment,
+    Authority, DroppedField, Lens, LensAsker, LensBudget, LensEvidence, LensEvidenceIdentity,
+    LensEvidenceStable, LensLoss, LensQueryRef, LensView, LensWindow, OutcomeAssessment,
     OutcomeAssessmentStatus, PolicyRef, RecordRef, ReportedOutcome, ReportedOutcomeTerminal,
     RunFolded, RunSection, SchemaRef,
 };
@@ -667,6 +667,7 @@ fn lens_view(view: View) -> LensView {
 /// measures is the digest [`digest_for`] writes.
 fn build_lens(
     spec: &DigestSpec<'_>,
+    accounting: &LoadAccounting,
     producer: crate::messages::Producer,
     budget: LensBudget,
     kept: Vec<RecordRef>,
@@ -676,6 +677,7 @@ fn build_lens(
 ) -> Lens {
     let (total, folded) = counts;
     let excluded = total.saturating_sub(kept.len());
+    let ledger = accounting.finish(excluded, folded);
     let query = spec.query;
     let asker = query.asker();
     let window = query.window();
@@ -714,26 +716,9 @@ fn build_lens(
             stable: LensEvidenceStable::Unknown,
             sources: Vec::new(),
             extra: Map::new(),
-        }),
-        coverage: LensCoverage {
-            scope: String::from("window"),
-            basis: String::from("listing"),
-            inventory: if spec.unread {
-                LensCoverageInventory::Unknown
-            } else {
-                LensCoverageInventory::Established
-            },
-            examined: if spec.unread {
-                LensCoverageExamined::Unknown
-            } else {
-                LensCoverageExamined::Whole
-            },
-            extra: Map::new(),
         },
-        validation: LensValidation {
-            unvalidated: 0,
-            extra: Map::new(),
-        },
+        coverage: ledger.coverage,
+        validation: ledger.validation,
         view: lens_view(query.view()),
         budget,
         window: LensWindow {
@@ -743,17 +728,10 @@ fn build_lens(
             extra: window.extra.clone(),
         },
         fold: query.fold(),
-        // `none_in_scope` claims nothing was left out, so it is only ever paired with 0, and a fold
-        // leaves records out: a digest that folded anything is never `none_in_scope`
-        // (flyingrobots/parley#46). Neither is one whose load could not read a source
-        // (flyingrobots/parley-vous#532).
+        // Computed by contracts Tables 3a-i to 3a-iii via `accounting.finish`.
         loss: LensLoss {
-            bound: if excluded == 0 && !spec.unread {
-                LensLossBound::NoneInScope
-            } else {
-                LensLossBound::CountOnly
-            },
-            by: Vec::new(),
+            bound: ledger.bound,
+            by: ledger.by,
             excluded: to_i64(excluded),
             folded: Some(to_i64(folded)),
             extra: Map::new(),
@@ -820,29 +798,40 @@ pub fn sufficient_bytes(
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
-    sufficient_bytes_with_producer(spec, &crate::write::placeholder_producer(), total, folded)
+    sufficient_bytes_with_producer(
+        spec,
+        None,
+        &crate::write::placeholder_producer(),
+        total,
+        folded,
+    )
 }
 
 pub(crate) fn sufficient_bytes_with_producer(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
-    sufficient_bytes_with_evidence(spec, producer, total, folded, None)
+    sufficient_bytes_with_evidence(spec, accounting, producer, total, folded, None)
 }
 
 pub(crate) fn sufficient_bytes_with_evidence(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     total: usize,
     folded: usize,
     evidence: Option<&LensEvidence>,
 ) -> Result<u64, Refusal> {
+    let owned_fallback = LoadAccounting::from_unread(spec.unread);
+    let accounting = accounting.unwrap_or(&owned_fallback);
     let size = |bytes: u64| {
         let budget = lens_budget(spec.query, Some(to_i64(bytes)));
         line_bytes(&build_lens(
             spec,
+            accounting,
             producer.clone(),
             budget,
             Vec::new(),
@@ -888,6 +877,7 @@ pub fn digest_for<'a>(
 ) -> Result<Digested<'a>, Refusal> {
     digest_for_with_producer(
         spec,
+        None,
         &crate::write::placeholder_producer(),
         ranked,
         outcomes,
@@ -897,22 +887,26 @@ pub fn digest_for<'a>(
 
 pub(crate) fn digest_for_with_producer<'a>(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     ranked: &[&'a LoadedRecord],
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
 ) -> Result<Digested<'a>, Refusal> {
-    digest_for_with_evidence(spec, producer, ranked, outcomes, held_back, None)
+    digest_for_with_evidence(spec, accounting, producer, ranked, outcomes, held_back, None)
 }
 
 pub(crate) fn digest_for_with_evidence<'a>(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     ranked: &[&'a LoadedRecord],
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
     evidence: Option<&LensEvidence>,
 ) -> Result<Digested<'a>, Refusal> {
+    let owned_fallback = LoadAccounting::from_unread(spec.unread);
+    let accounting = accounting.unwrap_or(&owned_fallback);
     let query = spec.query;
     let folding = if query.fold() == Some(false) {
         fold_runs(ranked, None, None, held_back)
@@ -958,6 +952,7 @@ pub(crate) fn digest_for_with_evidence<'a>(
             .collect();
         build_lens(
             spec,
+            accounting,
             producer.clone(),
             lens_budget(query, stated),
             kept,

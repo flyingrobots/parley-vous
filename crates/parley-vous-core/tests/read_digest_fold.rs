@@ -47,8 +47,10 @@ fn line_of(answer: &QueryAnswer) -> Value {
 
 /// A head carrying `inv` and `members`, a step, a result of `value`, and an end of 0.
 fn inv_run(w: &mut World, run: &str, at: u64, inv: &str, value: u64, members: &Value) {
-    let mut head = json!({"event": "receipt.head", "t": at, "seq": 1, "run": run, "tool": "count",
-        "v": "0.1.0", "argv": ["count"], "inv": inv, "inv_derivation": "core/1", "inputs": [],
+    let mut head = json!({"event": "receipt.head", "t": at, "seq": 1, "run": run,
+        "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+        "tool": "count", "v": "0.1.0", "argv": ["count"], "resolved": {},
+        "inv": inv, "inv_derivation": "core/1", "inputs": [],
         "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"}});
     for (k, v) in members.as_object().unwrap() {
         head[k] = v.clone();

@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use serde_json::json;
 
+use super::accounting::account_load;
 use super::answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
 };
@@ -268,7 +269,11 @@ fn record_tally<F: Filesystem, C: Clock, S: Streams>(
             "named": tally.answered,
             "excluded": tally.excluded,
             "folded": tally.folded,
-            "loss_bound": if bound == LensLossBound::NoneInScope { "none_in_scope" } else { "count_only" },
+            "loss_bound": match bound {
+                LensLossBound::NoneInScope => "none_in_scope",
+                LensLossBound::CountOnly => "count_only",
+                LensLossBound::Unknown => "unknown",
+            },
             "digest_bytes": digest_bytes,
         }),
         None,
@@ -331,10 +336,12 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         envelope: &envelope,
         unread: !load.defects.is_empty(),
     };
+    let accounting = account_load(&load, &asked.run, asked.accepted.window());
     let producer = run.producer().clone();
     let ranked = ranking.records();
     let digested = digest_for_with_evidence(
         &spec,
+        Some(&accounting),
         &producer,
         &ranked,
         Some(&ranking.outcomes),
@@ -349,8 +356,15 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         let total = ranked.len();
         let smallest = |query: &AcceptedQuery| {
             let spec = DigestSpec { query, ..spec };
-            sufficient_bytes_with_evidence(&spec, &producer, total, digested.folded, lens_evidence)
-                .map_err(QueryError::Write)
+            sufficient_bytes_with_evidence(
+                &spec,
+                Some(&accounting),
+                &producer,
+                total,
+                digested.folded,
+                lens_evidence,
+            )
+            .map_err(QueryError::Write)
         };
         // When the stated `bytes` cannot hold an empty digest, the digest `digest_for` returned is
         // that empty digest, rendered and checked under the budget as the read stated it.
