@@ -54,6 +54,7 @@ mod budget;
 mod bundle;
 mod defect;
 mod direct;
+mod evidence;
 mod file;
 mod fold;
 pub(crate) mod identity;
@@ -98,11 +99,13 @@ pub use authority::{
 pub use bounds::{MAX_INTEGER, integer_places};
 pub(crate) use bounds::{binds, keeps_integer_rules};
 pub use budget::{BudgetBound, BudgetDecline, BudgetFigures, BudgetPhase, OVER_BUDGET};
+pub(crate) use bundle::SidecarPathState;
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
 pub use defect::{Defect, DefectCode};
 pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy, load_runs};
+pub use evidence::{EvidenceOutcome, IdentityMode, build_evidence, build_load_evidence};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,

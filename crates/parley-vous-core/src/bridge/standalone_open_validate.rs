@@ -662,6 +662,8 @@ fn parse_sidecar(value: &Value) -> Option<SidecarResolution> {
         actual,
         matches_record,
         disagrees,
+        receipt_file: None,
+        path_state: crate::read::SidecarPathState::Present,
     })
 }
 

@@ -672,6 +672,7 @@ fn build_lens(
     kept: Vec<RecordRef>,
     runs: Vec<RunSection>,
     counts: (usize, usize),
+    evidence: Option<&LensEvidence>,
 ) -> Lens {
     let (total, folded) = counts;
     let excluded = total.saturating_sub(kept.len());
@@ -707,13 +708,13 @@ fn build_lens(
             narrowing: String::from("none"),
             extra: Map::new(),
         },
-        evidence: LensEvidence {
+        evidence: evidence.cloned().unwrap_or_else(|| LensEvidence {
             identity: LensEvidenceIdentity::Unidentified,
             id: None,
             stable: LensEvidenceStable::Unknown,
             sources: Vec::new(),
             extra: Map::new(),
-        },
+        }),
         coverage: LensCoverage {
             scope: String::from("window"),
             basis: String::from("listing"),
@@ -828,6 +829,16 @@ pub(crate) fn sufficient_bytes_with_producer(
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
+    sufficient_bytes_with_evidence(spec, producer, total, folded, None)
+}
+
+pub(crate) fn sufficient_bytes_with_evidence(
+    spec: &DigestSpec<'_>,
+    producer: &crate::messages::Producer,
+    total: usize,
+    folded: usize,
+    evidence: Option<&LensEvidence>,
+) -> Result<u64, Refusal> {
     let size = |bytes: u64| {
         let budget = lens_budget(spec.query, Some(to_i64(bytes)));
         line_bytes(&build_lens(
@@ -837,6 +848,7 @@ pub(crate) fn sufficient_bytes_with_producer(
             Vec::new(),
             Vec::new(),
             (total, folded),
+            evidence,
         ))
         .map(|n| u64::try_from(n).unwrap_or(u64::MAX))
     };
@@ -890,6 +902,17 @@ pub(crate) fn digest_for_with_producer<'a>(
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
 ) -> Result<Digested<'a>, Refusal> {
+    digest_for_with_evidence(spec, producer, ranked, outcomes, held_back, None)
+}
+
+pub(crate) fn digest_for_with_evidence<'a>(
+    spec: &DigestSpec<'_>,
+    producer: &crate::messages::Producer,
+    ranked: &[&'a LoadedRecord],
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    held_back: &BTreeSet<String>,
+    evidence: Option<&LensEvidence>,
+) -> Result<Digested<'a>, Refusal> {
     let query = spec.query;
     let folding = if query.fold() == Some(false) {
         fold_runs(ranked, None, None, held_back)
@@ -940,6 +963,7 @@ pub(crate) fn digest_for_with_producer<'a>(
             kept,
             runs,
             counts,
+            evidence,
         )
     };
     let limit = stated.and_then(|b| usize::try_from(b).ok());

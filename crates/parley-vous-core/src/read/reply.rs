@@ -16,7 +16,8 @@ use super::answer::{
 };
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::LoadedRecord;
-use super::lens::{DigestSpec, digest_for_with_producer, sufficient_bytes_with_producer};
+use super::evidence::{IdentityMode, build_load_evidence};
+use super::lens::{DigestSpec, digest_for_with_evidence, sufficient_bytes_with_evidence};
 use super::load::{Load, LoadOptions, load_for_admitted};
 use super::locate::LocateOptions;
 use super::query::AcceptedQuery;
@@ -161,6 +162,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         asked,
         (ranking, counts, &never),
         load,
+        admitted,
     )
 }
 
@@ -299,6 +301,10 @@ fn measured_envelope<F: Filesystem, C: Clock, S: Streams>(
 /// Builds the digest at the envelope its line will take, checks the deadline and the byte bound a
 /// last time, then writes the digest and the step that says what it named, applies the reader's
 /// retention to its own receipts (`read::retention`), and ends the run, or declines.
+#[allow(
+    clippy::too_many_lines,
+    reason = "digest building, byte-bound retry measurement, and run ending share the same envelope and evidence"
+)]
 fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     randomness: &mut R,
@@ -306,8 +312,18 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
     asked: Asked<'_>,
     (ranking, counts, never): (Ranking, AnswerCounts, &BTreeSet<String>),
     load: Load,
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<QueryOutcome, QueryError> {
     let (envelope, wall) = measured_envelope(ports, run, asked.package_layout)?;
+    let evidence = admitted.map(|admitted| {
+        build_load_evidence(
+            &load,
+            admitted,
+            IdentityMode::Disclose,
+            Some(&asked.receipt),
+        )
+    });
+    let lens_evidence = evidence.as_ref().map(|e| &e.evidence);
     let spec = DigestSpec {
         query: &asked.accepted,
         answers: &asked.query,
@@ -317,9 +333,15 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
     };
     let producer = run.producer().clone();
     let ranked = ranking.records();
-    let digested =
-        digest_for_with_producer(&spec, &producer, &ranked, Some(&ranking.outcomes), never)
-            .map_err(QueryError::Write)?;
+    let digested = digest_for_with_evidence(
+        &spec,
+        &producer,
+        &ranked,
+        Some(&ranking.outcomes),
+        never,
+        lens_evidence,
+    )
+    .map_err(QueryError::Write)?;
     // The last check: the digest is built and only writing it is left. A byte bound that even an
     // empty digest is over declines here too, beside the deadline when both fail.
     let reading = asked.deadline.check(ports.clock);
@@ -327,7 +349,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         let total = ranked.len();
         let smallest = |query: &AcceptedQuery| {
             let spec = DigestSpec { query, ..spec };
-            sufficient_bytes_with_producer(&spec, &producer, total, digested.folded)
+            sufficient_bytes_with_evidence(&spec, &producer, total, digested.folded, lens_evidence)
                 .map_err(QueryError::Write)
         };
         // When the stated `bytes` cannot hold an empty digest, the digest `digest_for` returned is

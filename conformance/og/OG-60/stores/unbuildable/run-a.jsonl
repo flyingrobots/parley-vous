@@ -1,0 +1,3 @@
+{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-a","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}
+{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","run":"run-a","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}
+{"_schema":{"id":"parley-vous.end","version":"0.3.0"},"event":"end","run":"run-a","seq":2,"status":0,"t":1010}
