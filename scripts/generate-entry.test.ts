@@ -808,6 +808,18 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     }
     expect([...used].sort()).toEqual(args.filter((a) => a !== "WESLEY_PARLEY_VOUS").sort());
   });
+  test("the Dockerfile rejects a WESLEY_PARLEY_VOUS arg that does not match crates/wesley-parley-vous/Cargo.toml", () => {
+    const check = lines.find((l) => l.startsWith("RUN --network=none python3 -c ") && l.includes("/src/crates/wesley-parley-vous/Cargo.toml"));
+    expect(check).toBeDefined();
+    expect(check).toContain('"${WESLEY_PARLEY_VOUS}"');
+    const py = /python3 -c '([^']+)'/.exec(check!)![1]!;
+    const cargoToml = join(process.cwd(), "crates/wesley-parley-vous/Cargo.toml");
+    const ok = Bun.spawnSync(["python3", "-c", py, readConfig(".").wesleyParleyVous, cargoToml]);
+    expect(ok.exitCode, ok.stderr.toString()).toBe(0);
+    const bad = Bun.spawnSync(["python3", "-c", py, "9.9.9", cargoToml]);
+    expect(bad.exitCode).not.toBe(0);
+    expect(bad.stderr.toString()).toContain("WESLEY_PARLEY_VOUS (9.9.9) does not match");
+  });
   test("each Python wheel is refused unless its SHA-256 matches, is unpacked and never installed", () => {
     const l = lines.find((x) => /\bcargo install\b/.test(x))!;
     expect(l).toContain("sha256sum --check --strict");

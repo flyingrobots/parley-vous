@@ -5,7 +5,7 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "4d5d7497ee7f1bcb0f5ce1c6409ecf66ffeacb54b79c7ebc27d49c43eb412b79"
+    "sha256": "41432cfd94a0d5652fb47dd28b278d12a6e3f81870d9c85a4daf8d0795c2910b"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",

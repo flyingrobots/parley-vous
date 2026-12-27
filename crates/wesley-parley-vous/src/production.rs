@@ -340,12 +340,13 @@ pub(crate) fn check(catalog: &Catalog, object: &Object, prods: &[Production]) ->
         }
     }
     for when in &rules.when {
-        // `require` and `set` name fields of the trigger's parent: this object for a one-step path,
-        // and a nested object for a longer one, where only the root segment is a field of this
-        // message.
+        // `require`, `forbid` and `set` name fields of the trigger's parent: this object for a
+        // one-step path, and a nested object for a longer one, where only the root segment is a
+        // field of this message.
         let mut names: Vec<&str> = when.path.iter().take(1).map(String::as_str).collect();
         if when.path.len() == 1 {
             names.extend(when.require.iter().map(String::as_str));
+            names.extend(when.forbid.iter().map(String::as_str));
             names.extend(when.set.keys().map(String::as_str));
         }
         if rule_fields(names) {
@@ -468,6 +469,14 @@ fn check_when(when: &When, prods: &[Production]) -> Verdict {
                 ));
             }
         }
+        for field in &when.forbid {
+            if get(field).is_some_and(|p| p.presence == Presence::Always && p.supplied()) {
+                return Verdict::Incompatible(format!(
+                    "@parley_vous_when can forbid `{field}` (when `{}` is {}), but every emitted line carries `{field}` (the emit function or the writer supplies it, spec section 1.3), so the rule cannot hold for every emitted line; remove `{field}` from the rule",
+                    trigger.name, when.equals
+                ));
+            }
+        }
     }
     if fails && when.forbid_otherwise && !when.require.is_empty() {
         let all_present = when
@@ -514,6 +523,7 @@ mod tests {
             equals: json!(true),
             guarded,
             require: Vec::new(),
+            forbid: Vec::new(),
             forbid_otherwise: false,
             set: [("seq".to_owned(), json!(5))].into_iter().collect(),
         }

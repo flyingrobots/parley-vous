@@ -64,6 +64,7 @@ pub const DIRECTIVES: &[(&str, &[&str])] = &[
             "equals",
             "guarded",
             "require",
+            "forbid",
             "forbidOtherwise",
             "set",
         ],
@@ -611,6 +612,7 @@ fn when(
     )?;
 
     let require = names_arg(a, "require", &t.name)?;
+    let forbid = names_arg(a, "forbid", &t.name)?;
     let forbid_otherwise = matches!(a.get("forbidOtherwise"), Some(Json::Bool(true)));
     if forbid_otherwise && require.len() != 1 {
         return fail(format!("{}: @parley_vous_when forbidOtherwise forbids one required field; `not` of several would only forbid all of them together", t.name));
@@ -620,9 +622,9 @@ fn when(
         Some(Json::Object(m)) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
         Some(_) => return fail(format!("{}: @parley_vous_when set is an object", t.name)),
     };
-    if require.is_empty() && set.is_empty() {
+    if require.is_empty() && forbid.is_empty() && set.is_empty() {
         return fail(format!(
-            "{}: @parley_vous_when requires or sets nothing",
+            "{}: @parley_vous_when requires, forbids or sets nothing",
             t.name
         ));
     }
@@ -631,8 +633,28 @@ fn when(
             return fail(format!("{}: @parley_vous_when requires {n} twice", t.name));
         }
     }
+    for (i, n) in forbid.iter().enumerate() {
+        if forbid[..i].contains(n) {
+            return fail(format!("{}: @parley_vous_when forbids {n} twice", t.name));
+        }
+    }
     for n in &require {
         shape(n)?;
+    }
+    for n in &forbid {
+        shape(n)?;
+        if require.contains(n) {
+            return fail(format!(
+                "{}: @parley_vous_when both requires and forbids {n}",
+                t.name
+            ));
+        }
+        if set.contains_key(n) {
+            return fail(format!(
+                "{}: @parley_vous_when both sets and forbids {n}",
+                t.name
+            ));
+        }
     }
     for (n, v) in &set {
         check_value(
@@ -641,7 +663,7 @@ fn when(
             &format!("@parley_vous_when on {}: set {n}", t.name),
         )?;
     }
-    if forbid_otherwise && !set.is_empty() {
+    if forbid_otherwise && (!set.is_empty() || !forbid.is_empty()) {
         return fail(format!(
             "{}: @parley_vous_when forbidOtherwise applies to required fields only",
             t.name
@@ -652,6 +674,7 @@ fn when(
         equals,
         guarded: *guarded,
         require,
+        forbid,
         forbid_otherwise,
         set,
     })

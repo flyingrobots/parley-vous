@@ -523,3 +523,131 @@ fn repeated_non_repeatable_directive_is_still_refused() {
     let e = refusal(&v);
     assert!(e.contains("@parley_vous_exclusive is repeated"), "{e}");
 }
+
+fn manifest_entry_like() -> serde_json::Value {
+    let mut v = tiny();
+    tiny_type(&mut v)["fields"]
+        .as_array_mut()
+        .expect("fields")
+        .extend([
+            json!({ "name": "kind", "type": { "base": "String", "nullable": false, "isList": false }, "directives": { "parley_vous_enum": { "values": ["receipt", "artifact", "defect"] } } }),
+            json!({ "name": "id", "type": { "base": "String", "nullable": true, "isList": false }, "directives": { "parley_vous_optional": true } }),
+            json!({ "name": "receipt_unit", "type": { "base": "String", "nullable": true, "isList": false }, "directives": { "parley_vous_optional": true } }),
+            json!({ "name": "code", "type": { "base": "String", "nullable": true, "isList": false }, "directives": { "parley_vous_optional": true } }),
+        ]);
+    v
+}
+
+#[test]
+fn when_forbid_single_field_emits_not_required_and_validates() {
+    let mut v = manifest_entry_like();
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!([
+        { "path": ["kind"], "equals": "defect", "guarded": true, "require": ["code"], "forbid": ["id"] },
+        { "path": ["kind"], "equals": "receipt", "guarded": true, "require": ["id"], "forbid": ["receipt_unit"] },
+    ]);
+
+    let cat = catalog(&ir(&v)).expect("forbid rules are accepted");
+    let model = serde_json::to_value(&cat).expect("serialises");
+    let when_arr = model["objects"]["Tiny"]["rules"]["when"]
+        .as_array()
+        .expect("array");
+    assert_eq!(when_arr[0]["forbid"], json!(["id"]));
+    assert_eq!(when_arr[1]["forbid"], json!(["receipt_unit"]));
+
+    let s = schema(&v);
+    let all_of = s["allOf"].as_array().expect("allOf");
+    assert_eq!(all_of[0]["then"]["required"], json!(["code"]));
+    assert_eq!(all_of[0]["then"]["not"], json!({"required": ["id"]}));
+    assert_eq!(all_of[1]["then"]["required"], json!(["id"]));
+    assert_eq!(
+        all_of[1]["then"]["not"],
+        json!({"required": ["receipt_unit"]})
+    );
+
+    let validator = jsonschema::validator_for(&s).expect("valid schema");
+    let sr = json!({"id": "parley-vous.tiny", "version": "1.0.0"});
+    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1"})));
+    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1", "receipt_unit": "r1"})));
+    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "code": "E1", "id": "abc"})));
+    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "abc"})));
+    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "abc", "receipt_unit": "r1"})));
+}
+
+#[test]
+fn when_forbid_only_multiple_fields_forbids_each_independently() {
+    let mut v = manifest_entry_like();
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"],
+        "equals": "defect",
+        "guarded": true,
+        "forbid": ["id", "receipt_unit"]
+    });
+
+    let s = schema(&v);
+    assert_eq!(
+        s["then"],
+        json!({
+            "type": "object",
+            "allOf": [
+                { "not": { "required": ["id"] } },
+                { "not": { "required": ["receipt_unit"] } }
+            ]
+        })
+    );
+
+    let validator = jsonschema::validator_for(&s).expect("valid schema");
+    let sr = json!({"id": "parley-vous.tiny", "version": "1.0.0"});
+    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect"})));
+    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a"})));
+    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "receipt_unit": "r"})));
+    assert!(!validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "defect", "id": "a", "receipt_unit": "r"})));
+    assert!(validator.is_valid(&json!({"event": "tiny", "_schema": sr, "kind": "receipt", "id": "a", "receipt_unit": "r"})));
+}
+
+#[test]
+fn when_without_forbid_omits_forbid_from_model_json() {
+    let mut v = manifest_entry_like();
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"],
+        "equals": "defect",
+        "guarded": true,
+        "require": ["code"]
+    });
+    let cat = catalog(&ir(&v)).expect("accepted");
+    let model = serde_json::to_value(&cat).expect("serialises");
+    assert!(model["objects"]["Tiny"]["rules"]["when"].get("forbid").is_none());
+}
+
+#[test]
+fn when_forbid_refusals() {
+    let mut v = manifest_entry_like();
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"], "equals": "defect", "guarded": true, "forbid": ["id", "id"]
+    });
+    let e = refusal(&v);
+    assert!(e.contains("forbids id twice"), "{e}");
+
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"], "equals": "defect", "guarded": true, "forbid": ["missing"]
+    });
+    let e = refusal(&v);
+    assert!(e.contains("Tiny.missing"), "{e}");
+
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"], "equals": "defect", "guarded": true, "require": ["id"], "forbid": ["id"]
+    });
+    let e = refusal(&v);
+    assert!(e.contains("both requires and forbids id"), "{e}");
+
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"], "equals": "defect", "guarded": true, "set": { "id": "x" }, "forbid": ["id"]
+    });
+    let e = refusal(&v);
+    assert!(e.contains("both sets and forbids id"), "{e}");
+
+    tiny_type(&mut v)["directives"]["parley_vous_when"] = json!({
+        "path": ["kind"], "equals": "defect", "guarded": true, "require": ["code"], "forbid": ["id"], "forbidOtherwise": true
+    });
+    let e = refusal(&v);
+    assert!(e.contains("forbidOtherwise"), "{e}");
+}

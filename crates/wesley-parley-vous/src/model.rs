@@ -212,8 +212,9 @@ where
     }
 }
 
-/// When the field at `path` equals `equals`, the named fields of its parent are required, or hold
-/// the given values; with `forbid_otherwise`, the one required field is forbidden when it does not.
+/// When the field at `path` equals `equals`, the named fields of its parent are required,
+/// forbidden, or hold the given values; with `forbid_otherwise`, the one required field is
+/// forbidden when it does not.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct When {
@@ -225,6 +226,9 @@ pub struct When {
     pub guarded: bool,
     /// Fields of the trigger's parent that become required.
     pub require: Vec<String>,
+    /// Fields of the trigger's parent that are forbidden when the trigger holds.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forbid: Vec<String>,
     /// Whether the required field is forbidden when the trigger does not hold.
     pub forbid_otherwise: bool,
     /// Fields of the trigger's parent that must hold these values.
