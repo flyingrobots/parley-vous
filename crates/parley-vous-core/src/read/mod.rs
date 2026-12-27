@@ -95,7 +95,7 @@ pub use accounting::{
 pub(crate) use answer::query_with_profile;
 pub use answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
-    ReaderIdentity, query_receipts,
+    ReaderIdentity,
 };
 pub use authority::{
     AdmittedSources, AuthorityRefusal, AuthorityRefusalCode, AuthoritySelection,
@@ -113,26 +113,22 @@ pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
 pub use defect::{Defect, DefectCode};
-pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy, load_runs};
+pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy};
 pub use evidence::{EvidenceOutcome, IdentityMode, build_evidence, build_load_evidence};
 pub use file::{
-    FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
-    read_receipt_file, scan_line,
+    FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation, scan_line,
 };
 pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
 pub use lens::{
     DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, apply_support_disclosure, digest_for,
     lens_entry, lens_line, run_section, sufficient_bytes,
 };
-pub use lines::{
-    CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
-};
-pub use load::{Counts, FileSummary, Load, LoadOptions, load_receipts};
-pub(crate) use load::{load_for, load_one_for};
+pub use lines::{CHUNK_BYTES, LineBuffer, RawLine, Split, split_lines};
+pub use load::{Counts, FileSummary, Load, LoadOptions};
+pub(crate) use load::{load_for_admitted, load_one_for};
 pub use locate::{
-    Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
-    locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,
-    resolve_named, state_receipt_dir,
+    Loaded, LocateError, LocateOptions, Located, LocatedFile, Placed, Presence, ReceiptLocation,
+    Where, repo_receipt_dir, resolve_cwd, resolve_named, state_receipt_dir,
 };
 pub use number::values_agree;
 
@@ -204,7 +200,7 @@ pub(crate) use open::open_records_with_profile;
 pub use open::{
     AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenDeclined, OpenOutcome,
     OpenOutcomeKind, OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened,
-    RecordKey, RecordRequest, open_in_order, open_one, open_records, plan_open, record_bytes,
+    RecordKey, RecordRequest, open_in_order, open_one, plan_open, record_bytes,
 };
 pub use path::{PathError, normalise};
 pub use provenance::{

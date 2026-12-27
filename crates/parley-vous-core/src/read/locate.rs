@@ -164,21 +164,6 @@ fn locations_for(
     })
 }
 
-/// Both locations a writer could have chosen, repo first, the state one only when the
-/// environment names a state base. Creates nothing.
-///
-/// # Errors
-///
-/// [`LocateError`] when a path cannot be worked out.
-pub fn receipt_locations(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    cwd: Option<&str>,
-) -> Result<Placed, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
-    locations_for(fs, env, &cwd, None)
-}
-
 pub(super) fn receipt_locations_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -326,7 +311,7 @@ fn list_receipts(
 /// # Errors
 ///
 /// [`LocateError`] when the working directory cannot be had.
-pub fn locate_receipt_files(
+pub(super) fn locate_receipt_files(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LocateOptions,
@@ -343,15 +328,20 @@ pub(super) fn locate_receipt_files_admitted(
     admitted: &super::AdmittedSources,
 ) -> Result<Located, LocateError> {
     let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None, Some(admitted))?;
-    let history: Vec<String> = opts
-        .history
-        .iter()
-        .filter(|named| {
-            resolve_named(env, Some(&located.cwd), named).is_ok_and(|path| admitted.admits(&path))
-        })
-        .cloned()
-        .collect();
-    locate_history(env, &history, &mut located);
+    if admitted.allow_builtin_discovery() {
+        locate_history(env, &opts.history, &mut located);
+    } else {
+        let history: Vec<String> = opts
+            .history
+            .iter()
+            .filter(|named| {
+                resolve_named(env, Some(&located.cwd), named)
+                    .is_ok_and(|path| admitted.admits(&path))
+            })
+            .cloned()
+            .collect();
+        locate_history(env, &history, &mut located);
+    }
     Ok(located)
 }
 
@@ -454,20 +444,6 @@ pub(super) fn locate_named_receipts_admitted(
     locate_receipts(fs, env, cwd, Some(&wanted), Some(admitted))
 }
 
-/// [`locate_receipt_files`], then every file read through [`super::read_receipt_file`]. One file that
-/// cannot be read does not lose the others: it is in `unreadable`.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn read_located(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LocateOptions,
-) -> Result<Loaded, LocateError> {
-    read_located_for(fs, env, opts, super::NumberProfile::Exact)
-}
-
 pub(super) fn read_located_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -475,15 +451,6 @@ pub(super) fn read_located_admitted(
     admitted: &super::AdmittedSources,
 ) -> Result<Loaded, LocateError> {
     read_located_for_admitted(fs, env, opts, super::NumberProfile::Exact, Some(admitted))
-}
-
-pub(super) fn read_located_for(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LocateOptions,
-    numbers: super::NumberProfile<'_>,
-) -> Result<Loaded, LocateError> {
-    read_located_for_admitted(fs, env, opts, numbers, None)
 }
 
 pub(super) fn read_located_for_admitted(

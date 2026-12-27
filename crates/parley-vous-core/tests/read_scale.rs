@@ -34,11 +34,12 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+mod read_local_user;
 use parley_vous_core::read::{
-    LoadOptions, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
-    Resolution, load_receipts, load_runs, open_records, query_receipts,
+    LoadOptions, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest, Resolution,
 };
 use read_direct_common::Counted;
+use read_local_user::{load_receipts, load_runs, open_records, query_receipts};
 use read_query_common::{
     DAY, T0, WIDE, World, end, error, head, request, result, run_id, step, warning,
 };

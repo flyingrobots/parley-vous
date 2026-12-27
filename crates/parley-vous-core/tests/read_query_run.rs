@@ -12,6 +12,7 @@
 
 mod read_query_common;
 
+mod read_local_user;
 use parley_vous_core::memory::MemoryEnvironment;
 use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
 use parley_vous_core::port::{
@@ -19,10 +20,10 @@ use parley_vous_core::port::{
 };
 use parley_vous_core::port::{EnvError, EnvErrorKind, Environment, StreamName};
 use parley_vous_core::read::{
-    AskerRequest, OpenRequest, QueryError, QueryOptions, QueryOutcome, RecordRequest,
-    WindowRequest, open_records, query_receipts,
+    AskerRequest, OpenRequest, QueryError, QueryOptions, QueryOutcome, RecordRequest, WindowRequest,
 };
 use parley_vous_core::write::Refusal;
+use read_local_user::{open_records, query_receipts};
 use read_query_common::{RECEIPTS, WIDE, World, request};
 use serde_json::{Value, json};
 use std::cell::Cell;

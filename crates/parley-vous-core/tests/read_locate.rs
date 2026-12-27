@@ -13,14 +13,15 @@
 
 mod read_common;
 
+mod read_local_user;
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind};
 use parley_vous_core::read::{
-    DefectCode, LocateError, LocateOptions, Presence, ReadError, Where, locate_receipt_files,
-    read_located, receipt_locations, repo_receipt_dir, resolve_cwd, resolve_named,
-    state_receipt_dir,
+    DefectCode, LocateError, LocateOptions, Presence, ReadError, Where, repo_receipt_dir,
+    resolve_cwd, resolve_named, state_receipt_dir,
 };
 use read_common::{RUN, RUN2, ok_end, put, world};
+use read_local_user::{locate_receipt_files, read_located, receipt_locations};
 
 /// The state key of `/work`, `sha256("/work")[..16]`, and of a path that does not exist, as the
 /// TypeScript writer's `stateReceiptDir` gives them.

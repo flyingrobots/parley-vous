@@ -98,35 +98,6 @@ pub struct Counts {
     pub duplicates: usize,
 }
 
-/// Every run in both receipt locations of a working directory, and in the history segments
-/// named.
-///
-/// The files are located and read as [`super::read_located`] does, then the lines are grouped by run into
-/// bundles: a run found in more than one place is one bundle naming each, its copies folded by
-/// `(run, seq)` (§1.3, §8), its sidecars resolved (§5). A line this reader kept that is not a
-/// record is the defect of the run it names, or, when it is held back and names none, of every run
-/// of its file. A file that cannot be read is in `defects`, and the other bundles still load.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn load_receipts(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-) -> Result<Load, LocateError> {
-    load_for(fs, env, opts, super::NumberProfile::Exact)
-}
-
-pub(crate) fn load_for(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    numbers: super::NumberProfile<'_>,
-) -> Result<Load, LocateError> {
-    load_for_admitted(fs, env, opts, numbers, None)
-}
-
 pub(crate) fn load_for_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,

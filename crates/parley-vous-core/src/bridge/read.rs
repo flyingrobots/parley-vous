@@ -31,8 +31,10 @@ use super::session::{Bridge, Host};
 use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
-    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_with_profile,
+    AdmittedSources, AskerRequest, AuthorityRefusal, AuthoritySelection, BudgetRequest,
+    HostAuthorityState, HostPolicyConfig, OVER_BUDGET, OpenRequest, QueryError, QueryOptions,
+    QueryOutcome, QueryRequest, ReaderIdentity, RefusalField, SourceSelection, WindowRequest,
+    fix_sources, query_with_profile,
 };
 use crate::write::{SINK_FAILED_STATUS, StartError};
 
@@ -159,6 +161,20 @@ fn answer(outcome: Outcome) -> ReadAnswer {
     }
 }
 
+pub(super) fn bridge_local_user_admitted(
+    env: &impl Environment,
+) -> Result<AdmittedSources, AuthorityRefusal> {
+    fix_sources(
+        env,
+        &AuthoritySelection::local_user(),
+        &HostAuthorityState::Established(HostPolicyConfig {
+            allow_builtin_discovery: true,
+            ..HostPolicyConfig::default()
+        }),
+        &SourceSelection::builtin_discovery(),
+    )
+}
+
 fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
@@ -173,6 +189,10 @@ where
     R: Randomness,
     S: Streams,
 {
+    let admitted = match bridge_local_user_admitted(host.env) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return (answer(outcome::code(refusal.code.as_str())), None),
+    };
     match query_with_profile(
         host.fs,
         host.env,
@@ -181,7 +201,7 @@ where
         host.streams,
         question,
         (options, numbers, complete),
-        None,
+        Some(&admitted),
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),

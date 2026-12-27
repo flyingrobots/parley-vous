@@ -24,16 +24,18 @@ mod read_query_common;
 
 use std::collections::BTreeSet;
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind};
 use parley_vous_core::read::{
     AskerRequest, CHUNK_BYTES, Load, LoadOptions, LocateOptions, OpenAnswer, OpenOutcome,
     OpenOutcomeKind, OpenRequest, Opened, QueryOptions, READER_DEPTH_LIMIT, RecordKey,
-    RecordRequest, Resolution, Unlocated, UnlocatedWhy, WindowRequest, load_receipts, load_runs,
-    locate_receipt_files, open_in_order, open_records, state_receipt_dir,
+    RecordRequest, Resolution, Unlocated, UnlocatedWhy, WindowRequest, open_in_order,
+    state_receipt_dir,
 };
 use read_direct_common::{Counted, Tally};
+use read_local_user::{load_receipts, load_runs, locate_receipt_files, open_records};
 use read_query_common::{
     Kind, RECEIPTS, T0, WIDE, World, end, head, receipt_path, rich, run_id, step,
 };

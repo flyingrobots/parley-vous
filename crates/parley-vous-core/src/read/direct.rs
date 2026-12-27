@@ -95,35 +95,6 @@ pub struct RunsLoad {
     pub resolution: Resolution,
 }
 
-/// The bundles of `runs`: directly, by their receipts' names, when every one is located that way,
-/// else from the whole history (see the module's rules). The other options are the load's: the
-/// working directory, the history segments, sidecars and validation.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn load_runs(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    runs: &BTreeSet<String>,
-) -> Result<RunsLoad, LocateError> {
-    load_runs_writing(fs, env, opts, runs, None, super::NumberProfile::Exact)
-}
-
-/// As [`load_runs`], for a caller writing the receipt of run `writing`, whose lines are that run's
-/// own: that receipt is not searched for the runs named (the module's rule 6).
-pub(super) fn load_runs_writing(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    runs: &BTreeSet<String>,
-    writing: Option<&str>,
-    numbers: super::NumberProfile<'_>,
-) -> Result<RunsLoad, LocateError> {
-    load_runs_admitted(fs, env, opts, runs, writing, numbers, None)
-}
-
 pub(super) fn load_runs_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,
