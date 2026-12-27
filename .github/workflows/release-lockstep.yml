@@ -354,6 +354,16 @@ jobs:
           bun scripts/lockstep-publish.ts preflight \
             --manifest release-meta/artifacts.json
 
+      - name: Verify release evidence report bound to commit and artifact digests
+        run: |
+          bun run release-gate -- check-evidence \
+            --report release-evidence.json \
+            --commit "${{ github.sha }}" \
+            --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)"
+
       - name: Publish all 4 surfaces in order with receipts and digest-verified resume
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}

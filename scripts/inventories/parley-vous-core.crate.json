@@ -1,18 +1,79 @@
 {
   "artifact": "parley-vous-core",
   "format": "cargo-crate",
-  "standard": "FlyingRobots Engineering Standard Draft 1 §2",
+  "standard": "FlyingRobots Engineering Standard Draft 1 \u00a72",
   "entries": [
-    { "pattern": "Cargo.toml", "reason": "package_metadata", "required": true, "note": "Normalized crate manifest" },
-    { "pattern": "Cargo.toml.orig", "reason": "build_provenance", "required": false, "note": "Original crate manifest" },
-    { "pattern": "Cargo.lock", "reason": "build_provenance", "required": false, "note": "Locked dependency graph" },
-    { "pattern": ".cargo_vcs_info.json", "reason": "build_provenance", "required": false, "note": "Source VCS commit metadata" },
-    { "pattern": "LICENSE", "reason": "legal_notice", "required": true, "note": "Apache-2.0 license text" },
-    { "pattern": "NOTICE", "reason": "legal_notice", "required": false, "note": "Attribution notice" },
-    { "pattern": "README.md", "reason": "documentation", "required": false, "note": "Crate README" },
-    { "pattern": "src/lib.rs", "reason": "public_api", "required": true, "note": "Core library entrypoint" },
-    { "pattern": "src/**/*.rs", "reason": "runtime_dependency", "required": false, "note": "Core Rust modules" },
-    { "pattern": "schema-data/schemas/*.json", "reason": "runtime_asset", "required": true, "note": "Embedded protocol JSON Schemas" },
-    { "pattern": "schema-data/generated/manifest.json", "reason": "build_provenance", "required": true, "note": "Schema set digest manifest" }
+    {
+      "pattern": "Cargo.toml",
+      "reason": "package_metadata",
+      "required": true,
+      "note": "Normalized crate manifest"
+    },
+    {
+      "pattern": "Cargo.toml.orig",
+      "reason": "build_provenance",
+      "required": false,
+      "note": "Original crate manifest"
+    },
+    {
+      "pattern": "Cargo.lock",
+      "reason": "build_provenance",
+      "required": false,
+      "note": "Locked dependency graph"
+    },
+    {
+      "pattern": ".cargo_vcs_info.json",
+      "reason": "build_provenance",
+      "required": false,
+      "note": "Source VCS commit metadata"
+    },
+    {
+      "pattern": "LICENSE",
+      "reason": "legal_notice",
+      "required": true,
+      "note": "Apache-2.0 license text"
+    },
+    {
+      "pattern": "NOTICE",
+      "reason": "legal_notice",
+      "required": false,
+      "note": "Attribution notice"
+    },
+    {
+      "pattern": "README.md",
+      "reason": "documentation",
+      "required": false,
+      "note": "Crate README"
+    },
+    {
+      "pattern": "src/lib.rs",
+      "reason": "public_api",
+      "required": true,
+      "note": "Core library entrypoint"
+    },
+    {
+      "pattern": "src/**/*.rs",
+      "reason": "runtime_dependency",
+      "required": false,
+      "note": "Core Rust modules"
+    },
+    {
+      "pattern": "schema-data/schemas/*.json",
+      "reason": "runtime_asset",
+      "required": true,
+      "note": "Embedded protocol JSON Schemas"
+    },
+    {
+      "pattern": "schema-data/generated/manifest.json",
+      "reason": "build_provenance",
+      "required": true,
+      "note": "Schema set digest manifest"
+    },
+    {
+      "pattern": "schema-data/generated/bridge/*.schema.json",
+      "reason": "runtime_asset",
+      "required": true,
+      "note": "Embedded bridge payload JSON Schemas"
+    }
   ]
 }
