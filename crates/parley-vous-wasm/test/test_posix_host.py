@@ -701,9 +701,9 @@ class FifoTest(HostCase):
 
 def tree_digest(files: List[Tuple[str, bytes]]) -> str:
     """The tree digest by its definition in ``write::digest_tree``, for names with no secret and
-    of ASCII only: SHA-256 over ``name NUL sha256(content) LF``, in the order of the names' components."""
+    of ASCII only: SHA-256 over ``name NUL sha256(content) LF``, in full relative path order."""
     lines = b"".join(f"{name}\0{hashlib.sha256(content).hexdigest()}\n".encode()
-                     for name, content in sorted(files, key=lambda f: f[0].split("/")))
+                     for name, content in sorted(files, key=lambda f: f[0]))
     return hashlib.sha256(lines).hexdigest()
 
 
