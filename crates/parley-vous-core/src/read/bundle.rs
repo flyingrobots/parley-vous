@@ -265,7 +265,6 @@ struct Held {
     restored_by: Vec<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
-    pair: PairStatus,
     only_openers: bool,
     /// The file and line of the copy that supplied each retained field.
     field_at: BTreeMap<String, (String, usize)>,
@@ -335,7 +334,6 @@ struct Incoming<'a> {
     restored_by: Option<u64>,
     projected_by: &'a [String],
     violations: &'a [Violation],
-    pair: PairStatus,
     /// This copy is the opening transform line of its own projected file.
     opener: bool,
 }
@@ -383,7 +381,6 @@ fn fold(
                 restored_by: copy.restored_by.into_iter().collect(),
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
-                pair: copy.pair,
                 only_openers: copy.opener,
                 field_at: field_sources(copy.obj, copy.file, copy.line),
             },
@@ -520,7 +517,6 @@ fn fold_projections(
                     restored_by: Vec::new(),
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
-                    pair: r.record.pair,
                     only_openers: is_opener(r, t),
                     field_at: field_sources(r.obj, r.file, r.line),
                 },
@@ -1030,7 +1026,6 @@ fn restore_sidecars(
                 projected_by: &[],
                 opener: false,
                 violations: &violations,
-                pair: pair_of_value(&stored),
             };
             let before = defects.len();
             fold(held, source, run, defects, &copy);
@@ -1230,7 +1225,6 @@ pub(super) fn build_bundle(
             projected_by: &[],
             opener: false,
             violations: &r.record.violations,
-            pair: r.record.pair,
         };
         fold(&mut held, r.seq, run, &mut defects, &copy);
     }
@@ -1257,7 +1251,7 @@ pub(super) fn build_bundle(
             projected: !e.projected_by.is_empty(),
             projected_by: e.projected_by,
             violations: e.violations,
-            pair: e.pair,
+            pair: pair_of_value(&e.base),
             run_held_back,
             opener_only: e.only_openers,
             validation: Validation::Unvalidated {
@@ -1352,7 +1346,6 @@ mod tests {
             restored_by: Vec::new(),
             projected_by: Vec::new(),
             violations: Vec::new(),
-            pair: PairStatus::Shipped,
             only_openers: false,
             field_at: BTreeMap::new(),
         }
