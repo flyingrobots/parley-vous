@@ -383,11 +383,47 @@ fn check_lens_rules(record: &Value) -> Vec<String> {
 }
 
 fn check_record_rules(schema: &SchemaRef, record: &Value) -> Vec<String> {
+    let mut errors = invocation_pair_errors(&schema.id, record);
     if schema.id == "parley-vous.lens" && schema.version == "1.0.0" {
-        check_lens_rules(record)
-    } else {
-        Vec::new()
+        errors.extend(check_lens_rules(record));
     }
+    errors
+}
+
+/// Checks the invocation-pair rule (contracts Table 5): on a carrier object, `inv` and
+/// `inv_derivation` are either both present or both absent.
+fn check_inv_pair(obj: &Value, pointer_prefix: &str, errors: &mut Vec<String>) {
+    let has_inv = obj.get("inv").is_some();
+    let has_derivation = obj.get("inv_derivation").is_some();
+    if has_inv && !has_derivation {
+        errors.push(format!(
+            "{pointer_prefix}/inv_derivation is required when inv is present"
+        ));
+    } else if has_derivation && !has_inv {
+        errors.push(format!(
+            "{pointer_prefix}/inv_derivation is invalid without inv"
+        ));
+    }
+}
+
+/// Checks the line-level invocation-pair rule on every carrier whose generated schema does not
+/// already enforce it (`parley-vous.cache.hit` requires both members in its schema).
+fn invocation_pair_errors(id: &str, record: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    match id {
+        "parley-vous.run.bootstrap" | "parley-vous.receipt.head" | "parley-vous.receipt.inputs" => {
+            check_inv_pair(record, "", &mut errors);
+        }
+        "parley-vous.lens" => {
+            if let Some(runs) = record.get("runs").and_then(Value::as_array) {
+                for (i, run) in runs.iter().enumerate() {
+                    check_inv_pair(run, &format!("/runs/{i}"), &mut errors);
+                }
+            }
+        }
+        _ => {}
+    }
+    errors
 }
 
 impl Validator {

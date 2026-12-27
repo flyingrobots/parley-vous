@@ -95,6 +95,40 @@ export interface Validator {
 export const MAX_INTEGER = 9007199254740991n;
 
 /**
+ * Checks the invocation-pair rule (contracts Table 5) on one carrier object: `inv` and
+ * `inv_derivation` must be either both present or both absent.
+ */
+function checkInvPair(obj: unknown, pointerPrefix: string, errors: string[]): void {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return;
+  const record = obj as Record<string, unknown>;
+  const hasInv = Object.hasOwn(record, "inv");
+  const hasDerivation = Object.hasOwn(record, "inv_derivation");
+  if (hasInv && !hasDerivation) {
+    errors.push(`${pointerPrefix}/inv_derivation is required when inv is present`);
+  } else if (hasDerivation && !hasInv) {
+    errors.push(`${pointerPrefix}/inv_derivation is invalid without inv`);
+  }
+}
+
+/**
+ * Checks the line-level invocation-pair rule on every carrier whose generated schema does not
+ * already enforce it (`parley-vous.cache.hit` requires both members in its schema).
+ */
+export function invocationPairErrors(id: string, record: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  if (
+    id === "parley-vous.run.bootstrap" ||
+    id === "parley-vous.receipt.head" ||
+    id === "parley-vous.receipt.inputs"
+  ) {
+    checkInvPair(record, "", errors);
+  } else if (id === "parley-vous.lens" && Array.isArray(record["runs"])) {
+    record["runs"].forEach((run, i) => checkInvPair(run, `/runs/${i}`, errors));
+  }
+  return errors;
+}
+
+/**
  * What 1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an integer
  * above 2^53-1 is invalid. A reader lacking the schema still holds these two fields (1.3).
  */
@@ -351,10 +385,11 @@ function checkLensRules(record: Record<string, unknown>): string[] {
 }
 
 function checkRecordRules(schema: SchemaRef, record: Record<string, unknown>): string[] {
+  const errors = invocationPairErrors(schema.id, record);
   if (schema.id === "parley-vous.lens" && schema.version === "1.0.0") {
-    return checkLensRules(record);
+    errors.push(...checkLensRules(record));
   }
-  return [];
+  return errors;
 }
 
 /**

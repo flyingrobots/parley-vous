@@ -489,6 +489,26 @@ fn reported_and_assessment(
     (reported, assessment)
 }
 
+/// Reads the invocation pair `(inv, inv_derivation)` from the head, or else from `receipt.inputs`.
+fn invocation_pair<'a>(
+    head: Option<&'a LoadedRecord>,
+    inputs: Option<&'a LoadedRecord>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    match non_empty(head.and_then(|h| h.value.get("inv"))) {
+        Some(inv) => (
+            Some(inv),
+            non_empty(head.and_then(|h| h.value.get("inv_derivation"))),
+        ),
+        None => match inputs {
+            Some(i) => (
+                non_empty(i.value.get("inv")),
+                non_empty(i.value.get("inv_derivation")),
+            ),
+            None => (None, None),
+        },
+    }
+}
+
 /// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
 fn section_of(
     run: &str,
@@ -509,9 +529,17 @@ fn section_of(
             .map(|a| a.as_str().map(ToOwned::to_owned))
             .collect::<Option<Vec<String>>>()
     });
-    let inv =
-        non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
+    let (inv, inv_derivation) = invocation_pair(head.copied(), inputs.copied());
     let (reported, assessment) = reported_and_assessment(&in_seq, outcome.is_some());
+    let mut extra = Map::new();
+    if inv.is_some()
+        && let Some(derivation) = inv_derivation
+    {
+        extra.insert(
+            String::from("inv_derivation"),
+            Value::String(derivation.to_owned()),
+        );
+    }
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
@@ -529,7 +557,7 @@ fn section_of(
             extra: Map::new(),
         }),
         dropped: None,
-        extra: Map::new(),
+        extra,
     }
 }
 
@@ -544,7 +572,11 @@ fn bound_section(mut section: RunSection) -> RunSection {
         let present = match field {
             DroppedField::Resolved => section.resolved.take().is_some(),
             DroppedField::Argv => section.argv.take().is_some(),
-            DroppedField::Inv => section.inv.take().is_some(),
+            DroppedField::Inv => {
+                let had_inv = section.inv.take().is_some();
+                let had_derivation = section.extra.remove("inv_derivation").is_some();
+                had_inv || had_derivation
+            }
             DroppedField::V => section.v.take().is_some(),
             DroppedField::Tool => section.tool.take().is_some(),
         };
