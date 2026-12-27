@@ -10,6 +10,7 @@
     "seq",
     "run",
     "asker",
+    "authority",
     "view",
     "budget",
     "window",
@@ -63,9 +64,108 @@
           "type": "string",
           "minLength": 1,
           "description": "The caller's current task id, supplied by the caller and never inferred (flyingrobots/parley#61); omitted when the caller does not state it. Not the session: a session is a working period, a task is a unit of work inside one."
+        },
+        "on_behalf_of": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An asserted, unauthenticated principal. Grants nothing, and is never copied into authority."
         }
       },
       "description": "Who the read is for, and the context the budget is inferred from. The asker is not the view: two askers requesting the same view under the same budget get the same answer."
+    },
+    "authority": {
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reserved-open. Known: named (the caller named a policy), none (the caller named none, and the read is refused). There is no defaulted value: nothing applies a policy the caller did not select (round 3, U2). Reserved-open so that a later way of selecting, such as a user-owned configured selection, is a minor version; a reader that does not know the value concludes nothing about how the policy was selected."
+        },
+        "policy": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "const": "named"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "policy"
+        ],
+        "properties": {
+          "policy": {
+            "type": "object",
+            "required": [
+              "id",
+              "version"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "type": "object",
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "type": "object",
+              "required": [
+                "id",
+                "version"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "The context the caller asked for. Never a statement of what was applied; narrowing and disclosure are never on parley-vous.query."
     },
     "view": {
       "enum": [
@@ -107,24 +207,58 @@
     "window": {
       "type": "object",
       "required": [
-        "from",
-        "to"
+        "axis"
       ],
       "properties": {
+        "axis": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window."
+        },
         "from": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "Inclusive lower bound of the window, POSIX time in milliseconds. 0 means \"from the start of the history\"."
+          "description": "Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means \"from the start of the history\"."
         },
         "to": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "Inclusive upper bound of the window, POSIX time in milliseconds. Never below from."
+          "description": "Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from."
         }
       },
-      "description": "The stretch of history the read covers, always stated as two timestamps and echoed by the result's lens."
+      "if": {
+        "type": "object",
+        "required": [
+          "axis"
+        ],
+        "properties": {
+          "axis": {
+            "const": "writer_t"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "description": "The stretch of history the read covers, always stated as an axis and, for writer_t, two timestamps, echoed by the result's lens."
     },
     "note": {
       "type": "string",

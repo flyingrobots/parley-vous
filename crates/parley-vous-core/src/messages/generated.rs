@@ -121,11 +121,83 @@ pub enum FootprintComplete {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum LensCoverageExamined {
+    #[serde(rename = "whole")]
+    Whole,
+    #[serde(rename = "partial")]
+    Partial,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum LensCoverageInventory {
+    #[serde(rename = "established")]
+    Established,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum LensEvidenceIdentity {
+    #[serde(rename = "identified")]
+    Identified,
+    #[serde(rename = "unidentified")]
+    Unidentified,
+    #[serde(rename = "withheld")]
+    Withheld,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum LensEvidenceStable {
+    #[serde(rename = "stable")]
+    Stable,
+    #[serde(rename = "unstable")]
+    Unstable,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum LensLossBound {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "count-only")]
+    #[serde(rename = "none_in_scope")]
+    NoneInScope,
+    #[serde(rename = "count_only")]
     CountOnly,
+    #[serde(rename = "unknown")]
+    Unknown,
 }
 #[derive(
     Debug,
@@ -211,6 +283,26 @@ pub enum ManifestEntryKind {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum OutcomeAssessmentStatus {
+    #[serde(rename = "succeeded")]
+    Succeeded,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "not_established")]
+    NotEstablished,
+    #[serde(rename = "not_assessed")]
+    NotAssessed,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum OutputState {
     #[serde(rename = "unknown")]
     Unknown,
@@ -265,6 +357,30 @@ pub enum ReceiptRetentionPhase {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum ReportedOutcomeTerminal {
+    #[serde(rename = "conflicting")]
+    Conflicting,
+    #[serde(rename = "end_unusable")]
+    EndUnusable,
+    #[serde(rename = "end")]
+    End,
+    #[serde(rename = "startup_failed")]
+    StartupFailed,
+    #[serde(rename = "not_interpreted")]
+    NotInterpreted,
+    #[serde(rename = "none_in_window")]
+    NoneInWindow,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum RetentionOutcomeOutcome {
     #[serde(rename = "observed_absent")]
     ObservedAbsent,
@@ -301,40 +417,6 @@ pub enum RetentionPartOutcomeOutcome {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
-pub enum RunOutcome {
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "undetermined")]
-    Undetermined,
-    #[serde(rename = "succeeded")]
-    Succeeded,
-}
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    ::serde::Serialize,
-    ::serde::Deserialize
-)]
-pub enum RunReason {
-    #[serde(rename = "no_end_in_window")]
-    NoEndInWindow,
-    #[serde(rename = "end_status_unusable")]
-    EndStatusUnusable,
-}
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    ::serde::Serialize,
-    ::serde::Deserialize
-)]
 pub enum TransformLossesKnown {
     #[serde(rename = "declared")]
     Declared,
@@ -342,6 +424,17 @@ pub enum TransformLossesKnown {
     Unknown,
     #[serde(rename = "withheld")]
     Withheld,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Authority {
+    pub policy: PolicyRef,
+    /// Reserved-open. Known: authorized_scope (every result field may describe the authorized scope), restricted (the policy withholds some result fields; fixed markers stand in for them). A reader that does not know the value reads it as restricted.
+    pub disclosure: ::alloc::string::String,
+    /// Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. possible never depends on, and does not establish, that excluded evidence exists (B5, ruled).
+    pub narrowing: ::alloc::string::String,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct Bookkeeping {
@@ -793,6 +886,14 @@ pub struct Lens {
     pub query: LensQueryRef,
     /// Echoed from the query: who the result is for.
     pub asker: LensAsker,
+    /// The effective authority context the host applied. narrowing is meaningful here only, never on parley-vous.query.
+    pub authority: Authority,
+    /// The evidence the lens was built from (RFC 0001 C2, contracts Table 2).
+    pub evidence: LensEvidence,
+    /// Coverage of the authorized sources in scope (RFC 0001 C2, contracts Table 2).
+    pub coverage: LensCoverage,
+    /// Validation status of protocol records obtained and read in scope (RFC 0001 C10, contracts Table 2).
+    pub validation: LensValidation,
     /// The view this result is. Echoed from the query, from the same closed set.
     pub view: LensView,
     /// The budget actually applied, including a default the query did not supply. Constitutive, not decoration: two results computed under different budgets are not comparable, so a lens without it does not identify the view that produced the result.
@@ -841,6 +942,13 @@ pub struct LensAsker {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub task: ::core::option::Option<::alloc::string::String>,
+    /// An asserted, unauthenticated principal. Grants nothing, and is never copied into authority.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_lens_asker_on_behalf_of",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub on_behalf_of: ::core::option::Option<::alloc::string::String>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -865,12 +973,59 @@ pub struct LensBudget {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LensCoverage {
+    /// Reserved-open. Known: window, records. window means the authorized sources, cut by the lens's window on its axis. Stated before loading, never derived from what loaded. A reader that does not know the value treats coverage as unknown throughout (Table 3a-v).
+    pub scope: ::alloc::string::String,
+    /// Reserved-open. Known: listing. What the inventory rests on. A reader that does not know the value treats inventory as unknown (Table 3a-v).
+    pub basis: ::alloc::string::String,
+    /// Closed: established, unknown. established means every authorized source was enumerated without an enumeration error, relative to coverage.basis.
+    pub inventory: LensCoverageInventory,
+    /// Closed: whole, partial, unknown. Decided by Table 3a-ii and nothing else. whole is listing-relative when basis is listing and may stand beside stable: unknown.
+    pub examined: LensCoverageExamined,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LensEvidence {
+    /// Closed: identified, unidentified, withheld. id is required exactly when identified. Under a policy that discloses identity: identified when a valid manifest identity was established, unidentified otherwise. Under a policy that withholds identity: withheld always.
+    pub identity: LensEvidenceIdentity,
+    /// A commitment over evidence-set/1 naming the reader's manifest. Present exactly when identity is identified.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_lens_evidence_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub id: ::core::option::Option<Commitment>,
+    /// Closed: stable, unstable, unknown. stable and unstable need a named snapshot mechanism. A reader with no such mechanism writes unknown.
+    pub stable: LensEvidenceStable,
+    /// Logical tokens for the authorized sources, never paths; key as in the manifest (Table 8). Reserved-open: kind is receipts or history; location is repository, state or configured. An unknown token is read as "a source this reader cannot describe".
+    pub sources: ::alloc::vec::Vec<LensEvidenceSource>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LensEvidenceSource {
+    /// A label unique within the manifest, assigned by the host configuration, that names no path: repository, state, configured-1, configured-2 and so on. Reserved-open; an unknown token is read as "a source this reader cannot describe".
+    pub key: ::alloc::string::String,
+    /// Reserved-open. Known: receipts, history. An unknown token is read as "a source this reader cannot describe".
+    pub kind: ::alloc::string::String,
+    /// Reserved-open. Known: repository, state, configured. An unknown token is read as "a source this reader cannot describe".
+    pub location: ::alloc::string::String,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct LensLoss {
-    /// What kind of statement the loss is. none: nothing in the window was left out, so the result and the window hold the same records and excluded must be 0. Not restricted to the identity view: a view orders a result and filters none of it (flyingrobots/parley#49), so any view whose result reached the end of its order lost nothing. count-only: the excluded count is all that is known, which is a weak proxy. A measured distortion bound needs a translator to measure it and is a later version of this schema.
+    /// Closed: none_in_scope, count_only, unknown. Decided by Table 3a-iii and nothing else. none_in_scope requires excluded 0, folded 0, an empty by, and coverage.examined whole (the empty by and coverage.examined whole rules are reader checks until enforced by T4c).
     pub bound: LensLossBound,
-    /// How many records in the window the view did not name, whatever left them out: the budget, or a fold (folded). A proxy and a weak one: one withheld record can matter more than fifty, so this count cannot bound what the view loses.
+    /// The loss ledger, one entry per kind and unit; may be empty. Empty is a claim, not a default.
+    pub by: ::alloc::vec::Vec<LossEntry>,
+    /// How many records the reader loaded and examined, other than those of a withheld run (Table 3d row 4), the answer does not name (the budget's cut and the fold's). Always exact.
     pub excluded: i64,
-    /// How many of excluded were left out because their run was folded into another run of the same invocation and the same result, rather than by the budget (flyingrobots/parley#79): the records of every run the fold left out. A runs section's folded.records counts those its own run stands for, so the sections' folded.records sum to this number unless the budget left a run that stands for others out of records; that run has no section, so the sum is then smaller and this count is all the lens says of its fold. It depends on the window, the view and fold, never on the budget, so excluded minus folded is what the budget cut. At most excluded, which a schema cannot check; a reader can. Optional so that lines written under the earlier drafts still validate; parley-read always writes it, 0 included.
+    /// How many of excluded the fold left out. Always exact; at most excluded, which a schema cannot check; a reader can.
     #[serde(
         default,
         deserialize_with = "deserialize_lens_loss_folded",
@@ -890,9 +1045,50 @@ pub struct LensQueryRef {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LensValidation {
+    /// Distinct record occurrences (run, seq) in scope, other than those of a withheld run (Table 3d row 4), that carry a protocol id (parley-vous.\*), were obtained and read, and were left partial under spec §4.5 (record.unknown_pair, record.number_undecided). Always exact.
+    pub unvalidated: i64,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct LensWindow {
-    pub from: i64,
-    pub to: i64,
+    /// The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window.
+    pub axis: ::alloc::string::String,
+    /// Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history".
+    #[serde(
+        default,
+        deserialize_with = "deserialize_lens_window_from",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub from: ::core::option::Option<i64>,
+    /// Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_lens_window_to",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub to: ::core::option::Option<i64>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LossEntry {
+    /// Reserved-open. Known: budget, folded, filtered, unavailable, invalid, conflicting, redacted, not_permitted, not_retained, unknown. A reader that does not know the value reads the entry as kind unknown.
+    pub kind: ::alloc::string::String,
+    /// What is counted. Reserved-open. Known: record, line, run, receipt, sidecar, segment. Counts in different units are never added, and a count in a unit the reader does not know is compared with nothing.
+    pub unit: ::alloc::string::String,
+    /// Reserved-open. Known: exact (count is the number), unknown (the number is not established, and count is absent). A later contract may add a bounded quantity (RFC C3). A reader that does not know the value reads it as unknown and ignores count. count is required with exact; it is forbidden with unknown and on a not_permitted entry, as reader checks, and is left open under a later quantity, which may carry one.
+    pub quantity: ::alloc::string::String,
+    /// At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written. The fixed marker of Table 3a-iv's fourth case carries no count and asserts no affected unit.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_loss_entry_count",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub count: ::core::option::Option<i64>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -978,6 +1174,28 @@ pub struct OccurrenceRef {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub seq: ::core::option::Option<i64>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct OutcomeAssessment {
+    /// Closed; a further verdict is a major version. succeeded, failed: the rule was applied and yields it. not_established: the rule was applied and the reader writes neither, for the reason given. not_assessed: the reader did not apply the rule, and claims nothing about the records.
+    pub status: OutcomeAssessmentStatus,
+    /// Present exactly when status is not_established. Reserved-open. Known: records_conflict, terminal_unusable, records_not_interpreted, tool_defined_status, no_terminal_in_window, support_withheld. An unknown reason is read as not_established with no further claim.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_assessment_reason",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub reason: ::core::option::Option<::alloc::string::String>,
+    /// Sufficient witnesses for this assessment, beyond reported.source and reported.unread: the records Table 3b-iii names for the row applied, less any the policy forbids disclosing, and no others. It is not an exhaustive list of related records. Absent when the row names none, or when every record it names may not be disclosed.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_assessment_support",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub support: ::core::option::Option<::alloc::vec::Vec<RecordRef>>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1091,6 +1309,13 @@ pub struct QueryAsker {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub task: ::core::option::Option<::alloc::string::String>,
+    /// An asserted, unauthenticated principal. Grants nothing, and is never copied into authority.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_query_asker_on_behalf_of",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub on_behalf_of: ::core::option::Option<::alloc::string::String>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1119,10 +1344,22 @@ pub struct QueryBudget {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct QueryWindow {
-    /// Inclusive lower bound of the window, POSIX time in milliseconds. 0 means "from the start of the history".
-    pub from: i64,
-    /// Inclusive upper bound of the window, POSIX time in milliseconds. Never below from.
-    pub to: i64,
+    /// The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window.
+    pub axis: ::alloc::string::String,
+    /// Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history".
+    #[serde(
+        default,
+        deserialize_with = "deserialize_query_window_from",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub from: ::core::option::Option<i64>,
+    /// Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_query_window_to",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub to: ::core::option::Option<i64>,
     /// Fields this type does not name, kept so they survive a round trip.
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
@@ -1147,11 +1384,13 @@ pub struct ReadQuery {
     pub session: ::core::option::Option<::alloc::string::String>,
     /// Who the read is for, and the context the budget is inferred from. The asker is not the view: two askers requesting the same view under the same budget get the same answer.
     pub asker: QueryAsker,
+    /// The context the caller asked for. Never a statement of what was applied; narrowing and disclosure are never on parley-vous.query.
+    pub authority: RequestedAuthority,
     /// The shape of the answer, one token from a closed set. Never inferred: there is no privileged view, so a missing view is refused rather than guessed. Adding a token is a version of this schema.
     pub view: ReadQueryView,
     /// The size of answer the asker will accept. One documented default applies when it is not supplied, and the applied budget is carried verbatim by the result's lens, so a default is never invisible.
     pub budget: QueryBudget,
-    /// The stretch of history the read covers, always stated as two timestamps and echoed by the result's lens.
+    /// The stretch of history the read covers, always stated as an axis and, for writer_t, two timestamps, echoed by the result's lens.
     pub window: QueryWindow,
     /// Free text from the asker, recorded and never parsed. Nothing in the answer branches on it.
     #[serde(
@@ -1535,6 +1774,56 @@ pub struct Redaction {
     pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct ReportedOutcome {
+    /// Closed; decided by Table 3b-ii. A new terminal kind is a change to the specification and a major version of the lens.
+    pub terminal: ReportedOutcomeTerminal,
+    /// The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reported_outcome_code",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub code: ::core::option::Option<i64>,
+    /// Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reported_outcome_codes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub codes: ::core::option::Option<::alloc::vec::Vec<i64>>,
+    /// The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reported_outcome_source",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub source: ::core::option::Option<RecordRef>,
+    /// Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reported_outcome_unread",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub unread: ::core::option::Option<::alloc::vec::Vec<RecordRef>>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RequestedAuthority {
+    /// Reserved-open. Known: named (the caller named a policy), none (the caller named none, and the read is refused). There is no defaulted value: nothing applies a policy the caller did not select (round 3, U2). Reserved-open so that a later way of selecting, such as a user-owned configured selection, is a minor version; a reader that does not know the value concludes nothing about how the policy was selected.
+    pub source: ::alloc::string::String,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_requested_authority_policy",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub policy: ::core::option::Option<PolicyRef>,
+    /// Fields this type does not name, kept so they survive a round trip.
+    #[serde(flatten)]
+    pub extra: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct RetentionOutcome {
     /// A slot of the intended record. Each intended slot has exactly one outcome in a settlement.
     pub slot: ::alloc::string::String,
@@ -1721,20 +2010,10 @@ pub struct RunSection {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
-    /// What the records in the window establish about the run: failed for an error, a startup failure or a non-zero end; succeeded for an end of 0 and nothing against it; undetermined otherwise (spec §1.2a). It is the window's verdict, not the digest's: a run whose end the bound cut is still succeeded. Absent when the reader established none.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_run_section_outcome",
-        skip_serializing_if = "::core::option::Option::is_none"
-    )]
-    pub outcome: ::core::option::Option<RunOutcome>,
-    /// Why the outcome is undetermined, present exactly when it is. no_end_in_window: the window holds no end for the run, which cannot say whether the run ended later or never did. end_status_unusable: the window holds an end whose status is not a number.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_run_section_reason",
-        skip_serializing_if = "::core::option::Option::is_none"
-    )]
-    pub reason: ::core::option::Option<RunReason>,
+    /// The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii).
+    pub reported: ReportedOutcome,
+    /// The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii).
+    pub assessment: OutcomeAssessment,
     /// Present when the window does not hold the run's receipt head, so tool, v and argv are not known from it. Absent when it does.
     ///
     /// Always `"not_in_window"`.
@@ -2209,6 +2488,11 @@ fn deserialize_lens_asker_cwd<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "cwd")
 }
+fn deserialize_lens_asker_on_behalf_of<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "on_behalf_of")
+}
 fn deserialize_lens_asker_task<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -2224,10 +2508,30 @@ fn deserialize_lens_budget_ms<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "ms")
 }
+fn deserialize_lens_evidence_id<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<Commitment>, D::Error> {
+    refuse_null_field(deserializer, "id")
+}
 fn deserialize_lens_loss_folded<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "folded")
+}
+fn deserialize_lens_window_from<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "from")
+}
+fn deserialize_lens_window_to<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "to")
+}
+fn deserialize_loss_entry_count<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "count")
 }
 fn deserialize_manifest_entry_code<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2253,6 +2557,19 @@ fn deserialize_occurrence_ref_seq<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "seq")
+}
+fn deserialize_outcome_assessment_reason<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "reason")
+}
+fn deserialize_outcome_assessment_support<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<RecordRef>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "support")
 }
 fn deserialize_output_descriptor_bytes<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2289,6 +2606,11 @@ fn deserialize_query_asker_cwd<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "cwd")
 }
+fn deserialize_query_asker_on_behalf_of<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "on_behalf_of")
+}
 fn deserialize_query_asker_task<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -2303,6 +2625,16 @@ fn deserialize_query_budget_ms<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "ms")
+}
+fn deserialize_query_window_from<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "from")
+}
+fn deserialize_query_window_to<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "to")
 }
 fn deserialize_read_query_fold<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2473,6 +2805,34 @@ fn deserialize_record_ref_t<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "t")
 }
+fn deserialize_reported_outcome_code<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "code")
+}
+fn deserialize_reported_outcome_codes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::vec::Vec<i64>>, D::Error> {
+    refuse_null_field(deserializer, "codes")
+}
+fn deserialize_reported_outcome_source<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<RecordRef>, D::Error> {
+    refuse_null_field(deserializer, "source")
+}
+fn deserialize_reported_outcome_unread<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<RecordRef>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "unread")
+}
+fn deserialize_requested_authority_policy<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<PolicyRef>, D::Error> {
+    refuse_null_field(deserializer, "policy")
+}
 fn deserialize_retention_subject_id<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<Commitment>, D::Error> {
@@ -2556,16 +2916,6 @@ fn deserialize_run_section_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
-}
-fn deserialize_run_section_outcome<'de, D: ::serde::Deserializer<'de>>(
-    deserializer: D,
-) -> ::core::result::Result<::core::option::Option<RunOutcome>, D::Error> {
-    refuse_null_field(deserializer, "outcome")
-}
-fn deserialize_run_section_reason<'de, D: ::serde::Deserializer<'de>>(
-    deserializer: D,
-) -> ::core::result::Result<::core::option::Option<RunReason>, D::Error> {
-    refuse_null_field(deserializer, "reason")
 }
 fn deserialize_run_section_resolved<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

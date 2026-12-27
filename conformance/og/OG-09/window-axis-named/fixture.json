@@ -1,0 +1,37 @@
+{
+  "case": "OG-09",
+  "name": "window-axis-named",
+  "kind": "read.lens",
+  "artifacts": ["ts-reader", "rust-reader"],
+  "about": "OG-09 (RFC 0001 C7, contracts Table 2): every lens names its window axis (writer_t) so timestamps are scoped to the writer_t axis and carry no causal claim.",
+  "author": "Written by hand from contracts Table 2 and Table 2c for flyingrobots/parley-vous#564 (RFC 0001 task T4a), before either reader was updated to emit window.axis.",
+  "store": {
+    "receipts": [
+      { "file": "receipts/01M81NYC9E28S33150VJB09001.jsonl", "access": "readable" }
+    ]
+  },
+  "read": {
+    "view": "everything",
+    "window": { "axis": "writer_t", "from": 0, "to": 1767312000000 },
+    "budget": { "records": 100 }
+  },
+  "expected": {
+    "lens": [
+      {
+        "member": "window.axis",
+        "equals": "writer_t",
+        "because": "Contracts Table 2: window.axis is required on parley-vous.lens and defaults to writer_t for POSIX millisecond bounds."
+      },
+      {
+        "member": "coverage.scope",
+        "equals": "window",
+        "because": "Contracts Table 2: the read asks for a window cut on window.axis."
+      },
+      {
+        "member": "coverage.basis",
+        "equals": "listing",
+        "because": "Contracts Table 2: sources are enumerated once at acquisition."
+      }
+    ]
+  }
+}
