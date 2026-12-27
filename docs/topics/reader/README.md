@@ -48,7 +48,7 @@ distinct families, and the fifth is the identity.
 | `what-failed` | The errors, the warnings and the ends of runs that did not succeed | no — failure is already its whole surface |
 | `what-changed` | Subject-matter writes, and the inputs they consumed | **yes** |
 | `how-it-decided` | The decisions and their reasons — the `receipt.step` records | no |
-| `everything` | Every record in the window, in `(run, seq)` order | no — it is the identity |
+| `everything` | Every record in the window, in `(t, run, seq)` order (undated records last) | no — it is the identity |
 
 The third column is a **derivation from this vocabulary, not a field**. `parley-vous.query` carries
 nothing saying "this purpose implies a change"; of the five tokens exactly one is an answer about a
