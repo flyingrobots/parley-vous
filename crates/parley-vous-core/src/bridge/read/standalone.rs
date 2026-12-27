@@ -1,12 +1,12 @@
 //! A load that never starts a writer. Single files use the same merge as located receipts.
-use super::{Bridge, complete, validator};
+use super::{Bridge, bridge_local_user_admitted, complete, validator};
 use crate::bridge::{
     generated::{ReadLoadOutcome, ReadLoadRequest},
     outcome::{self, Outcome},
     payload,
 };
 use crate::port::{Environment, Filesystem};
-use crate::read::{LoadOptions, ReadValidator, Where, load_for, load_one_for};
+use crate::read::{LoadOptions, ReadValidator, Where, load_for_admitted, load_one_for};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use serde_json::{Map, Value};
 
@@ -68,11 +68,13 @@ impl Bridge {
             callback = self.read_callback(load.validator_slot, opts.validate)?;
         }
         let numbers = validator::profile(javascript, callback.as_ref());
+        let admitted = bridge_local_user_admitted(env)
+            .map_err(|refusal| outcome::code(refusal.code.as_str()))?;
         let load = if let Some(file) = request.file {
             load_one_for(fs, env, &file, source, &opts, numbers)
                 .map_err(|_| outcome::code("read.file_unavailable"))?
         } else {
-            load_for(fs, env, &opts, numbers)
+            load_for_admitted(fs, env, &opts, numbers, Some(&admitted))
                 .map_err(|_| outcome::code("read.locations_unavailable"))?
         };
         if callback.as_ref().is_some_and(ReadValidator::failed) {

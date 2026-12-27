@@ -87,15 +87,36 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn reader_refusals_and_original_payload_bytes_reach_the_core() -> Result<(), Box<dyn Error>> {
-    use parley_vous::read::{OpenOutcome, OpenRequest, QueryOptions, QueryOutcome, QueryRequest};
+    use parley_vous::read::{
+        AuthoritySelection, HostAuthorityState, HostPolicyConfig, OpenOutcome, OpenRequest,
+        QueryOptions, QueryOutcome, QueryRequest, SourceSelection,
+    };
     let mut adapter = Adapter::new()?;
     let options = QueryOptions::default();
+    let selection = AuthoritySelection::local_user();
+    let host_state = HostAuthorityState::Established(HostPolicyConfig {
+        allow_builtin_discovery: true,
+        ..HostPolicyConfig::default()
+    });
+    let sources = SourceSelection::builtin_discovery();
     assert!(matches!(
-        adapter.open(&OpenRequest::default(), &options),
+        adapter.open(
+            &OpenRequest::default(),
+            &options,
+            &selection,
+            &host_state,
+            &sources,
+        )?,
         Ok(OpenOutcome::Refused(_))
     ));
     assert!(matches!(
-        adapter.query(&QueryRequest::default(), &options),
+        adapter.query(
+            &QueryRequest::default(),
+            &options,
+            &selection,
+            &host_state,
+            &sources,
+        )?,
         Ok(QueryOutcome::Refused(_))
     ));
     let (bridge, mut host) = adapter.wire();

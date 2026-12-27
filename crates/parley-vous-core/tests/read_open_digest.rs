@@ -12,12 +12,14 @@
 
 mod read_query_common;
 
+mod read_local_user;
 use parley_vous_core::port::{Clock, UnixMillis};
 use parley_vous_core::read::{
     AskerRequest, BudgetBound, BudgetPhase, LoadedRecord, OpenAnswer, OpenBudgetRequest,
     OpenDeclined, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
-    ReuseReason, Validation, WindowRequest, open_records,
+    ReuseReason, Validation, WindowRequest,
 };
+use read_local_user::open_records;
 use read_query_common::{
     Scripted, T0, WIDE, World, answered, budgeted, end, head, millis, run_id, step, writer_run,
 };

@@ -290,14 +290,18 @@ impl Adapter {
     /// Use the core reader's query options and return its digest or decline.
     ///
     /// # Errors
-    /// Returns the core's query error unchanged.
+    /// Returns an authority refusal before starting any run or touching the filesystem, or the
+    /// core's query error unchanged.
     pub fn query(
         &mut self,
         request: &read::QueryRequest,
         options: &read::QueryOptions,
-    ) -> Result<read::QueryOutcome, read::QueryError> {
+        selection: &read::AuthoritySelection,
+        host_state: &read::HostAuthorityState,
+        sources: &read::SourceSelection,
+    ) -> Result<Result<read::QueryOutcome, read::QueryError>, read::AuthorityRefusal> {
         let (_, host) = self.wire();
-        read::query_receipts(
+        read::query_receipts_authorized(
             host.fs,
             host.env,
             host.clock,
@@ -305,20 +309,27 @@ impl Adapter {
             host.streams,
             request,
             options,
+            selection,
+            host_state,
+            sources,
         )
     }
 
     /// Open the specified records in order, using the core's drill-down operation.
     ///
     /// # Errors
-    /// Returns the core's query error unchanged.
+    /// Returns an authority refusal before starting any run or touching the filesystem, or the
+    /// core's query error unchanged.
     pub fn open(
         &mut self,
         request: &read::OpenRequest,
         options: &read::QueryOptions,
-    ) -> Result<read::OpenOutcome, read::QueryError> {
+        selection: &read::AuthoritySelection,
+        host_state: &read::HostAuthorityState,
+        sources: &read::SourceSelection,
+    ) -> Result<Result<read::OpenOutcome, read::QueryError>, read::AuthorityRefusal> {
         let (_, host) = self.wire();
-        read::open_records(
+        read::open_records_authorized(
             host.fs,
             host.env,
             host.clock,
@@ -326,6 +337,9 @@ impl Adapter {
             host.streams,
             request,
             options,
+            selection,
+            host_state,
+            sources,
         )
     }
 }

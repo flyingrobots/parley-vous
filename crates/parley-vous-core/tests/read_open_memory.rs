@@ -17,12 +17,14 @@ mod read_query_common;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::port::{Access, Filesystem};
 use parley_vous_core::read::{
     AskerRequest, OpenAnswer, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind, OpenRequest,
-    QueryOptions, RecordRequest, WindowRequest, open_records,
+    QueryOptions, RecordRequest, WindowRequest,
 };
+use read_local_user::open_records;
 use read_query_common::{RECEIPTS, T0, WIDE, World, end, head, run_id};
 use serde_json::json;
 

@@ -12,8 +12,10 @@
 
 mod read_common;
 
-use parley_vous_core::read::{PathError, ReadError, ReadOptions, normalise, read_receipt_file};
+mod read_local_user;
+use parley_vous_core::read::{PathError, ReadError, ReadOptions, normalise};
 use read_common::{RUN, ok_end, put, world};
+use read_local_user::read_receipt_file;
 
 #[test]
 fn normalise_resolves_relative_dot_and_dot_dot_against_the_base() {

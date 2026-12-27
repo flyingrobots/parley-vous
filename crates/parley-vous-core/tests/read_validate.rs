@@ -14,11 +14,13 @@
 
 mod read_common;
 
+mod read_local_user;
 use parley_vous_core::read::{
     Bundle, DefectCode, Load, LoadOptions, PairStatus, SUPPORTED_KEYWORDS, Shape, Treatment,
-    UnvalidatedWhy, Validation, Validator, Verdict, load_receipts, positions, validate_against,
+    UnvalidatedWhy, Validation, Validator, Verdict, positions, validate_against,
 };
 use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, result, world};
+use read_local_user::load_receipts;
 use serde_json::{Value, json};
 
 fn load_lines(ls: &[String]) -> Load {

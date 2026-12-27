@@ -10,11 +10,12 @@
 )]
 
 mod read_common;
+mod read_local_user;
 
-use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::FsErrorKind;
-use parley_vous_core::read::{LineBuffer, RawLine, read_lines, read_lines_chunked, split_lines};
+use parley_vous_core::read::{LineBuffer, RawLine, split_lines};
 use read_common::{put, world};
+use read_local_user::read_lines;
 
 fn line(n: usize, text: &str) -> RawLine {
     RawLine {
@@ -109,74 +110,39 @@ fn bytes_that_are_not_utf_8_are_kept_as_they_are() {
 }
 
 #[test]
-fn a_file_is_read_through_the_port_in_chunks_and_split_like_the_whole() {
-    let (mut fs, _) = world();
+fn a_file_is_read_through_the_port_and_split_like_the_whole() {
+    let (mut fs, env) = world();
     let text = "one\ntwo \u{e9}\n\nlast";
     put(&mut fs, "/work/f.jsonl", text.as_bytes());
     let whole = split_lines(text.as_bytes());
-    for chunk in [1, 2, 3, 5, 7, 64, 1000] {
-        assert_eq!(
-            read_lines_chunked(&fs, "/work/f.jsonl", chunk).unwrap(),
-            whole,
-            "chunk {chunk}"
-        );
-    }
-    assert_eq!(read_lines(&fs, "/work/f.jsonl").unwrap(), whole);
-}
-
-#[test]
-fn a_zero_chunk_still_reads_the_file() {
-    let (mut fs, _) = world();
-    put(&mut fs, "/work/f.jsonl", b"a\nb\n");
-    assert_eq!(
-        read_lines_chunked(&fs, "/work/f.jsonl", 0)
-            .unwrap()
-            .lines
-            .len(),
-        2
-    );
+    assert_eq!(read_lines(&fs, &env, "/work/f.jsonl").unwrap(), whole);
 }
 
 #[test]
 fn a_file_larger_than_one_default_chunk_is_whole() {
-    let (mut fs, _) = world();
+    let (mut fs, env) = world();
     let big = (0..30_000)
         .map(|i| format!("{{\"i\":{i}}}\n"))
         .collect::<Vec<_>>()
         .concat();
     assert!(big.len() > 3 * 65_536);
     put(&mut fs, "/work/f.jsonl", big.as_bytes());
-    let split = read_lines(&fs, "/work/f.jsonl").unwrap();
+    let split = read_lines(&fs, &env, "/work/f.jsonl").unwrap();
     assert_eq!(split.lines.len(), 30_000);
     assert_eq!(split.lines[29_999], line(30_000, "{\"i\":29999}"));
 }
 
 #[test]
-fn a_read_that_fails_partway_fails_the_whole_read() {
-    let (mut fs, _) = world();
-    put(&mut fs, "/work/f.jsonl", b"aaaa\nbbbb\ncccc\n");
-    // The first chunk reads; the second is refused.
-    fs.inject(
-        Op::ReadAt,
-        Paths::Exactly("/work/f.jsonl"),
-        Fault::Refuse(FsErrorKind::Other, "I/O error".to_owned()),
-        1,
-        None,
-    )
-    .unwrap();
-    let err = read_lines_chunked(&fs, "/work/f.jsonl", 6).unwrap_err();
-    assert_eq!(err.kind(), FsErrorKind::Other);
-}
-
-#[test]
 fn a_missing_file_and_a_directory_are_refused_by_the_port() {
-    let (fs, _) = world();
+    let (fs, env) = world();
     assert_eq!(
-        read_lines(&fs, "/work/none.jsonl").unwrap_err().kind(),
+        read_lines(&fs, &env, "/work/none.jsonl")
+            .unwrap_err()
+            .kind(),
         FsErrorKind::NotFound
     );
     assert_eq!(
-        read_lines(&fs, "/work").unwrap_err().kind(),
+        read_lines(&fs, &env, "/work").unwrap_err().kind(),
         FsErrorKind::Other
     );
 }

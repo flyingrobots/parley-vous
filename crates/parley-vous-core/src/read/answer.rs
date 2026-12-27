@@ -267,45 +267,6 @@ impl QueryError {
 /// A refused read touches no port. An accepted one reads the monotonic clock once, which its
 /// `budget.ms` runs from, and is a run (`tool` and `v` from [`QueryOptions::reader`], command
 /// `read`): its bootstrap line, its `parley-vous.query` record and its `parley-vous.lens` digest go
-/// to stdout, and its receipt holds the head, the query, a step saying it was recorded, a step
-/// saying how the window ranked, the digest, a step saying what the digest named, and `end`. A
-/// read that declines holds a step and a `query.over_budget` error in place of the digest and its
-/// step. `asker.cwd` is the working directory when the request states none; `asker.task` is never
-/// inferred. `inv` is over the question: the view, the window, the budget, the asker's tool and
-/// task, and `fold` when stated, never the directory (§2.2).
-///
-/// # Errors
-///
-/// [`QueryError`] when an accepted read's working directory cannot be had, its run cannot start, a
-/// line of it cannot be written, or the receipts cannot be located.
-pub fn query_receipts<F, E, C, R, S>(
-    fs: &mut F,
-    env: &E,
-    clock: &mut C,
-    randomness: &mut R,
-    streams: &mut S,
-    request: &QueryRequest,
-    opts: &QueryOptions,
-) -> Result<QueryOutcome, QueryError>
-where
-    F: Filesystem,
-    E: Environment,
-    C: Clock,
-    R: Randomness,
-    S: Streams,
-{
-    query_with_profile(
-        fs,
-        env,
-        clock,
-        randomness,
-        streams,
-        request,
-        (opts, super::NumberProfile::Exact, false),
-        None,
-    )
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"

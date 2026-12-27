@@ -13,13 +13,15 @@
 
 mod read_common;
 
+mod read_local_user;
 use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::FsErrorKind;
 use parley_vous_core::read::{
     Defect, DefectCode, FileRead, LineOutcome, PairStatus, READER_DEPTH_LIMIT, ReadError,
-    ReadOptions, Record, Source, read_receipt_file, scan_line,
+    ReadOptions, Record, Source, scan_line,
 };
 use read_common::{RUN, RUN2, end, ok_end, put, result, world};
+use read_local_user::read_receipt_file;
 
 const FILE: &str = "/work/f.jsonl";
 

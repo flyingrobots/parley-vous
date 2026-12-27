@@ -79,6 +79,10 @@ where
     R: Randomness,
     S: Streams,
 {
+    let admitted = match super::bridge_local_user_admitted(host.env) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return answer(outcome::code(refusal.code.as_str())),
+    };
     match open_records_with_profile(
         host.fs,
         host.env,
@@ -87,7 +91,7 @@ where
         host.streams,
         request,
         (options, numbers),
-        None,
+        Some(&admitted),
     ) {
         Ok(OpenOutcome::Answered(open)) if complete => super::complete::answered(*open),
         Ok(OpenOutcome::Declined(open)) if complete => super::complete::declined(*open),

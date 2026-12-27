@@ -13,11 +13,13 @@ mod read_common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod read_local_user;
 use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
 use parley_vous_core::read::{
-    Load, LoadOptions, LoadedRecord, Outcome, ReuseReason, View, fold_runs, load_receipts,
+    Load, LoadOptions, LoadedRecord, Outcome, ReuseReason, View, fold_runs,
 };
 use read_common::{RECEIPTS, lines, put, world};
+use read_local_user::load_receipts;
 
 fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
     let (fs, mut env) = world();

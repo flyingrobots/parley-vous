@@ -13,14 +13,16 @@
 
 mod read_query_common;
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::port::{Access, Filesystem, StreamName};
 use parley_vous_core::read::{
     AskerRequest, LoadOptions, LoadedRecord, LocateOptions, OpenAnswer, OpenBudgetRequest,
     OpenOutcome, OpenOutcomeKind, OpenRequest, Opened, QueryOptions, READER_DEPTH_LIMIT,
-    RecordRequest, ReuseReason, SidecarState, Validation, Validator, WindowRequest, load_receipts,
-    open_records, plan_open, record_bytes,
+    RecordRequest, ReuseReason, SidecarState, Validation, Validator, WindowRequest, plan_open,
+    record_bytes,
 };
+use read_local_user::{load_receipts, open_records};
 use read_query_common::{RECEIPTS, T0, WIDE, World, end, head, receipt_path, run_id, step};
 use serde_json::{Value, json};
 
@@ -579,7 +581,7 @@ fn rd_33b_a_drill_down_is_recorded_as_a_query_naming_the_ids_it_opens() {
     };
     assert_eq!(
         (schema.id.as_str(), schema.version.as_str()),
-        ("parley-vous.query", "1.0.0")
+        ("parley-vous.query", "2.0.0")
     );
     assert_eq!(
         q.value["records"],

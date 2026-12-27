@@ -6,12 +6,14 @@
 )]
 mod history_common;
 use history_common::*;
+mod read_local_user;
 use parley_vous_core::port::StreamName;
-use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
+use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator};
 use parley_vous_core::write::{
     ContextualTransform, DeclaredProjection, HistoryTransform, ProjectionError, Record, Route,
     SuspectedSecrets, TransformIdentity,
 };
+use read_local_user::load_receipts;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 

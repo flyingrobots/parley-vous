@@ -15,12 +15,14 @@
 #[path = "read_query_common/mod.rs"]
 mod read_query_common;
 
+mod read_local_user;
 use parley_vous_core::port::{Access, Filesystem, StreamName};
 use parley_vous_core::read::{
     AskerRequest, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind, OpenRefusalCode, OpenRequest,
-    QueryOptions, RecordRequest, WindowRequest, open_records,
+    QueryOptions, RecordRequest, WindowRequest,
 };
 use parley_vous_core::schema::{Verdict, validate_against};
+use read_local_user::open_records;
 use read_query_common::{RECEIPTS, T0, WIDE, World, end, head, receipt_path, run_id, step};
 use serde_json::{Value, json};
 

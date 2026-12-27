@@ -26,11 +26,12 @@ use history_common::{
     DAY_MS, HIST, Host, Proc, SEGMENT, emit, end, host, how, parsed, plant, prepare, proc, proc_in,
     receipt_text, record, result, start, start_with, stream, text, warnings,
 };
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
 use parley_vous_core::port::UnixMillis;
 use parley_vous_core::port::{Filesystem as _, FsErrorKind, StreamName};
-use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
+use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator};
 use parley_vous_core::schema::subset_gap;
 use parley_vous_core::write::{
     DeclaredSecrets, HistoryTransform, MAX_DEPTH, NUMBER_UNREPRESENTABLE_CODE, Refusal, Route, Run,
@@ -38,6 +39,7 @@ use parley_vous_core::write::{
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, check_line,
     collect_secret_values,
 };
+use read_local_user::load_receipts;
 use serde_json::{Value, json};
 
 type Outcome = Result<Option<Value>, TransformFailed>;
