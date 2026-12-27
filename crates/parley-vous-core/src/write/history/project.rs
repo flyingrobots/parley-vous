@@ -129,6 +129,7 @@ impl TransformIdentity {
     }
 
     /// Sets the transform's declared loss contract (`losses` on `parley-vous.history.transform`).
+    #[must_use]
     pub fn with_losses(mut self, losses: TransformLosses) -> Self {
         self.losses = losses;
         self
