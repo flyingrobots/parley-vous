@@ -481,7 +481,7 @@ export const CORE_CRATE = "parley-vous-core";
 /** Where a wheel carries the core module and its identity, as scripts/core-artifact.ts reads them. */
 export const WHEEL_CORE = "parley_vous/core";
 /** The package directory a wheel is built from: its root is that directory, so a module there has the same relative path in the wheel. */
-export const WHEEL_HOME = "packages/parley-emit-py";
+export const WHEEL_HOME = "packages/parley-vous-py";
 
 /** The working tree's top-level schema set: what a core embeds when its identity names that set's digest. */
 function treeSetOf(repo: string): Context["treeSet"] {

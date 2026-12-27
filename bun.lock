@@ -14,10 +14,6 @@
         "web-tree-sitter": "^0.27.3",
       },
     },
-    "packages/parley-emit-py": {
-      "name": "@flyingrobots/parley-emit-py",
-      "version": "0.3.0",
-    },
     "packages/parley-vous": {
       "name": "parley-vous",
       "version": "0.1.0",
@@ -27,13 +23,17 @@
         "ajv-formats": "^3.0.1",
       },
     },
+    "packages/parley-vous-py": {
+      "name": "@flyingrobots/parley-emit-py",
+      "version": "0.3.0",
+    },
     "shared/secret-shapes": {
       "name": "@flyingrobots/secret-shapes",
       "version": "0.1.0",
     },
   },
   "packages": {
-    "@flyingrobots/parley-emit-py": ["@flyingrobots/parley-emit-py@workspace:packages/parley-emit-py"],
+    "@flyingrobots/parley-emit-py": ["@flyingrobots/parley-emit-py@workspace:packages/parley-vous-py"],
 
     "@flyingrobots/secret-shapes": ["@flyingrobots/secret-shapes@workspace:shared/secret-shapes"],
 

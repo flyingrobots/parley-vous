@@ -219,7 +219,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      # packages/parley-emit-py promises Python 3.9 or later, so the gate runs it on the oldest
+      # packages/parley-vous-py promises Python 3.9 or later, so the gate runs it on the oldest
       # version it promises; bun test shells out to python3 for its suite and its oracles. The
       # runner image ships no 3.9 for actions/setup-python, so uv installs a standalone build.
       - uses: astral-sh/setup-uv@v6

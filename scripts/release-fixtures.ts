@@ -82,7 +82,7 @@ export const snap = (id: string, version: string) => `schemas/released/${id}/${v
 export function sync(dir: string): void {
   run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-vous"));
   run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-read"));
-  run("python3", ["scripts/sync_schemas.py"], join(dir, "packages/parley-emit-py"));
+  run("python3", ["scripts/sync_schemas.py"], join(dir, "packages/parley-vous-py"));
 }
 
 export const CHANGELOG_RELEASED = [
@@ -114,8 +114,8 @@ export function buildReleased(dir: string): void {
   put(dir, "packages/parley-read/src/query.ts", 'export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;\n');
   put(dir, "packages/parley-read/src/digest.ts", 'export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;\n');
   put(dir, "packages/parley-read/scripts/sync-schemas.ts", SYNC);
-  put(dir, "packages/parley-emit-py/package.json", text({ name: PY, version: "0.3.0", private: true }));
-  put(dir, "packages/parley-emit-py/parley_emit.py", [
+  put(dir, "packages/parley-vous-py/package.json", text({ name: PY, version: "0.3.0", private: true }));
+  put(dir, "packages/parley-vous-py/parley_emit.py", [
     '"""A stand-in for parley_emit.py: the embedded block and the identities it stamps."""',
     "from typing import Any, Dict", "",
     '__version__ = "0.3.0"', "",
@@ -130,7 +130,7 @@ export function buildReleased(dir: string): void {
     "    import hashlib, json",
     '    print(json.dumps({"event": "vendor.info", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest()}))', "",
   ].join("\n"));
-  put(dir, "packages/parley-emit-py/scripts/sync_schemas.py", [
+  put(dir, "packages/parley-vous-py/scripts/sync_schemas.py", [
     "#!/usr/bin/env python3",
     "import hashlib, json, os, subprocess, sys",
     "HERE = os.path.dirname(os.path.abspath(__file__))",

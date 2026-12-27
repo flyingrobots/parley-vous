@@ -51,7 +51,7 @@
     "sha256": "69a7e8f5cd388c1dfd2c89d114b3694ab8a22a3570e7f9138c38b7cfddcf6233"
   },
   "python": {
-    "path": "packages/parley-emit-py/parley_vous_messages.py",
+    "path": "packages/parley-vous-py/parley_vous_messages.py",
     "sha256": "5c09b1a9ad210dde9fa02a337d6e7b74bf0a27622b85408a93a7e41d66b73a6f"
   },
   "bridge": {
@@ -119,7 +119,7 @@
       "sha256": "ee9f233f9b29f06f2e7a672aca458d9c90cd70b11283447723d8b80c307437d1"
     },
     "python": {
-      "path": "packages/parley-emit-py/parley_vous_bridge.py",
+      "path": "packages/parley-vous-py/parley_vous_bridge.py",
       "sha256": "d131e501b92fca62284361de2c28753057a7a104fe8063be5bf8a40ca66d829a"
     }
   }

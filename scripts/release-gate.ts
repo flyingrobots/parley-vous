@@ -264,7 +264,7 @@ export function runGate(o: GateOptions): Gate {
       mkdirSync(wheelDir, { recursive: true });
       if (spawnSync("python3", ["-I", "-m", "zipfile", "-e", path, wheelDir]).status === 0) {
         for (const f of filesUnder(wheelDir)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(wheelDir, f))) });
-        if (existsSync(join(repo, pkg.dir === "parley-emit-py" ? "packages/parley-emit-py/parley_vous/core/identity.json" : ""))) {
+        if (existsSync(join(repo, pkg.dir === "parley-vous-py" ? "packages/parley-vous-py/parley_vous/core/identity.json" : ""))) {
           try {
             checkCoreArchive(repo, path);
           } catch (error) {

@@ -48,7 +48,7 @@ if (modulePath === undefined) {
         expect(spawnSync("tar", ["-czf", archive, "-C", dir, "package"]).status).toBe(0);
         expect(() => checkCoreArchive(dir, archive)).toThrow();
       };
-      const pythonDir = join(dir, "packages/parley-emit-py/parley_vous/core");
+      const pythonDir = join(dir, "packages/parley-vous-py/parley_vous/core");
       mkdirSync(pythonDir, { recursive: true });
       cpSync(join(staged, "identity.json"), join(pythonDir, "identity.json"));
       const wheel = join(dir, "parley_vous-0.0.1-py3-none-any.whl");

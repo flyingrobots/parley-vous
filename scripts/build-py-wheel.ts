@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Build and verify the `parley_vous_py` release wheel from packages/parley-emit-py.
+// Build and verify the `parley_vous_py` release wheel from packages/parley-vous-py.
 //
 // In a clean staging copy (never modifying the working tree), this script:
 //   1. Stages `parley_vous/core/parley-vous.wasm` and `parley_vous/core/identity.json`
@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stagePythonCore } from "./pack-core.ts";
 
-export const PY_PACKAGE_DIR = "packages/parley-emit-py";
+export const PY_PACKAGE_DIR = "packages/parley-vous-py";
 export const GENERATED_PY_MODULES = ["parley_vous_messages", "parley_vous_bridge"] as const;
 export const REQUIRED_CORE_MEMBERS = ["parley_vous/core/parley-vous.wasm", "parley_vous/core/identity.json"] as const;
 export const REQUIRED_TYPING_MEMBERS = [
