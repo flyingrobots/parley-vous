@@ -10,6 +10,7 @@
 
 mod complete;
 mod open;
+pub(crate) use open::opened as opened_record;
 mod plan;
 mod ranked;
 mod standalone;

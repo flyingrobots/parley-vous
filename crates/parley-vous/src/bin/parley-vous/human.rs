@@ -137,7 +137,7 @@ fn field_str<'a>(value: &'a Value, key: &str) -> &'a str {
 fn render_record(record: &Value, raw_line: &str) -> String {
     let event = field_str(record, "event");
     match event {
-        "run" | "query" => String::new(),
+        "run" | "query" | "page" => String::new(),
         "end" if record.get("status").and_then(Value::as_u64) == Some(0) => String::new(),
         "end" => {
             let status = record

@@ -63,7 +63,7 @@ use super::recorded::{
 use super::respond::decline_on_run;
 use super::retention::{expiry, retain_reads};
 use super::reuse::{Lookup, Ruling};
-use crate::messages::RecordId;
+use crate::messages::{Page, RecordId, SchemaRef};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
 
@@ -1197,23 +1197,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         );
     }
     let counts = OpenCounts::of(&opened);
-    ports.step(
-        run,
-        format!("opened {} of {} record(s)", counts.opened, counts.asked),
-        "an id that does not resolve, whose sidecar cannot be established, or that does not fit in the byte budget is that id's outcome rather than a failure of the read: one broken id must not lose the others",
-        detail(
-            json!({
-                "asked": counts.asked,
-                "opened": counts.opened,
-                "over_budget": counts.over_budget,
-                "sidecar_unavailable": counts.sidecar_unavailable,
-                "run_not_found": counts.run_not_found,
-                "seq_not_found": counts.seq_not_found,
-                "reuse_unavailable": counts.reuse_unavailable,
-            }),
-            None,
-        ),
-    )?;
+    report_and_emit(ports, run, &opened, counts)?;
     // The outcomes are built: retention now cannot delete beneath this drill-down's evaluation.
     retain_reads(ports, randomness, run, opts.retention)?;
     let ended = run
@@ -1231,6 +1215,62 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         status: ended.status,
         recorded,
     })))
+}
+
+/// Records the drill-down's outcome counts step and emits one `parley-vous.page` line per
+/// requested identity, in request order, carrying the Wesley-generated `OpenedRecord` payload with
+/// the original record nested under its own envelope (flyingrobots/parley-vous#433).
+fn report_and_emit<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    opened: &[Opened],
+    counts: OpenCounts,
+) -> Result<(), QueryError> {
+    ports.step(
+        run,
+        format!("opened {} of {} record(s)", counts.opened, counts.asked),
+        "an id that does not resolve, whose sidecar cannot be established, or that does not fit in the byte budget is that id's outcome rather than a failure of the read: one broken id must not lose the others",
+        detail(
+            json!({
+                "asked": counts.asked,
+                "opened": counts.opened,
+                "over_budget": counts.over_budget,
+                "sidecar_unavailable": counts.sidecar_unavailable,
+                "run_not_found": counts.run_not_found,
+                "seq_not_found": counts.seq_not_found,
+                "reuse_unavailable": counts.reuse_unavailable,
+            }),
+            None,
+        ),
+    )?;
+    for (index, entry) in opened.iter().enumerate() {
+        let cursor = opened
+            .get(index + 1)
+            .map(|next| format!("{}:{}:{}", index + 1, next.id.run, next.id.seq));
+        let has_more = cursor.is_some();
+        let payload = crate::bridge::opened_record(entry.clone());
+        let extra = match serde_json::to_value(&payload) {
+            Ok(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        let page = Page {
+            event: String::from("page"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            cursor,
+            has_more,
+            schema: SchemaRef {
+                id: String::from(Page::SCHEMA_ID),
+                version: String::from(Page::SCHEMA_VERSION),
+            },
+            producer: crate::write::placeholder_producer(),
+            extra,
+        };
+        let record = Record::from_message(&page).map_err(QueryError::Write)?;
+        ports.emit(run, Route::Stdout, &record)?;
+    }
+    Ok(())
 }
 
 /// Reports a drill-down past its deadline at `phase` as a read's decline (a step and a

@@ -132,7 +132,7 @@ fn body(record: LoadedRecord) -> Option<Map<String, Value>> {
     }
 }
 
-pub(super) fn opened(entry: Opened) -> OpenedRecord {
+pub(crate) fn opened(entry: Opened) -> OpenedRecord {
     let outcome = match entry.outcome {
         OpenOutcomeKind::Opened => OpenedKind::Opened,
         OpenOutcomeKind::OverBudget => OpenedKind::OverBudget,
