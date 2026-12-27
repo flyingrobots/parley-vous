@@ -19,6 +19,20 @@ import { spawnSync } from "node:child_process";
 
 const root = resolve(import.meta.dir, "../../..");
 const dir = join(root, "schemas");
+const head = spawnSync("git", ["-C", root, "rev-parse", "--verify", "HEAD"], { encoding: "utf8" });
+const commit = head.status === 0 ? head.stdout.trim() : "";
+if (commit !== "") {
+  const status = spawnSync("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "schemas"], { encoding: "utf8" });
+  if (status.status !== 0) {
+    console.error(`sync-schemas: failed to inspect git status for schemas/: ${status.stderr.trim() || `exit ${String(status.status)}`}`);
+    process.exit(1);
+  }
+  if (status.stdout.length > 0) {
+    const dirty = status.stdout.split("\0").filter(Boolean);
+    console.error(`sync-schemas: refusing to write src/schemas.ts with uncommitted changes under schemas/ (${dirty.join(", ")}); commit schemas/ first so SCHEMA_SOURCE.commit matches the synced bytes`);
+    process.exit(1);
+  }
+}
 const top = readdirSync(dir).filter((f) => f.endsWith(".schema.json")).sort();
 const readPair = (f: string): { id: string; version: string } | null => {
   const s = JSON.parse(readFileSync(join(dir, f), "utf8")) as {
@@ -52,7 +66,6 @@ const released = (existsSync(join(dir, "released")) ? readdirSync(join(dir, "rel
     return p !== null && !current.has(`${p.id}@${p.version}`);
   });
 const files = [...top, ...released];
-const commit = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const fileDigests = files.map((f) => [f, createHash("sha256").update(readFileSync(join(dir, f))).digest("hex")] as const);
 const entries = files.flatMap((f) => {
   const pair = readPair(f);
