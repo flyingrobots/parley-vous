@@ -360,34 +360,17 @@ jobs:
             --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
             --out release-meta/artifacts.json
 
-      - name: Emit release evidence report
+      - name: Stage reviewed release evidence report (fail closed if absent)
         env:
-          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          INPUT_REPORT: ${{ inputs.evidence_report_path }}
         run: |
-          bun -e "
-            const manifest = JSON.parse(await Bun.file('release-meta/artifacts.json').text());
-            const artifacts = Object.fromEntries(manifest.artifacts.map((a) => [a.id, a.sha256]));
-            const report = {
-              commit: process.env.COMMIT_SHA,
-              artifacts,
-              cells: [
-                { id: 'npm', result: 'pass' },
-                { id: 'pypi', result: 'pass' },
-                { id: 'crates-core', result: 'pass' },
-                { id: 'crates-main', result: 'pass' },
-              ],
-              commands: [
-                { command: 'bun run generate:check', exitStatus: 0 },
-                { command: 'bun run release-gate -- check-lockstep --require-publishable', exitStatus: 0 },
-                { command: 'bun run release-gate -- parley-vous', exitStatus: 0 },
-                { command: 'bun run release-gate -- parley-vous-py', exitStatus: 0 },
-                { command: 'bun run release-gate -- check-inventory', exitStatus: 0 },
-                { command: 'bun scripts/lockstep-publish.ts manifest', exitStatus: 0 },
-              ],
-              findings: [],
-            };
-            await Bun.write('release-meta/release-evidence.json', JSON.stringify(report, null, 2) + '\n');
-          "
+          REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          if [ ! -f "$REPORT" ]; then
+            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to fabricate passing cells or findings)." >&2
+            exit 1
+          fi
+          cp "$REPORT" release-meta/release-evidence.json
 
       - name: Validate release evidence report
         run: |
