@@ -442,10 +442,21 @@ impl Validator {
 
     /// Loads one embedded schema by its exact pair, without parsing the other documents.
     pub(crate) fn load_document(id: &str, version: &str) -> Option<Value> {
-        let (_, text) = SHIPPED.iter().find(|(name, _)| *name == id)?;
-        let schema: Value = serde_json::from_str(text).ok()?;
-        let (found_id, found_version) = pair_of_id(&schema)?;
-        (found_id == id && found_version == version).then_some(schema)
+        for (name, text) in SHIPPED {
+            if *name != id {
+                continue;
+            }
+            let Some(schema) = serde_json::from_str::<Value>(text).ok() else {
+                continue;
+            };
+            let Some((found_id, found_version)) = pair_of_id(&schema) else {
+                continue;
+            };
+            if found_id == id && found_version == version {
+                return Some(schema);
+            }
+        }
+        None
     }
 
     /// The `(id, version)` of each schema shipped.

@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 const COUNT: &str = r#"{"tool":"count","version":"0.1.0","commands":[{"name":"count","intent":"count what it is given","effects":{"reads":["<cwd>/**"],"writes":[],"network":false,"idempotent":true},"secrets":["--token"],"emits":[{"id":"count.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
 const PAIR: &str = r#"{"tool":"pair","version":"2.0.0","commands":[{"name":"plan","intent":"plan","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"pair.plan","version":"1.0.0","schema":{"type":"object"}}]},{"name":"apply","intent":"apply","effects":{"reads":[],"writes":[],"network":false,"idempotent":false},"secrets":[],"emits":[{"id":"pair.applied","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
-const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}}"#;
+const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}"#;
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("a result is UTF-8")
@@ -640,7 +640,7 @@ fn a_read_records_its_query_and_ends_its_run() {
     assert_eq!(answer.get("answer"), Some(lens));
     assert_eq!(
         lens["_schema"],
-        json!({"id": "parley-vous.lens", "version": "1.0.0"})
+        json!({"id": "parley-vous.lens", "version": "2.0.0"})
     );
     // The read answers with its digest, the last line before `end` (spec §9, RD-20c).
     assert_eq!(
@@ -665,13 +665,13 @@ fn a_refused_read_names_its_code_and_field_and_writes_nothing() {
 #[test]
 fn a_query_of_another_schema_pair_is_unknown_schema() {
     let mut world = World::new();
-    let query = QUERY.replace(r#""version":"1.0.0""#, r#""version":"9.9.9""#);
+    let query = QUERY.replace(r#""version":"2.0.0""#, r#""version":"9.9.9""#);
     let answer = value(Bridge::read(&mut world.host(), query.as_bytes()));
     assert_eq!(
         (code(&answer), pointers(&answer)),
         ("bridge.unknown_schema", vec!["/query/_schema"])
     );
-    assert_eq!(answer["outcome"]["expected"], "parley-vous.query@1.0.0");
+    assert_eq!(answer["outcome"]["expected"], "parley-vous.query@2.0.0");
     assert_eq!(
         answer["outcome"]["given"],
         json!({"id": "parley-vous.query", "version": "9.9.9"})

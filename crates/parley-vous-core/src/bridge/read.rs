@@ -413,7 +413,7 @@ fn budget_of(value: &Value, wrong: &mut Vec<String>) -> BudgetRequest {
 }
 
 fn window_of(value: &Value, wrong: &mut Vec<String>) -> WindowRequest {
-    let Some(object) = members(value, "/query/window", &["from", "to"], wrong) else {
+    let Some(object) = members(value, "/query/window", &["axis", "from", "to"], wrong) else {
         return WindowRequest::default();
     };
     WindowRequest {

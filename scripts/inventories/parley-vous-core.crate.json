@@ -64,6 +64,12 @@
       "note": "Embedded protocol JSON Schemas"
     },
     {
+      "pattern": "schema-data/released/*/*.schema.json",
+      "reason": "runtime_asset",
+      "required": true,
+      "note": "Frozen released schema snapshots for multi-version validation"
+    },
+    {
       "pattern": "schema-data/generated/manifest.json",
       "reason": "build_provenance",
       "required": true,

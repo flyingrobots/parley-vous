@@ -18,8 +18,14 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The command names, in the order discovery describes them.
 pub(crate) const COMMANDS: [&str; 3] = ["query", "open", "doctor"];
 
-/// Every message is the repository's own at 1.0.0; the core supplies each document.
-const MESSAGE_VERSION: &str = "1.0.0";
+/// Evolved messages carry `2.0.0`; unchanged messages remain at `1.0.0`.
+fn message_version(name: &str) -> &'static str {
+    match name {
+        "cache.hit" | "doctor.summary" | "end" | "history.transform" | "lens" | "query"
+        | "redaction" => "2.0.0",
+        _ => "1.0.0",
+    }
+}
 
 const QUERY_INTENT: &str = "Answer a question of the working directory's receipts with a digest: query [--human|--humanize] --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--records N] [--bytes N] [--ms N] [--fold BOOL] [--note TEXT]; VIEW is everything, what-ran, what-failed, how-it-decided or what-changed; the window defaults to the whole history and the budget to the core's 20 records";
 const OPEN_INTENT: &str = "Open records in full by the ids a digest names: open [--human|--humanize] RUN:SEQ... --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--bytes N] [--ms N] [--note TEXT]; each id's outcome is recorded in the drill-down's receipt";
@@ -28,7 +34,7 @@ const DOCTOR_INTENT: &str = "Check a captured run against the specification: doc
 fn message(name: &str) -> DeclaredType {
     DeclaredType {
         id: format!("parley-vous.{name}"),
-        version: MESSAGE_VERSION.to_owned(),
+        version: message_version(name).to_owned(),
         schema: None,
         inexact_numbers: None,
         schema_unreadable: None,

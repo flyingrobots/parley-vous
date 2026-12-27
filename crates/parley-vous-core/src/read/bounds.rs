@@ -15,8 +15,10 @@ use super::scan::Seg;
 /// The largest integer a line may state, 2^53-1 (spec §1.5): the largest one a double holds.
 pub const MAX_INTEGER: i64 = 9_007_199_254_740_991;
 
-/// The version every shipped schema has today.
+/// The initial version every shipped schema started at.
 const V1: &str = "1.0.0";
+/// The version of schemas evolved beyond their frozen 1.0.0 snapshot.
+const V2: &str = "2.0.0";
 
 #[derive(Clone, Copy)]
 pub(super) enum Step {
@@ -64,6 +66,11 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ, PID],
     },
     Shipped {
+        id: "parley-vous.cache.hit",
+        version: V2,
+        places: &[T, SEQ, PID],
+    },
+    Shipped {
         id: "parley-vous.command",
         version: V1,
         places: &[T, SEQ, PID],
@@ -71,6 +78,21 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.doctor.summary",
         version: V1,
+        places: &[
+            T,
+            SEQ,
+            PID,
+            place!(0, M; "violations"),
+            place!(0, M; "lines", "stdout"),
+            place!(0, M; "lines", "stderr"),
+            place!(0, M; "lines", "receipt"),
+            place!(-2_147_483_648, M; "status"),
+            place!(0, M; "partial"),
+        ],
+    },
+    Shipped {
+        id: "parley-vous.doctor.summary",
+        version: V2,
         places: &[
             T,
             SEQ,
@@ -94,6 +116,11 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ, PID, place!(0, 255; "status")],
     },
     Shipped {
+        id: "parley-vous.end",
+        version: V2,
+        places: &[T, SEQ, PID, place!(0, 255; "status")],
+    },
+    Shipped {
         id: "parley-vous.error",
         version: V1,
         places: &[T, SEQ, PID],
@@ -104,8 +131,34 @@ const SHIPPED: &[Shipped] = &[
         places: &[T, SEQ, PID],
     },
     Shipped {
+        id: "parley-vous.history.transform",
+        version: V2,
+        places: &[T, SEQ, PID],
+    },
+    Shipped {
         id: "parley-vous.lens",
         version: V1,
+        places: &[
+            T,
+            SEQ,
+            PID,
+            place!(1, M; "query", "seq"),
+            place!(1, M; "budget", "records"),
+            place!(1, M; "budget", "bytes"),
+            place!(1, M; "budget", "ms"),
+            place!(0, M; "window", "from"),
+            place!(0, M; "window", "to"),
+            place!(0, M; "loss", "excluded"),
+            place!(0, M; "loss", "folded"),
+            place!(1, M; "runs", *, "folded", "others"),
+            place!(0, M; "runs", *, "folded", "records"),
+            place!(0, M; "records", *, "seq"),
+            place!(0, M; "records", *, "t"),
+        ],
+    },
+    Shipped {
+        id: "parley-vous.lens",
+        version: V2,
         places: &[
             T,
             SEQ,
@@ -132,6 +185,21 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.query",
         version: V1,
+        places: &[
+            T,
+            SEQ,
+            PID,
+            place!(1, M; "budget", "records"),
+            place!(1, M; "budget", "bytes"),
+            place!(1, M; "budget", "ms"),
+            place!(0, M; "window", "from"),
+            place!(0, M; "window", "to"),
+            place!(0, M; "records", *, "seq"),
+        ],
+    },
+    Shipped {
+        id: "parley-vous.query",
+        version: V2,
         places: &[
             T,
             SEQ,
@@ -189,6 +257,11 @@ const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.redaction",
         version: V1,
+        places: &[T, SEQ, PID, place!(1, M; "in")],
+    },
+    Shipped {
+        id: "parley-vous.redaction",
+        version: V2,
         places: &[T, SEQ, PID, place!(1, M; "in")],
     },
     Shipped {
