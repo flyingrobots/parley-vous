@@ -21,7 +21,8 @@ test("a relative history segment is read from the stated cwd, not the process's"
 
 // The state-key vectors, `conformance/locations/state-keys.jsonl` (spec §5): a canonical root and the
 // key the writer and the reader derive for it. The roots do not exist, so each is its own canonical path.
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { bookkeepingFor } from "../../../../scripts/lib/location.ts";
 import { stateReceiptDir } from "../helpers/locate.ts";
@@ -36,5 +37,26 @@ test("the writer and the reader derive each vector's key", () => {
     expect({ name: c.name, reader: stateReceiptDir({ cwd: c.root, env, home: "/home/u" }) }).toEqual({ name: c.name, reader: want });
     const scopes = bookkeepingFor(c.root, env, "/home/u").map((b) => b.scope);
     expect({ name: c.name, writer: scopes.includes(`${want}/`) }).toEqual({ name: c.name, writer: true });
+  }
+});
+
+test("state key matches the spelling returned by the host canonicalizer (spec §5 step 3)", () => {
+  const base = mkdtempSync(join(tmpdir(), "parley-case-"));
+  const stored = join(base, "CaseDir");
+  mkdirSync(stored);
+  const alternate = join(base, "casedir");
+  const env = { XDG_STATE_HOME: "/state" };
+  const keyFor = (root: string) => createHash("sha256").update(root, "utf8").digest("hex").slice(0, 16);
+
+  const storedCanonical = realpathSync(stored);
+  const wantStored = `/state/parley-vous/${keyFor(storedCanonical)}/receipts`;
+  expect(stateReceiptDir({ cwd: stored, env, home: "/home/u" })).toBe(wantStored);
+  expect(bookkeepingFor(stored, env, "/home/u").map((b) => b.scope)).toContain(`${wantStored}/`);
+
+  if (existsSync(alternate)) {
+    const altCanonical = realpathSync(alternate);
+    const wantAlt = `/state/parley-vous/${keyFor(altCanonical)}/receipts`;
+    expect(stateReceiptDir({ cwd: alternate, env, home: "/home/u" })).toBe(wantAlt);
+    expect(bookkeepingFor(alternate, env, "/home/u").map((b) => b.scope)).toContain(`${wantAlt}/`);
   }
 });
