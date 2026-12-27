@@ -148,6 +148,7 @@ def check(toolchain: str | None = None) -> None:
         packaged = core.with_suffix("")
         assets = packaged / "schema-data"
         canonical = [ROOT / "generated/manifest.json", *(ROOT / "schemas").glob("*.schema.json"),
+                     *(ROOT / "schemas/released").rglob("*.schema.json"),
                      *(ROOT / "generated/bridge").glob("*.schema.json")]
         expected = {p.relative_to(ROOT) for p in canonical}
         actual = {p.relative_to(assets) for p in assets.rglob("*") if p.is_file()}

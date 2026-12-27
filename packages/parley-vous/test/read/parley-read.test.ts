@@ -942,7 +942,7 @@ describe("RD-15 an accepted query is recorded and reads back", () => {
     expect(own.defects).toEqual([]);
     const query = own.records.find((r) => r.event === "query")!;
     expect(query.validation.state).toBe("validated");
-    expect((query.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.query", version: "1.0.0" });
+    expect((query.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.query", version: "2.0.0" });
     expect(load.counts.invalid).toBe(0);
     expect(load.quarantined).toEqual([]);
   });
@@ -1636,7 +1636,7 @@ describe("RD-20 the first response is a digest", () => {
     expect(own.defects).toEqual([]);
     const lens = own.records.find((r) => r.event === "lens")!;
     expect(lens.validation.state).toBe("validated");
-    expect((lens.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.lens", version: "1.0.0" });
+    expect((lens.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.lens", version: "2.0.0" });
     expect(load.counts.invalid).toBe(0);
     expect(load.quarantined).toEqual([]);
   });
@@ -1877,7 +1877,7 @@ describe("RD-22 a digest never reads as complete", () => {
 
     const lens = lensRecord(dir, env, answer.run);
     expect(lens.validation.state).toBe("validated");
-    expect((lens.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.lens", version: "1.0.0" });
+    expect((lens.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.lens", version: "2.0.0" });
     const { event, ...rest } = answer.digest;
     expect(lens.record).toEqual({
       event, t: lens.t!, seq: lens.seq, run: answer.run,
@@ -2237,7 +2237,7 @@ describe("RD-23 the least-projected copy", () => {
     expect(opening.projected).toBe(true);
     expect(opening.validation.state).toBe("validated");
     expect((opening.validation as { schema: { id: string; version: string } }).schema)
-      .toEqual({ id: "parley-vous.history.transform", version: "1.0.0" });
+      .toEqual({ id: "parley-vous.history.transform", version: "2.0.0" });
 
     // The receipt's step keeps the rows the stream copy dropped, and the result the stream never
     // carried is named as withheld rather than left as a gap of unknown cause.
@@ -3494,8 +3494,8 @@ describe("RD-110 a fold never hides a record that differs", () => {
     const lens = own.records.find((r) => r.event === "lens")!;
     expect(query.record.fold).toBe(false);
     expect(lens.record.fold).toBe(false);
-    expect(query.validation).toEqual({ state: "validated", schema: { id: "parley-vous.query", version: "1.0.0" } });
-    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "1.0.0" } });
+    expect(query.validation).toEqual({ state: "validated", schema: { id: "parley-vous.query", version: "2.0.0" } });
+    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "2.0.0" } });
 
     // Without it, the same window folds and neither line carries the field.
     const folded = answered(await queryReceipts(request, { cwd: dir, env }));
@@ -3578,7 +3578,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     const records = Array.from({ length: 3 }, (_, i) => runOf(i, "inv_same", [result(1)])).flat();
     const { digested, envelope } = digestOf(records);
     const line = JSON.parse(digestLine(digested.digest, envelope)) as Record<string, unknown> & { runs: Record<string, unknown>[] };
-    expect(line._schema).toEqual({ id: "parley-vous.lens", version: "1.0.0" });
+    expect(line._schema).toEqual({ id: "parley-vous.lens", version: "2.0.0" });
     expect(index.validate(line).state).toBe("validated");
     // A line a pre-rename reader wrote is outside the reserved prefix, so it is a tool's, not protocol evidence.
     const old = { ...line, _schema: { id: "parley.lens", version: "1.1.0" } };

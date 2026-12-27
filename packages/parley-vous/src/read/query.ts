@@ -57,7 +57,7 @@ import { SCHEMAS } from "../schemas.ts";
 import type { QueryAsker, QueryBudget, QueryWindow as GeneratedQueryWindow, ReadQuery } from "../messages.generated.ts";
 
 /** The `parley-vous.query` pair this reader emits; a change to the message moves this version. */
-export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;
+export const QUERY_SCHEMA = { id: "parley-vous.query", version: "2.0.0" } as const;
 
 /**
  * An emitted type with the schema document this package ships for it. The read declares its own

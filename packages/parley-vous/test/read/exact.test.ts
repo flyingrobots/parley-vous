@@ -32,7 +32,7 @@ function scratch() {
 }
 
 const headLine = (run: string, at: number, resolved = `{"command":"count"}`) =>
-  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
+  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","inv_derivation":"core/1","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
 const resultLine = (run: string, at: number, valueText: string, seq: number | string = 2) =>
   `{"event":"result","t":${at},"seq":${seq},"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"value":${valueText},"_schema":{"id":"t.count","version":"1.0.0"}}`;
 const endLine = (run: string, at: number, path: string, seq = 3, status = "0") =>
@@ -908,7 +908,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
   test("a section is measured by the text written: a resolved holding such an integer is kept at the bound and dropped one byte past it, for size", () => {
     const head = (pad: number): LoadedRecord => ({
       run: runId(1), seq: 1, event: "receipt.head", t: T0, file: "f", line: 1, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", resolved: { deep: [{ limit: 9007199254740993n }], pad: "x".repeat(pad) } },
+      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", inv_derivation: "core/1", resolved: { deep: [{ limit: 9007199254740993n }], pad: "x".repeat(pad) } },
       validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     });
     const base = Buffer.byteLength(exactJson(runSection(runId(1), [head(0)])), "utf8");
@@ -931,7 +931,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
 
     const headRec: LoadedRecord = {
       run: longRun, seq: 1, event: "receipt.head", t: T0, file: "f", line: 1, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", resolved: { command: "count" } },
+      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", inv_derivation: "core/1", resolved: { command: "count" } },
       validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     };
     const withOpt = runSection(longRun, [headRec], { [longRun]: "succeeded" });
@@ -993,7 +993,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     // The loaded lens holds the integer as a bigint, so this verdict is the exact evaluator's:
     // parley-vous.lens says of runs[].resolved only that it is an object, and that was decided.
     expect(exactJson((lens.record.runs as { resolved: unknown }[])[0]!.resolved)).toBe(`{"command":"count","limit":9007199254740993}`);
-    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "1.0.0" } });
+    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "2.0.0" } });
     expect(own.defects).toEqual([]);
     // The same line with a section the schema refuses is still refused, integer or not.
     const line = lensLine(answer);

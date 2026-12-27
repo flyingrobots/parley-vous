@@ -2306,7 +2306,7 @@ describe("PE-22 the retention window", () => {
 // The writer enforces the contract around it, so nothing it does can put an invalid line or a
 // changed envelope on the shared timeline, and a run without one is unchanged in every byte.
 
-const TRANSFORM_PAIR = { id: "parley-vous.history.transform", version: "1.0.0" } as const;
+const TRANSFORM_PAIR = { id: "parley-vous.history.transform", version: "2.0.0" } as const;
 const draftOf = (id: string) => JSON.parse(readFileSync(join(SCHEMAS_DIR, `${id}.schema.json`), "utf8")) as object;
 const digestOfSource = (fn: HistoryTransform) => createHash("sha256").update(fn.toString()).digest("hex");
 const warningsOf = (r: { stderr: Capture }, code: string) => r.stderr.objs.filter((o) => o.event === "warning" && o.code === code);

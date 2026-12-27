@@ -384,7 +384,7 @@ fn check_lens_rules(record: &Value) -> Vec<String> {
 
 fn check_record_rules(schema: &SchemaRef, record: &Value) -> Vec<String> {
     let mut errors = invocation_pair_errors(&schema.id, record);
-    if schema.id == "parley-vous.lens" && schema.version == "1.0.0" {
+    if schema.id == "parley-vous.lens" && matches!(schema.version.as_str(), "1.0.0" | "2.0.0") {
         errors.extend(check_lens_rules(record));
     }
     errors

@@ -99,7 +99,7 @@ import type { Outcome } from "../../src/read/rank.ts";
 import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../../src/messages.generated.ts";
 
 /** The `parley-vous.lens` pair a digest is emitted as; a change to the message moves this version. */
-export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;
+export const LENS_SCHEMA = { id: "parley-vous.lens", version: "2.0.0" } as const;
 
 /** What kind of statement the loss is. `none` is only ever paired with an excluded count of 0. */
 export type LossBound = LensLoss["bound"];

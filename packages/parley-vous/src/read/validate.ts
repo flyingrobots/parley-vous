@@ -386,7 +386,7 @@ function checkLensRules(record: Record<string, unknown>): string[] {
 
 function checkRecordRules(schema: SchemaRef, record: Record<string, unknown>): string[] {
   const errors = invocationPairErrors(schema.id, record);
-  if (schema.id === "parley-vous.lens" && schema.version === "1.0.0") {
+  if (schema.id === "parley-vous.lens" && (schema.version === "1.0.0" || schema.version === "2.0.0")) {
     errors.push(...checkLensRules(record));
   }
   return errors;
