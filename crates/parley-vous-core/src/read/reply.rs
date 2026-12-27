@@ -264,7 +264,7 @@ fn record_tally<F: Filesystem, C: Clock, S: Streams>(
             "named": tally.answered,
             "excluded": tally.excluded,
             "folded": tally.folded,
-            "loss_bound": if bound == LensLossBound::None { "none" } else { "count-only" },
+            "loss_bound": if bound == LensLossBound::NoneInScope { "none_in_scope" } else { "count_only" },
             "digest_bytes": digest_bytes,
         }),
         None,
@@ -494,7 +494,7 @@ fn window_of<'l>(
 /// neither conversion fails.
 fn bounds(window: &QueryWindow) -> (u64, u64) {
     (
-        u64::try_from(window.from).unwrap_or(0),
-        u64::try_from(window.to).unwrap_or(0),
+        window.from.and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
+        window.to.and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
     )
 }

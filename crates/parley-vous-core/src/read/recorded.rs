@@ -448,6 +448,11 @@ pub(super) fn query_message(accepted: &AcceptedQuery, session: Option<&str>) -> 
         run: String::new(),
         session: session.map(String::from),
         asker: accepted.asker().clone(),
+        authority: crate::messages::RequestedAuthority {
+            source: String::from("none"),
+            policy: None,
+            extra: Map::new(),
+        },
         view: match accepted.view() {
             View::WhatRan => ReadQueryView::WhatRan,
             View::WhatFailed => ReadQueryView::WhatFailed,
