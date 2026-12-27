@@ -194,10 +194,13 @@ use core::num::NonZeroU64;
 
 mod anchor;
 mod candidates;
+mod custody_gate;
 mod delete;
 mod head;
+mod history_invariants;
 mod json_check;
 mod overlay;
+mod recovery;
 mod step;
 mod witnessed;
 pub(crate) use delete::{quarantined_receipt_stem, quarantined_stem};
