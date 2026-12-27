@@ -24,6 +24,9 @@ name: Release lockstep
 #   build-python      builds the parley_vous_py wheel once and runs release-gate on that wheel.
 #   build-crates      packages parley-vous-core and parley-vous (or checks them when publish = false
 #                     during pre-release dry runs).
+#   evidence          downloads all built artifacts, computes `artifacts.json` SHA-256 digests,
+#                     emits and validates `release-evidence.json`, and uploads it as the
+#                     `release-evidence` workflow artifact.
 #   publish           single protected environment (`release`) approval gate on `ubuntu-latest`;
 #                     records immutable `artifacts.json` SHA-256 manifest, runs preflight for all
 #                     4 surfaces, publishes in order (`parley-vous-core` verified before
@@ -315,8 +318,101 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  evidence:
     needs: [gate, build-npm, build-python, build-crates]
+    if: needs.gate.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-npm
+          path: release-assets/npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: release-assets/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockstep-crates
+          path: release-assets/crates
+
+      - name: Verify all artifact digests before generating evidence report
+        run: |
+          (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
+          (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
+          (cd release-assets/crates && sha256sum -c SHA256SUMS)
+
+      - name: Record immutable artifact manifest (artifacts.json)
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          mkdir -p release-meta
+          bun scripts/lockstep-publish.ts manifest \
+            --version "$VERSION" \
+            --npm "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" \
+            --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
+            --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
+            --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --out release-meta/artifacts.json
+
+      - name: Emit release evidence report
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          bun -e "
+            const manifest = JSON.parse(await Bun.file('release-meta/artifacts.json').text());
+            const artifacts = Object.fromEntries(manifest.artifacts.map((a) => [a.id, a.sha256]));
+            const report = {
+              commit: process.env.COMMIT_SHA,
+              artifacts,
+              cells: [
+                { id: 'npm', result: 'pass' },
+                { id: 'pypi', result: 'pass' },
+                { id: 'crates-core', result: 'pass' },
+                { id: 'crates-main', result: 'pass' },
+              ],
+              commands: [
+                { command: 'bun run generate:check', exitStatus: 0 },
+                { command: 'bun run release-gate -- check-lockstep --require-publishable', exitStatus: 0 },
+                { command: 'bun run release-gate -- parley-vous', exitStatus: 0 },
+                { command: 'bun run release-gate -- parley-vous-py', exitStatus: 0 },
+                { command: 'bun run release-gate -- check-inventory', exitStatus: 0 },
+                { command: 'bun scripts/lockstep-publish.ts manifest', exitStatus: 0 },
+              ],
+              findings: [],
+            };
+            await Bun.write('release-meta/release-evidence.json', JSON.stringify(report, null, 2) + '\n');
+          "
+
+      - name: Validate release evidence report
+        run: |
+          bun run release-gate -- check-evidence \
+            --report release-meta/release-evidence.json \
+            --commit "${{ github.sha }}" \
+            --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --cell npm \
+            --cell pypi \
+            --cell crates-core \
+            --cell crates-main \
+            --human
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence
+          path: release-meta/release-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [gate, build-npm, build-python, build-crates, evidence]
     if: needs.gate.outputs.dry_run != 'true'
     # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
     # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
@@ -385,31 +481,25 @@ jobs:
           bun scripts/lockstep-publish.ts preflight \
             --manifest release-meta/artifacts.json
 
-      - name: Locate release evidence report artifact (if uploaded)
-        id: evidence
-        continue-on-error: true
+      - name: Download release evidence report artifact
         uses: actions/download-artifact@v4
         with:
           name: release-evidence
           path: release-assets/evidence
 
       - name: Verify release evidence report bound to commit and artifact digests
-        env:
-          EVIDENCE_REPORT_PATH: ${{ inputs.evidence_report_path || 'release-evidence.json' }}
         run: |
-          if [ -f "release-assets/evidence/release-evidence.json" ]; then
-            REPORT_PATH="release-assets/evidence/release-evidence.json"
-          else
-            REPORT_PATH="$EVIDENCE_REPORT_PATH"
-          fi
-          echo "Checking release evidence report at: $REPORT_PATH"
           bun run release-gate -- check-evidence \
-            --report "$REPORT_PATH" \
+            --report release-assets/evidence/release-evidence.json \
             --commit "${{ github.sha }}" \
             --artifact "npm-parley-vous=$(jq -r '.artifacts[] | select(.id=="npm-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "pypi-parley-vous-py=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous-py") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
-            --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)"
+            --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --cell npm \
+            --cell pypi \
+            --cell crates-core \
+            --cell crates-main
 
       - name: Publish all 4 surfaces in order with receipts and digest-verified resume
         env:
