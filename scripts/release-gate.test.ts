@@ -777,18 +777,38 @@ describe("release evidence report gate (flyingrobots/parley-vous#595)", () => {
       commit: commitSha,
       artifacts: { ...expectedArtifacts },
       cells: applicableCells.map((id) => ({ id, result: "pass" })),
+      commands: [
+        { command: "bun run generate:check", exitStatus: 0 },
+        { command: "bun run release-gate -- check-lockstep --require-publishable", exitStatus: 0 },
+      ],
       findings: [
-        { id: "F-1", state: "verified_closed", verified: true },
-        { id: "F-2", state: "scope_reduction_verified", approved: true, verified: true },
+        {
+          id: "F-1",
+          state: "verified_closed",
+          verified: true,
+          verifiedBy: "reviewer-1",
+          verifiedCommit: commitSha,
+          evidence: "docs/evidence/F-1.md",
+        },
+        {
+          id: "F-2",
+          state: "scope_reduction_verified",
+          approved: true,
+          approvedBy: "maintainer-1",
+          verified: true,
+          verifiedBy: "reviewer-2",
+          evidence: "docs/evidence/F-2.md",
+        },
       ],
       ...overrides,
     };
   }
 
-  test("passes a report bound to the exact commit, digests, passing cells, and verified findings", () => {
+  test("passes a report bound to the exact commit, digests, passing cells, commands, and verified findings", () => {
     const reportPath = writeReport(validReport());
     const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
     expect(res.passed).toBe(true);
+    expect(res.checkedCommands).toBe(2);
     expect(res.problems).toEqual([]);
     const cliRes = cli([
       "check-evidence",
@@ -838,18 +858,59 @@ describe("release evidence report gate (flyingrobots/parley-vous#595)", () => {
     expect(res.problems.filter((p) => p.code === "evidence.missing_cell").map((p) => p.subject).sort()).toEqual(["rust-core", "ts-node"]);
   });
 
-  test("refuses unverified or unapproved findings across all blocking P3 states", () => {
+  test("refuses when recorded gate commands are missing, empty, invalid, or non-zero", () => {
+    const missingCmds = writeReport({ ...validReport(), commands: undefined });
+    expect(checkReleaseEvidenceReport({ reportPath: missingCmds, expectedCommit: commitSha, expectedArtifacts, applicableCells }).problems.map((p) => p.code))
+      .toEqual(["evidence.missing_commands"]);
+
+    const emptyCmds = writeReport(validReport({ commands: [] }));
+    expect(checkReleaseEvidenceReport({ reportPath: emptyCmds, expectedCommit: commitSha, expectedArtifacts, applicableCells }).problems.map((p) => p.code))
+      .toEqual(["evidence.missing_commands"]);
+
+    const nonZeroCmd = writeReport(validReport({
+      commands: [{ command: "bun run generate:check", exitStatus: 1 }],
+    }));
+    const nonZeroRes = checkReleaseEvidenceReport({ reportPath: nonZeroCmd, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(nonZeroRes.passed).toBe(false);
+    expect(nonZeroRes.problems.map((p) => p.code)).toEqual(["evidence.missing_commands"]);
+
+    const invalidCmd = writeReport(validReport({
+      commands: [{ command: " ", exitStatus: 0 }],
+    }));
+    const invalidRes = checkReleaseEvidenceReport({ reportPath: invalidCmd, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(invalidRes.passed).toBe(false);
+    expect(invalidRes.problems.map((p) => p.code)).toEqual(["evidence.invalid"]);
+  });
+
+  test("refuses unverified, unapproved, or provenance-less findings across all blocking P3 states", () => {
     for (const bad of [
       { id: "F-open", state: "open" },
       { id: "F-prop", state: "disposition_proposed" },
       { id: "F-appr", state: "scope_reduction_approved", approved: true },
-      { id: "F-unver-close", state: "verified_closed", verified: false },
-      { id: "F-unappr-scope", state: "scope_reduction_verified", approved: false, verified: true },
+      { id: "F-unver-close", state: "verified_closed", verified: false, verifiedBy: "r", verifiedCommit: commitSha, evidence: "e" },
+      { id: "F-close-no-by", state: "verified_closed", verified: true, verifiedCommit: commitSha, evidence: "e" },
+      { id: "F-close-no-ev", state: "verified_closed", verified: true, verifiedBy: "r", verifiedCommit: commitSha },
+      { id: "F-close-no-ref", state: "verified_closed", verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-unappr-scope", state: "scope_reduction_verified", approved: false, approvedBy: "m", verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-scope-no-appr-by", state: "scope_reduction_verified", approved: true, verified: true, verifiedBy: "r", evidence: "e" },
+      { id: "F-scope-no-ver-by", state: "scope_reduction_verified", approved: true, approvedBy: "m", verified: true, evidence: "e" },
+      { id: "F-scope-no-ev", state: "scope_reduction_verified", approved: true, approvedBy: "m", verified: true, verifiedBy: "r" },
     ]) {
       const reportPath = writeReport(validReport({ findings: [bad] }));
       const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
       expect(res.passed, bad.id).toBe(false);
       expect(res.problems.map((p) => p.code), bad.id).toEqual(["evidence.unverified_finding"]);
     }
+  });
+
+  test("accepts verified_closed with verifiedAt instead of verifiedCommit", () => {
+    const reportPath = writeReport(validReport({
+      findings: [
+        { id: "F-at", state: "verified_closed", verified: true, verifiedBy: "reviewer-1", verifiedAt: "2026-12-27T05:00:00Z", evidence: "docs/evidence/F-at.md" },
+      ],
+    }));
+    const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res.passed).toBe(true);
+    expect(res.problems).toEqual([]);
   });
 });

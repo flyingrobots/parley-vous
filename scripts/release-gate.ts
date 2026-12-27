@@ -910,23 +910,34 @@ export const FINDING_STATES = [
 ] as const;
 export type FindingState = (typeof FINDING_STATES)[number];
 
+export interface EvidenceCell {
+  id: string;
+  result: "pass" | "fail" | "skip" | string;
+}
+
+export interface EvidenceCommand {
+  command: string;
+  exitStatus: number;
+}
+
 export interface EvidenceFinding {
   id: string;
   state: FindingState;
   approved?: boolean;
+  approvedBy?: string;
   verified?: boolean;
+  verifiedBy?: string;
+  verifiedCommit?: string;
+  verifiedAt?: string;
+  evidence?: string;
   summary?: string;
-}
-
-export interface EvidenceCell {
-  id: string;
-  result: "pass" | "fail" | "skip" | string;
 }
 
 export interface ReleaseEvidenceReport {
   commit: string;
   artifacts: Record<string, string>;
   cells: EvidenceCell[];
+  commands: EvidenceCommand[];
   findings: EvidenceFinding[];
 }
 
@@ -937,6 +948,7 @@ export interface EvidenceProblem {
     | "evidence.commit_mismatch"
     | "evidence.artifact_digest_mismatch"
     | "evidence.missing_cell"
+    | "evidence.missing_commands"
     | "evidence.unverified_finding";
   subject?: string;
   problem: string;
@@ -948,12 +960,14 @@ export interface ReleaseEvidenceResult {
   commit: string | null;
   checkedArtifacts: number;
   checkedCells: number;
+  checkedCommands: number;
   checkedFindings: number;
   problems: EvidenceProblem[];
 }
 
 const VALID_FINDING_STATES = new Set<string>(FINDING_STATES);
 const HEX_64 = /^[0-9a-f]{64}$/;
+const nonEmptyString = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
 /**
  * Verify a release evidence report against a candidate commit, expected artifact SHA-256 digests,
@@ -973,6 +987,7 @@ export function checkReleaseEvidenceReport(options: {
     commit: null,
     checkedArtifacts: 0,
     checkedCells: 0,
+    checkedCommands: 0,
     checkedFindings: 0,
     problems: [{ code, ...(subject === undefined ? {} : { subject }), problem }],
   });
@@ -1054,7 +1069,36 @@ export function checkReleaseEvidenceReport(options: {
     }
   }
 
-  // 4. Material findings (P3)
+  // 4. Recorded gate-command exit statuses
+  let checkedCommands = 0;
+  if (!Array.isArray(raw.commands) || raw.commands.length === 0) {
+    problems.push({
+      code: "evidence.missing_commands",
+      problem: "evidence report must declare a non-empty `commands` array with recorded exitStatus",
+    });
+  } else {
+    checkedCommands = raw.commands.length;
+    for (let i = 0; i < raw.commands.length; i++) {
+      const cmd = raw.commands[i];
+      if (!isRecord(cmd) || !nonEmptyString(cmd.command) || typeof cmd.exitStatus !== "number" || !Number.isInteger(cmd.exitStatus)) {
+        problems.push({
+          code: "evidence.invalid",
+          subject: `commands[${i}]`,
+          problem: `evidence report commands[${i}] must have non-empty string command and integer exitStatus`,
+        });
+        continue;
+      }
+      if (cmd.exitStatus !== 0) {
+        problems.push({
+          code: "evidence.missing_commands",
+          subject: cmd.command,
+          problem: `recorded gate command ${JSON.stringify(cmd.command)} exited with non-zero status ${cmd.exitStatus}`,
+        });
+      }
+    }
+  }
+
+  // 5. Material findings (P3)
   for (let i = 0; i < raw.findings.length; i++) {
     const f = raw.findings[i];
     if (!isRecord(f) || typeof f.id !== "string" || typeof f.state !== "string") {
@@ -1084,24 +1128,39 @@ export function checkReleaseEvidenceReport(options: {
           problem: `finding ${f.id} is in blocking state ${state}`,
         });
         break;
-      case "verified_closed":
-        if (f.verified !== true) {
+      case "verified_closed": {
+        const missing: string[] = [];
+        if (f.verified !== true) missing.push("verified: true");
+        if (!nonEmptyString(f.verifiedBy)) missing.push("verifiedBy");
+        if (!nonEmptyString(f.evidence)) missing.push("evidence");
+        if (!nonEmptyString(f.verifiedCommit) && !nonEmptyString(f.verifiedAt)) {
+          missing.push("verifiedCommit or verifiedAt");
+        }
+        if (missing.length > 0) {
           problems.push({
             code: "evidence.unverified_finding",
             subject: f.id,
-            problem: `finding ${f.id} is marked verified_closed without verified: true`,
+            problem: `finding ${f.id} is marked verified_closed without ${missing.join(", ")}`,
           });
         }
         break;
-      case "scope_reduction_verified":
-        if (f.approved !== true || f.verified !== true) {
+      }
+      case "scope_reduction_verified": {
+        const missing: string[] = [];
+        if (f.approved !== true) missing.push("approved: true");
+        if (f.verified !== true) missing.push("verified: true");
+        if (!nonEmptyString(f.approvedBy)) missing.push("approvedBy");
+        if (!nonEmptyString(f.verifiedBy)) missing.push("verifiedBy");
+        if (!nonEmptyString(f.evidence)) missing.push("evidence");
+        if (missing.length > 0) {
           problems.push({
             code: "evidence.unverified_finding",
             subject: f.id,
-            problem: `finding ${f.id} is marked scope_reduction_verified without both approved: true and verified: true`,
+            problem: `finding ${f.id} is marked scope_reduction_verified without ${missing.join(", ")}`,
           });
         }
         break;
+      }
       default: {
         const exhaustive: never = state;
         throw new Error(`unhandled finding state: ${String(exhaustive)}`);
@@ -1115,6 +1174,7 @@ export function checkReleaseEvidenceReport(options: {
     commit: raw.commit,
     checkedArtifacts: expectedEntries.length,
     checkedCells: options.applicableCells.length,
+    checkedCommands,
     checkedFindings: raw.findings.length,
     problems,
   };
@@ -1228,7 +1288,7 @@ if (import.meta.main) {
     }
     const res = checkReleaseEvidenceReport({ reportPath, expectedCommit, expectedArtifacts, applicableCells });
     if (proseEv) {
-      console.log(`${res.passed ? "PASS" : "FAIL"}  evidence ${res.reportPath} (${res.checkedArtifacts} artifacts, ${res.checkedCells} cells, ${res.checkedFindings} findings)`);
+      console.log(`${res.passed ? "PASS" : "FAIL"}  evidence ${res.reportPath} (${res.checkedArtifacts} artifacts, ${res.checkedCells} cells, ${res.checkedCommands} commands, ${res.checkedFindings} findings)`);
       for (const p of res.problems) console.log(`  - [${p.code}] ${p.problem}`);
     } else {
       console.log(JSON.stringify({ event: "evidence.result", ...res, _schema: GATE_SCHEMA }));
