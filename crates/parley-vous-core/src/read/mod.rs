@@ -4,7 +4,9 @@
 //! is **lines and quarantine**: a receipt file is read through the
 //! [`Filesystem`](crate::port::Filesystem) port, buffered to newlines and split into lines exactly
 //! as spec §1.4 and §5.4 say, each line is checked against the rules of spec §1.5, and a line that
-//! is not a record is quarantined with a [`Defect`]. [`locate_receipt_files`] and
+//! is not a record is reported as a [`Defect`] — either quarantined (invalid in its text, blank, no
+//! envelope, or unterminated) or held back (unreadable by this reader, such as a valid object
+//! beyond [`READER_DEPTH_LIMIT`], which [`FileRead::quarantined`] does not return). [`locate_receipt_files`] and
 //! [`read_located`] find a working directory's receipts, in both locations the writer may have
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
 //! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on reuse

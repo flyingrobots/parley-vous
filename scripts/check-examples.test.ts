@@ -68,12 +68,44 @@ describe("check-examples", () => {
     expect(bad[0]?.reason).toBe("no_schema");
   });
 
+  test("recognizes tilde, indented, and longer fences while ignoring 4-space indents", () => {
+    const vs = check([F("fence-forms.md")], "schemas");
+    const bad = only(vs, "example.invalid") as Extract<Verdict, { event: "example.invalid" }>[];
+    expect(bad.map((b) => ({ line: b.line, reason: b.reason }))).toEqual([
+      { line: 2, reason: "no_schema" },
+      { line: 6, reason: "no_schema" },
+      { line: 14, reason: "no_schema" },
+      { line: 15, reason: "parse" },
+      { line: 16, reason: "no_schema" },
+    ]);
+    expect(summary(vs).examples).toBe(5);
+    expect(summary(vs).passed).toBe(false);
+  });
+
+  test("preserves labels on tilde and indented fences", () => {
+    const vs = check([F("tilde-labeled.md")], "schemas");
+    expect(only(vs, "example.invalid")).toEqual([]);
+    const sk = only(vs, "example.skipped") as Extract<Verdict, { event: "example.skipped" }>[];
+    expect(sk.map((s) => s.reason)).toEqual(["abridged", "illustrative"]);
+    expect(summary(vs).passed).toBe(true);
+  });
+
+  test("validates a pending final fenced block at end of file", () => {
+    const vs = check([F("unclosed-eof.md")], "schemas");
+    expect(only(vs, "example.ok")).toHaveLength(1);
+    const bad = only(vs, "example.invalid") as Extract<Verdict, { event: "example.invalid" }>[];
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.line).toBe(6);
+    expect(bad[0]?.reason).toBe("no_schema");
+    expect(summary(vs).passed).toBe(false);
+  });
+
   test("every output line validates against the checker's own schema", () => {
     const schema = JSON.parse(readFileSync("scripts/check-examples.schema.json", "utf8"));
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
     const all = [
       ...check(["README.md", "spec", "docs"], "schemas"),
-      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md")], "schemas"),
+      ...check([F("readme-shape.md"), F("unlabeled-ellipsis.md"), F("labeled-abridged.md"), F("illustrative.md"), F("unknown-version.md"), F("no-schema.md"), F("conforming.md"), F("fence-forms.md"), F("tilde-labeled.md"), F("unclosed-eof.md")], "schemas"),
       { event: "error", code: "check.crashed", problem: "x" } as Verdict,
     ];
     for (const v of all) {

@@ -61,9 +61,11 @@ pub struct Record {
     pub run: String,
     /// The `seq` the line states.
     pub seq: u64,
-    /// The line, verbatim.
+    /// The line, verbatim (exact source text, including number spelling).
     pub raw: String,
-    /// The line as a value, numbers kept as written.
+    /// The line as a value. Preserves numeric precision (arbitrary precision, never rounded to a
+    /// float), but may change a number's original spelling (for example, `1E+2` renders as `1e+2`).
+    /// Use [`Record::raw`] when exact source text is required.
     pub value: Value,
     /// The integers of the line that break their bounds; empty when none does.
     pub violations: Vec<Violation>,
@@ -783,15 +785,23 @@ fn read_receipt_lines(fs: &impl Filesystem, path: &str, source: Source) -> Resul
 ///
 /// `path` may be relative or hold `..`: it is resolved first, against the stated working
 /// directory when `opts` has one and the environment's otherwise, and only the normalised path
-/// reaches the port. A file that cannot be read is not an error but a defect of the result
-/// (`unreadable`), so one bad file does not lose the others.
+/// reaches the port. A missing file or a failed read (including a partial read failure) returns
+/// `Err(ReadError::Unreadable { defect, source })`, not a successful [`FileRead`] containing a
+/// defect; callers that inspect only `Ok` results will miss it and must extract `defect` from the
+/// error and continue with the next file.
 ///
-/// A quarantined line is attributed (§1.4) to the run the file's name names when that run is one
-/// the file holds, else to the only run it holds, else left unattributed rather than guessed.
+/// A defect is attributed (§1.4, §1.5) to the usable run its own text names first, even when that
+/// differs from the filename. When a non-held-back defect names no usable run, it is attributed to
+/// the run the file's name names when that run is one the file holds, else to the only record run
+/// the file holds (even when the filename names a different run), else left unattributed rather
+/// than guessed. A held-back defect naming no usable run stays unattributed (`None`).
 ///
 /// # Errors
 ///
-/// [`ReadError`] when the path cannot be normalised.
+/// - [`ReadError::Path`] when the path cannot be normalised.
+/// - [`ReadError::NoCurrentDir`] when the path is relative and no working directory is available.
+/// - [`ReadError::Unreadable`] when the file is missing or cannot be read (carrying the
+///   `receipt.unreadable` or `history.unreadable` [`Defect`] and the underlying port error).
 pub fn read_receipt_file(
     fs: &impl Filesystem,
     env: &impl Environment,
