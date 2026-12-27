@@ -24,7 +24,7 @@ let made = 0;
 const PACKAGES = [
   { dir: "parley-vous", name: VOUS, version: "0.4.0", previous: "parley-vous-v0.3.0", file: "parley-vous-0.4.0.tgz" },
   { dir: "parley-read", name: READ, version: "0.2.0", previous: "parley-read-v0.1.1", file: "flyingrobots-parley-read-0.2.0.tgz" },
-  { dir: "parley-emit-py", name: PY, version: "0.3.0", previous: "parley-emit-py-v0.2.0", file: "parley_emit.py" },
+  { dir: "parley-vous-py", name: PY, version: "0.3.0", previous: "parley-vous-py-v0.2.0", file: "parley_emit.py" },
 ] as const;
 const BLOCKED = ["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"];
 
@@ -131,9 +131,9 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     }
     // The Python artifact is the file at the commit, byte for byte.
     const out = outDir();
-    gate({ package: "parley-emit-py", repo: dir, out });
-    expect(readFileSync(join(out, "parley_emit.py")).equals(readFileSync(join(dir, "packages/parley-emit-py/parley_emit.py")))).toBe(true);
-    const ok = cli(["parley-emit-py", "--repo", dir]);
+    gate({ package: "parley-vous-py", repo: dir, out });
+    expect(readFileSync(join(out, "parley_emit.py")).equals(readFileSync(join(dir, "packages/parley-vous-py/parley_emit.py")))).toBe(true);
+    const ok = cli(["parley-vous-py", "--repo", dir]);
     expect(ok.status, ok.stdout + ok.stderr).toBe(0);
   }, 2 * SLOW);
 
@@ -235,7 +235,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     const dir = fixture("released");
     expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-vous-v0.4.1" }))).toEqual(["gate.tag_mismatch"]);
     expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-read-v0.4.0" }))).toEqual(["gate.tag_mismatch"]);
-    expect(refused(gate({ package: "parley-emit-py", repo: dir, tag: "parley-emit-py-v0.3.0" }))).toEqual([]);
+    expect(refused(gate({ package: "parley-vous-py", repo: dir, tag: "parley-vous-py-v0.3.0" }))).toEqual([]);
 
     put(dir, "notes.txt", "not committed\n");
     const dirty = gate({ package: "parley-vous", repo: dir });
@@ -277,7 +277,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(gate({ package: "parley-read", repo: dir, artifact: good }).passed).toBe(true);
     // Another package's artifact is not this package's release.
     expect(refused(gate({ package: "parley-vous", repo: dir, artifact: good }))).toEqual(["gate.artifact_mismatch"]);
-    expect(refused(gate({ package: "parley-read", repo: dir, artifact: join(dir, "packages/parley-emit-py/parley_emit.py") }))).toEqual(["gate.artifact_mismatch"]);
+    expect(refused(gate({ package: "parley-read", repo: dir, artifact: join(dir, "packages/parley-vous-py/parley_emit.py") }))).toEqual(["gate.artifact_mismatch"]);
     // A tarball whose manifest is not the repository's: the tree is right and the artifact is not.
     const stage = join(scratch, `stage-${++made}`);
     mkdirSync(stage, { recursive: true });
@@ -366,7 +366,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(draft.report.consumer).toBeNull();
     // A package that depends on no package here has nothing to prove that way.
     expect(() => runGate({ package: "parley-vous", repo: dir, consumer: true })).toThrow(/depends on none/);
-    expect(() => runGate({ package: "parley-emit-py", repo: dir, consumer: true })).toThrow(/depends on none/);
+    expect(() => runGate({ package: "parley-vous-py", repo: dir, consumer: true })).toThrow(/depends on none/);
   }, 2 * SLOW);
 
   test("GATE-7: a usage error is one schema'd line on stderr and exit 2; --help describes the command", () => {
@@ -631,7 +631,7 @@ describe("the gate's output (flyingrobots/parley#147)", () => {
 // running the tests leaves the tree clean wherever git's own configuration does not.
 describe("GATE-11 the tree stays clean after the Python tests", () => {
   test("git ignores Python bytecode under the Python writer's package, by the repository's own rules", () => {
-    for (const path of ["packages/parley-emit-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-emit-py/tests/__pycache__/x.pyc"]) {
+    for (const path of ["packages/parley-vous-py/__pycache__/parley_emit.cpython-312.pyc", "packages/parley-vous-py/tests/__pycache__/x.pyc"]) {
       // -c core.excludesFile= : the answer must come from the repository, not from this machine.
       const r = Bun.spawnSync(["git", "-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", path]);
       expect(r.exitCode, `${path} is not ignored by the repository's .gitignore`).toBe(0);

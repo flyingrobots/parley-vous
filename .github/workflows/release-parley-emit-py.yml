@@ -1,7 +1,7 @@
-name: Release parley-emit-py
+name: Release parley-vous-py
 
-# A tag `parley-emit-py-vX.Y.Z` on main releases the `parley_vous_py` wheel built from
-# `packages/parley-emit-py/pyproject.toml`, bundling the verified `parley-vous.wasm` core,
+# A tag `parley-vous-py-vX.Y.Z` on main releases the `parley_vous_py` wheel built from
+# `packages/parley-vous-py/pyproject.toml`, bundling the verified `parley-vous.wasm` core,
 # `parley_vous/core/identity.json`, generated TypedDict modules (`parley_vous_messages`,
 # `parley_vous_bridge`), and PEP 561 typing markers/stubs (`parley_vous/py.typed`, `*.pyi`).
 # It goes to no registry: the release is a GitHub release carrying the wheel, its SHA-256, and
@@ -15,12 +15,12 @@ name: Release parley-emit-py
 #            the GitHub release with the changelog section and SHA-256.
 #
 # What the workflow cannot verify (tag protection, who may push a tag) is in
-# docs/workflows/release-parley-emit-py.
+# docs/workflows/release-parley-vous-py.
 
 on:
   push:
     tags:
-      - "parley-emit-py-v[0-9]+.[0-9]+.[0-9]+"
+      - "parley-vous-py-v[0-9]+.[0-9]+.[0-9]+"
   # A dry run, started by hand: see the dry-run jobs at the end of this file.
   workflow_dispatch:
 
@@ -28,11 +28,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-parley-emit-py-${{ github.ref }}
+  group: release-parley-vous-py-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  PACKAGE_DIR: packages/parley-emit-py
+  PACKAGE_DIR: packages/parley-vous-py
 
 jobs:
   gate:
@@ -79,7 +79,7 @@ jobs:
       - name: Run the release gate on the wheel
         env:
           PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
-        run: bun run release-gate -- parley-emit-py --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release"
+        run: bun run release-gate -- parley-vous-py --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release"
 
       - name: Print the release report
         if: always()
@@ -142,7 +142,7 @@ jobs:
           SHA256: ${{ needs.gate.outputs.sha256 }}
           FILE: ${{ needs.gate.outputs.file }}
         run: |
-          VERSION="${GITHUB_REF_NAME#parley-emit-py-v}"
+          VERSION="${GITHUB_REF_NAME#parley-vous-py-v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           awk "/^## \[${VERSION}\]/{found=1; next} /^## \[/{if(found) exit} found{print}" "$PACKAGE_DIR/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
           [ -s "$RUNNER_TEMP/release-notes.md" ] || echo "Release parley-vous-py $VERSION" > "$RUNNER_TEMP/release-notes.md"
@@ -230,7 +230,7 @@ jobs:
       - name: Run the release gate with no tag
         env:
           PARLEY_VOUS_WASM_MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
-        run: bun run release-gate -- parley-emit-py --out "$RUNNER_TEMP/release"
+        run: bun run release-gate -- parley-vous-py --out "$RUNNER_TEMP/release"
 
       - name: Print the release report
         if: always()

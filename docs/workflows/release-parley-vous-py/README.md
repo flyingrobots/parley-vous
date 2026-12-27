@@ -1,4 +1,4 @@
-# Releasing parley-emit-py
+# Releasing parley-vous-py
 
 How a version of `parley_emit.py`, the vendorable Python writer, is released. This is a
 contributor operation; what the file does is in [its reference](../../topics/parley-emit-py/README.md).
@@ -7,19 +7,19 @@ It goes to no registry: a tool copies the file into its own tree and pins the SH
 
 ## The order
 
-1. Record the changes under a heading for the new version in `packages/parley-emit-py/CHANGELOG.md`: `## [X.Y.Z] — unreleased` while the version is pending, and `## [X.Y.Z] — YYYY-MM-DD`, dated with the release day, in the pull request that prepares the release. The changelog test accepts either form for the manifest's version and no pending heading for any other; the gate refuses a tag while the heading is pending. Note the release in the root `CHANGELOG.md`. A release of the file publishes no schema version
+1. Record the changes under a heading for the new version in `packages/parley-vous-py/CHANGELOG.md`: `## [X.Y.Z] — unreleased` while the version is pending, and `## [X.Y.Z] — YYYY-MM-DD`, dated with the release day, in the pull request that prepares the release. The changelog test accepts either form for the manifest's version and no pending heading for any other; the gate refuses a tag while the heading is pending. Note the release in the root `CHANGELOG.md`. A release of the file publishes no schema version
    (spec §4.5); the schemas embedded in it are copied from `schemas/` at the commit the block
-   records, so run `bun run sync-schemas` in `packages/parley-emit-py` first if they moved.
-2. Set `__version__` in `parley_emit.py` and `version` in `packages/parley-emit-py/package.json`
+   records, so run `bun run sync-schemas` in `packages/parley-vous-py` first if they moved.
+2. Set `__version__` in `parley_emit.py` and `version` in `packages/parley-vous-py/package.json`
    to the same number; `scripts/release.test.ts` requires them equal.
 3. Merge that through a pull request; the checks workflow must be green.
 4. Run the gate on `main` at the merge commit, with a clean tree:
 
    ```bash
-   bun run release-gate -- parley-emit-py
+   bun run release-gate -- parley-vous-py
    ```
 
-5. Tag the merge commit on `main` as `parley-emit-py-vX.Y.Z` and push the tag, but
+5. Tag the merge commit on `main` as `parley-vous-py-vX.Y.Z` and push the tag, but
    only after it exits `0`. A pushed tag cannot be taken back, which is why the gate comes first.
    Exit `1` means refused: its last line, `gate.result`, names the schema identities that block
    the release.
@@ -28,7 +28,7 @@ The tag starts `.github/workflows/release-parley-emit-py.yml`, which:
 
 | Job | Does |
 | --- | --- |
-| `gate` | Runs the file's own tests (`python3 -m unittest discover -s tests`), then the [release gate](../release-spec/README.md#the-release-gate) on the file: `bun run release-gate -- parley-emit-py --tag <the tag> --out <dir>`. That refuses a tag that is not `parley-emit-py-v` plus `__version__`, a version with no dated changelog heading, a commit that is not on `main` and a tree that is not clean, and runs the `publication` phase of the release-eligibility check on the file, with the frozen-since reference set to the previous `parley-emit-py-v` tag. It writes the release report, prints it in the job summary, and only then uploads the file, `SHA256SUMS` and the report as a workflow artifact |
+| `gate` | Runs the file's own tests (`python3 -m unittest discover -s tests`), then the [release gate](../release-spec/README.md#the-release-gate) on the file: `bun run release-gate -- parley-vous-py --tag <the tag> --out <dir>`. That refuses a tag that is not `parley-vous-py-v` plus `__version__`, a version with no dated changelog heading, a commit that is not on `main` and a tree that is not clean, and runs the `publication` phase of the release-eligibility check on the file, with the frozen-since reference set to the previous `parley-vous-py-v` tag. It writes the release report, prints it in the job summary, and only then uploads the file, `SHA256SUMS` and the report as a workflow artifact |
 | `release` | Downloads that artifact; requires three statements of one digest to agree: the gate job's output, the bytes it downloaded, and what `python3 parley_emit.py --vendor-info` prints; and creates the GitHub release named after the tag, with the changelog section and the digest as notes, and `parley_emit.py`, `SHA256SUMS` and `release-report.json` attached |
 
 `release` needs `gate`, so when the gate refuses, no GitHub release is created.
@@ -52,7 +52,7 @@ every embedded schema with the digest of its released snapshot, and the gate's r
 
 These are limits, not guarantees:
 
-- **Tag protection.** Anyone who can push a tag matching `parley-emit-py-v*` starts this workflow.
+- **Tag protection.** Anyone who can push a tag matching `parley-vous-py-v*` starts this workflow.
   The gate refuses a commit that is not on `main` and a tag that is not the version's, but whether
   tags can be created, moved or deleted, and by whom, is a repository ruleset the workflow cannot
   verify.

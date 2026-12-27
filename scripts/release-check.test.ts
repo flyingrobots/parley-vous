@@ -123,7 +123,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     const dir = fixture("released");
     // A well-formed digest that is not the digest of that file at the pinned commit.
     edit(dir, "packages/parley-vous/src/schemas.ts", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
-    edit(dir, "packages/parley-emit-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
+    edit(dir, "packages/parley-vous-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       for (const name of [VOUS, PY]) {
@@ -183,7 +183,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     expect(pkg(lines, READ).source).toBe("artifact");
     // The same for the vendorable file: a stale copy beside a correct checkout.
     const stale = join(scratch, "stale_parley_emit.py");
-    writeFileSync(stale, get(dir, "packages/parley-emit-py/parley_emit.py").replace('\\"title\\": \\"parley-vous.error\\"', '\\"title\\": \\"parley-vous.error, vendored long ago\\"'));
+    writeFileSync(stale, get(dir, "packages/parley-vous-py/parley_emit.py").replace('\\"title\\": \\"parley-vous.error\\"', '\\"title\\": \\"parley-vous.error, vendored long ago\\"'));
     const py = check({ phase: "publication", repo: dir, artifacts: [stale] });
     expect(codes(py)).toContain("definition.differs");
     expect(summary(py).passed).toBe(false);
@@ -222,7 +222,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
   test("RLC-8b: an inventory that cannot be read is a failure with a code that says so", () => {
     const dir = fixture("released");
     rmSync(join(dir, "packages/parley-read/src/schemas.ts"));
-    edit(dir, "packages/parley-emit-py/parley_emit.py", "# BEGIN SCHEMAS", "# START SCHEMAS");
+    edit(dir, "packages/parley-vous-py/parley_emit.py", "# BEGIN SCHEMAS", "# START SCHEMAS");
     edit(dir, "packages/parley-vous/src/schemas.ts", "export const SCHEMAS:", "export const SCHEMATA:");
     for (const phase of PHASES) {
       const lines = check({ phase, repo: dir });
@@ -310,7 +310,7 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
     expect(summary(tree)).toMatchObject({ passed: true, refusals: 0, not_eligible: [] });
     expect(summary(tree).eligible.sort()).toEqual([VOUS, PY, READ].sort());
     const tarballs = [pack(dir, "parley-vous"), pack(dir, "parley-read")];
-    const file = join(dir, "packages/parley-emit-py/parley_emit.py");
+    const file = join(dir, "packages/parley-vous-py/parley_emit.py");
     const lines = check({ phase: "publication", repo: dir, artifacts: [...tarballs, file] });
     expect(refusals(lines)).toEqual([]);
     expect(summary(lines)).toMatchObject({ passed: true, packages: 3, not_eligible: [] });
@@ -786,7 +786,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     writeManifest(dir);
     commit(dir, "unrelated drafts beside the distribution");
     acceptOnMain(dir);
-    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-vous-py/parley_emit.py")];
     for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
       expect(refusals(lines)).toEqual([]);
       expect(summary(lines)).toMatchObject({ passed: true, packages: 3, not_eligible: [] });
@@ -803,7 +803,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     writeManifest(dir);
     commit(dir, "package copies synced from the draft");
     acceptOnMain(dir);
-    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-vous-py/parley_emit.py")];
     for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
       expect(summary(lines)).toMatchObject({ passed: false, eligible: [] });
       for (const p of packages(lines)) expect(p.blocking, p.package).toEqual([{ id: "parley-vous.future", version: "0.1.0", code: "schema.unreleased" }]);
@@ -836,9 +836,9 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     expect(refusals(lines).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.package} ${r.id}@${r.version}`)).toEqual([`${VOUS} parley-vous.lens@1.1.0`]);
     expect(pkg(lines, VOUS).blocking).toContainEqual({ id: "parley-vous.lens", version: "1.1.0", code: "schema.unreleased" });
     expect(pkg(lines, VOUS).eligible).toBe(false);
-    // The Python spelling of the generated types (packages/parley-emit-py/parley_vous_messages.py), in a vendorable file.
+    // The Python spelling of the generated types (packages/parley-vous-py/parley_vous_messages.py), in a vendorable file.
     const vendored = join(scratch, `typed_parley_emit_${++made}.py`);
-    writeFileSync(vendored, get(dir, "packages/parley-emit-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
+    writeFileSync(vendored, get(dir, "packages/parley-vous-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
     const py = check({ phase: "publication", repo: dir, artifacts: [vendored] });
     expect(refusals(py).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
   }, SLOW);
@@ -901,7 +901,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
 // is the core's: read from its files in the core crate, and identified by its digest elsewhere,
 // which names exactly the files of the working tree's `schemas/` when it is theirs.
 describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423)", () => {
-  const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-emit-py/parley_vous_messages.py";
+  const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-vous-py/parley_vous_messages.py";
   const CORE = "parley-vous-core", ADAPTER = "parley-vous", WHEEL = "parley-vous-py", CORE_VERSION = "0.1.0";
   const RELEASED: [string, string][] = [["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.0.0"]];
   /**
@@ -919,7 +919,7 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     "    /// The schema version this type carries in `_schema.version`.",
     `    pub const SCHEMA_VERSION: &'static str = "${version}";`, "}", "",
   ].join("\n")).join("");
-  /** Generated Python types as packages/parley-emit-py/parley_vous_messages.py spells a pair. */
+  /** Generated Python types as packages/parley-vous-py/parley_vous_messages.py spells a pair. */
   const pyTypes = (pairs: [string, string][]) => pairs.map(([id, version], i) =>
     `_Message${i}SchemaRefRequired = TypedDict('_Message${i}SchemaRefRequired', {'id': Literal['${id}'], 'version': Literal['${version}']})\n`).join("");
   /**
@@ -1003,7 +1003,7 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
 
   test("RLC-47: a core crate, an adapter crate and a wheel that carry only released identities pass publication", () => {
     const dir = nativeTree();
-    const vendored = wheel(dir, (root) => put(root, "parley_emit.py", get(dir, "packages/parley-emit-py/parley_emit.py")));
+    const vendored = wheel(dir, (root) => put(root, "parley_emit.py", get(dir, "packages/parley-vous-py/parley_emit.py")));
     const artifacts = [coreCrate(dir), adapterCrate(dir), wheel(dir), vendored];
     const lines = check({ phase: "publication", repo: dir, artifacts });
     expect(refusals(lines)).toEqual([]);

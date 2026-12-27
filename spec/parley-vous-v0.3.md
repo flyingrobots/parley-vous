@@ -2,7 +2,7 @@
 
 **Status:** implemented in this repository. The npm package [`parley-vous`](../packages/parley-vous/README.md)
 (a writer and a reader, not yet released) and the Python writer
-[`parley_emit.py`](../packages/parley-emit-py/README.md) stamp and validate the `parley-vous.*`
+[`parley_emit.py`](../packages/parley-vous-py/README.md) stamp and validate the `parley-vous.*`
 messages at `1.0.0`, write and read under `.parley-vous/` and `$XDG_STATE_HOME/parley-vous/`, and
 state this version. The latest releases, under the former names (`@flyingrobots/parley-emit` 0.4.0,
 `@flyingrobots/parley-read` 0.2.0, `parley_emit.py` 0.3.0), state spec `0.2.1` and stamp the former

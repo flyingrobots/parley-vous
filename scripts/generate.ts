@@ -50,7 +50,7 @@ export const IMAGE_MESSAGES = "generated/messages.rs";
  * `parley-vous-py`. Each is the image's own file, byte for byte.
  */
 export const MESSAGES_TS = "packages/parley-vous/src/messages.generated.ts";
-export const MESSAGES_PY = "packages/parley-emit-py/parley_vous_messages.py";
+export const MESSAGES_PY = "packages/parley-vous-py/parley_vous_messages.py";
 export const IMAGE_MESSAGES_TS = "generated/messages.ts";
 export const IMAGE_MESSAGES_PY = "generated/messages.py";
 /** The modules beyond the Rust one: manifest key, committed path, the image's path, what to call it. */
@@ -77,7 +77,7 @@ export const IMAGE_BRIDGE_SCHEMAS = "bridge/schemas";
 export const BRIDGE_MODULES = [
   { key: "rust", path: "crates/parley-vous-core/src/bridge/generated.rs", image: "bridge/payloads.rs", label: "bridge Rust module" },
   { key: "typescript", path: "packages/parley-vous/src/bridge.generated.ts", image: "bridge/payloads.ts", label: "bridge TypeScript module" },
-  { key: "python", path: "packages/parley-emit-py/parley_vous_bridge.py", image: "bridge/payloads.py", label: "bridge Python module" },
+  { key: "python", path: "packages/parley-vous-py/parley_vous_bridge.py", image: "bridge/payloads.py", label: "bridge Python module" },
 ] as const;
 
 export interface Problem { code: string; path: string; problem: string }

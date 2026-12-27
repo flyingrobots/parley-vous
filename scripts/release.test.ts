@@ -226,7 +226,7 @@ interface Job { needs?: string | string[]; if?: string; environment?: string; pe
 interface Workflow { on: { push?: { tags?: string[] }; workflow_dispatch?: unknown }; jobs: Record<string, Job> }
 const RELEASES = [
   { file: "release-parley-vous.yml", pkg: "parley-vous", npm: true },
-  { file: "release-parley-emit-py.yml", pkg: "parley-emit-py", npm: false },
+  { file: "release-parley-emit-py.yml", pkg: "parley-vous-py", npm: false },
 ] as const;
 const workflow = (file: string) => Bun.YAML.parse(readFileSync(join(".github/workflows", file), "utf8")) as Workflow;
 const needs = (j: Job) => (j.needs === undefined ? [] : Array.isArray(j.needs) ? j.needs : [j.needs]);

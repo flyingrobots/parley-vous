@@ -200,7 +200,7 @@ export function classifyFile(rawPath: string): Partial<BlastRadius> | null {
   if (file.startsWith("packages/parley-vous/")) {
     return { ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
-  if (file.startsWith("packages/parley-emit-py/")) {
+  if (file.startsWith("packages/parley-vous-py/")) {
     return { python: true, ts: true, wasm: true, native_dir: true, installed_integration: true, oldest_bun: true };
   }
 

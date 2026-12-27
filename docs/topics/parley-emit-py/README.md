@@ -1,10 +1,10 @@
 # parley-emit-py
 
-The Python writer: `packages/parley-emit-py/parley_emit.py`, one file, standard library only,
+The Python writer: `packages/parley-vous-py/parley_emit.py`, one file, standard library only,
 Python 3.9 or later. A tool conforms to the [specification](../../../spec/parley-vous-v0.3.md) by
 vendoring the file, defining itself with `define_tool` and running its handler under `main`. This
 page is the reference for what the file does on `main`; the package
-[README](../../../packages/parley-emit-py/README.md) is the front door, with a captured run and the
+[README](../../../packages/parley-vous-py/README.md) is the front door, with a captured run and the
 vendoring command, and the [test plan](test-plan.md) beside this page is the contract ledger.
 
 It is the repository's second conforming writer. The first is the TypeScript
@@ -54,7 +54,7 @@ derivation, and the README's last section names every place it differs.
 declared path, resolved against the run's `cwd` when relative, returns the bytes, and records them
 for that input. `receipt.inputs` carries the digest of those bytes, and `inv` is derived from it,
 whatever the file holds when the run ends. The package
-[README](../../../packages/parley-emit-py/README.md#read-a-declared-file-with-runread_input) has a
+[README](../../../packages/parley-vous-py/README.md#read-a-declared-file-with-runread_input) has a
 captured run of a tool that edits its input in place.
 
 A declared file that was not read through the writer, and whose bytes were not supplied with
@@ -190,7 +190,7 @@ does not implement rather than ignoring it.
 ## Vendoring
 
 `python3 parley_emit.py --vendor-info` prints one `parley-vous.tooling.vendor_info` 1.0.0 line
-(`packages/parley-emit-py/vendor-info.schema.json`) carrying the SHA-256 of the file's bytes. It is
+(`packages/parley-vous-py/vendor-info.schema.json`) carrying the SHA-256 of the file's bytes. It is
 the file's own tooling, like the doctor: parseable JSON Lines, no run identity, no protocol claim.
 
 ## Not implemented

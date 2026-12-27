@@ -16,7 +16,7 @@ from stub_host import Probe, engine
 
 MODULE = module_path()
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "packages/parley-emit-py"))
+sys.path.insert(0, str(ROOT / "packages/parley-vous-py"))
 from parley_vous.core_loader import CoreIdentityError, load_bundled_core
 
 

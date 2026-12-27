@@ -10,7 +10,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/flyingrobots/parley.git",
-    "directory": "packages/parley-emit-py"
+    "directory": "packages/parley-vous-py"
   },
   "author": "James Ross"
 }

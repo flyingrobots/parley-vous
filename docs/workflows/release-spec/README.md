@@ -48,7 +48,7 @@ bun run release-check --phase development
 bun run release-check --phase candidate
 bun run release-check --phase publication
 bun run release-check --phase publication --artifact flyingrobots-parley-read-0.2.0.tgz
-bun run release-check --phase publication --artifact packages/parley-emit-py/parley_emit.py
+bun run release-check --phase publication --artifact packages/parley-vous-py/parley_emit.py
 bun run release-check --phase publication --artifact parley-vous-core-0.1.0.crate --artifact parley-vous-0.1.0.crate
 bun run release-check --phase publication --artifact parley_vous-0.1.0-py3-none-any.whl
 bun run release-check --phase development --base <an earlier ref you trust>
@@ -117,7 +117,7 @@ then reads its identities from the archive or from the working tree
 | --- | --- | --- | --- |
 | The core crate, `parley-vous-core-X.crate`, and only that crate | The files under `schema-data/schemas/`, read from the archive; the core reports the `schemaSetDigest` of `schema-data/generated/manifest.json` as its identity, which must be the files' own digest | Every pair in its `.rs` files, the generated `SCHEMA_ID` and `SCHEMA_VERSION` included | `src/messages/generated.rs` and the bridge's `src/bridge/generated.rs`, under `crates/parley-vous-core/` in the manifest |
 | Another crate, such as `parley-vous-X.crate` | The set its linked core embeds: `core-identity.json` names it by digest, whatever schema copies the crate carries. The crate must require `parley-vous-core` at exactly `=<core>`, the version that identity names, and that version must be the one the working tree builds; the digest then names the working tree's `schemas/` or is refused | Every pair in its `.rs` files, examples included | Those the manifest records under its directory in `crates/` |
-| A wheel, `*.whl` | The set its bundled core embeds, named by `parley_vous/core/identity.json`, read from the working tree's `schemas/` as for a crate; a vendorable file in it with a schema block is read as that file is, and its pin must agree with the core | Every pair in its `.py` files | Those the manifest records under `packages/parley-emit-py/`, the directory a wheel is built from, at the same relative paths |
+| A wheel, `*.whl` | The set its bundled core embeds, named by `parley_vous/core/identity.json`, read from the working tree's `schemas/` as for a crate; a vendorable file in it with a schema block is read as that file is, and its pin must agree with the core | Every pair in its `.py` files | Those the manifest records under `packages/parley-vous-py/`, the directory a wheel is built from, at the same relative paths |
 
 A crate unpacks to one `<name>-<version>/` directory with a `Cargo.toml`; a wheel holds one
 `.dist-info/METADATA`, whose `Name` and `Version` name it. Reading a set from the working tree is
@@ -312,7 +312,7 @@ It has two callers. The person tagging runs it on `main` at the merge commit and
 only after it exits `0`**, because a pushed tag cannot be taken back. Each release workflow runs it
 as its `gate` job, and every job that creates a GitHub release or stages on npm needs that job
 ([parley-vous](../release-parley-vous/README.md),
-[parley-emit-py](../release-parley-emit-py/README.md)).
+[parley-vous-py](../release-parley-vous-py/README.md)).
 
 | Flag | Meaning |
 | --- | --- |
@@ -443,7 +443,7 @@ schema versions is one pull request with two commits, in this order.
    file. Commit. (If the SDL changed, `bun run generate` and its commit come first, as in
    [Changing a message](../change-a-message/README.md); S is then a copy of generated files.)
 2. **Commit P, the package copies.** Run `bun run sync-schemas` in `packages/parley-vous` and
-   `packages/parley-emit-py`, and commit the result. Each copy's pin now
+   `packages/parley-vous-py`, and commit the result. Each copy's pin now
    names S, and every digest it records is the digest of a file as S holds it.
 
    The order is what makes the pin true. The sync scripts record `HEAD` as the pin's commit, so a
@@ -465,6 +465,6 @@ schema versions is one pull request with two commits, in this order.
    newly released schemas is then released by its own workflow, once its
    [release gate](#the-release-gate) exits `0`
    ([parley-vous](../release-parley-vous/README.md),
-   [parley-emit-py](../release-parley-emit-py/README.md)).
+   [parley-vous-py](../release-parley-vous-py/README.md)).
 
 A change to a message that is not a release follows [Changing a message](../change-a-message/README.md).
