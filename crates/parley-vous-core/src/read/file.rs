@@ -186,39 +186,68 @@ impl FileRead {
         self.defects.iter().filter(|d| d.code.is_held_back())
     }
 
-    /// The runs a line of this file was held back from (spec §1.5): a run a held-back line
-    /// names, and, for one that names none, every run the file holds, since it could be any of
-    /// them. Sorted.
+    /// The decoded runs a line of this file was held back from (spec §1.5): a decoded run a
+    /// held-back line names (`!defect.run_is_escaped`), and, for one that names none, every run
+    /// the file holds, since it could be any of them. Sorted.
+    ///
+    /// Escaped lone-surrogate run spellings (`defect.run_is_escaped`) are excluded so they cannot
+    /// collide with a decoded run whose text matches the escape spelling. Use
+    /// [`FileRead::held_back_run_identities`] to include escaped identities.
     pub fn held_back_runs(&self) -> Vec<String> {
         self.collect_held_back_runs(|| {})
     }
 
-    fn collect_held_back_runs(&self, mut on_expand: impl FnMut()) -> Vec<String> {
+    /// The run identities a line of this file was held back from (spec §1.5), distinguishing
+    /// decoded names (`(run, false)`) from escaped lone-surrogate spellings (`(run, true)`).
+    /// Sorted.
+    pub fn held_back_run_identities(&self) -> Vec<(String, bool)> {
+        self.collect_held_back_run_identities(|| {})
+    }
+
+    fn collect_held_back_runs(&self, on_expand: impl FnMut()) -> Vec<String> {
+        self.collect_held_back_run_identities(on_expand)
+            .into_iter()
+            .filter_map(|(run, escaped)| (!escaped).then_some(run))
+            .collect()
+    }
+
+    fn collect_held_back_run_identities(&self, mut on_expand: impl FnMut()) -> Vec<(String, bool)> {
         let mut runs = BTreeSet::new();
         let mut has_unnamed = false;
         for defect in self.held_back() {
             match &defect.run {
                 Some(run) => {
-                    runs.insert(run.clone());
+                    runs.insert((run.clone(), defect.run_is_escaped));
                 }
                 None => has_unnamed = true,
             }
         }
         if has_unnamed {
             on_expand();
-            runs.extend(self.runs.iter().cloned());
+            runs.extend(self.runs.iter().cloned().map(|run| (run, false)));
         }
         runs.into_iter().collect()
     }
 
-    /// The quarantined lines that count against `run`: the ones attributed to it, and a
-    /// held-back line that names no run, which could be any run of the file's.
+    /// The quarantined lines that count against the decoded `run`: the ones attributed to it
+    /// (`!defect.run_is_escaped`), and a held-back line that names no run, which could be any run
+    /// of the file's.
+    ///
+    /// Escaped lone-surrogate run spellings (`defect.run_is_escaped`) never match a decoded run
+    /// query. Use [`FileRead::defects_for_run_identity`] to query them under their own identity.
     pub fn defects_for_run(&self, run: &str) -> Vec<&Defect> {
+        self.defects_for_run_identity(run, false)
+    }
+
+    /// The defects attributed to `(run, escaped)`, where `escaped` matches
+    /// [`Defect::run_is_escaped`]. An unnamed held-back line matches only decoded runs
+    /// (`escaped == false`) that the file holds.
+    pub fn defects_for_run_identity(&self, run: &str, escaped: bool) -> Vec<&Defect> {
         self.defects
             .iter()
             .filter(|d| match &d.run {
-                Some(named) => named == run,
-                None => d.code.is_held_back() && self.runs.iter().any(|r| r == run),
+                Some(named) => d.run_is_escaped == escaped && named == run,
+                None => !escaped && d.code.is_held_back() && self.runs.iter().any(|r| r == run),
             })
             .collect()
     }

@@ -864,6 +864,56 @@ fn a_run_with_a_lone_surrogate_is_kept_as_the_line_spelt_it_never_rewritten() {
 }
 
 #[test]
+fn file_attribution_distinguishes_escaped_and_decoded_run_identities() {
+    let (mut fs, env) = world();
+    let literal_id = r"A\ud800B";
+    let path = "/work/history.jsonl";
+    let ordinary_record = "{\"event\":\"end\",\"t\":1,\"seq\":1,\"run\":\"A\\\\ud800B\"}";
+    let escaped_held_back = "{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"A\\ud800B\"}";
+    let normal_held_back = deep(&naming(RUN, "3"), READER_DEPTH_LIMIT + 1);
+    put(
+        &mut fs,
+        path,
+        format!("{ordinary_record}\n{escaped_held_back}\n{normal_held_back}\n").as_bytes(),
+    );
+    let file = read_receipt_file(&fs, &env, path, &ReadOptions::default()).unwrap();
+
+    // Ordinary decoded run queries do not acquire the escaped diagnostic.
+    assert_eq!(file.held_back_runs(), vec![RUN.to_owned()]);
+    assert_eq!(file.defects_for_run(literal_id).len(), 0);
+    assert_eq!(file.defects_for_run_identity(literal_id, false).len(), 0);
+
+    // The escaped diagnostic remains available under its own identity.
+    assert_eq!(
+        file.held_back_run_identities(),
+        vec![(RUN.to_owned(), false), (literal_id.to_owned(), true)]
+    );
+    let escaped = file.defects_for_run_identity(literal_id, true);
+    assert_eq!(escaped.len(), 1);
+    assert_eq!(
+        (
+            escaped[0].run.as_deref(),
+            escaped[0].run_is_escaped,
+            escaped[0].seq
+        ),
+        (Some(literal_id), true, Some(2))
+    );
+
+    // A normal held-back event still belongs to its decoded run.
+    let normal = file.defects_for_run(RUN);
+    assert_eq!(normal.len(), 1);
+    assert_eq!(
+        (
+            normal[0].run.as_deref(),
+            normal[0].run_is_escaped,
+            normal[0].seq
+        ),
+        (Some(RUN), false, Some(3))
+    );
+    assert_eq!(file.defects_for_run_identity(RUN, true).len(), 0);
+}
+
+#[test]
 fn spec_1_4_a_line_that_names_its_run_is_attributed_to_that_run_when_it_can_be_read() {
     // §1.4 and §1.5: "attributed to the run when it can be". The line's text names RUN2, the
     // file's name RUN: the line is attributed to what it names. A line with no readable run
