@@ -35,6 +35,8 @@ import { RETIRED_SNAPSHOTS } from "./release-check.ts";
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
 export const SDL = "spec/parley-vous.graphql";
 export const DOCKERFILE = "spec/generate/Dockerfile";
+export const WESLEY_TARGET_CARGO = "crates/wesley-parley-vous/Cargo.toml";
+export const WESLEY_TARGET_VOCAB = "crates/wesley-parley-vous/src/vocab.rs";
 export const SCHEMAS = "schemas";
 export const BUNDLE = "generated/parley-vous.schema.json";
 /** Where the generated Rust message types live: the core holds every rule and the types they use. */
@@ -82,10 +84,13 @@ export const BRIDGE_MODULES = [
 
 export interface Problem { code: string; path: string; problem: string }
 export interface Config { wesley: string; wesleyParleyVous: string; wesleyParleyVousPy: string; wesleyPython: string }
+export interface DockerfileDigests { baseImageDigest: string; buildkitFrontendDigest: string }
+export interface Contracts { irVersion: string; wesleyCore: string; targetVersion: string }
 export interface Manifest {
   sdl: { path: string; sha256: string };
-  dockerfile: { path: string; sha256: string };
+  dockerfile: { path: string; sha256: string; baseImageDigest: string; buildkitFrontendDigest: string };
   generators: Config;
+  contracts: Contracts;
   schemas: Record<string, string>;
   bundle: { path: string; sha256: string; schemaSetDigest: string };
   messages: { path: string; sha256: string };
@@ -105,13 +110,66 @@ export interface BridgeManifest {
 /** What generation read and wrote for the bridge, as bytes. */
 export interface BridgeOutput { sdl: Buffer; schemas: Record<string, Buffer>; rust: Buffer; typescript: Buffer; python: Buffer }
 /** Immutable snapshot of the host inputs consumed by one generator run. */
-export interface GeneratorInputs { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer; generators: Config }
+export interface GeneratorInputs { sdl: Buffer; bridgeSdl: Buffer; dockerfile: Buffer; generators: Config; contracts: Contracts }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const bytes = (root: string, p: string): Buffer | null => { try { return readFileSync(join(root, p)); } catch { return null; } };
 const REGEN = "run `bun run generate` and commit what it writes";
 
-/** Read the SDL, bridge SDL, Dockerfile and generator config once so build and manifest share the same bytes. */
+/** Extract the pinned BuildKit frontend and base image digests from the Dockerfile. */
+export function extractDockerfileDigests(dockerfile: Buffer): DockerfileDigests {
+  const lines = dockerfile.toString("utf8").split(/\r?\n/);
+  const syntax = lines[0]?.match(/^# syntax=docker\/dockerfile:[0-9.]+@(sha256:[0-9a-f]{64})$/);
+  if (!syntax) throw new Error(`${DOCKERFILE}: first line must pin a BuildKit frontend digest`);
+  const stages = new Set<string>();
+  const baseDigests = new Set<string>();
+  for (const line of lines) {
+    const m = line.match(/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
+    if (!m) continue;
+    const from = m[1]!;
+    const alias = m[2]?.toLowerCase();
+    if (from.toLowerCase() !== "scratch" && !stages.has(from.toLowerCase())) {
+      const digest = from.match(/@(sha256:[0-9a-f]{64})$/);
+      if (!digest) throw new Error(`${DOCKERFILE}: base image ${from} is not pinned by digest`);
+      baseDigests.add(digest[1]!);
+    }
+    if (alias) stages.add(alias);
+  }
+  if (baseDigests.size !== 1) {
+    throw new Error(`${DOCKERFILE}: expected exactly one pinned base image digest, found ${baseDigests.size}`);
+  }
+  return {
+    baseImageDigest: [...baseDigests][0]!,
+    buildkitFrontendDigest: syntax[1]!,
+  };
+}
+
+/** Read Wesley IR and target invocation contract versions from generator crate metadata. */
+export function readContracts(root: string): Contracts {
+  const vocab = bytes(root, WESLEY_TARGET_VOCAB);
+  if (!vocab) throw new Error(`${WESLEY_TARGET_VOCAB} is gone`);
+  const irMatch = vocab.toString("utf8").match(/^pub const IR_VERSION: &str = "(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)";/m);
+  if (!irMatch) throw new Error(`${WESLEY_TARGET_VOCAB}: missing IR_VERSION constant`);
+  const cargo = bytes(root, WESLEY_TARGET_CARGO);
+  if (!cargo) throw new Error(`${WESLEY_TARGET_CARGO} is gone`);
+  const cargoText = cargo.toString("utf8");
+  const pkgStart = cargoText.indexOf("[package]");
+  if (pkgStart === -1) throw new Error(`${WESLEY_TARGET_CARGO}: missing [package] section`);
+  const afterPkg = cargoText.slice(pkgStart + "[package]".length);
+  const nextSec = afterPkg.search(/^\[/m);
+  const pkgSection = nextSec === -1 ? afterPkg : afterPkg.slice(0, nextSec);
+  const targetMatch = pkgSection.match(/^version\s*=\s*"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)"/m);
+  if (!targetMatch) throw new Error(`${WESLEY_TARGET_CARGO}: missing [package] version`);
+  const coreMatch = cargoText.match(/^wesley-core\s*=\s*\{[^}]*version\s*=\s*"=(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)"/m);
+  if (!coreMatch) throw new Error(`${WESLEY_TARGET_CARGO}: missing exact wesley-core dependency version`);
+  return {
+    irVersion: irMatch[1]!,
+    wesleyCore: coreMatch[1]!,
+    targetVersion: targetMatch[1]!,
+  };
+}
+
+/** Read the SDL, bridge SDL, Dockerfile, generator config and contract versions once so build and manifest share the same bytes. */
 export function readGeneratorInputs(root: string): GeneratorInputs {
   const sdl = bytes(root, SDL);
   if (!sdl) throw new Error(`the SDL ${SDL} is gone`);
@@ -119,7 +177,7 @@ export function readGeneratorInputs(root: string): GeneratorInputs {
   if (!bridgeSdl) throw new Error(`the bridge SDL ${BRIDGE_SDL} is gone`);
   const dockerfile = bytes(root, DOCKERFILE);
   if (!dockerfile) throw new Error(`the Dockerfile ${DOCKERFILE} is gone`);
-  return { sdl, bridgeSdl, dockerfile, generators: readConfig(root) };
+  return { sdl, bridgeSdl, dockerfile, generators: readConfig(root), contracts: readContracts(root) };
 }
 
 /** Write an immutable snapshot of the generator inputs to a temporary directory for Docker to consume. */
@@ -156,6 +214,13 @@ export function checkInputDrift(root: string, inputs: GeneratorInputs): Problem[
       out.push({ code: "generator.changed", path: "package.json", problem: `config.${k} changed while the generator was running; rerun \`bun run generate\`` });
     }
   }
+  let contracts: Contracts | null = null;
+  try { contracts = readContracts(root); } catch { /* reported below */ }
+  for (const k of ["irVersion", "wesleyCore", "targetVersion"] as const) {
+    if (!contracts || contracts[k] !== inputs.contracts[k]) {
+      out.push({ code: "contracts.changed", path: k === "irVersion" ? WESLEY_TARGET_VOCAB : WESLEY_TARGET_CARGO, problem: `contracts.${k} changed while the generator was running; rerun \`bun run generate\`` });
+    }
+  }
   return out;
 }
 
@@ -186,19 +251,21 @@ export function schemaSetDigest(schemas: Record<string, string>): string {
   return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
 }
 
-export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer; typescript: Buffer; python: Buffer; bridge: BridgeOutput }): Manifest {
+export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; contracts: Contracts; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer; typescript: Buffer; python: Buffer; bridge: BridgeOutput }): Manifest {
   const digests = (files: Record<string, Buffer>) => {
     const out: Record<string, string> = {};
     for (const k of Object.keys(files).sort()) out[k] = sha(files[k]!);
     return out;
   };
+  const dockerfileDigests = extractDockerfileDigests(args.dockerfile);
   const schemas = digests(args.schemas);
   const payloads = digests(args.bridge.schemas);
   const [rust, typescript, python] = BRIDGE_MODULES;
   return {
     sdl: { path: SDL, sha256: sha(args.sdl) },
-    dockerfile: { path: DOCKERFILE, sha256: sha(args.dockerfile) },
+    dockerfile: { path: DOCKERFILE, sha256: sha(args.dockerfile), ...dockerfileDigests },
     generators: args.generators,
+    contracts: args.contracts,
     schemas,
     bundle: { path: BUNDLE, sha256: sha(args.bundle), schemaSetDigest: schemaSetDigest(schemas) },
     messages: { path: MESSAGES, sha256: sha(args.messages) },
@@ -228,9 +295,30 @@ export function checkFresh(root: string): Problem[] {
   if (!sdl || sha(sdl) !== m.sdl.sha256) out.push({ code: "sdl.stale", path: SDL, problem: `the SDL is not the one the generated files were made from; ${REGEN}` });
   const df = bytes(root, DOCKERFILE);
   if (!df || sha(df) !== m.dockerfile?.sha256) out.push({ code: "dockerfile.stale", path: DOCKERFILE, problem: `the pipeline is not the one that made the generated files; ${REGEN}` });
+  if (df) {
+    try {
+      const want = extractDockerfileDigests(df);
+      if (m.dockerfile?.baseImageDigest !== want.baseImageDigest || m.dockerfile?.buildkitFrontendDigest !== want.buildkitFrontendDigest) {
+        out.push({ code: "dockerfile.digest.stale", path: MANIFEST, problem: `the manifest's pinned Dockerfile digests do not match ${DOCKERFILE}; ${REGEN}` });
+      }
+    } catch (e) {
+      out.push({ code: "dockerfile.digest.invalid", path: DOCKERFILE, problem: `${e instanceof Error ? e.message : String(e)}; ${REGEN}` });
+    }
+  }
   const cfg = readConfig(root);
   for (const k of ["wesley", "wesleyParleyVous", "wesleyParleyVousPy", "wesleyPython"] as const) {
     if (m.generators?.[k] !== cfg[k]) out.push({ code: "generator.stale", path: "package.json", problem: `config.${k} is ${cfg[k]} but the files were generated with ${m.generators?.[k]}; ${REGEN}` });
+  }
+  let contracts: Contracts | null = null;
+  try { contracts = readContracts(root); } catch (e) {
+    out.push({ code: "contracts.stale", path: MANIFEST, problem: `${e instanceof Error ? e.message : String(e)}; ${REGEN}` });
+  }
+  if (contracts) {
+    for (const k of ["irVersion", "wesleyCore", "targetVersion"] as const) {
+      if (m.contracts?.[k] !== contracts[k]) {
+        out.push({ code: "contracts.stale", path: MANIFEST, problem: `contracts.${k} is ${contracts[k]} but the manifest records ${m.contracts?.[k]}; ${REGEN}` });
+      }
+    }
   }
 
   const dirRefused = dirRefusal(root, PROTOCOL_ENTRY);
@@ -477,6 +565,7 @@ export function compareOutput(root: string, outDir: string, inputs?: GeneratorIn
       sdl: inputs?.sdl ?? bytes(root, SDL)!,
       dockerfile: inputs?.dockerfile ?? bytes(root, DOCKERFILE)!,
       generators: inputs?.generators ?? readConfig(root),
+      contracts: inputs?.contracts ?? readContracts(root),
       schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python!, bridge,
     }));
     if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
@@ -624,6 +713,7 @@ export function writeOutput(root: string, outDir: string, inputs?: GeneratorInpu
     sdl: inputs?.sdl ?? bytes(root, SDL)!,
     dockerfile: inputs?.dockerfile ?? bytes(root, DOCKERFILE)!,
     generators: inputs?.generators ?? readConfig(root),
+    contracts: inputs?.contracts ?? readContracts(root),
     schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python!, bridge,
   })));
   // Cargo consumers build outside the checkout. Keep the image's bytes inside their archive.

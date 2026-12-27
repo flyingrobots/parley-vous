@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
-import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, CORE_DATA, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, checkFresh, compareOutput, extractDockerfileDigests, readConfig, readContracts, run, stamp, type Problem } from "./generate.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 const tmps: string[] = [];
@@ -25,7 +25,7 @@ const tmps: string[] = [];
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
   tmps.push(root);
-  for (const p of ["package.json", "spec/parley-vous.graphql", BRIDGE_SDL, "spec/generate/Dockerfile", "schemas", "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
+  for (const p of ["package.json", "spec/parley-vous.graphql", BRIDGE_SDL, DOCKERFILE, WESLEY_TARGET_CARGO, WESLEY_TARGET_VOCAB, "schemas", "generated", CORE_DATA, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     cpSync(p, join(root, p), { recursive: true });
   }
@@ -160,6 +160,84 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
     const d = join(root, "spec/generate/Dockerfile");
     writeFileSync(d, readFileSync(d, "utf8") + "\n# changed\n", "utf8");
     expect(codes(checkFresh(root))).toEqual(["dockerfile.stale"]);
+  });
+
+  test("the manifest records pinned Dockerfile digests and Wesley contract versions", () => {
+    const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
+    const dfDigests = extractDockerfileDigests(readFileSync(DOCKERFILE));
+    const contracts = readContracts(".");
+    expect(m.dockerfile.baseImageDigest).toBe(dfDigests.baseImageDigest);
+    expect(m.dockerfile.buildkitFrontendDigest).toBe(dfDigests.buildkitFrontendDigest);
+    expect(m.dockerfile.baseImageDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(m.dockerfile.buildkitFrontendDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(m.contracts).toEqual(contracts);
+    expect(m.contracts.irVersion).toMatch(/^\d+\.\d+\.\d+/);
+    expect(m.contracts.wesleyCore).toMatch(/^\d+\.\d+\.\d+/);
+    expect(m.contracts.targetVersion).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  test("extractDockerfileDigests refuses unpinned or mismatched digests", () => {
+    const df = readFileSync(DOCKERFILE, "utf8");
+    expect(() => extractDockerfileDigests(Buffer.from(df.replace(/^# syntax=.*\n/, "# syntax=docker/dockerfile:1.7\n")))).toThrow(/frontend digest/);
+    expect(() => extractDockerfileDigests(Buffer.from(df.replace(/rust@sha256:[0-9a-f]{64}/g, "rust:1")))).toThrow(/not pinned by digest/);
+    const other = "sha256:" + "0".repeat(64);
+    expect(() => extractDockerfileDigests(Buffer.from(df.replace(/FROM rust@sha256:[0-9a-f]{64} AS generate/, `FROM rust@${other} AS generate`)))).toThrow(/exactly one pinned base image digest/);
+  });
+
+  test("tampering with pinned Dockerfile digests or contract versions in the manifest fails", () => {
+    const root1 = fixture();
+    const m1 = JSON.parse(readFileSync(join(root1, MANIFEST), "utf8"));
+    m1.dockerfile.baseImageDigest = "sha256:" + "0".repeat(64);
+    writeFileSync(join(root1, MANIFEST), JSON.stringify(m1));
+    expect(codes(checkFresh(root1))).toEqual(["dockerfile.digest.stale"]);
+
+    const root2 = fixture();
+    const m2 = JSON.parse(readFileSync(join(root2, MANIFEST), "utf8"));
+    m2.contracts.irVersion = "9.9.9";
+    writeFileSync(join(root2, MANIFEST), JSON.stringify(m2));
+    expect(codes(checkFresh(root2))).toEqual(["contracts.stale"]);
+  });
+
+  test("negative control: same-length single-byte flip fails generate:check and leaves the tree untouched", () => {
+    const snapshot = (dir: string): Record<string, string> => {
+      const out: Record<string, string> = {};
+      const walk = (rel: string) => {
+        for (const e of readdirSync(join(dir, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          const p = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) walk(p);
+          else out[p] = readFileSync(join(dir, p)).toString("hex");
+        }
+      };
+      walk("");
+      return out;
+    };
+    for (const [target, expectedCode] of [
+      ["schemas/parley-vous.end.schema.json", "schema.stale"],
+      [MESSAGES_TS, "typescript.stale"],
+    ] as const) {
+      const root = fixture();
+      const file = join(root, target);
+      const original = readFileSync(file);
+      const mutated = Buffer.from(original);
+      const flipIdx = mutated.indexOf(Buffer.from("e"));
+      expect(flipIdx).toBeGreaterThanOrEqual(0);
+      mutated[flipIdx] = mutated[flipIdx]! ^ 0x01;
+      expect(mutated.byteLength).toBe(original.byteLength);
+      expect(mutated.equals(original)).toBe(false);
+      writeFileSync(file, mutated);
+      const before = snapshot(root);
+      const lines: (ReturnType<typeof stamp> & { ok?: boolean; problems?: Problem[] })[] = [];
+      const exit = run(["--check", "--offline"], {
+        root,
+        image: () => { throw new Error("the image must not run"); },
+        out: (l) => lines.push(l),
+      });
+      expect(exit).toBe(1);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]!.ok).toBe(false);
+      expect(codes(lines[0]!.problems ?? [])).toEqual([expectedCode]);
+      expect(snapshot(root)).toEqual(before);
+    }
   });
 
   test("no manifest fails", () => {
