@@ -55,20 +55,41 @@ describe("ci-blast-radius", () => {
     expect(classifyFiles([]).flags).toEqual(ALL_TRUE);
   });
 
-  test("non-generator TypeScript script skips cargo, spec_gen, and installed_integration", () => {
-    const { flags } = classifyFiles(["scripts/doctor.ts"]);
-    expect(flags).toEqual({
-      rust: false,
-      wasm: true,
-      ts: true,
-      python: false,
-      spec_gen: false,
-      native_dir: true,
-      installed_integration: false,
-    });
+  test("non-generator TypeScript script skips cargo, spec_gen, oldest_bun, and installed_integration", () => {
+    for (const path of [
+      "scripts/doctor.ts",
+      "scripts/ci-blast-radius.ts",
+      "scripts/ci-blast-radius.test.ts",
+      "scripts/package-responsibility.ts",
+      "scripts/package-responsibility.test.ts",
+      "scripts/receipt-retention.test.ts",
+    ]) {
+      const { flags } = classifyFiles([path]);
+      expect(flags, path).toEqual({
+        rust: false,
+        wasm: true,
+        ts: true,
+        python: false,
+        spec_gen: false,
+        native_dir: true,
+        installed_integration: false,
+        oldest_bun: false,
+      });
+    }
   });
 
-  test("check-installed-integration.py runs wasm and installed_integration without full cargo or spec_gen", () => {
+  test("unknown scripts and core-packing scripts fail safe to all flags", () => {
+    for (const path of [
+      "scripts/unknown-new-tool.ts",
+      "scripts/pack-core.ts",
+      "scripts/core-artifact.ts",
+    ]) {
+      expect(classifyFile(path), path).toBeNull();
+      expect(classifyFiles([path]).flags, path).toEqual(ALL_TRUE);
+    }
+  });
+
+  test("check-installed-integration.py runs wasm and installed_integration without full cargo, spec_gen, or oldest_bun", () => {
     const { flags } = classifyFiles(["scripts/check-installed-integration.py"]);
     expect(flags).toEqual({
       rust: false,
@@ -78,6 +99,7 @@ describe("ci-blast-radius", () => {
       spec_gen: false,
       native_dir: true,
       installed_integration: true,
+      oldest_bun: false,
     });
   });
 
@@ -106,6 +128,7 @@ describe("ci-blast-radius", () => {
         spec_gen: false,
         native_dir: true,
         installed_integration: true,
+        oldest_bun: false,
       });
     }
     const specDoc = classifyFiles(["spec/parley-vous-v0.3.md"]).flags;
@@ -114,7 +137,7 @@ describe("ci-blast-radius", () => {
     expect(specDoc.installed_integration).toBe(true);
   });
 
-  test("docs-only changes skip cargo, spec_gen, and installed_integration while keeping checks artifacts", () => {
+  test("docs-only changes skip cargo, spec_gen, oldest_bun, and installed_integration while keeping checks artifacts", () => {
     const { flags } = classifyFiles(["README.md", "docs/notes.md"]);
     expect(flags).toEqual({
       rust: false,
@@ -124,7 +147,18 @@ describe("ci-blast-radius", () => {
       spec_gen: false,
       native_dir: true,
       installed_integration: false,
+      oldest_bun: false,
     });
+  });
+
+  test("package changes enable oldest_bun", () => {
+    for (const path of [
+      "packages/parley-vous/src/index.ts",
+      "crates/parley-vous-core/src/lib.rs",
+    ]) {
+      const { flags } = classifyFiles([path]);
+      expect(flags.oldest_bun, path).toBe(true);
+    }
   });
 
   test("extractFootprintFiles pulls file paths from footprint 0.8.x composition and blast_radius JSONL", () => {
@@ -154,7 +188,7 @@ describe("ci-blast-radius", () => {
     ]);
   });
 
-  test("formatGithubOutputs writes all seven boolean outputs", () => {
+  test("formatGithubOutputs writes all eight boolean outputs", () => {
     const out = formatGithubOutputs({
       rust: false,
       wasm: true,
@@ -163,6 +197,7 @@ describe("ci-blast-radius", () => {
       spec_gen: false,
       native_dir: true,
       installed_integration: false,
+      oldest_bun: false,
     });
     expect(out).toBe(
       [
@@ -173,6 +208,7 @@ describe("ci-blast-radius", () => {
         "spec_gen=false",
         "native_dir=true",
         "installed_integration=false",
+        "oldest_bun=false",
       ].join("\n") + "\n",
     );
   });

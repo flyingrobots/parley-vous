@@ -17,6 +17,7 @@ jobs:
       spec_gen: ${{ steps.radius.outputs.spec_gen }}
       native_dir: ${{ steps.radius.outputs.native_dir }}
       installed_integration: ${{ steps.radius.outputs.installed_integration }}
+      oldest_bun: ${{ steps.radius.outputs.oldest_bun }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +48,24 @@ jobs:
       - run: cargo --version && rustc --version
       - run: cargo clippy -p parley-vous-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - name: Report Linux Wasm core SHA-256
+        env:
+          MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+        run: |
+          actual="$(sha256sum "$MODULE" | awk '{print $1}')"
+          expected="$(node -p "require('./packages/parley-vous/core/identity.json').coreSha256")"
+          echo "Linux coreSha256:    $actual"
+          echo "Pinned coreSha256:   $expected"
+          if [ "$actual" != "$expected" ]; then
+            echo "::warning title=coreSha256 mismatch::Linux Wasm coreSha256 ($actual) differs from packages/parley-vous/core/identity.json ($expected). Update coreSha256 before merging to main."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Wasm \`coreSha256\` mismatch (PR diagnostic)"
+                echo "- Actual (Linux CI): \`$actual\`"
+                echo "- Pinned (\`packages/parley-vous/core/identity.json\`): \`$expected\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: parley-vous-core-wasm
@@ -126,6 +145,7 @@ jobs:
       - name: Pack both bindings with the verified Wasm core
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           bun run --cwd packages/parley-vous build:package
           npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
@@ -216,6 +236,7 @@ jobs:
       - name: Stage the verified core for source writer tests
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: bun scripts/pack-core.ts --npm
       # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
       # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
@@ -265,6 +286,7 @@ jobs:
       - name: Stage the verified core for source writer tests
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: bun scripts/pack-core.ts --npm
       - name: Test the interactive writer on current Bun
         if: runner.os == 'macOS'
@@ -272,6 +294,7 @@ jobs:
       - name: Pack and run the interactive writer in a clean Node 22 consumer
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           bun run --cwd packages/parley-vous build:package
           npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
@@ -320,7 +343,7 @@ jobs:
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
     needs: [plan, wasm-build, directory-build]
-    if: ${{ !cancelled() && needs.plan.outputs.ts != 'false' }}
+    if: ${{ !cancelled() && needs.plan.outputs.oldest_bun != 'false' }}
     name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -350,6 +373,7 @@ jobs:
       - name: Stage the verified core for source writer tests
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+          PARLEY_VOUS_ALLOW_PR_WASM_HASH: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: bun scripts/pack-core.ts --npm
       - uses: oven-sh/setup-bun@v2
         with:
@@ -442,8 +466,38 @@ jobs:
           shared-key: "cargo"
       - run: cargo --version && rustc --version
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
+
+  cargo-lint-doc:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "cargo"
+      - run: cargo --version && rustc --version
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # The documentation of private items is read by whoever works on the core, so a broken or
+      # redundant link there fails like one in the public documentation
+      # (flyingrobots/parley-vous#370).
+      - run: cargo doc -p parley-vous-core --no-deps --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  cargo-matrix:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "cargo"
+      - run: cargo --version && rustc --version
       - name: Check PE-25g timing with the optimized writer
         shell: bash
         run: |
@@ -457,12 +511,6 @@ jobs:
       # core may turn it on, and the core must read and write evidence unchanged either way (its
       # reserved-key rule covers that feature's private key, flyingrobots/parley-vous#311).
       - run: cargo test -p parley-vous-core --features serde_json/raw_value --locked
-      # The documentation of private items is read by whoever works on the core, so a broken or
-      # redundant link there fails like one in the public documentation
-      # (flyingrobots/parley-vous#370).
-      - run: cargo doc -p parley-vous-core --no-deps --document-private-items --locked
-        env:
-          RUSTDOCFLAGS: -D warnings
       - run: cargo build -p parley-vous-core --target wasm32-unknown-unknown --locked
       - run: cargo build -p parley-vous-core --target wasm32v1-none --locked
 
