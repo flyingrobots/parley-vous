@@ -781,6 +781,8 @@ fn parse_reuse_reason(s: &str) -> Option<ReuseReason> {
         "end.unverified" => Some(ReuseReason::EndUnverified),
         "end.not_last" => Some(ReuseReason::EndNotLast),
         "end.redaction_unstated" => Some(ReuseReason::RedactionUnstated),
+        "inv.unestablished" => Some(ReuseReason::InvPairUnestablished),
+        "inv.conflict" => Some(ReuseReason::InvPairConflict),
         other => {
             if let Some(state) = other.strip_prefix("sidecar.").and_then(parse_sidecar_state) {
                 Some(ReuseReason::Sidecar(state))
