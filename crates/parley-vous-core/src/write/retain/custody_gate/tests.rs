@@ -95,10 +95,12 @@ fn all_three_custodies_are_disabled_until_evidence_lands() {
                 custody: got,
                 missing_invariants,
                 missing_cross_custody,
+                commit_mismatch,
             } => {
                 assert_eq!(got, custody);
                 assert_eq!(missing_invariants.len(), 11);
                 assert_eq!(missing_cross_custody.len(), 2);
+                assert!(!commit_mismatch);
             }
             CustodyOutcome::Enabled => panic!("custody {custody:?} must be disabled"),
         }
@@ -234,4 +236,111 @@ fn passing_all_invariants_and_cross_custody_cases_enables_custody() {
 fn empty_evidence_table_denies_by_default() {
     let outcome = evaluate_custody(ManagedCustody::StateReceipts, &[], &[]);
     assert!(!outcome.is_enabled());
+}
+
+#[test]
+fn omitted_cross_custody_cases_keep_custody_disabled() {
+    let invariants = all_passing_invariants();
+
+    let outcome = evaluate_custody(ManagedCustody::RepositoryReceipts, &invariants, &[]);
+    match outcome {
+        CustodyOutcome::Disabled {
+            missing_invariants,
+            missing_cross_custody,
+            commit_mismatch,
+            ..
+        } => {
+            assert_eq!(missing_invariants, Vec::<RetentionInvariant>::new());
+            assert_eq!(
+                missing_cross_custody,
+                vec![
+                    "history-anchor-protects-receipt",
+                    "cross-custody-obstruction-blocks-destructive-retention",
+                ]
+            );
+            assert!(!commit_mismatch);
+        }
+        CustodyOutcome::Enabled => panic!("empty cross-custody slice must not enable custody"),
+    }
+
+    let mut partial = all_passing_cross_custody();
+    partial.truncate(1);
+    let outcome = evaluate_custody(ManagedCustody::History, &invariants, &partial);
+    match outcome {
+        CustodyOutcome::Disabled {
+            missing_invariants,
+            missing_cross_custody,
+            commit_mismatch,
+            ..
+        } => {
+            assert_eq!(missing_invariants, Vec::<RetentionInvariant>::new());
+            assert_eq!(
+                missing_cross_custody,
+                vec!["cross-custody-obstruction-blocks-destructive-retention"]
+            );
+            assert!(!commit_mismatch);
+        }
+        CustodyOutcome::Enabled => panic!("omitted cross-custody case must not enable custody"),
+    }
+}
+
+#[test]
+fn mixed_commit_passing_evidence_keeps_custody_disabled() {
+    let mut invariants = all_passing_invariants();
+    invariants[0].status = EvidenceStatus::Passing {
+        test_name: "synthetic::passes_other_commit",
+        commit: "deadbeef",
+    };
+    let cross = all_passing_cross_custody();
+
+    let outcome = evaluate_custody(ManagedCustody::RepositoryReceipts, &invariants, &cross);
+    match outcome {
+        CustodyOutcome::Disabled {
+            missing_invariants,
+            missing_cross_custody,
+            commit_mismatch,
+            ..
+        } => {
+            assert_eq!(missing_invariants, Vec::<RetentionInvariant>::new());
+            assert_eq!(missing_cross_custody, Vec::<&str>::new());
+            assert!(commit_mismatch);
+        }
+        CustodyOutcome::Enabled => {
+            panic!("mixed-commit invariant evidence must not enable custody")
+        }
+    }
+
+    let ran = Cell::new(false);
+    let refusal = run_gated_destructive_with_table(
+        ManagedCustody::RepositoryReceipts,
+        &invariants,
+        &cross,
+        || ran.set(true),
+    )
+    .unwrap_err();
+    assert!(!ran.get());
+    assert!(format!("{refusal}").contains("passing evidence spans multiple commits"));
+
+    let invariants = all_passing_invariants();
+    let mut cross = all_passing_cross_custody();
+    cross[1].status = EvidenceStatus::Passing {
+        test_name: "synthetic::cross_custody_other_commit",
+        commit: "deadbeef",
+    };
+    let outcome = evaluate_custody(ManagedCustody::History, &invariants, &cross);
+    match outcome {
+        CustodyOutcome::Disabled {
+            missing_invariants,
+            missing_cross_custody,
+            commit_mismatch,
+            ..
+        } => {
+            assert_eq!(missing_invariants, Vec::<RetentionInvariant>::new());
+            assert_eq!(missing_cross_custody, Vec::<&str>::new());
+            assert!(commit_mismatch);
+        }
+        CustodyOutcome::Enabled => {
+            panic!("mixed-commit cross-custody evidence must not enable custody")
+        }
+    }
 }

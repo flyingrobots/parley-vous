@@ -218,12 +218,21 @@ pub(crate) enum EvidenceStatus {
 }
 
 impl EvidenceStatus {
+    /// Returns the commit SHA when the test actually ran and passed (non-empty name and commit).
+    pub(crate) const fn passing_commit(self) -> Option<&'static str> {
+        match self {
+            Self::Passing { test_name, commit } if !test_name.is_empty() && !commit.is_empty() => {
+                Some(commit)
+            }
+            Self::Passing { .. } | Self::Skipped { .. } | Self::Failing { .. } | Self::Missing => {
+                None
+            }
+        }
+    }
+
     /// Returns `true` only when the test actually ran and passed (non-empty name and commit).
     pub(crate) const fn is_passing(self) -> bool {
-        match self {
-            Self::Passing { test_name, commit } => !test_name.is_empty() && !commit.is_empty(),
-            Self::Skipped { .. } | Self::Failing { .. } | Self::Missing => false,
-        }
+        self.passing_commit().is_some()
     }
 }
 
@@ -337,6 +346,8 @@ pub(crate) enum CustodyOutcome {
         missing_invariants: Vec<RetentionInvariant>,
         /// Applicable cross-custody case IDs without a passing named test.
         missing_cross_custody: Vec<&'static str>,
+        /// True when applicable passing evidence spans more than one commit.
+        commit_mismatch: bool,
     },
 }
 
@@ -356,6 +367,8 @@ pub(crate) struct CustodyRefusal {
     pub(crate) missing_invariants: Vec<RetentionInvariant>,
     /// Applicable cross-custody cases lacking passing test evidence.
     pub(crate) missing_cross_custody: Vec<&'static str>,
+    /// True when applicable passing evidence spans more than one commit.
+    pub(crate) commit_mismatch: bool,
 }
 
 impl fmt::Display for CustodyRefusal {
@@ -383,6 +396,9 @@ impl fmt::Display for CustodyRefusal {
                 write!(f, "{case_id}")?;
             }
         }
+        if self.commit_mismatch {
+            write!(f, "; passing evidence spans multiple commits")?;
+        }
         Ok(())
     }
 }
@@ -393,14 +409,24 @@ impl fmt::Display for CustodyRefusal {
 /// - Every invariant in [`RetentionInvariant::ALL`] that applies to `custody` must have at least
 ///   one [`EvidenceStatus::Passing`] entry and **no** non-passing entry (skipped, failing, or
 ///   missing).
-/// - Every cross-custody case whose `custodies` list includes `custody` must have
-///   [`EvidenceStatus::Passing`].
+/// - Every required cross-custody case in [`CORE_CROSS_CUSTODY_EVIDENCE`] applying to `custody`
+///   (and any additional supplied cross-custody case applying to `custody`) must have at least one
+///   [`EvidenceStatus::Passing`] entry and **no** non-passing entry.
+/// - All applicable passing evidence entries must refer to the same commit.
 #[must_use]
 pub(crate) fn evaluate_custody(
     custody: ManagedCustody,
     invariants: &[InvariantEvidence],
     cross_custody: &[CrossCustodyEvidence],
 ) -> CustodyOutcome {
+    let mut expected_commit: Option<&'static str> = None;
+    let mut commit_mismatch = false;
+    let mut record_commit = |commit: &'static str| match expected_commit {
+        None => expected_commit = Some(commit),
+        Some(expected) if expected != commit => commit_mismatch = true,
+        Some(_) => {}
+    };
+
     let mut missing_invariants = Vec::new();
     for inv in RetentionInvariant::ALL {
         if !inv.applies_to(custody) {
@@ -410,8 +436,9 @@ pub(crate) fn evaluate_custody(
         let mut saw_non_passing = false;
         for entry in invariants {
             if entry.invariant == inv {
-                if entry.status.is_passing() {
+                if let Some(commit) = entry.status.passing_commit() {
                     saw_passing = true;
+                    record_commit(commit);
                 } else {
                     saw_non_passing = true;
                 }
@@ -423,19 +450,50 @@ pub(crate) fn evaluate_custody(
     }
 
     let mut missing_cross_custody = Vec::new();
+    for required in CORE_CROSS_CUSTODY_EVIDENCE {
+        if !required.custodies.contains(&custody) {
+            continue;
+        }
+        let mut saw_passing = false;
+        let mut saw_non_passing = false;
+        for case in cross_custody {
+            if case.case_id == required.case_id && case.custodies.contains(&custody) {
+                if let Some(commit) = case.status.passing_commit() {
+                    saw_passing = true;
+                    record_commit(commit);
+                } else {
+                    saw_non_passing = true;
+                }
+            }
+        }
+        if !saw_passing || saw_non_passing {
+            missing_cross_custody.push(required.case_id);
+        }
+    }
+
     for case in cross_custody {
-        if case.custodies.contains(&custody) && !case.status.is_passing() {
+        if !case.custodies.contains(&custody)
+            || CORE_CROSS_CUSTODY_EVIDENCE
+                .iter()
+                .any(|required| required.case_id == case.case_id)
+        {
+            continue;
+        }
+        if let Some(commit) = case.status.passing_commit() {
+            record_commit(commit);
+        } else if !missing_cross_custody.contains(&case.case_id) {
             missing_cross_custody.push(case.case_id);
         }
     }
 
-    if missing_invariants.is_empty() && missing_cross_custody.is_empty() {
+    if missing_invariants.is_empty() && missing_cross_custody.is_empty() && !commit_mismatch {
         CustodyOutcome::Enabled
     } else {
         CustodyOutcome::Disabled {
             custody,
             missing_invariants,
             missing_cross_custody,
+            commit_mismatch,
         }
     }
 }
@@ -480,10 +538,12 @@ pub(crate) fn check_destructive_retention_with_table(
             custody,
             missing_invariants,
             missing_cross_custody,
+            commit_mismatch,
         } => Err(CustodyRefusal {
             custody,
             missing_invariants,
             missing_cross_custody,
+            commit_mismatch,
         }),
     }
 }
