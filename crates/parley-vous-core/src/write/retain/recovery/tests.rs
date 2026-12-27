@@ -1149,3 +1149,200 @@ fn torn_final_line_in_receipt_ignored_per_table_5c() {
     assert_eq!(report.status, RecoveryStatus::Completed);
     assert_eq!(emitted, 1, "torn observed line is no record per Table 5c");
 }
+
+#[test]
+fn settlement_reference_matches_by_run_and_seq_ignoring_extra_members() {
+    let (mut fs, dir) = setup_fs();
+    let a = anchor_for(RUN_A, "pass-1");
+    let ab_a = abandoned_anchor_name(&a);
+    let intent = intended_record(RUN_A, 10, "pass-1", vec![receipt_subject("s1", TARGET_RUN)]);
+    let mut obs = observed_record(
+        RUN_A,
+        11,
+        RUN_A,
+        10,
+        "s1",
+        RetentionPartOutcomeOutcome::ObservedAbsent,
+    );
+    if let Some(ref mut of) = obs.of {
+        of.extra
+            .insert(String::from("note"), serde_json::json!("forward-compat"));
+    }
+    let bytes = jsonl(&[intent, obs]);
+    fs.create_new_in(dir, &ab_a, &a.encode(), Access::OwnerOnly)
+        .unwrap();
+    fs.create_new_in(dir, &a.receipt_file(), &bytes, Access::OwnerOnly)
+        .unwrap();
+
+    let mut emitted = 0usize;
+    let report = recover_custody(
+        &mut fs,
+        dir,
+        &default_recovery_input("rec-1", RecoveryFaultPlan::default()),
+        |_| {
+            emitted += 1;
+            WriteDisposition::Succeeded
+        },
+    );
+
+    assert_eq!(report.status, RecoveryStatus::Completed);
+    assert_eq!(
+        emitted, 0,
+        "existing settlement with extra member on `of` must be recognized"
+    );
+    assert_eq!(report.recognized_settlements.len(), 1);
+    assert_eq!(report.recognized_settlements[0].run, RUN_A);
+    assert_eq!(report.recognized_settlements[0].seq, 10);
+}
+
+#[test]
+fn unsupported_retention_schema_obstructs_recovery() {
+    let cases = [
+        ("parley-vous.other", "1.0.0"),
+        (ReceiptRetention::SCHEMA_ID, "2.0.0"),
+    ];
+    for (id, version) in cases {
+        let (mut fs, dir) = setup_fs();
+        let a = anchor_for(RUN_A, "pass-1");
+        let ab_a = abandoned_anchor_name(&a);
+        let mut intent =
+            intended_record(RUN_A, 10, "pass-1", vec![receipt_subject("s1", TARGET_RUN)]);
+        intent.schema = SchemaRef {
+            id: String::from(id),
+            version: String::from(version),
+        };
+        let bytes = jsonl(&[intent]);
+        fs.create_new_in(dir, &ab_a, &a.encode(), Access::OwnerOnly)
+            .unwrap();
+        fs.create_new_in(dir, &a.receipt_file(), &bytes, Access::OwnerOnly)
+            .unwrap();
+
+        let report = recover_custody(
+            &mut fs,
+            dir,
+            &default_recovery_input("rec-1", RecoveryFaultPlan::default()),
+            |_| panic!("must not write settlement for unsupported schema"),
+        );
+
+        assert!(
+            matches!(
+                report.status,
+                RecoveryStatus::Obstructed(ObstructionKind::ReceiptMalformed { .. })
+            ),
+            "expected ReceiptMalformed for schema ({id}, {version}), got {:?}",
+            report.status
+        );
+        assert!(exists_in(&fs, dir, &ab_a), "abandoned anchor must remain");
+    }
+}
+
+#[test]
+fn abandoned_anchor_name_fits_component_limit_for_max_pass() {
+    let max_pass_a = "a".repeat(crate::write::retain::anchor::MAX_PASS_BYTES);
+    let max_pass_b = format!(
+        "{}b",
+        "a".repeat(crate::write::retain::anchor::MAX_PASS_BYTES - 1)
+    );
+    let anchor_a = anchor_for(RUN_A, &max_pass_a);
+    let anchor_b = anchor_for(RUN_A, &max_pass_b);
+
+    let name_a = abandoned_anchor_name(&anchor_a);
+    let name_b = abandoned_anchor_name(&anchor_b);
+
+    assert!(
+        name_a.len() <= 255,
+        "abandoned anchor name must fit 255-byte component limit, got {}",
+        name_a.len()
+    );
+    assert!(is_abandoned_anchor_name(&name_a));
+    assert_ne!(name_a, name_b);
+}
+
+#[test]
+fn abandoned_anchor_name_rejects_directory_components() {
+    let (mut fs, dir) = setup_fs();
+    fs.create_new_in(dir, LOCK_NAME, b"held", Access::OwnerOnly)
+        .unwrap();
+
+    for bad in [
+        ".retention.abandoned-sub/item.lock",
+        ".retention.abandoned-sub\\item.lock",
+        ".retention.abandoned-...lock",
+        ".retention.abandoned-..lock",
+        ".retention.abandoned-bad\0name.lock",
+        ".",
+        "..",
+        "../.retention.abandoned-a.lock",
+    ] {
+        assert!(!is_abandoned_anchor_name(bad), "must reject {bad:?}");
+        assert_eq!(
+            move_abandoned_anchor(&mut fs, dir, bad),
+            Err(AbandonError::InvalidTargetName),
+            "move_abandoned_anchor must reject {bad:?}"
+        );
+    }
+    assert!(exists_in(&fs, dir, LOCK_NAME));
+}
+
+#[test]
+fn out_of_bounds_retention_counts_obstruct_recovery() {
+    let mut bad_intent_neg = counts_intended_record(RUN_A, 10, "pass-1", -1);
+    bad_intent_neg.subject_count = Some(-1);
+    let bad_intent_zero = counts_intended_record(RUN_A, 10, "pass-1", 0);
+    let mut bad_seq = counts_intended_record(RUN_A, 0, "pass-1", 1);
+    bad_seq.seq = 0;
+
+    let mut bad_observed = observed_record(
+        RUN_A,
+        11,
+        RUN_A,
+        10,
+        "s1",
+        RetentionPartOutcomeOutcome::Unknown,
+    );
+    bad_observed.outcomes = None;
+    bad_observed.absent_count = Some(0);
+    bad_observed.present_count = Some(0);
+    bad_observed.unknown_count = Some(-1);
+
+    let cases: [(&str, Vec<ReceiptRetention>); 4] = [
+        ("negative subject_count", vec![bad_intent_neg]),
+        ("zero subject_count", vec![bad_intent_zero]),
+        ("zero seq", vec![bad_seq]),
+        (
+            "negative unknown_count",
+            vec![counts_intended_record(RUN_A, 10, "pass-1", 1), bad_observed],
+        ),
+    ];
+
+    for (label, records) in cases {
+        let (mut fs, dir) = setup_fs();
+        let a = anchor_for(RUN_A, "pass-1");
+        let ab_a = abandoned_anchor_name(&a);
+        let bytes = jsonl(&records);
+        fs.create_new_in(dir, &ab_a, &a.encode(), Access::OwnerOnly)
+            .unwrap();
+        fs.create_new_in(dir, &a.receipt_file(), &bytes, Access::OwnerOnly)
+            .unwrap();
+
+        let report = recover_custody(
+            &mut fs,
+            dir,
+            &default_recovery_input("rec-1", RecoveryFaultPlan::default()),
+            |_| panic!("must not write settlement for out-of-bounds record ({label})"),
+        );
+
+        assert!(
+            matches!(
+                report.status,
+                RecoveryStatus::Obstructed(ObstructionKind::ReceiptMalformed { .. })
+            ),
+            "expected ReceiptMalformed for {label}, got {:?}",
+            report.status
+        );
+        assert!(
+            exists_in(&fs, dir, &ab_a),
+            "abandoned anchor must remain for {label}"
+        );
+    }
+}

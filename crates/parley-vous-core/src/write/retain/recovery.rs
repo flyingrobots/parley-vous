@@ -44,8 +44,10 @@ use super::anchor::{
     AnchorFault, DecodedAnchor, LegacyLock, ReceiptCustody, RecoveryAnchor, decode_anchor,
 };
 use super::witnessed::{Table5dError, WriteDisposition, lookup_subjects, validate_table5d};
+use crate::digest::sha256_hex;
 use crate::messages::{ReceiptRetention, ReceiptRetentionPhase, RecordId, SchemaRef, from_line};
 use crate::port::{Access, DirHandle, Filesystem, FsErrorKind};
+use crate::read::MAX_INTEGER;
 use crate::write::RunId;
 
 /// Prefix for abandoned anchor files moved aside by the operator procedure (invariant 3).
@@ -54,38 +56,37 @@ pub(crate) const ABANDONED_PREFIX: &str = ".retention.abandoned-";
 /// Suffix for abandoned anchor files moved aside by the operator procedure (invariant 3).
 pub(crate) const ABANDONED_SUFFIX: &str = ".lock";
 
-/// Lowercase hexadecimal alphabet for encoding pass tokens into abandoned anchor names.
-const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-
 /// Returns the deterministic abandoned anchor filename for `anchor`.
 ///
-/// The `pass` token is hex-encoded so any printable ASCII token produces a unique,
-/// single-component filename (invariant 1 and invariant 3).
+/// The `pass` token is hashed with SHA-256 (lowercase hex, 64 bytes) so any valid `pass` token up
+/// to `MAX_PASS_BYTES` (128 bytes) produces a unique, case-insensitive-safe, single-component
+/// filename well within the 255-byte filesystem component limit (invariant 1 and invariant 3).
 pub(crate) fn abandoned_anchor_name(anchor: &RecoveryAnchor) -> String {
-    let mut encoded_pass = String::with_capacity(anchor.pass().len().saturating_mul(2));
-    for byte in anchor.pass().bytes() {
-        let hi = usize::from(byte >> 4);
-        let lo = usize::from(byte & 0x0f);
-        if let (Some(&h), Some(&l)) = (HEX_DIGITS.get(hi), HEX_DIGITS.get(lo)) {
-            encoded_pass.push(char::from(h));
-            encoded_pass.push(char::from(l));
-        }
-    }
+    let pass_digest = sha256_hex(anchor.pass().as_bytes());
     format!(
-        "{ABANDONED_PREFIX}{}-{encoded_pass}{ABANDONED_SUFFIX}",
+        "{ABANDONED_PREFIX}{}-{pass_digest}{ABANDONED_SUFFIX}",
         anchor.run().as_str()
     )
 }
 
-/// Returns `true` when `name` has the shape of an abandoned anchor file.
+/// Returns `true` when `name` is a single filename component with the shape of an abandoned
+/// anchor file.
 pub(crate) fn is_abandoned_anchor_name(name: &str) -> bool {
+    if name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name == "."
+        || name == ".."
+    {
+        return false;
+    }
     let Some(rest) = name.strip_prefix(ABANDONED_PREFIX) else {
         return false;
     };
     let Some(middle) = rest.strip_suffix(ABANDONED_SUFFIX) else {
         return false;
     };
-    !middle.is_empty()
+    !middle.is_empty() && middle != "." && middle != ".."
 }
 
 /// Errors returned by [`move_abandoned_anchor`].
@@ -580,11 +581,10 @@ where
             continue;
         };
         for (rcpt_file, parsed) in &parsed_receipts {
-            if let Some(obs) = parsed
-                .observed
-                .iter()
-                .find(|o| o.of.as_ref() == Some(intent_id))
-            {
+            if let Some(obs) = parsed.observed.iter().find(|o| {
+                o.of.as_ref()
+                    .is_some_and(|of| of.run == intent_id.run && of.seq == intent_id.seq)
+            }) {
                 if let Err(error) = validate_table5d(obs, Some(intent_rec)) {
                     report.status =
                         RecoveryStatus::Obstructed(ObstructionKind::ObservedUninterpretable {
@@ -1043,6 +1043,25 @@ fn parse_receipt_bytes(
                 receipt_file: String::from(receipt_file),
                 reason: format!("invalid receipt.retention record: {e:?}"),
             })?;
+        if record.schema.id != ReceiptRetention::SCHEMA_ID
+            || record.schema.version != ReceiptRetention::SCHEMA_VERSION
+        {
+            return Err(ObstructionKind::ReceiptMalformed {
+                anchor_file: String::from(anchor_file),
+                receipt_file: String::from(receipt_file),
+                reason: format!(
+                    "unsupported receipt.retention schema: id={:?}, version={:?}",
+                    record.schema.id, record.schema.version
+                ),
+            });
+        }
+        if let Err(reason) = validate_retention_bounds(&record) {
+            return Err(ObstructionKind::ReceiptMalformed {
+                anchor_file: String::from(anchor_file),
+                receipt_file: String::from(receipt_file),
+                reason,
+            });
+        }
         match record.phase {
             ReceiptRetentionPhase::Intended => intended.push(record),
             ReceiptRetentionPhase::Observed => observed.push(record),
@@ -1050,6 +1069,40 @@ fn parse_receipt_bytes(
     }
 
     Ok(ParsedReceipt { intended, observed })
+}
+
+/// Validates integer bounds of a `parley-vous.receipt.retention` 1.0.0 record against the schema
+/// (matching `read::bounds`).
+fn validate_retention_bounds(record: &ReceiptRetention) -> Result<(), String> {
+    let check = |field: &str, value: i64, min: i64| -> Result<(), String> {
+        if !(min..=MAX_INTEGER).contains(&value) {
+            return Err(format!(
+                "receipt.retention field {field} out of bounds: {value} (expected {min}..={MAX_INTEGER})"
+            ));
+        }
+        Ok(())
+    };
+    check("t", record.t, 0)?;
+    check("seq", record.seq, 1)?;
+    if let Some(pid) = record.producer.pid {
+        check("producer.pid", pid, 0)?;
+    }
+    if let Some(subject_count) = record.subject_count {
+        check("subject_count", subject_count, 1)?;
+    }
+    if let Some(ref of) = record.of {
+        check("of.seq", of.seq, 0)?;
+    }
+    if let Some(absent_count) = record.absent_count {
+        check("absent_count", absent_count, 0)?;
+    }
+    if let Some(present_count) = record.present_count {
+        check("present_count", present_count, 0)?;
+    }
+    if let Some(unknown_count) = record.unknown_count {
+        check("unknown_count", unknown_count, 0)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
