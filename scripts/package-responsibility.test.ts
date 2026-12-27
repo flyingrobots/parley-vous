@@ -455,3 +455,143 @@ test("delegated wrappers reject nested receivers rooted at a bridge binding", ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("delegated wrappers reject conditional bridge provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-cond-prov-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { openStandalone(req: Uint8Array): Uint8Array };",
+        "declare const localReader: { openStandalone(req: Uint8Array): Uint8Array };",
+        "declare const useCore: boolean;",
+        "let reader = localReader;",
+        "if (useCore) reader = loadWriterBridge();",
+        "export function openOne(request: Uint8Array) {",
+        "  return reader.openStandalone(request);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("delegated wrappers reject conditional non-core reassignment of a bridge binding", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-cond-override-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { openStandalone(req: Uint8Array): Uint8Array };",
+        "declare const localReader: { openStandalone(req: Uint8Array): Uint8Array };",
+        "declare const useLocal: boolean;",
+        "let reader = loadWriterBridge();",
+        "if (useLocal) reader = localReader;",
+        "export function openOne(request: Uint8Array) {",
+        "  return reader.openStandalone(request);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "drill-down")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("nested function-scoped var declarations shadow outer bridge bindings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-hoist-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "declare const localFormatter: { render(): string };",
+        "const reader = loadWriterBridge();",
+        "export function run() {",
+        "  if (true) {",
+        "    var reader = localFormatter;",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("uninitialized var redeclaration preserves bridge provenance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-uninit-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "export function run() {",
+        "  var reader = loadWriterBridge();",
+        "  {",
+        "    var reader;",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("conditional nested var non-core write retains possible core provenance for fallback detection", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pv-resp-var-cond-fallback-"));
+  try {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fake", exports: { ".": "./index.ts" } }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      [
+        "declare function loadWriterBridge(): { render(): string };",
+        "declare const localFormatter: { render(): string };",
+        "declare const useLocal: boolean;",
+        "export function run() {",
+        "  var reader = loadWriterBridge();",
+        "  if (useLocal) {",
+        "    var reader = localFormatter;",
+        "  }",
+        "  try {",
+        "    reader.render();",
+        "  } catch (e) {",
+        "    JSON.stringify(e);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const findings = checkPackage(dir);
+    expect(findings.some((finding) => finding.rule === "fallback")).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
