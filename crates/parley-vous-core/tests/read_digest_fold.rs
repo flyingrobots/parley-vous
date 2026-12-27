@@ -518,7 +518,7 @@ fn rd_110h_the_lens_the_reader_writes_validates_and_1_0_0_refuses_a_malformed_st
     let line = line_of(&answer);
     assert_eq!(
         line["_schema"],
-        json!({"id": "parley-vous.lens", "version": "1.0.0"})
+        json!({"id": "parley-vous.lens", "version": "2.0.0"})
     );
     assert!(validates(&line));
     let at = sections(&answer)

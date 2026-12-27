@@ -1689,7 +1689,9 @@ describe("RD-21 the digest is bounded by the budget", () => {
     ));
     expect(answer.records.length).toBe(7);
     expect(answer.digest.records.length).toBe(7);
-    expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 23, folded: 0 });
+    expect(answer.digest.loss.bound).toBe("count_only");
+    expect(answer.digest.loss.excluded).toBe(23);
+    expect(answer.digest.loss.folded).toBe(0);
     expect(answer.counts.inWindow).toBe(30);
     expect(answer.counts.answered).toBe(7);
     expect(answer.counts.excluded).toBe(23);
@@ -1712,7 +1714,7 @@ describe("RD-21 the digest is bounded by the budget", () => {
     expect(tight.digest.records.length).toBeLessThan(7);
     expect(tight.records.length).toBe(tight.digest.records.length);
     expect(tight.digest.loss.excluded).toBe(30 - tight.records.length);
-    expect(tight.digest.loss.bound).toBe("count-only");
+    expect(tight.digest.loss.bound).toBe("count_only");
     // The same window, read twice: the bytes bound, not the history, is what moved.
     expect(tight.counts.inWindow).toBe(loose.counts.inWindow);
     // A bytes budget too small even for an empty digest declines rather than writing a line over
@@ -1764,7 +1766,7 @@ describe("RD-21 the digest is bounded by the budget", () => {
       { cwd: dir, env },
     ));
     expect(answer.records.length).toBe(9);
-    expect(answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(answer.counts.excluded).toBe(0);
   });
 
@@ -1773,12 +1775,12 @@ describe("RD-21 the digest is bounded by the budget", () => {
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: SEALED }, { cwd: dir, env }));
     expect(answer.records).toEqual([]);
     expect(answer.digest.records).toEqual([]);
-    expect(answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(answer.counts.answered).toBe(0);
     expect(answer.counts.excluded).toBe(0);
     const lens = lensRecord(dir, env, answer.run);
     expect(lens.validation.state).toBe("validated");
-    expect((lens.record as { loss: unknown }).loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect((lens.record as { loss: unknown }).loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
   });
 });
 
@@ -1790,13 +1792,13 @@ describe("RD-22 a digest never reads as complete", () => {
       { asker: { tool: "t" }, view: "everything", window: SEALED, budget: { records: 4 } },
       { cwd: dir, env },
     ));
-    expect(cut.digest.loss.bound).toBe("count-only");
+    expect(cut.digest.loss.bound).toBe("count_only");
     expect(cut.digest.loss.excluded).toBeGreaterThan(0);
     const whole = answered(await queryReceipts(
       { asker: { tool: "t" }, view: "everything", window: SEALED, budget: { records: 1000 } },
       { cwd: dir, env },
     ));
-    expect(whole.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(whole.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     // The loss is where the digest says what it is: there is no prose field to read instead, and
     // `none` is impossible with a non-zero count because the schema refuses it.
     const lens = validator();
@@ -1870,7 +1872,7 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(answer.records.length).toBe(2);
     // The first run is folded into the third, one invocation with one result (flyingrobots/parley#79):
     // all of its records are part of the excluded count, and the loss says so.
-    expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: total - 2, folded: firstRecords.length });
+    expect(answer.digest.loss).toEqual({ bound: "count_only", by: [{ kind: "folded", unit: "record", quantity: "exact", count: firstRecords.length }], excluded: total - 2, folded: firstRecords.length });
     // The failing run's error is what a change purpose puts first, and the digest keeps it.
     expect(answer.digest.records[0]).toEqual({
       run: broke.run, seq: answer.records[0]!.seq, event: "error", t: answer.records[0]!.t!, code: answer.records[0]!.record.code as string,
@@ -1904,7 +1906,9 @@ describe("RD-22 a digest never reads as complete", () => {
       ));
       expect(answer.load.defects.map((d) => d.code)).toEqual(["receipt.unreadable"]);
       // Every record the reader saw is named, so the budget cut nothing; the loss still may not say none.
-      expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 0, folded: 0 });
+      expect(answer.digest.loss.bound).toBe("count_only");
+      expect(answer.digest.loss.excluded).toBe(0);
+      expect(answer.digest.loss.folded).toBe(0);
       expect(answer.status).toBe(0);
       const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === answer.run)!;
       const warnings = own.records.filter((r) => r.event === "warning");
@@ -2311,7 +2315,7 @@ function heldRuns(dir: string, env: Record<string, string>, run: string): Record
 
 /** The outcome each run's section states, by run id. */
 function sectionOutcomes(runs: readonly Record<string, unknown>[]): Record<string, unknown> {
-  return Object.fromEntries(runs.map((r) => [r.run as string, r.outcome]));
+  return Object.fromEntries(runs.map((r) => [r.run as string, (r.assessment as { status: string }).status]));
 }
 
 /** Assert each entry's summary is the loaded record's, and nothing else. */
@@ -2428,7 +2432,7 @@ describe("RD-50 a lens names each record with a summary of it", () => {
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: SEALED, budget: { records: 4 } }, { cwd: dir, env }));
     const held = heldEntries(dir, env, answer.run);
     expect(held.map((e) => [e.run, e.seq])).toEqual([[open, 1], [open, 2], [runId(0), 1], [runId(0), 2]]);
-    expect(heldRuns(dir, env, answer.run).map((r) => [r.run, r.outcome])).toEqual([
+    expect(heldRuns(dir, env, answer.run).map((r) => [r.run, (r.assessment as { status: string }).status])).toEqual([
       [open, "undetermined"],
       [runId(0), "succeeded"],
     ]);
@@ -2966,7 +2970,9 @@ describe("RD-90 runs of one invocation with one result are folded", () => {
     expect(held.runs.length).toBe(1);
     expect(held.runs[0]!.run).toBe(runId(5));
     expect(held.runs[0]!.folded).toEqual({ others: 4, records: 16, stands_for: [4, 3, 2, 1].map(runId) });
-    expect(held.loss).toEqual({ bound: "count-only", excluded: 16, folded: 16 });
+    expect(held.loss.bound).toBe("count_only");
+    expect(held.loss.excluded).toBe(16);
+    expect(held.loss.folded).toBe(16);
     // Nothing folded away is in the answer either: not its records, not its ranking prefix.
     expect(answer.records.every((r) => r.run === runId(5))).toBe(true);
     expect(answer.ranking.ranked.map((r) => idOf(r.record))).toEqual(ids(answer.records));
@@ -3378,7 +3384,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     expect(answer.records.length).toBe(8);
     expect(answer.digest.runs.map((r) => r.run)).toEqual([runId(1), runId(2)]);
     expect(answer.digest.runs.some((r) => "folded" in r)).toBe(false);
-    expect(answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(lensRecord(dir, env, answer.run).validation.state).toBe("validated");
   });
 
@@ -3462,7 +3468,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     expect(answer.records.filter((r) => r.event === "result").map((r) => [r.run, r.record.session])).toEqual([[runId(1), "alice-login-1"], [runId(2), "bob-login-2"]]);
     expect(answer.digest.runs.map((r) => r.run)).toEqual([runId(1), runId(2)]);
     expect(answer.digest.runs.some((r) => "folded" in r)).toBe(false);
-    expect(answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
   });
 
   test("runs whose decisions differ do not fold under a view that states decisions", () => {
@@ -3489,7 +3495,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     expect(unfolded.records.length).toBe(20);
     expect(unfolded.digest.runs.map((r) => r.run)).toEqual([1, 2, 3, 4, 5].map(runId));
     expect(unfolded.digest.runs.some((r) => "folded" in r)).toBe(false);
-    expect(unfolded.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(unfolded.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(unfolded.counts.folded).toBe(0);
     const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === unfolded.run)!;
     const query = own.records.find((r) => r.event === "query")!;
@@ -3696,12 +3702,14 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
     expect(cut.runs.length).toBe(1);
     expect(cut.runs[0]).toMatchObject({ run: runId(2), outcome: "undetermined", reason: "no_end_in_window", folded: { others: 1, records: 2, stands_for: [runId(1)] } });
     expect("head" in cut.runs[0]!).toBe(false);
-    expect(cut.loss).toEqual({ bound: "count-only", excluded: 2, folded: 2 });
+    expect(cut.loss.bound).toBe("count_only");
+    expect(cut.loss.excluded).toBe(2);
+    expect(cut.loss.folded).toBe(2);
 
     // The control: the same receipts under a window that holds both runs whole do not fold.
     const whole = await read(dir, env, { from: 0, to: T0 + DAY });
-    expect(whole.runs.map((r) => [r.run, r.outcome, "folded" in r])).toEqual([[runId(1), "succeeded", false], [runId(2), "succeeded", false]]);
-    expect(whole.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(whole.runs.map((r) => [r.run, (r.assessment as { status: string }).status, "folded" in r])).toEqual([[runId(1), "succeeded", false], [runId(2), "succeeded", false]]);
+    expect(whole.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
 
     // And fold false over the cut window names both.
     const unfolded = await read(dir, env, { from: 0, to: T0 + HOUR }, false);
@@ -3721,7 +3729,9 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
     expect(cut.runs.length).toBe(1);
     expect(cut.runs[0]).toMatchObject({ run: runId(2), head: "not_in_window", inv: "inv_edge", outcome: "succeeded", folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     expect("reason" in cut.runs[0]!).toBe(false);
-    expect(cut.loss).toEqual({ bound: "count-only", excluded: 3, folded: 3 });
+    expect(cut.loss.bound).toBe("count_only");
+    expect(cut.loss.excluded).toBe(3);
+    expect(cut.loss.folded).toBe(3);
 
     // The control: under a window that holds both runs whole, the first result shows and they do not fold.
     const whole = await read(dir, env, { from: 0, to: T0 + DAY });
@@ -3745,7 +3755,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
     expect("head" in cut.runs[0]!).toBe(false);
 
     const whole = await read(dir, env, { from: 0, to: T0 + DAY });
-    expect(whole.runs.map((r) => [r.run, r.outcome, "folded" in r])).toEqual([[runId(1), "failed", false], [runId(2), "failed", false]]);
+    expect(whole.runs.map((r) => [r.run, (r.assessment as { status: string }).status, "folded" in r])).toEqual([[runId(1), "failed", false], [runId(2), "failed", false]]);
   });
   test("a run redacted only after the window closes folds: the window shows nothing redacted", async () => {
     const { dir, env } = scratch();
