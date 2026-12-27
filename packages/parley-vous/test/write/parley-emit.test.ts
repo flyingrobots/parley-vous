@@ -1,5 +1,5 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { deepStrictEqual } from "node:assert/strict";
 import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, rmSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -54,10 +54,18 @@ function tool(over: Partial<ToolSpec> = {}): ToolSpec {
   });
 }
 
+const scratchRoots: string[] = [];
+afterEach(() => {
+  while (scratchRoots.length > 0) {
+    rmSync(scratchRoots.pop()!, { recursive: true, force: true });
+  }
+});
+
 function scratch() { return scratchAnywhere(); }
 function scratchAnywhere() {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "parley-emit-"));
   const state = mkdtempSync(join(realpathSync(tmpdir()), "parley-state-"));
+  scratchRoots.push(dir, state);
   return { dir, state, env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
@@ -187,6 +195,7 @@ describe("PE-2 inv", () => {
     const { dir, env } = scratch();
     const a = await runCount(dir, env, ["count", "--token", "s3cret-one"], body);
     const b = await runCount(dir, env, ["count", "--token", "s3cret-two"], body);
+    expect(a.stdout.objs[0]!.inv).toMatch(/^[0-9a-f]{64}$/);
     expect(a.stdout.objs[0]!.inv).toBe(b.stdout.objs[0]!.inv);
   });
 
@@ -1815,9 +1824,10 @@ describe("PE-21 found by the blind pass over the repaired head", () => {
 const tool = defineTool({ name: "t", version: "0.0.1", commands: { count: { intent: "count", effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: "t.count", version: "1.0.0" }] } }, retention: { count: 10 } });
 process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch console so the runtime may flip fd 1"); for (let i = 0; i < 60; i++) run.result({ event: "result", value: i, pad: "x".repeat(5000) }, { id: "t.count", version: "1.0.0" }); }));`);
     // A shell pipe whose reader sleeps first: the 64 KiB pipe buffer fills while the writer is still writing.
-    const proc = Bun.spawn(["bash", "-c", `bun ${JSON.stringify(script)} 2>${JSON.stringify(join(dir, "err.txt"))} | (sleep 1.5; cat); exit \${PIPESTATUS[0]}`], { cwd: dir, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+    const errPath = join(dir, "err.txt");
+    const proc = Bun.spawn(["bash", "-c", 'bun "$1" 2>"$2" | (sleep 1.5; cat); exit "${PIPESTATUS[0]}"', "--", script, errPath], { cwd: dir, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
     const [out, status] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    expect(readFileSync(join(dir, "err.txt"), "utf8")).toBe("");
+    expect(readFileSync(errPath, "utf8")).toBe("");
     expect(status).toBe(0);
     const lines = out.trimEnd().split("\n");
     expect(lines.length).toBe(62);
