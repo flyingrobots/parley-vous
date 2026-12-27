@@ -168,38 +168,37 @@ pub fn run_section(
     Ok(section)
 }
 
-/// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
-fn section_of(
-    run: &str,
-    own: &[&LoadedRecord],
+/// Reads the invocation pair `(inv, inv_derivation)` from the head, or else from `receipt.inputs`.
+fn invocation_pair<'a>(
+    head: Option<&'a LoadedRecord>,
+    inputs: Option<&'a LoadedRecord>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    match non_empty(head.and_then(|h| h.value.get("inv"))) {
+        Some(inv) => (
+            Some(inv),
+            non_empty(head.and_then(|h| h.value.get("inv_derivation"))),
+        ),
+        None => match inputs {
+            Some(i) => (
+                non_empty(i.value.get("inv")),
+                non_empty(i.value.get("inv_derivation")),
+            ),
+            None => (None, None),
+        },
+    }
+}
+
+/// Builds the `(reported, assessment)` pair for a run section from its outcome and terminal lines.
+fn reported_and_assessment(
     outcome: Option<Outcome>,
-    fold: Option<&RunFold>,
-) -> RunSection {
-    let mut in_seq = own.to_vec();
-    in_seq.sort_by_key(|r| r.seq);
-    let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
-    let inputs = in_seq
-        .iter()
-        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some());
-    let field = |name: &str| head.and_then(|h| h.value.get(name));
-    let argv = field("argv").and_then(Value::as_array).and_then(|items| {
-        items
-            .iter()
-            .map(|a| a.as_str().map(ToOwned::to_owned))
-            .collect::<Option<Vec<String>>>()
-    });
-    let inv =
-        non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
-    let end = in_seq.iter().find(|r| r.is_protocol("end")).copied();
-    let startup_failed = in_seq
-        .iter()
-        .find(|r| r.is_protocol("startup.failed"))
-        .copied();
+    end: Option<&LoadedRecord>,
+    startup_failed: Option<&LoadedRecord>,
+) -> (ReportedOutcome, OutcomeAssessment) {
     let end_code = end
         .and_then(|r| r.value.get("status"))
         .and_then(Value::as_i64)
         .filter(|c| (0..=255).contains(c) && *c != 3);
-    let (reported, assessment) = match outcome {
+    match outcome {
         Some(Outcome::Succeeded) => (
             ReportedOutcome {
                 terminal: ReportedOutcomeTerminal::End,
@@ -292,7 +291,49 @@ fn section_of(
                 extra: Map::new(),
             },
         ),
-    };
+    }
+}
+
+/// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
+fn section_of(
+    run: &str,
+    own: &[&LoadedRecord],
+    outcome: Option<Outcome>,
+    fold: Option<&RunFold>,
+) -> RunSection {
+    let mut in_seq = own.to_vec();
+    in_seq.sort_by_key(|r| r.seq);
+    let head = in_seq
+        .iter()
+        .find(|r| r.is_protocol("receipt.head"))
+        .copied();
+    let inputs = in_seq
+        .iter()
+        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some())
+        .copied();
+    let field = |name: &str| head.and_then(|h| h.value.get(name));
+    let argv = field("argv").and_then(Value::as_array).and_then(|items| {
+        items
+            .iter()
+            .map(|a| a.as_str().map(ToOwned::to_owned))
+            .collect::<Option<Vec<String>>>()
+    });
+    let (inv, inv_derivation) = invocation_pair(head, inputs);
+    let end = in_seq.iter().find(|r| r.is_protocol("end")).copied();
+    let startup_failed = in_seq
+        .iter()
+        .find(|r| r.is_protocol("startup.failed"))
+        .copied();
+    let (reported, assessment) = reported_and_assessment(outcome, end, startup_failed);
+    let mut extra = Map::new();
+    if inv.is_some()
+        && let Some(derivation) = inv_derivation
+    {
+        extra.insert(
+            String::from("inv_derivation"),
+            Value::String(derivation.to_owned()),
+        );
+    }
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
@@ -310,7 +351,7 @@ fn section_of(
             extra: Map::new(),
         }),
         dropped: None,
-        extra: Map::new(),
+        extra,
     }
 }
 
@@ -325,7 +366,11 @@ fn bound_section(mut section: RunSection) -> RunSection {
         let present = match field {
             DroppedField::Resolved => section.resolved.take().is_some(),
             DroppedField::Argv => section.argv.take().is_some(),
-            DroppedField::Inv => section.inv.take().is_some(),
+            DroppedField::Inv => {
+                let had_inv = section.inv.take().is_some();
+                let had_derivation = section.extra.remove("inv_derivation").is_some();
+                had_inv || had_derivation
+            }
             DroppedField::V => section.v.take().is_some(),
             DroppedField::Tool => section.tool.take().is_some(),
         };

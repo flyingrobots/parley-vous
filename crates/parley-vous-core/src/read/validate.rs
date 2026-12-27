@@ -181,6 +181,42 @@ fn envelope_bound(record: &Value) -> Vec<String> {
     errors
 }
 
+/// Checks the invocation-pair rule (contracts Table 5): on a carrier object, `inv` and
+/// `inv_derivation` are either both present or both absent.
+fn check_inv_pair(obj: &Value, pointer_prefix: &str, errors: &mut Vec<String>) {
+    let has_inv = obj.get("inv").is_some();
+    let has_derivation = obj.get("inv_derivation").is_some();
+    if has_inv && !has_derivation {
+        errors.push(format!(
+            "{pointer_prefix}/inv_derivation is required when inv is present"
+        ));
+    } else if has_derivation && !has_inv {
+        errors.push(format!(
+            "{pointer_prefix}/inv_derivation is invalid without inv"
+        ));
+    }
+}
+
+/// Checks the line-level invocation-pair rule on every carrier whose generated schema does not
+/// already enforce it (`parley-vous.cache.hit` requires both members in its schema).
+fn invocation_pair_errors(id: &str, record: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    match id {
+        "parley-vous.run.bootstrap" | "parley-vous.receipt.head" | "parley-vous.receipt.inputs" => {
+            check_inv_pair(record, "", &mut errors);
+        }
+        "parley-vous.lens" => {
+            if let Some(runs) = record.get("runs").and_then(Value::as_array) {
+                for (i, run) in runs.iter().enumerate() {
+                    check_inv_pair(run, &format!("/runs/{i}"), &mut errors);
+                }
+            }
+        }
+        _ => {}
+    }
+    errors
+}
+
 impl Validator {
     /// A validator over the schemas the core ships.
     pub fn shipped() -> Self {
@@ -279,7 +315,14 @@ impl Validator {
             };
         };
         match validate_against(document, record) {
-            Verdict::Valid => Validation::Validated { schema },
+            Verdict::Valid => {
+                let errors = invocation_pair_errors(&schema.id, record);
+                if errors.is_empty() {
+                    Validation::Validated { schema }
+                } else {
+                    Validation::Invalid { schema, errors }
+                }
+            }
             Verdict::Invalid(errors) => Validation::Invalid { schema, errors },
             Verdict::Undecided(undecided) => Validation::Partial {
                 missing: envelope_gaps(record),
