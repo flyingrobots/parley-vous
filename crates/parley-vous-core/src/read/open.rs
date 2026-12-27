@@ -701,6 +701,8 @@ fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
         actual: None,
         matches_record: false,
         disagrees: false,
+        receipt_file: Some(pointer.file.clone()),
+        path_state: super::bundle::SidecarPathState::Present,
     };
     Found {
         record: Some(pointer),

@@ -98,6 +98,20 @@ impl SidecarState {
     }
 }
 
+/// State of the `path` member on a `sidecar` record (spec §2.5 manifest membership).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SidecarPathState {
+    /// `path` was a non-empty string.
+    #[default]
+    Present,
+    /// `path` was absent from the `sidecar` record.
+    Missing,
+    /// `path` was the empty string `""`.
+    Empty,
+    /// `path` was present but not a JSON string.
+    NotString,
+}
+
 /// One `sidecar` event and what the reader found of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidecarResolution {
@@ -127,6 +141,10 @@ pub struct SidecarResolution {
     /// (a `copies.disagree` defect, §1.3). False unless the sidecar is intact; a sidecar that
     /// only lacks members another copy carries does not disagree.
     pub disagrees: bool,
+    /// The normalised path of the receipt file that carried this `sidecar` event.
+    pub(crate) receipt_file: Option<String>,
+    /// Whether the `sidecar` event stated a usable string `path`.
+    pub(crate) path_state: SidecarPathState,
 }
 
 /// One event of a run: copies folded.
@@ -754,6 +772,15 @@ fn stored_record(
 /// lexically, then through the port's `canonicalize`, and the canonical file must lie under the
 /// canonical receipt directory, so a symbolic link out of it is refused before any byte is read
 /// and nothing of its target (length, digest) is shown.
+fn sidecar_path_of(obj: &Map<String, Value>) -> (Option<String>, SidecarPathState) {
+    match obj.get("path") {
+        None => (None, SidecarPathState::Missing),
+        Some(Value::String(s)) if s.is_empty() => (None, SidecarPathState::Empty),
+        Some(Value::String(s)) => (Some(s.clone()), SidecarPathState::Present),
+        Some(_) => (None, SidecarPathState::NotString),
+    }
+}
+
 fn resolve_sidecar(
     fs: &impl Filesystem,
     run: &str,
@@ -763,9 +790,7 @@ fn resolve_sidecar(
 ) -> (SidecarResolution, Option<StoredRecord>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
-    let path = str_of(obj, "path")
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned);
+    let (path, path_state) = sidecar_path_of(obj);
     let declared_bytes = plain_u64(obj.get("bytes"));
     let declared_sha256 = str_of(obj, "sha256").map(str::to_owned);
     let at = |state: SidecarState, resolved: Option<String>, actual: Option<(u64, String)>| {
@@ -780,6 +805,8 @@ fn resolve_sidecar(
             actual,
             matches_record: false,
             disagrees: false,
+            receipt_file: Some(event.file.clone()),
+            path_state,
         }
     };
     if !read {

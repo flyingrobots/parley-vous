@@ -176,6 +176,53 @@ pub struct FileRead {
     /// recovered from, when `<stem>.jsonl` was missing during read; used to find matching
     /// quarantined sidecars under the same token.
     pub(crate) quarantine_token: Option<String>,
+    /// The file's evidence identity commitment computed from its exact bytes (`receipt-bytes/1`
+    /// when framed, `artifact-bytes/1` otherwise).
+    pub(crate) identity: Option<FileIdentity>,
+}
+
+/// The evidence identity of a file computed from its exact raw bytes (spec §2.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FileIdentity {
+    /// Complete, framed receipt file (`receipt-bytes/1`).
+    Receipt { receipt_bytes_1: String },
+    /// Artifact file (`artifact-bytes/1`): incomplete receipt or history segment.
+    Artifact {
+        copy: crate::identity::ManifestArtifactCopy,
+        artifact_bytes_1: String,
+    },
+    /// Framing could not be decided within limits.
+    Undecided,
+}
+
+fn file_identity_of(split: &Split, source: Source) -> FileIdentity {
+    let mut raw = Vec::new();
+    for line in &split.lines {
+        raw.extend_from_slice(&line.bytes);
+        raw.push(b'\n');
+    }
+    if let Some(tail) = &split.unterminated {
+        raw.extend_from_slice(&tail.bytes);
+    }
+    match source {
+        Source::History => FileIdentity::Artifact {
+            copy: crate::identity::ManifestArtifactCopy::Segment,
+            artifact_bytes_1: crate::identity::artifact_identity_hex(&raw),
+        },
+        Source::Receipt => {
+            match crate::identity::frame_receipt(&raw, &crate::identity::FramingLimits::unbounded())
+            {
+                crate::identity::Framing::Framed { receipt_bytes_1 } => {
+                    FileIdentity::Receipt { receipt_bytes_1 }
+                }
+                crate::identity::Framing::NotFramed { .. } => FileIdentity::Artifact {
+                    copy: crate::identity::ManifestArtifactCopy::Incomplete,
+                    artifact_bytes_1: crate::identity::artifact_identity_hex(&raw),
+                },
+                crate::identity::Framing::Undecided(_) => FileIdentity::Undecided,
+            }
+        }
+    }
 }
 
 impl FileRead {
@@ -861,6 +908,10 @@ pub fn read_receipt_file(
     read_file_for(fs, env, path, opts, super::NumberProfile::Exact)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "single-pass read, identity hashing, line scanning, and quarantine handling for one file"
+)]
 pub(super) fn read_file_for(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -903,6 +954,7 @@ pub(super) fn read_file_for(
     })?;
     read.quarantine_token = quarantine_token;
     read.lines = split.lines.len();
+    read.identity = Some(file_identity_of(&split, opts.source));
     for line in &split.lines {
         match scan_for(&path, line.n, &line.bytes, numbers) {
             LineOutcome::Record(record) => {
