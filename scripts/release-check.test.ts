@@ -733,6 +733,72 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
     expect(unreadable.map((r) => `${r.id}@${r.version}`).sort()).toEqual(["parley-vous.error@2.0.0", "parley-vous.lens@1.0.0", "parley-vous.query@1.0.0"]);
     for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
   }, SLOW);
+
+  test("RLC-56: a released TypeScript bundle stating an unrepresentable integer matching its snapshot, tree, and pin is copy.inexact in tree and artifact modes", () => {
+    const dir = fixture("released");
+    const doc = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
+    put(dir, top("parley-vous.error"), doc);
+    put(dir, snap("parley-vous.error", "2.0.0"), doc);
+    commit(dir, "released error schema states an integer past 2^53");
+    sync(dir);
+    for (const bundle of ["packages/parley-vous/src/schemas.ts", "packages/parley-read/src/schemas.ts"]) {
+      edit(dir, bundle, '"maximum": 9007199254740992', '"maximum": 9007199254740993');
+    }
+    commit(dir, "TypeScript bundles state the same unrepresentable token");
+    acceptOnMain(dir);
+
+    const treeLines = check({ phase: "publication", repo: dir });
+    expect(summary(treeLines).passed).toBe(false);
+    const treeInexact = refusals(treeLines).filter((r) => r.code === "copy.inexact" && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(treeInexact.map((r) => r.package).sort()).toEqual([READ, VOUS].sort());
+    for (const r of treeInexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+
+    const tarball = pack(dir, "parley-vous");
+    const artLines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(summary(artLines).passed).toBe(false);
+    const artInexact = refusals(artLines).filter((r) => r.package === VOUS && r.code === "copy.inexact" && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(artInexact.length).toBeGreaterThanOrEqual(1);
+    for (const r of artInexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+  }, SLOW);
+
+  test("RLC-57: a differing pin with an inexact integer is not suppressed when the tree copy check reports no copy.inexact", () => {
+    const dir = fixture("released");
+    const oldDoc = text({ ...schemaDoc("parley-vous.error", "2.0.0"), title: "old" }).replace(/^\{/, '{\n  "maximum": 9007199254740993,');
+    put(dir, top("parley-vous.error"), oldDoc);
+    commit(dir, "pin commit holds old title and inexact integer");
+    sync(dir);
+    const pinMatch = /^export const SCHEMA_SOURCE = \{ commit: "[0-9a-f]{40}", files: \{[\s\S]*?\} \} as const;$/m.exec(get(dir, "packages/parley-vous/src/schemas.ts"));
+    if (!pinMatch) throw new Error("setup: could not extract SCHEMA_SOURCE pin");
+    const oldPin = pinMatch[0];
+
+    const newDoc = text({ ...schemaDoc("parley-vous.error", "2.0.0"), title: "new" }).replace(/^\{/, '{\n  "maximum": 9007199254740992,');
+    put(dir, top("parley-vous.error"), newDoc);
+    put(dir, snap("parley-vous.error", "2.0.0"), newDoc);
+    commit(dir, "released schema holds new title and exact double");
+    sync(dir);
+    edit(dir, "packages/parley-vous/src/schemas.ts", /^export const SCHEMA_SOURCE = \{ commit: "[0-9a-f]{40}", files: \{[\s\S]*?\} \} as const;$/m, oldPin);
+    commit(dir, "point parley-vous source pin at the older inexact commit");
+    acceptOnMain(dir);
+
+    const treeLines = check({ phase: "publication", repo: dir });
+    expect(summary(treeLines).passed).toBe(false);
+    const treeVous = refusals(treeLines).filter((r) => r.package === VOUS && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(treeVous.map((r) => r.code)).toEqual(["pin.bundle_differs"]);
+
+    const tarball = pack(dir, "parley-vous");
+    const artLines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(summary(artLines).passed).toBe(false);
+    const artVous = refusals(artLines).filter((r) => r.package === VOUS && r.id === "parley-vous.error" && r.version === "2.0.0");
+    expect(artVous.map((r) => r.code)).toEqual(["copy.inexact"]);
+  }, SLOW);
 });
 
 // One coherent schema set (flyingrobots/parley-vous#149, ADR 0001). The core embeds every top-level
