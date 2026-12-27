@@ -3924,6 +3924,76 @@ describe("PE-40 Parley-vous names", () => {
     expect((r.stdout.objs[0] as { session?: string }).session).toBe("ses_vous");
   });
 
+  test("stdout and receipt retain the startup session when options.session or env changes during awaited callbacks", async () => {
+    const first = scratch();
+    const optCalled: string[] = [];
+    const optEnv: Record<string, string | undefined> = { ...first.env, PARLEY_VOUS_SESSION: "ses_env_start" };
+    const optCap = streams();
+    const opts: MainOptions = {
+      cwd: first.dir,
+      env: optEnv,
+      session: "ses_opt_start",
+      ...optCap,
+      resolved: async (args) => {
+        await Promise.resolve();
+        optCalled.push("resolved");
+        opts.session = "ses_opt_after_resolved";
+        optEnv.PARLEY_VOUS_SESSION = "ses_env_after_resolved";
+        return { command: "count", args };
+      },
+    };
+    const spec = tool({
+      sources: {
+        netrc: async () => {
+          await Promise.resolve();
+          optCalled.push("source");
+          opts.session = "ses_opt_after_source";
+          optEnv.PARLEY_VOUS_SESSION = "ses_env_after_source";
+          return true;
+        },
+      },
+    });
+    expect(await main(spec, ["t", "count"], () => {}, opts)).toBe(0);
+    expect(optCalled).toEqual(["source", "resolved"]);
+    const optChecked = check(first.dir, optCap);
+    expect(optChecked.violations).toEqual([]);
+    expect((optCap.stdout.objs[0] as { session?: string }).session).toBe("ses_opt_start");
+    const optHead = JSON.parse(optChecked.receipt.split("\n")[0]!) as { session?: string };
+    expect(optHead.session).toBe("ses_opt_start");
+
+    const second = scratch();
+    const envCalled: string[] = [];
+    const envOnly: Record<string, string | undefined> = { ...second.env, PARLEY_VOUS_SESSION: "ses_env_validated" };
+    const envCap = streams();
+    const envSpec = tool({
+      sources: {
+        netrc: async () => {
+          await Promise.resolve();
+          envCalled.push("source");
+          envOnly.PARLEY_VOUS_SESSION = "ses_env_mutated_source";
+          return true;
+        },
+      },
+    });
+    expect(await main(envSpec, ["t", "count"], () => {}, {
+      cwd: second.dir,
+      env: envOnly,
+      ...envCap,
+      resolved: async (args) => {
+        await Promise.resolve();
+        envCalled.push("resolved");
+        envOnly.PARLEY_VOUS_SESSION = "ses_env_mutated_resolved";
+        return { command: "count", args };
+      },
+    })).toBe(0);
+    expect(envCalled).toEqual(["source", "resolved"]);
+    const envChecked = check(second.dir, envCap);
+    expect(envChecked.violations).toEqual([]);
+    expect((envCap.stdout.objs[0] as { session?: string }).session).toBe("ses_env_validated");
+    const envHead = JSON.parse(envChecked.receipt.split("\n")[0]!) as { session?: string };
+    expect(envHead.session).toBe("ses_env_validated");
+  });
+
   test("PARLEY_SESSION is not read", async () => {
     const { dir, env } = scratch();
     const r = await runCount(dir, { ...env, PARLEY_SESSION: "ses_old" }, ["count"], () => {});
