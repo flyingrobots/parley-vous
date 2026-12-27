@@ -81,14 +81,14 @@ class PackagingTypedDictsTests(unittest.TestCase):
             import tomllib
 
             data = tomllib.loads(content)
-            self.assertEqual(data["project"]["name"], "parley-vous-py")
+            self.assertEqual(data["project"]["name"], "parley-vous")
             setuptools_cfg = data["tool"]["setuptools"]
             self.assertIn("parley_vous", setuptools_cfg["packages"])
             self.assertIn("parley_vous_messages", setuptools_cfg["py-modules"])
             self.assertIn("parley_vous_bridge", setuptools_cfg["py-modules"])
             self.assertIn("py.typed", setuptools_cfg["package-data"]["parley_vous"])
         else:
-            self.assertIn('name = "parley-vous-py"', content)
+            self.assertIn('name = "parley-vous"', content)
             self.assertIn('"parley_vous_messages"', content)
             self.assertIn('"parley_vous_bridge"', content)
             self.assertIn('"py.typed"', content)

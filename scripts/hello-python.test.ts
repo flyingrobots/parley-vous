@@ -82,7 +82,7 @@ describe("examples/hello/python (#219)", () => {
 
     const manifest = readFileSync(manifestPath, "utf8");
     expect(manifest).toContain('requires-python = ">=3.9"');
-    expect(manifest).toContain('"parley-vous-py');
+    expect(manifest).toContain('"parley-vous');
     expect(manifest).not.toMatch(/file:|@\s*\.\.?\/|path\s*=/);
 
     // Spec §2.2: a program that supplies inv documents its derivation and its scope.

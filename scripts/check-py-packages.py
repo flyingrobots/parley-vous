@@ -1,6 +1,6 @@
 """Build and verify the Python wheel and sdist in isolation outside the repository checkout.
 
-Mirrors ``scripts/check-rust-packages.py`` for ``packages/parley-vous-py`` (``parley-vous-py``):
+Mirrors ``scripts/check-rust-packages.py`` for ``packages/parley-vous-py`` (``parley-vous``):
   1. Builds both the runtime wheel and the source distribution via ``scripts/build-py-wheel.ts``.
   2. Verifies the wheel archive (required core + typing members, RECORD digests, no ``tests/`` or
      build-only files) and asserts the verifier rejects leaked test/build-only files.
@@ -278,8 +278,8 @@ def check() -> None:
             cwd=ROOT,
             check=True,
         )
-        wheels = sorted(dist_dir.glob("parley_vous_py-*.whl"))
-        sdists = sorted(dist_dir.glob("parley_vous_py-*.tar.gz"))
+        wheels = sorted(dist_dir.glob("parley_vous-*.whl"))
+        sdists = sorted(dist_dir.glob("parley_vous-*.tar.gz"))
         if len(wheels) != 1 or len(sdists) != 1:
             raise RuntimeError(f"expected 1 wheel and 1 sdist in {dist_dir}, got {wheels} and {sdists}")
         wheel, sdist = wheels[0], sdists[0]
@@ -311,7 +311,7 @@ def check() -> None:
             cwd=build_cwd,
             check=True,
         )
-        sdist_wheels = sorted(sdist_wheel_dir.glob("parley_vous_py-*.whl"))
+        sdist_wheels = sorted(sdist_wheel_dir.glob("parley_vous-*.whl"))
         if len(sdist_wheels) != 1:
             raise RuntimeError(f"expected 1 sdist-derived wheel in {sdist_wheel_dir}, got {sdist_wheels}")
         sdist_wheel = sdist_wheels[0]

@@ -992,7 +992,7 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
 // which names exactly the files of the working tree's `schemas/` when it is theirs.
 describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423)", () => {
   const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-vous-py/parley_vous_messages.py";
-  const CORE = "parley-vous-core", ADAPTER = "parley-vous", WHEEL = "parley-vous-py", CORE_VERSION = "0.1.0";
+  const CORE = "parley-vous-core", ADAPTER = "parley-vous", WHEEL = "parley-vous", CORE_VERSION = "0.1.0";
   const RELEASED: [string, string][] = [["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.0.0"]];
   /**
    * Generated Rust types as crates/parley-vous-core/src/messages/generated.rs spells a pair: a doc
@@ -1070,14 +1070,14 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
   /** A wheel: the generated Python types at its root, the core module and its identity under `parley_vous/core/`, as scripts/core-artifact.ts reads them. */
   function wheel(dir: string, mutate?: (root: string) => void): string {
     const root = join(scratch, `stage-${++made}`);
-    put(root, "parley_vous_py-0.3.0.dist-info/METADATA", `Metadata-Version: 2.1\nName: ${WHEEL}\nVersion: 0.3.0\n`);
-    put(root, "parley_vous_py-0.3.0.dist-info/RECORD", "");
+    put(root, "parley_vous-0.3.0.dist-info/METADATA", `Metadata-Version: 2.1\nName: ${WHEEL}\nVersion: 0.3.0\n`);
+    put(root, "parley_vous-0.3.0.dist-info/RECORD", "");
     put(root, "parley_vous/__init__.py", "");
     put(root, "parley_vous/core/identity.json", text({ core: CORE_VERSION, coreSha256: "c".repeat(64), schemaSetDigest: setDigestOf(dir), bridgeSetDigest: "b".repeat(64) }));
     put(root, "parley_vous/core/parley-vous.wasm", "\0asm\x01\0\0\0");
     put(root, "parley_vous_messages.py", get(dir, PYT));
     mutate?.(root);
-    const out = join(scratch, `parley_vous_py-0.3.0-${made}-py3-none-any.whl`);
+    const out = join(scratch, `parley_vous-0.3.0-${made}-py3-none-any.whl`);
     run("python3", ["-I", "-c", [
       "import os, sys, zipfile",
       "with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:",
@@ -1158,8 +1158,8 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     const garbage = (name: string) => { const f = join(scratch, `${++made}-${name}`); writeFileSync(f, "not an archive\n"); return f; };
     const cases: [string, string, Code][] = [
       ["garbage crate", garbage("parley-vous-0.1.0.crate"), "artifact.unreadable"],
-      ["garbage wheel", garbage("parley_vous_py-0.3.0-py3-none-any.whl"), "artifact.unreadable"],
-      ["a wheel with no metadata", wheel(dir, (root) => rmSync(join(root, "parley_vous_py-0.3.0.dist-info/METADATA"))), "artifact.unreadable"],
+      ["garbage wheel", garbage("parley_vous-0.3.0-py3-none-any.whl"), "artifact.unreadable"],
+      ["a wheel with no metadata", wheel(dir, (root) => rmSync(join(root, "parley_vous-0.3.0.dist-info/METADATA"))), "artifact.unreadable"],
       ["a crate with neither schema-data nor a core identity", crate(ADAPTER, { "Cargo.toml": `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n`, "src/lib.rs": "\n" }), "inventory.unreadable"],
       ["an adapter linking a core this tree does not build", adapterCrate(dir, { core: "0.2.0" }), "inventory.unreadable"],
       ["an adapter whose dependency is not its identity's core", adapterCrate(dir, {}, (root) => put(root, "Cargo.toml", `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n\n[dependencies.${CORE}]\nversion = "^${CORE_VERSION}"\n`)), "inventory.unreadable"],
@@ -1234,7 +1234,7 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     const dir = nativeTree();
     const asDir = (path: string) => (root: string) => { rmSync(join(root, path), { force: true }); mkdirSync(join(root, path), { recursive: true }); writeFileSync(join(root, path, "x"), ""); };
     const cases: [string, string, Code][] = [
-      ["wheel METADATA", wheel(dir, asDir("parley_vous_py-0.3.0.dist-info/METADATA")), "artifact.unreadable"],
+      ["wheel METADATA", wheel(dir, asDir("parley_vous-0.3.0.dist-info/METADATA")), "artifact.unreadable"],
       ["wheel core identity", wheel(dir, asDir("parley_vous/core/identity.json")), "inventory.unreadable"],
       ["adapter core identity", adapterCrate(dir, {}, asDir("core-identity.json")), "inventory.unreadable"],
       ["core crate manifest", coreCrate(dir, asDir("schema-data/generated/manifest.json")), "inventory.unreadable"],

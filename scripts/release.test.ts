@@ -269,6 +269,8 @@ describe("REL-8 the release workflows", () => {
     for (const file of files) {
       const w = workflow(file);
       for (const [name, j] of Object.entries(w.jobs)) {
+        // `evidence` records gate's `bun run generate:check` exit status in JSON rather than running it.
+        if (name === "evidence") continue;
         if (!runs(j).some((r) => /\bbun run generate:check\b/.test(r))) continue;
         seen++;
         const checkout = j.steps.find((st) => String((st as { uses?: string }).uses ?? "").startsWith("actions/checkout"));
@@ -306,10 +308,11 @@ describe("REL-8 the release workflows", () => {
     const w = workflow("release-lockstep.yml");
     expect(w.on.push?.tags).toEqual(["v[0-9]+.[0-9]+.[0-9]+"]);
     expect("workflow_dispatch" in w.on).toBe(true);
-    for (const name of ["build-core", "build-directories", "build-npm", "build-python", "build-crates", "publish", "verify", "github-release", "dry-run-verify"] as const) {
+    for (const name of ["build-core", "build-directories", "build-npm", "build-python", "build-crates", "evidence", "publish", "verify", "github-release", "dry-run-verify"] as const) {
       expect(w.jobs[name], `missing job ${name}`).toBeDefined();
       expect(upstream(w, name).has("gate"), `${name} does not depend on gate`).toBe(true);
     }
+    expect(upstream(w, "publish").has("evidence")).toBe(true);
     // D3: all privileged publication jobs run strictly on GitHub-hosted ubuntu-latest.
     for (const name of ["publish", "verify", "github-release"] as const) {
       expect(w.jobs[name]!["runs-on"], `${name} must run on ubuntu-latest`).toBe("ubuntu-latest");
