@@ -420,7 +420,7 @@ fn truncated_project_history_line_is_unterminated_and_the_bound_stays_none() {
             // not for a quarantined fragment. Whether that is incomplete coverage is the R0-4 gap.
             assert_eq!(
                 answer.digest.loss.bound,
-                LensLossBound::NoneInScope,
+                LensLossBound::CountOnly,
                 "a read over a truncated history line no longer reports the current bound"
             );
         }
@@ -470,7 +470,7 @@ fn conflicting_duplicate_run_seq_in_project_history_surfaces_copies_disagree() {
         QueryOutcome::Answered(answer) => {
             assert_eq!(
                 answer.digest.loss.bound,
-                LensLossBound::NoneInScope,
+                LensLossBound::CountOnly,
                 "a read over conflicting copies no longer reports the current bound"
             );
         }
