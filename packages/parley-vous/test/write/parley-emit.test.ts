@@ -1,5 +1,6 @@
 import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert/strict";
 import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -1078,16 +1079,72 @@ describe("PE-12d --human verbatim (ToolSpec.humanVerbatim)", () => {
   });
 });
 
+type SchemaSource = { commit: string; files: Readonly<Record<string, string>> };
+type EmbeddedSchema = { id: string; version: string; schema: Record<string, unknown> };
+
+function assertShippedSchemasMatch(
+  schemasDir: string,
+  schemaSource: SchemaSource,
+  embedded: ReadonlyArray<EmbeddedSchema>,
+): void {
+  expect(schemaSource.commit).toMatch(/^[0-9a-f]{40}$/);
+  for (const [file, digest] of Object.entries(schemaSource.files)) {
+    expect(createHash("sha256").update(readFileSync(join(schemasDir, file))).digest("hex")).toBe(digest);
+  }
+  const topFiles = readdirSync(schemasDir).filter((f) => f.endsWith(".schema.json"));
+  expect(Object.keys(schemaSource.files).filter((f) => !f.includes("/")).length).toBe(topFiles.length);
+
+  const sourceByPair = new Map<string, Record<string, unknown>>();
+  for (const file of Object.keys(schemaSource.files)) {
+    const doc = JSON.parse(readFileSync(join(schemasDir, file), "utf8")) as {
+      $id?: unknown;
+      properties?: { _schema?: { properties?: { id?: { const?: unknown }; version?: { const?: unknown } } } };
+    };
+    if (doc.$id === undefined && doc.properties?._schema === undefined) continue;
+    const id = doc.properties?._schema?.properties?.id?.const;
+    const version = doc.properties?._schema?.properties?.version?.const;
+    if (typeof id !== "string" || typeof version !== "string") {
+      throw new Error(`schemas/${file} pins no (id, version) by const`);
+    }
+    const key = `${id}@${version}`;
+    if (sourceByPair.has(key)) {
+      throw new Error(`duplicate source schema for ${key}: ${file}`);
+    }
+    sourceByPair.set(key, doc as Record<string, unknown>);
+  }
+
+  expect(embedded.length).toBe(sourceByPair.size);
+  const seen = new Set<string>();
+  for (const entry of embedded) {
+    const key = `${entry.id}@${entry.version}`;
+    if (seen.has(key)) {
+      throw new Error(`duplicate embedded schema for ${key}`);
+    }
+    seen.add(key);
+    const expected = sourceByPair.get(key);
+    if (expected === undefined) {
+      throw new Error(`missing source schema for ${key}`);
+    }
+    deepStrictEqual(entry.schema, expected, `embedded schema body mismatch for ${key}`);
+  }
+}
+
 describe("PE-13 shipped schemas", () => {
   test("shipped schemas match the drafts", () => {
-    for (const [file, digest] of Object.entries(SCHEMA_SOURCE.files)) {
-      expect(createHash("sha256").update(readFileSync(join(SCHEMAS_DIR, file))).digest("hex")).toBe(digest);
-    }
-    const topFiles = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".schema.json"));
-    const messageFiles = topFiles.filter((f) => JSON.parse(readFileSync(join(SCHEMAS_DIR, f), "utf8")).$id !== undefined);
-    expect(Object.keys(SCHEMA_SOURCE.files).filter((f) => !f.includes("/")).length).toBe(topFiles.length);
-    expect(SCHEMAS.length).toBe(messageFiles.length);
-    expect(SCHEMA_SOURCE.commit).toMatch(/^[0-9a-f]{40}$/);
+    assertShippedSchemasMatch(SCHEMAS_DIR, SCHEMA_SOURCE, SCHEMAS);
+  });
+
+  test("a changed embedded schema body fails even when entry count and source digests stay the same", () => {
+    const target = SCHEMAS[0]!;
+    const tampered = SCHEMAS.map((entry) =>
+      entry.id === target.id && entry.version === target.version
+        ? { ...entry, schema: { ...structuredClone(entry.schema), description: "tampered" } }
+        : entry,
+    );
+    expect(tampered.length).toBe(SCHEMAS.length);
+    expect(() => assertShippedSchemasMatch(SCHEMAS_DIR, SCHEMA_SOURCE, tampered)).toThrow(
+      `embedded schema body mismatch for ${target.id}@${target.version}`,
+    );
   });
 
   test("run ids are ULIDs, unique and sortable", () => {
