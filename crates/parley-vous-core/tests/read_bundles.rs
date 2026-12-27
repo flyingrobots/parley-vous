@@ -1575,6 +1575,59 @@ fn a_torn_tail_that_names_its_run_refuses_that_run_alone() {
 }
 
 #[test]
+fn a_torn_tail_with_a_truncated_utf8_character_keeps_attribution_only_when_the_run_is_complete() {
+    // Complete run id followed by a later field ending mid-character (first byte of U+00E9).
+    let (mut fs, env) = world_with_home();
+    let mut tail = format!("{{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"{RUN2}\",\"note\":\"caf")
+        .into_bytes();
+    tail.push(0xc3);
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (true, false)
+    );
+    let d = &bundle(&l, RUN2).defects[0];
+    assert_eq!(d.code, DefectCode::Unterminated);
+    assert_eq!(d.run.as_deref(), Some(RUN2));
+    assert_eq!(&*d.raw, tail.as_slice());
+
+    // Fragment cut inside the run value (ending mid-character): stays unattributed.
+    let (mut fs, env) = world_with_home();
+    let mut cut_tail = format!("{{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"{RUN2}").into_bytes();
+    cut_tail.push(0xc3);
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&cut_tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (false, false)
+    );
+    assert_eq!(bundle(&l, RUN).defects[0].run, None);
+    assert_eq!(&*bundle(&l, RUN).defects[0].raw, cut_tail.as_slice());
+
+    // Invalid UTF-8 byte before a second run member: do not guess the first run.
+    let (mut fs, env) = world_with_home();
+    let mut ambiguous_tail =
+        format!("{{\"event\":\"x\",\"run\":\"{RUN2}\",\"note\":\"").into_bytes();
+    ambiguous_tail.push(0xff);
+    ambiguous_tail.extend_from_slice(format!("\",\"run\":\"{RUN}\"").as_bytes());
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(&ambiguous_tail);
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (false, false)
+    );
+    assert_eq!(bundle(&l, RUN).defects[0].run, None);
+    assert_eq!(&*bundle(&l, RUN).defects[0].raw, ambiguous_tail.as_slice());
+}
+
+#[test]
 fn a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_bundle() {
     let (mut fs, env) = world_with_home();
     put(

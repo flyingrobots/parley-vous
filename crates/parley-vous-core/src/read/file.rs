@@ -881,8 +881,17 @@ pub(super) fn read_file_for(
             &rest.bytes,
         );
         // Not a line, but its text may still name the run it belonged to.
-        d.run = core::str::from_utf8(&rest.bytes)
-            .ok()
+        // If a trailing UTF-8 character is truncated, scan the valid prefix;
+        // invalid bytes earlier in the fragment stay unattributed.
+        let prefix = match core::str::from_utf8(&rest.bytes) {
+            Ok(text) => Some(text),
+            Err(err) if err.error_len().is_none() => rest
+                .bytes
+                .get(..err.valid_up_to())
+                .and_then(|head| core::str::from_utf8(head).ok()),
+            Err(_) => None,
+        };
+        d.run = prefix
             .and_then(|text| lenient_top_level_string(text, "run"))
             .filter(|r| !r.is_empty());
         read.defects.push(d);
