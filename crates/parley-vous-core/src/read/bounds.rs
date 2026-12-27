@@ -60,7 +60,7 @@ const PID: Place = place!(0, M; "producer", "pid");
 const SHIPPED: &[Shipped] = &[
     Shipped {
         id: "parley-vous.cache.hit",
-        version: V1,
+        version: "2.0.0",
         places: &[T, SEQ, PID],
     },
     Shipped {
@@ -70,11 +70,12 @@ const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         id: "parley-vous.doctor.summary",
-        version: V1,
+        version: "2.0.0",
         places: &[
             T,
             SEQ,
             PID,
+            place!(-2_147_483_648, M; "inputs", "exit_status"),
             place!(0, M; "violations"),
             place!(0, M; "lines", "stdout"),
             place!(0, M; "lines", "stderr"),
@@ -90,7 +91,7 @@ const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         id: "parley-vous.end",
-        version: V1,
+        version: "1.0.1",
         places: &[T, SEQ, PID, place!(0, 255; "status")],
     },
     Shipped {
@@ -100,17 +101,18 @@ const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         id: "parley-vous.history.transform",
-        version: V1,
+        version: "2.0.0",
         places: &[T, SEQ, PID],
     },
     Shipped {
         id: "parley-vous.lens",
-        version: V1,
+        version: "2.0.0",
         places: &[
             T,
             SEQ,
             PID,
             place!(1, M; "query", "seq"),
+            place!(0, M; "validation", "unvalidated"),
             place!(1, M; "budget", "records"),
             place!(1, M; "budget", "bytes"),
             place!(1, M; "budget", "ms"),
@@ -118,6 +120,11 @@ const SHIPPED: &[Shipped] = &[
             place!(0, M; "window", "to"),
             place!(0, M; "loss", "excluded"),
             place!(0, M; "loss", "folded"),
+            place!(0, M; "runs", *, "reported", "code"),
+            place!(0, M; "runs", *, "reported", "codes", *),
+            place!(0, M; "runs", *, "reported", "source", "seq"),
+            place!(0, M; "runs", *, "reported", "unread", *, "seq"),
+            place!(0, M; "runs", *, "assessment", "support", *, "seq"),
             place!(1, M; "runs", *, "folded", "others"),
             place!(0, M; "runs", *, "folded", "records"),
             place!(0, M; "records", *, "seq"),
@@ -131,7 +138,7 @@ const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         id: "parley-vous.query",
-        version: V1,
+        version: "2.0.0",
         places: &[
             T,
             SEQ,
@@ -188,7 +195,7 @@ const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         id: "parley-vous.redaction",
-        version: V1,
+        version: "1.0.1",
         places: &[T, SEQ, PID, place!(1, M; "in")],
     },
     Shipped {

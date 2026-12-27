@@ -44,6 +44,9 @@ fn walk(node: &Value, path: &mut Vec<String>, out: &mut BTreeSet<String>) {
                 out.insert(format!("{} [{min}, {max}]", path.join("/")));
             }
             for (key, child) in map {
+                if matches!(key.as_str(), "if" | "then" | "else") {
+                    continue;
+                }
                 path.push(key.clone());
                 walk(child, path, out);
                 path.pop();

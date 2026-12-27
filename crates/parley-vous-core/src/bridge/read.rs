@@ -413,9 +413,14 @@ fn budget_of(value: &Value, wrong: &mut Vec<String>) -> BudgetRequest {
 }
 
 fn window_of(value: &Value, wrong: &mut Vec<String>) -> WindowRequest {
-    let Some(object) = members(value, "/query/window", &["from", "to"], wrong) else {
+    let Some(object) = members(value, "/query/window", &["axis", "from", "to"], wrong) else {
         return WindowRequest::default();
     };
+    if let Some(axis) = object.get("axis") {
+        if axis.as_str() != Some("writer_t") {
+            wrong.push("/query/window/axis".to_owned());
+        }
+    }
     WindowRequest {
         from: object.get("from").cloned(),
         to: object.get("to").cloned(),

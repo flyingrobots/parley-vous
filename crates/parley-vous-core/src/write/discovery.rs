@@ -293,21 +293,21 @@ pub fn parse_invocation(args: &[String], commands: &[&str]) -> Result<Invocation
 }
 
 /// The messages the writer itself can emit, described by `--schema` after the tool's own types.
-const WRITER_SCHEMAS: [&str; 14] = [
-    "parley-vous.run.bootstrap",
-    "parley-vous.receipt.head",
-    "parley-vous.receipt.step",
-    "parley-vous.receipt.inputs",
-    "parley-vous.error",
-    "parley-vous.warning",
-    "parley-vous.end",
-    "parley-vous.startup.failed",
-    "parley-vous.sidecar",
-    "parley-vous.redaction",
-    "parley-vous.command",
-    "parley-vous.schema",
-    "parley-vous.page",
-    "parley-vous.history.transform",
+const WRITER_SCHEMAS: [(&str, &str); 14] = [
+    ("parley-vous.run.bootstrap", "1.0.0"),
+    ("parley-vous.receipt.head", "1.0.0"),
+    ("parley-vous.receipt.step", "1.0.0"),
+    ("parley-vous.receipt.inputs", "1.0.0"),
+    ("parley-vous.error", "1.0.0"),
+    ("parley-vous.warning", "1.0.0"),
+    ("parley-vous.end", "1.0.1"),
+    ("parley-vous.startup.failed", "1.0.0"),
+    ("parley-vous.sidecar", "1.0.0"),
+    ("parley-vous.redaction", "1.0.1"),
+    ("parley-vous.command", "1.0.0"),
+    ("parley-vous.schema", "1.0.0"),
+    ("parley-vous.page", "1.0.0"),
+    ("parley-vous.history.transform", "2.0.0"),
 ];
 
 /// The error types of a command that declares none: what the writer itself can put on stderr for
@@ -472,8 +472,8 @@ pub(crate) fn discovery_preflight(
         }
     }
     if discovery == Discovery::Schema {
-        for id in WRITER_SCHEMAS {
-            add_type(&mut types, id, SCHEMA_VERSION, None);
+        for (id, version) in WRITER_SCHEMAS {
+            add_type(&mut types, id, version, None);
         }
     }
     for known in &mut types {
