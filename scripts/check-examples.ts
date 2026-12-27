@@ -40,7 +40,7 @@ function walkMarkdown(root: string): string[] {
   return out.sort();
 }
 
-interface Block { file: string; line: number; kind: "json" | "jsonl"; labels: Set<string>; body: string[] }
+interface Block { file: string; line: number; kind: "json" | "jsonl"; labels: Set<string>; body: string[]; marker: "`" | "~"; fenceLength: number }
 
 function fencedBlocks(file: string, text: string): Block[] {
   const lines = text.split("\n");
@@ -49,15 +49,25 @@ function fencedBlocks(file: string, text: string): Block[] {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] ?? "";
     if (open) {
-      if (/^```\s*$/.test(l)) { blocks.push(open); open = null; } else open.body.push(l);
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
+      if (close?.[1] && close[1][0] === open.marker && close[1].length >= open.fenceLength) {
+        blocks.push(open);
+        open = null;
+      } else {
+        open.body.push(l);
+      }
       continue;
     }
-    const m = /^```(jsonl?)(?:\s+(.*))?\s*$/.exec(l);
-    if (m) {
-      const labels = new Set((m[2] ?? "").split(/\s+/).filter(Boolean));
-      open = { file, line: i + 2, kind: m[1] as "json" | "jsonl", labels, body: [] };
+    const m = /^ {0,3}(`{3,}|~{3,})[ \t]*(jsonl?)(?:\s+(.*))?\s*$/.exec(l);
+    if (m?.[1] && m[2]) {
+      const marker = m[1][0] as "`" | "~";
+      const rest = m[3] ?? "";
+      if (marker === "`" && rest.includes("`")) continue;
+      const labels = new Set(rest.split(/\s+/).filter(Boolean));
+      open = { file, line: i + 2, kind: m[2] as "json" | "jsonl", labels, body: [], marker, fenceLength: m[1].length };
     }
   }
+  if (open) blocks.push(open);
   return blocks;
 }
 
