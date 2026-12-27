@@ -1283,3 +1283,76 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     for (const event of ["release.baseline", "release.package", "release.summary"]) expect(seen.has(event)).toBe(true);
   });
 });
+
+describe("fixture git helper isolation (flyingrobots/parley-vous#537)", () => {
+  test("FIXTURE-537: fixture tags stay lightweight when tag.gpgsign is true via env, global config, or local config, and never touch an inherited GIT_DIR sentinel", () => {
+    const dir = fixture("released");
+    const sentinel = join(scratch, `sentinel-${++made}`);
+    mkdirSync(sentinel, { recursive: true });
+    git(sentinel, "init", "-q", "-b", "main");
+    put(sentinel, "README.md", "sentinel\n");
+    commit(sentinel, "sentinel initial commit");
+    const sentinelRefsBefore = git(sentinel, "for-each-ref");
+
+    const globalCfg = join(scratch, `gitconfig-${++made}`);
+    writeFileSync(globalCfg, "[tag]\n\tgpgsign = true\n");
+
+    const envKeys = [
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_COMMON_DIR",
+      "GIT_NAMESPACE",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_KEY_0",
+      "GIT_CONFIG_VALUE_0",
+    ] as const;
+    const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+    try {
+      // 1. Inherited GIT_DIR + GIT_CONFIG_GLOBAL + GIT_CONFIG_COUNT forcing tag.gpgsign=true.
+      process.env.GIT_DIR = join(sentinel, ".git");
+      process.env.GIT_WORK_TREE = sentinel;
+      process.env.GIT_INDEX_FILE = join(sentinel, ".git", "index");
+      process.env.GIT_OBJECT_DIRECTORY = join(sentinel, ".git", "objects");
+      process.env.GIT_COMMON_DIR = join(sentinel, ".git");
+      process.env.GIT_NAMESPACE = "sentinel-ns";
+      process.env.GIT_CONFIG_GLOBAL = globalCfg;
+      process.env.GIT_CONFIG_COUNT = "1";
+      process.env.GIT_CONFIG_KEY_0 = "tag.gpgsign";
+      process.env.GIT_CONFIG_VALUE_0 = "true";
+
+      git(dir, "tag", "fixture-env-on");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-env-on")).toBe("commit");
+
+      // 2. Local repository config forcing tag.gpgsign=true.
+      git(dir, "config", "tag.gpgsign", "true");
+      git(dir, "tag", "fixture-local-on");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-local-on")).toBe("commit");
+
+      // 3. Explicit tag.gpgsign=false.
+      git(dir, "config", "tag.gpgsign", "false");
+      process.env.GIT_CONFIG_VALUE_0 = "false";
+      writeFileSync(globalCfg, "[tag]\n\tgpgsign = false\n");
+      git(dir, "tag", "fixture-off");
+      expect(git(dir, "cat-file", "-t", "refs/tags/fixture-off")).toBe("commit");
+    } finally {
+      for (const k of envKeys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+
+    // Sentinel repository must be untouched and hold none of the fixture tags.
+    expect(git(sentinel, "for-each-ref")).toBe(sentinelRefsBefore);
+    expect(git(sentinel, "tag", "--list")).toBe("");
+    // Fixture repository must hold all three tags.
+    expect(git(dir, "tag", "--list", "fixture-*").split("\n").sort()).toEqual([
+      "fixture-env-on",
+      "fixture-local-on",
+      "fixture-off",
+    ]);
+  }, SLOW);
+});
