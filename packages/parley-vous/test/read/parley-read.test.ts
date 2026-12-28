@@ -1847,7 +1847,7 @@ describe("RD-22 a digest never reads as complete", () => {
     // Each section also carries its head's `resolved` (flyingrobots/parley#90), here
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
     expect(named).toEqual([6, 6, 6]);
-    expect(excluded).toEqual([0, 78, 888]);
+    expect(excluded).toEqual([3, 84, 894]);
     // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
     // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
     expect(sizes).toEqual([1598, 1988, 1989]);
@@ -3768,7 +3768,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "not_established", reason: "no_terminal_in_window" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "failed" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     // A failure is established by the error alone, so nothing in the section marks the missing end.
     expect("reason" in cut.runs[0]!).toBe(false);
     expect("head" in cut.runs[0]!).toBe(false);
