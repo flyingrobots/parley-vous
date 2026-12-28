@@ -52,13 +52,13 @@ test("publicly loaded sidecars fold their restored results without exposing brid
     const name = `${run}/2.json`;
     writeFileSync(join(dir, name), body);
     const file = join(dir, `${run}.jsonl`);
-    const head = { event: "receipt.head", run, seq: 1, t, inv: invocation, inv_derivation: "core/1" };
+    const head = { event: "receipt.head", run, seq: 1, t, inv: invocation, inv_derivation: "core/1", _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } };
     const sidecar = {
       event: "sidecar", run, seq: 3, t, source: 2, path: name,
       bytes: Buffer.byteLength(body), sha256: createHash("sha256").update(body).digest("hex"),
       _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
     };
-    const end = { event: "end", run, seq: 4, t, status: 0, redacted: false };
+    const end = { event: "end", run, seq: 4, t, status: 0, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
     writeFileSync(file, [head, sidecar, end].map((line) => JSON.stringify(line)).join("\n") + "\n");
     const loaded = readReceiptFile(file).bundles[0]!.records;
     const restored = loaded.find((entry) => entry.event === "result")!;

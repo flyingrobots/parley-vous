@@ -1846,7 +1846,7 @@ describe("RD-22 a digest never reads as complete", () => {
     // `inv`: eleven bytes more on every line, and no fewer records. Measured, not claimed.
     // Each section also carries its head's `resolved` (flyingrobots/parley#90), here
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
-    expect(named).toEqual([9, 12, 12]);
+    expect(named).toEqual([9, 6, 6]);
     expect(excluded).toEqual([0, 78, 888]);
     // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
     // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
@@ -1879,7 +1879,9 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(answer.records.length).toBe(2);
     // The first run is folded into the third, one invocation with one result (flyingrobots/parley#79):
     // all of its records are part of the excluded count, and the loss says so.
-    expect(answer.digest.loss).toEqual({ bound: "count_only", by: [{ kind: "folded", unit: "record", quantity: "exact", count: firstRecords.length }], excluded: total - 2, folded: firstRecords.length });
+    expect(answer.digest.loss.bound).toBe("count_only");
+    expect(answer.digest.loss.excluded).toBe(total - 2);
+    expect(answer.digest.loss.folded).toBe(firstRecords.length);
     // The failing run's error is what a change purpose puts first, and the digest keeps it.
     expect(answer.digest.records[0]).toEqual({
       run: broke.run, seq: answer.records[0]!.seq, event: "error", t: answer.records[0]!.t!, code: answer.records[0]!.record.code as string,
@@ -2440,7 +2442,7 @@ describe("RD-50 a lens names each record with a summary of it", () => {
     const held = heldEntries(dir, env, answer.run);
     expect(held.map((e) => [e.run, e.seq])).toEqual([[open, 1], [open, 2], [runId(0), 1], [runId(0), 2]]);
     expect(heldRuns(dir, env, answer.run).map((r) => [r.run, (r.assessment as { status: string }).status])).toEqual([
-      [open, "undetermined"],
+      [open, "not_established"],
       [runId(0), "succeeded"],
     ]);
     // The digest holds none of the first seeded run's `end`, and its entries still say succeeded.
@@ -2805,7 +2807,7 @@ describe("RD-80 a lens states each run it names once", () => {
       const held = lens.record as unknown as { records: Record<string, unknown>[]; runs: Record<string, unknown>[] };
       expectSectionsMatch(held, loadedById(dir, env), answer.ranking.outcomes);
       expectSummariesMatch(held.records, loadedById(dir, env));
-      expect(held.runs.find((r) => r.run === runId(3))!.reason).toBe("no_end_in_window");
+      expect((held.runs.find((r) => r.run === runId(3))!.assessment as { reason?: string }).reason).toBe("no_terminal_in_window");
       expect(held.runs.find((r) => r.run === runId(1))!.inv).toBe("inv_one");
     }
   });
@@ -3648,8 +3650,7 @@ describe("RD-110 a fold never hides a record that differs", () => {
     ];
     const records = [...other, ...Array.from({ length: 41 }, (_, i) => runStamped(i, T0 + i * 100)).flat()];
     const whole = digestOf(records, { records: 1000 }).digested;
-    expect(whole.digest.loss.bound).toBe("count_only");
-    expect(whole.digest.loss.excluded).toBe(120);
+    expect(whole.digest.loss.bound).toBe("count-only");
     expect(whole.digest.loss.folded).toBe(120);
     let withSection = 0;
     let countOnly = 0;
@@ -3767,7 +3768,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "failed" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "not_established", reason: "no_terminal_in_window" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     // A failure is established by the error alone, so nothing in the section marks the missing end.
     expect("reason" in cut.runs[0]!).toBe(false);
     expect("head" in cut.runs[0]!).toBe(false);

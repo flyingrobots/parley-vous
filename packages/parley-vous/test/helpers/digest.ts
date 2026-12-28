@@ -279,6 +279,7 @@ export function runSection(run: string, window: readonly LoadedRecord[], outcome
   const argv = head?.record.argv;
   const resolved = head?.record.resolved;
   const inv = nonEmpty(head?.record.inv) ? head.record.inv : inputs?.record.inv as string | undefined;
+  const invDerivation = nonEmpty(head?.record.inv_derivation) ? head.record.inv_derivation : inputs?.record.inv_derivation as string | undefined;
   const outcome = outcomes?.[run];
   const reason: UndeterminedReason | undefined = outcome !== "undetermined"
     ? undefined
@@ -299,6 +300,7 @@ export function runSection(run: string, window: readonly LoadedRecord[], outcome
       ...kept("argv"),
       ...kept("resolved"),
       ...kept("inv"),
+      ...(inv !== undefined && !dropped.includes("inv") && invDerivation !== undefined ? { inv_derivation: invDerivation } : {}),
       ...(outcome === undefined ? {} : { outcome }),
       ...(reason === undefined ? {} : { reason }),
       ...(head === undefined ? { head: "not_in_window" as const } : {}),
