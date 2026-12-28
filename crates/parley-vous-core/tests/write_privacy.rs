@@ -145,7 +145,7 @@ fn no_refusal_of_any_kind_carries_a_declared_secret() {
     note("unrepresentable", &r);
     // An integer field and a forbidden null, with the secret in the same record.
     let end = format!(
-        r#"{{"event":"end","status":300,"receipt":"/{SECRET}","redacted":false,"{SECRET}":1,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+        r#"{{"event":"end","status":300,"receipt":"/{SECRET}","redacted":false,"{SECRET}":1,"_schema":{{"id":"parley-vous.end","version":"2.0.0"}}}}"#
     );
     note(
         "integer",

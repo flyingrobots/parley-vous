@@ -13,7 +13,7 @@
 mod read_query_common;
 
 use parley_vous_core::format;
-use parley_vous_core::messages::{Lens, LensLossBound, RunOutcome};
+use parley_vous_core::messages::{Lens, LensLossBound, OutcomeAssessmentStatus};
 use parley_vous_core::port::{StreamName, UnixMillis};
 use parley_vous_core::read::{
     DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryId, Validation, Validator,
@@ -57,7 +57,7 @@ fn lenses(w: &World) -> Vec<LoadedRecord> {
 
 fn validated_as_lens(validation: &Validation) -> bool {
     matches!(validation, Validation::Validated { schema }
-        if schema.id == "parley-vous.lens" && schema.version == "1.0.0")
+        if schema.id == "parley-vous.lens" && schema.version == "2.0.0")
 }
 
 fn seed_days(w: &mut World, runs: u32) {
@@ -98,7 +98,10 @@ fn rd_20a_a_read_answers_with_one_lens_record_carried_by_its_own_run() {
     assert_eq!(lens.value["asker"]["tool"], json!("t"));
     assert_eq!(lens.value["asker"]["cwd"], json!("/work"));
     assert_eq!(lens.value["view"], json!("what-ran"));
-    assert_eq!(lens.value["window"], json!({"from": WIDE.0, "to": WIDE.1}));
+    assert_eq!(
+        lens.value["window"],
+        json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1})
+    );
     // The budget applied, the default included.
     assert_eq!(lens.value["budget"], json!({"records": 20}));
 }
@@ -254,7 +257,7 @@ fn rd_21d_a_window_that_fits_the_budget_excludes_nothing_and_says_the_loss_is_no
     let answer = w.answer(&request("everything", PAST));
     assert_eq!(answer.digest.records.len(), 9);
     assert_eq!(answer.digest.loss.excluded, 0);
-    assert_eq!(answer.digest.loss.bound, LensLossBound::None);
+    assert_eq!(answer.digest.loss.bound, LensLossBound::NoneInScope);
 }
 
 #[test]
@@ -264,7 +267,7 @@ fn rd_21e_an_empty_history_answers_with_an_empty_digest_that_excludes_nothing() 
     assert_eq!(answer.digest.records, []);
     assert_eq!(answer.digest.runs.as_deref(), Some(&[][..]));
     assert_eq!(answer.digest.loss.excluded, 0);
-    assert_eq!(answer.digest.loss.bound, LensLossBound::None);
+    assert_eq!(answer.digest.loss.bound, LensLossBound::NoneInScope);
     assert_eq!(lenses(&w).len(), 1);
 }
 
@@ -278,7 +281,7 @@ fn rd_22a_a_truncated_digest_says_count_only_and_a_nonzero_count() {
     let whole = w.answer(&request("everything", PAST));
     assert_eq!(cut.digest.loss.bound, LensLossBound::CountOnly);
     assert_eq!(cut.digest.loss.excluded, 7);
-    assert_eq!(whole.digest.loss.bound, LensLossBound::None);
+    assert_eq!(whole.digest.loss.bound, LensLossBound::NoneInScope);
     assert_eq!(
         (whole.digest.loss.excluded, whole.digest.loss.folded),
         (0, Some(0))
@@ -288,7 +291,7 @@ fn rd_22a_a_truncated_digest_says_count_only_and_a_nonzero_count() {
         let loss = serde_json::to_value(&answer.digest.loss).unwrap();
         let mut keys: Vec<&String> = loss.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["bound", "excluded", "folded"]);
+        assert_eq!(keys, ["bound", "by", "excluded", "folded"]);
         let lens = serde_json::to_value(&answer.digest).unwrap();
         for key in ["complete", "truncated", "partial"] {
             assert!(lens.get(key).is_none(), "{key}");
@@ -302,10 +305,10 @@ fn rd_22b_the_digests_size_stays_under_its_bound_as_history_grows() {
     for runs in [3, 30, 300] {
         let mut w = World::new();
         seed_days(&mut w, runs);
-        let answer = w.answer(&budgeted("everything", PAST, 20, Some(2048), None));
+        let answer = w.answer(&budgeted("everything", PAST, 20, Some(3072), None));
         let in_window = 3 * usize::try_from(runs).unwrap();
         assert_eq!(answer.counts.in_window, in_window);
-        assert!(answer.digest_bytes <= 2048, "{}", answer.digest_bytes);
+        assert!(answer.digest_bytes <= 3072, "{}", answer.digest_bytes);
         // The bytes the read reports are the bytes the receipt holds.
         assert_eq!(answer.digest_bytes, receipt_lens_bytes(&w, &answer));
         let n = answer.digest.records.len();
@@ -367,12 +370,12 @@ fn rd_50a_a_lens_names_each_real_record_with_the_event_and_t_the_loader_reports(
         assert_eq!(entry.t, record.t.map(|t| i64::try_from(t).unwrap()));
     }
     for section in answer.digest.runs.as_deref().unwrap() {
-        let outcome = match answer.ranking.outcomes[&section.run] {
-            Outcome::Failed => RunOutcome::Failed,
-            Outcome::Undetermined => RunOutcome::Undetermined,
-            Outcome::Succeeded => RunOutcome::Succeeded,
+        let status = match answer.ranking.outcomes[&section.run] {
+            Outcome::Failed => OutcomeAssessmentStatus::Failed,
+            Outcome::Undetermined => OutcomeAssessmentStatus::NotEstablished,
+            Outcome::Succeeded => OutcomeAssessmentStatus::Succeeded,
         };
-        assert_eq!(section.outcome, Some(outcome));
+        assert_eq!(section.assessment.status, status);
     }
     let error = answer
         .digest
@@ -528,8 +531,14 @@ fn rd_50e_a_lens_entrys_outcome_is_the_windows_not_the_digests_prefixs() {
     assert_eq!(answer.digest.records.len(), 2);
     let sections = answer.digest.runs.as_deref().unwrap();
     let of = |run: &str| sections.iter().find(|s| s.run == run).unwrap();
-    assert_eq!(of(&ended).outcome, Some(RunOutcome::Succeeded));
-    assert_eq!(of(&cut).outcome, Some(RunOutcome::Undetermined));
+    assert_eq!(
+        of(&ended).assessment.status,
+        OutcomeAssessmentStatus::Succeeded
+    );
+    assert_eq!(
+        of(&cut).assessment.status,
+        OutcomeAssessmentStatus::NotEstablished
+    );
 }
 
 #[test]

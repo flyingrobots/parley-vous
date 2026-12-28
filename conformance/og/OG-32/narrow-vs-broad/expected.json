@@ -1,0 +1,45 @@
+{
+  "case": "OG-32",
+  "name": "narrow-vs-broad",
+  "about": "Same receipt-only capture with a tool-owned line checked under a narrow claim (protocol.envelope) vs a broad claim (run.conformance). The narrow claim passes with CONFORMS and lists skipped obligations; the broad claim refuses CONFORMS with PARTIAL.",
+  "claims": [
+    {
+      "claim": "protocol.envelope",
+      "exit_status": null,
+      "expected": {
+        "verdict": "CONFORMS",
+        "cli_exit": 0,
+        "passed": true,
+        "violations": 0,
+        "checked_obligations": [
+          "R1.lines",
+          "R2.envelope"
+        ],
+        "skipped_obligations_must_include": [
+          "R3.schema",
+          "R4.bootstrap",
+          "R9.retention",
+          "exit_status.agrees"
+        ]
+      }
+    },
+    {
+      "claim": "run.conformance",
+      "exit_status": null,
+      "expected": {
+        "verdict": "PARTIAL",
+        "cli_exit": 1,
+        "passed": true,
+        "violations": 0,
+        "partial": 1,
+        "skipped_obligations_must_include": [
+          "R3.schema",
+          "R4.bootstrap",
+          "R9.retention",
+          "R10.discovery",
+          "exit_status.agrees"
+        ]
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::bounds::MAX_INTEGER;
 use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::{Defect, DefectCode};
+use super::fold::{InvPair, invocation_pair_state};
 use super::load::Load;
 use super::validate::Validation;
 use crate::number::value_key;
@@ -32,6 +33,12 @@ pub enum ReuseReason {
     EndNotLast,
     /// The `end` does not state `redacted: false`: absent, `null` or not a boolean.
     RedactionUnstated,
+    /// An invocation-pair carrier breaks the line-level rule (missing `inv_derivation`, missing
+    /// `inv`, or empty/non-string member): the run's `inv` is not established (contracts Table 5).
+    InvPairUnestablished,
+    /// Two invocation-pair carriers of the same run disagree on `inv` or `inv_derivation`: the
+    /// run's `inv` is not established (contracts Table 5).
+    InvPairConflict,
     /// A line, a file or a record of the run is missing, malformed or in conflict in what was
     /// read: the defect's code.
     Defect(DefectCode),
@@ -49,6 +56,8 @@ impl ReuseReason {
             Self::EndUnverified => "end.unverified",
             Self::EndNotLast => "end.not_last",
             Self::RedactionUnstated => "end.redaction_unstated",
+            Self::InvPairUnestablished => "inv.unestablished",
+            Self::InvPairConflict => "inv.conflict",
             Self::Defect(code) => code.as_str(),
         }
     }
@@ -290,6 +299,11 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, ReuseEl
     if redacted {
         add(ReuseReason::Redacted);
     }
+    match invocation_pair_state(bundle.records.iter()) {
+        InvPair::Absent | InvPair::Established { .. } => {}
+        InvPair::Invalid => add(ReuseReason::InvPairUnestablished),
+        InvPair::Conflict => add(ReuseReason::InvPairConflict),
+    }
     // A line or a file this reader could not use leaves records reuse would need out of the
     // bundle (a quarantined line, a line with no envelope, a fragment, a line held back, a receipt
     // that could not be read); copies that disagree leave it not knowing what a record says.
@@ -374,7 +388,12 @@ mod tests {
             restored_by: Vec::new(),
             projected: false,
             projected_by: Vec::new(),
-            value: json!({"event": event, "status": 0, "redacted": false}),
+            value: json!({
+                "event": event,
+                "status": 0,
+                "redacted": false,
+                "_schema": {"id": alloc::format!("parley-vous.{event}"), "version": "1.0.0"}
+            }),
             violations: Vec::new(),
             pair: PairStatus::Shipped,
             run_held_back: false,
@@ -383,6 +402,7 @@ mod tests {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
             },
+            copies_disagree: false,
         }
     }
 

@@ -284,10 +284,12 @@ pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub(crate) use render::render_preimage;
 pub use render::{MAX_DEPTH, render_value};
-pub(crate) use retain::quarantined_receipt_stem;
 pub use retain::{
     EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
     Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
+};
+pub(crate) use retain::{
+    quarantined_receipt_parts, quarantined_receipt_stem, quarantined_sidecars_matches,
 };
 pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};

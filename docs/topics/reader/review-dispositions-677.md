@@ -1,0 +1,57 @@
+# Review Dispositions: Closed PRs 257, 258, 261, 344 (#677)
+
+Evidence-backed dispositions for the 17 review findings listed in [flyingrobots/parley-vous#677](https://github.com/flyingrobots/parley-vous/issues/677), continuing [taskalisk/taskalisk#351](https://github.com/taskalisk/taskalisk/issues/351) from the November 29 to December 5 incident audit ([taskalisk#161](https://github.com/flyingrobots/taskalisk/pull/161)).
+
+## Pinned References
+
+| Reference | SHA / Value |
+| --- | --- |
+| Audited base branch (`train/frontier-wave-9-2026-12-27`) | `59516458bc085dba44a1250365b41e7d8cacfc9c` |
+| Repository `main` (`origin/main`) at audit time | `b294cff198c0d57369a7b20397c89bd01ca82b5e` |
+| Findings in scope | 17 (all post-merge review comments on PRs 257, 258, 261, 344) |
+| New follow-up issues filed | 0 (all 17 findings are fixed on `59516458bc085dba44a1250365b41e7d8cacfc9c`) |
+
+_Table 1. Pinned SHAs and audit scope._
+
+## Pull Requests Audited
+
+| PR | Title | Base SHA | Reviewed Head SHA | Merge Commit SHA | Merged At (UTC) |
+| --- | --- | --- | --- | --- | --- |
+| [#257](https://github.com/flyingrobots/parley-vous/pull/257) | Spec §1.5: integers, repeated names and null make a line invalid | `bf7b29fac0c0c9d17b07277f55dfa119092fb254` | `b3360e938e74b7ece47d1e32e648b3c21e33a2a2` | `d482a36db51d1e3bd7a3a8b549b86c8d74b08c67` | `2026-12-02T18:31:56Z` |
+| [#258](https://github.com/flyingrobots/parley-vous/pull/258) | Core reader, slice 1: lines and quarantine | `d482a36db51d1e3bd7a3a8b549b86c8d74b08c67` | `273b597d4bcb28316d0038ff460607fcf7e2296a` | `bf7de459b71b256acb9d888a734dfe2eeae07068` | `2026-12-02T20:36:22Z` |
+| [#261](https://github.com/flyingrobots/parley-vous/pull/261) | Core reader, slice 3: bundles | `31b6b6366a3c0ff612816aab02cbf1c19ca3da7e` | `5bb91f0bc5e072d2ba3bd91c360cc789666b0ace` | `3155edcb644e29e89d5d3582788f046375747372` | `2026-12-03T00:11:13Z` |
+| [#344](https://github.com/flyingrobots/parley-vous/pull/344) | WIT: carry the directory-handle filesystem operations to every host (#309) | `80e0e93886366693675fd0461df841cf7ac2b31c` | `0be0d85fc012540ad0e9212fe3600468e4bb7a02` | `af87d2ebe139c7fe1d21472f5827c04d5ee5dd07` | `2026-12-04T21:20:11Z` |
+
+_Table 2. Metadata for the four closed PRs in batch 2._
+
+## Dispositions
+
+Timing (all 17 comments arrived after merge) is recorded separately from technical disposition.
+
+| # | PR & Comment | Reviewer | Submitted (UTC) | Reviewed File:Line | Timing | Disposition | Fixing Commit | Evidence on `59516458bc085dba44a1250365b41e7d8cacfc9c` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | [#257 `r4774402103`](https://github.com/flyingrobots/parley-vous/pull/257#discussion_r4774402103) | `coderabbitai[bot]` | `2026-12-02T18:58:16Z` | `packages/parley-vous/src/read/validate.ts:139` | after merge | Fixed | `49d22c14` (#465) | `analyzeSchema` (cached in `WeakMap`) short-circuits when `!hasIntegerType` and uses single-pass `withAllFractions` (`WeakSet` cloning each container at most once) when `!analysis.branchy`; default `SCHEMAS` delegates to core WASM (`validateWithCore`). Branching custom schemas retain the per-place fallback (`withFraction`). |
+| 2 | [#258 `r4775787522`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787522) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/defect.rs:78` | after merge | Fixed | `04fe03c9` (#474) | `Defect::run` doc comment documents precedence (usable line run first, then filename run or sole record run even if filename differs, `None` for unnamed held-back defects) and explicitly states it is not equivalent to `FileRead::run`. |
+| 3 | [#258 `r4775787537`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787537) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:64` | after merge | Fixed | `04fe03c9` (#474) | `Record::raw` specifies exact source text including number spelling; `Record::value` notes precision is preserved while spelling may change (`1E+2` -> `1e+2`) and directs callers requiring exact text to `Record::raw`. |
+| 4 | [#258 `r4775787550`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787550) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:123` | after merge | Fixed | `c81f6f4a` (#475) | `fmt::Display` for `ReadError::Unreadable` formats `"{}: {}", defect.code.as_str(), defect.problem` and omits the raw `FsError` message; `Error::source()` retains `source`. Verified by `unreadable_display_omits_raw_port_message_and_keeps_internal_source` in `crates/parley-vous-core/tests/read_quarantine.rs`. |
+| 5 | [#258 `r4775787560`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787560) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:179`, `193` | after merge | Fixed | `9876028b` (#489) | `FileRead::held_back_runs` excludes `defect.run_is_escaped`, `held_back_run_identities` keys by `(run, escaped)`, and `defects_for_run` delegates to `defects_for_run_identity(run, false)`. |
+| 6 | [#258 `r4775787571`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787571) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:181` | after merge | Fixed | `b4fe0956` (#476) | `collect_held_back_run_identities` sets `has_unnamed = true` on `None` and extends `runs` with `self.runs` once after iterating defects, while still collecting named held-back runs. |
+| 7 | [#258 `r4775787586`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787586) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:260` | after merge | Fixed | `b4fe0956` (#476) | `crates/parley-vous-core/src/read/scan.rs` sets `self.out.top_level_run = TopLevelRun::Repeated` when `self.frames.len() == 1 && !name.lone && name.text == "run"`; `stated_run` checks `ins.top_level_run == TopLevelRun::Repeated` instead of the capped `ins.repeated` list. |
+| 8 | [#258 `r4775787600`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787600) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/file.rs:541`, `548` | after merge | Fixed | `04fe03c9` (#474) | `read_receipt_file` docs explain that missing files and failed reads return `Err(ReadError::Unreadable { defect, source })` and callers must extract `defect` and continue; `# Errors` lists `ReadError::Path`, `ReadError::NoCurrentDir`, and `ReadError::Unreadable`. |
+| 9 | [#258 `r4775787615`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787615) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/src/read/mod.rs:6` | after merge | Fixed | `04fe03c9` (#474) | Module introduction distinguishes quarantined lines from held-back lines (explicitly noting valid objects beyond `READER_DEPTH_LIMIT` are not returned by `FileRead::quarantined()`). |
+| 10 | [#258 `r4775787626`](https://github.com/flyingrobots/parley-vous/pull/258#discussion_r4775787626) | `coderabbitai[bot]` | `2026-12-02T20:45:13Z` | `crates/parley-vous-core/tests/read_quarantine.rs:223` | after merge | Fixed | `2cea068f` | Added `a_read_that_fails_before_a_record_is_complete_gives_none_of_its_bytes` with a 70,000-byte padded record exceeding the 64 KiB read chunk so the fault hits mid-record with bytes still unread. |
+| 11 | [#261 `r4778087957`](https://github.com/flyingrobots/parley-vous/pull/261#discussion_r4778087957) | `coderabbitai[bot]` | `2026-12-03T00:22:40Z` | `crates/parley-vous-core/src/read/load.rs:59` | after merge | Fixed | `2d71718e` (#463) | `Load::defects` doc comment and `docs/topics/parley-read/core-bundles.md` explicitly state `Load::defects` is not disjoint from `Bundle::defects` and describe both overlap and load-only cases. |
+| 12 | [#261 `r4778087964`](https://github.com/flyingrobots/parley-vous/pull/261#discussion_r4778087964) | `coderabbitai[bot]` | `2026-12-03T00:22:40Z` | `crates/parley-vous-core/src/read/load.rs:119` | after merge | Fixed | `6c576a89` (#464) | `assemble` in `load.rs` matches `Some(run) if !d.run_is_escaped => ...`, falling through to conservative per-file attribution when `d.run_is_escaped` is true. |
+| 13 | [#261 `r4778087973`](https://github.com/flyingrobots/parley-vous/pull/261#discussion_r4778087973) | `coderabbitai[bot]` | `2026-12-03T00:22:40Z` | `crates/parley-vous-core/src/read/scan.rs:519`, `526` | after merge | Fixed | `6c576a89` (#464) | `lenient_top_level_string` requires a root `{`, tracks `depth` and `expecting_key`, and accepts only unique root object member keys followed by `:`. Covered by `lenient_top_level_string_requires_a_unique_root_object_member`. |
+| 14 | [#261 `r4778087990`](https://github.com/flyingrobots/parley-vous/pull/261#discussion_r4778087990) | `coderabbitai[bot]` | `2026-12-03T00:22:40Z` | `docs/topics/parley-read/core-bundles.md:37` | after merge | Fixed | `c4445f48` (#483) | Sidecar containment wording is narrowed to check-time `canonicalize`, noting `read_inside` invokes `canonicalize`, `metadata`, and `read` separately by path and does not protect against post-check component replacement. |
+| 15 | [#261 `r4778087995`](https://github.com/flyingrobots/parley-vous/pull/261#discussion_r4778087995) | `coderabbitai[bot]` | `2026-12-03T00:22:40Z` | `docs/topics/parley-read/core-bundles.md:99` | after merge | Fixed | `c4445f48` (#483) | Table 4 notes RD-23c has no separate `rd_23c_…` function and names `rd_23a_the_receipts_bodies_win_over_a_projected_copy_and_the_note_lists_superseded_and_withheld`. |
+| 16 | [#344 `r4806119080`](https://github.com/flyingrobots/parley-vous/pull/344#discussion_r4806119080) | `chatgpt-codex-connector[bot]` | `2026-12-04T21:22:00Z` | `crates/parley-vous-wasm/test/node-host.ts:321` (moved to `packages/parley-vous/src/core/node-host.ts` in `6bbca979`) | after merge | Fixed | `f14ef2e5` (#484) | On `EEXIST`, `append` calls `secureWalkTarget(path, true, view)` and validates the opened descriptor via `fstatSync(fd, { bigint: true })` against `admitted.shared` / `view.user` and `(admitted.dev, admitted.ino)` before writing. |
+| 17 | [#344 `r4806119093`](https://github.com/flyingrobots/parley-vous/pull/344#discussion_r4806119093) | `chatgpt-codex-connector[bot]` | `2026-12-04T21:22:00Z` | `crates/parley-vous-wasm/test/node-host.ts:263` (moved to `packages/parley-vous/src/core/node-host.ts` in `6bbca979`) | after merge | Fixed | `5193e0a2` (#485) | `canonicalize` calls `realpathSync(path, { encoding: "buffer" })` and decodes with `strictUtf8.decode(raw)`, returning `{ err: { kind: { tag: "not-unicode" }, message: path } }` on invalid UTF-8. |
+
+_Table 3. Evidence-backed dispositions for all 17 review findings._
+
+## Notes on Scope
+
+- No PR review threads were modified and no retroactive approvals were made.
+- Finding 1 (`r4774402103`) retains a per-place `withFraction` fallback solely for caller-supplied schemas containing branching keywords (`if`/`then`/`else`/`anyOf`/`oneOf`/`not`/`contains`/`uniqueItems`/`unevaluatedProperties`/`unevaluatedItems`/`dependentSchemas`/`dependencies`). Non-branching schemas and the default `SCHEMAS` path avoid per-token container cloning.
+- Because all 17 findings already have verified fixes in `train/frontier-wave-9-2026-12-27`, no new Taskalisk follow-up issues were required for this batch.

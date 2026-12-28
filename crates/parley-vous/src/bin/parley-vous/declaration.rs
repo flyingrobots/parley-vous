@@ -3,7 +3,8 @@
 //! The `emits` of each command are exactly the lines the core's read writes for it, on stdout
 //! and stderr (`docs/topics/parley-read/core-query.md` step 3, `core-digest.md` step 8 and the
 //! decline, `core-drilldown.md` step 3): its bootstrap line, the query record, the `lens` of a
-//! read, the read's `read.beyond_reader_limit` and `read.source_unreadable` warnings, and `end`. `errors` is left to the
+//! query read, the `page` lines of a drill-down open, the read's `read.beyond_reader_limit` and
+//! `read.source_unreadable` warnings, and `end`. `errors` is left to the
 //! writer's own two, `parley-vous.error` (a decline, receipts that cannot be located, a failed
 //! sink) and `parley-vous.startup.failed`, which every command can produce.
 
@@ -17,17 +18,23 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The command names, in the order discovery describes them.
 pub(crate) const COMMANDS: [&str; 3] = ["query", "open", "doctor"];
 
-/// Every message is the repository's own at 1.0.0; the core supplies each document.
-const MESSAGE_VERSION: &str = "1.0.0";
+/// Evolved messages carry `2.0.0`; unchanged messages remain at `1.0.0`.
+fn message_version(name: &str) -> &'static str {
+    match name {
+        "cache.hit" | "doctor.summary" | "end" | "history.transform" | "lens" | "query"
+        | "redaction" => "2.0.0",
+        _ => "1.0.0",
+    }
+}
 
 const QUERY_INTENT: &str = "Answer a question of the working directory's receipts with a digest: query [--human|--humanize] --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--records N] [--bytes N] [--ms N] [--fold BOOL] [--note TEXT]; VIEW is everything, what-ran, what-failed, how-it-decided or what-changed; the window defaults to the whole history and the budget to the core's 20 records";
 const OPEN_INTENT: &str = "Open records in full by the ids a digest names: open [--human|--humanize] RUN:SEQ... --asker TOOL --view VIEW [--task TASK] [--from MS] [--to MS] [--bytes N] [--ms N] [--note TEXT]; each id's outcome is recorded in the drill-down's receipt";
-const DOCTOR_INTENT: &str = "Check a captured run against the specification: doctor [--stdout FILE] [--stderr FILE] [--receipt FILE]; at least one file; a named receipt that is not there is a finding, not a refusal";
+const DOCTOR_INTENT: &str = "Check a captured run against the specification: doctor [--human|--humanize] [--stdout FILE] [--stderr FILE] [--receipt FILE] [--claim CLAIM] [--exit-status N]; CLAIM is run.conformance (default), receipt.conformance, schema.validation or protocol.envelope; CONFORMS is emitted only when every obligation of CLAIM was checked with zero violations; a named receipt that is not there is a finding, not a refusal";
 
 fn message(name: &str) -> DeclaredType {
     DeclaredType {
         id: format!("parley-vous.{name}"),
-        version: MESSAGE_VERSION.to_owned(),
+        version: message_version(name).to_owned(),
         schema: None,
         inexact_numbers: None,
         schema_unreadable: None,
@@ -92,7 +99,7 @@ pub(crate) fn declaration() -> ToolDeclaration {
             command(
                 "open",
                 OPEN_INTENT,
-                &["run.bootstrap", "query", "warning", "end"],
+                &["run.bootstrap", "query", "page", "warning", "end"],
             ),
             command(
                 "doctor",

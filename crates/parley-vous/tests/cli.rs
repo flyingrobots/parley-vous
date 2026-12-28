@@ -199,7 +199,7 @@ fn query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_stat
     // The default window is the whole history: every time a line can carry (spec §1.5).
     assert_eq!(
         query["window"],
-        json!({"from": 0, "to": 9_007_199_254_740_991_u64})
+        json!({"axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_u64})
     );
     let lens = &printed.stdout[2];
     let named: BTreeSet<&str> = lens["records"]
@@ -244,7 +244,10 @@ fn query_passes_the_window_budget_fold_note_and_task_to_the_read() {
     assert_eq!(query["event"], "query");
     assert_eq!(query["asker"]["task"], "t-1");
     assert_eq!(query["view"], "what-ran");
-    assert_eq!(query["window"], json!({"from": 5, "to": 9}));
+    assert_eq!(
+        query["window"],
+        json!({"axis": "writer_t", "from": 5, "to": 9})
+    );
     assert_eq!(
         query["budget"],
         json!({"records": 3, "bytes": 4096, "ms": 60000})
@@ -269,15 +272,35 @@ fn open_opens_the_named_ids_through_the_drill_down() {
         "everything",
     ]);
     assert_eq!(printed.status, Some(0), "{printed:?}");
-    // core-drilldown.md step 3: what a drill-down writes to stdout.
-    assert_eq!(printed.events(), ["run", "query", "end"], "{printed:?}");
+    // core-drilldown.md step 3: what a drill-down writes to stdout, including one page per id.
+    assert_eq!(
+        printed.events(),
+        ["run", "query", "page", "page", "end"],
+        "{printed:?}"
+    );
     assert_eq!(printed.stdout[0]["tool"], "parley-vous");
     assert_eq!(
         printed.stdout[1]["records"],
         json!([{"run": sample, "seq": 1}, {"run": sample, "seq": 2}])
     );
-    // The outcome of each id is recorded in the drill-down's receipt, in its counts step.
     let own = printed.stdout[0]["run"].as_str().unwrap();
+    let first_page = &printed.stdout[2];
+    let second_page = &printed.stdout[3];
+    assert_eq!(first_page["run"], own);
+    assert_eq!(first_page["id"], json!({"run": sample, "seq": 1}));
+    assert_eq!(first_page["outcome"], "opened");
+    assert_eq!(first_page["record"]["run"], sample);
+    assert_eq!(first_page["record"]["seq"], 1);
+    assert_eq!(first_page["has_more"], true);
+    assert!(first_page["cursor"].as_str().is_some_and(|c| !c.is_empty()));
+    assert_eq!(second_page["run"], own);
+    assert_eq!(second_page["id"], json!({"run": sample, "seq": 2}));
+    assert_eq!(second_page["outcome"], "opened");
+    assert_eq!(second_page["record"]["run"], sample);
+    assert_eq!(second_page["record"]["seq"], 2);
+    assert_eq!(second_page["has_more"], false);
+    assert!(second_page.get("cursor").is_none());
+    // The outcome of each id is recorded in the drill-down's receipt, in its counts step.
     let receipt = scene
         .receipts()
         .into_iter()
@@ -438,13 +461,53 @@ fn a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure() {
 }
 
 #[test]
-fn a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag() {
+fn a_query_the_core_refuses_is_a_startup_failure_with_the_cores_diagnostic() {
     let scene = Scene::new();
     let printed = scene.cli(&["query", "--asker", "cli-test", "--view", "no-such-view"]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("query.view_unknown"), "{problem}");
-    assert!(problem.contains("--view"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.view_unknown"), "{line}");
+    assert!(problem.contains("no-such-view"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(
+        remedy.contains("what-ran") && remedy.contains("everything"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_window_the_core_refuses_prints_the_cores_code_problem_and_remedy() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--from",
+        "10",
+        "--to",
+        "5",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.window_inverted"), "{line}");
+    assert!(
+        problem.contains("to 5") && problem.contains("from 10"),
+        "{line}"
+    );
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(remedy.contains("to"), "{line}");
 }
 
 #[test]
@@ -459,9 +522,48 @@ fn a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser() {
         "--records",
         "many",
     ]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("query.budget_invalid"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("query.budget_invalid"), "{line}");
+    assert!(problem.contains("budget bound"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(remedy.contains("integer of 1 or more"), "{line}");
+}
+
+#[test]
+fn several_refusals_at_once_each_print_the_cores_code_problem_and_remedy() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--view",
+        "no-such-view",
+        "--from",
+        "10",
+        "--to",
+        "5",
+        "--records",
+        "many",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    for code in [
+        "query.asker_unnamed",
+        "query.view_unknown",
+        "query.window_inverted",
+        "query.budget_invalid",
+    ] {
+        assert!(problem.contains(code), "missing {code} in {line}");
+    }
+    assert!(remedy.contains("asker.tool"), "{line}");
+    assert!(remedy.contains("what-ran"), "{line}");
+    assert!(remedy.contains("integer of 1 or more"), "{line}");
 }
 
 #[test]
@@ -482,9 +584,16 @@ fn an_id_without_a_seq_is_refused_before_the_bootstrap_line() {
 fn open_with_no_ids_is_the_drill_downs_refusal() {
     let scene = Scene::new();
     let printed = scene.cli(&["open", "--asker", "cli-test", "--view", "everything"]);
-    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
-    let problem = printed.stderr[0]["problem"].as_str().unwrap();
-    assert!(problem.contains("open.records_missing"), "{problem}");
+    assert_startup_failure(&scene, &printed, "startup.query_refused");
+    let line = &printed.stderr[0];
+    let problem = line["problem"].as_str().unwrap();
+    let remedy = line["remedy"].as_str().unwrap();
+    assert!(problem.contains("open.records_missing"), "{line}");
+    assert!(
+        !problem.contains("the arguments could not be interpreted"),
+        "{line}"
+    );
+    assert!(!remedy.is_empty(), "{line}");
 }
 
 #[test]
@@ -655,13 +764,14 @@ fn printed_verdict(printed: &Printed) -> Value {
 fn doctor_on_a_clean_capture_prints_a_summary_with_zero_violations() {
     let scene = Scene::new();
     let printed = doctor_cli(&scene, &doctor_case("conforming"));
-    assert_eq!(printed.status, Some(0), "{printed:?}");
+    assert_eq!(printed.status, Some(1), "{printed:?}");
     let summary = printed
         .stdout
         .iter()
         .find(|line| line["event"] == "doctor.summary")
         .unwrap_or_else(|| panic!("no doctor.summary: {printed:?}"));
     assert_eq!(summary["passed"], true, "{summary}");
+    assert_eq!(summary["verdict"], "PARTIAL", "{summary}");
     assert_eq!(summary["violations"], 0, "{summary}");
     assert!(
         printed
@@ -710,10 +820,13 @@ fn discovery_declares_doctor_and_both_message_identities() {
             )
         })
         .collect();
-    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+    for (id, version) in [
+        ("parley-vous.doctor.violation", "1.0.0"),
+        ("parley-vous.doctor.summary", "2.0.0"),
+    ] {
         assert!(
-            emits.contains(&(id.to_owned(), "1.0.0".to_owned())),
-            "doctor emits {emits:?}, missing {id}"
+            emits.contains(&(id.to_owned(), version.to_owned())),
+            "doctor emits {emits:?}, missing {id}@{version}"
         );
     }
     let described: BTreeSet<(String, String)> = schema
@@ -727,10 +840,13 @@ fn discovery_declares_doctor_and_both_message_identities() {
             )
         })
         .collect();
-    for id in ["parley-vous.doctor.violation", "parley-vous.doctor.summary"] {
+    for (id, version) in [
+        ("parley-vous.doctor.violation", "1.0.0"),
+        ("parley-vous.doctor.summary", "2.0.0"),
+    ] {
         assert!(
-            described.contains(&(id.to_owned(), "1.0.0".to_owned())),
-            "discovery schemas {described:?}, missing {id}"
+            described.contains(&(id.to_owned(), version.to_owned())),
+            "discovery schemas {described:?}, missing {id}@{version}"
         );
     }
 }
@@ -756,7 +872,14 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         } else {
             oracle
         };
-        let want_status = i32::from(expected["summary"]["passed"] != true);
+        let verdict = printed
+            .stdout
+            .iter()
+            .find(|line| line["event"] == "doctor.summary")
+            .and_then(|line| line["verdict"].as_str());
+        // Issue #592: doctor exits 0 only on CONFORMS; PARTIAL and NON_CONFORMING exit 1.
+        let want_status =
+            i32::from(expected["summary"]["passed"] != true || verdict != Some("CONFORMS"));
         if printed.status != Some(want_status) {
             wrong.push(format!(
                 "{name}: status {:?}, want {want_status}: {printed:?}",

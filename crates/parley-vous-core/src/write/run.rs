@@ -78,7 +78,7 @@ use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::retain::{
-    Declared, Retained, Retention, StepWritten, retain_bundles, unjudged_step,
+    Declared, Retained, Retention, StepWritten, retain_bundles_with_peer, unjudged_step,
 };
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
@@ -1099,8 +1099,56 @@ impl Run {
         randomness: &mut R,
         policy: Retention,
     ) -> Result<Retained, Refusal> {
+        self.retain_with_peer(fs, clock, streams, randomness, policy, None)
+    }
+
+    pub(crate) fn retain_with_peer<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        randomness: &mut R,
+        policy: Retention,
+        peer: Option<crate::port::DirHandle>,
+    ) -> Result<Retained, Refusal> {
         self.require_lines()?;
-        let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
+        let pass = retain_bundles_with_peer(
+            fs,
+            randomness,
+            &self.started.place,
+            &self.declared,
+            policy,
+            peer,
+        );
+        Ok(self.finish_retain(fs, clock, streams, policy, pass))
+    }
+
+    pub(crate) fn record_retention_stop<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        policy: Retention,
+        stop: crate::write::Stop,
+    ) -> Result<Retained, Refusal> {
+        self.require_lines()?;
+        let pass = crate::write::retain::Pass {
+            recovery: crate::write::Recovery::default(),
+            outcome: crate::write::RetentionOutcome::Stopped(stop),
+            lock_left: None,
+            unjudged: crate::write::retain::Unjudged::default(),
+        };
+        Ok(self.finish_retain(fs, clock, streams, policy, pass))
+    }
+
+    fn finish_retain<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        policy: Retention,
+        pass: crate::write::retain::Pass,
+    ) -> Retained {
         let mut record_step = |record: Result<Record, Refusal>| {
             // `emit` is Ok when a sink failed: whether the receipt took the step is the step's
             // own append (`Emitted::receipt`), not the sink's state after the lines that follow.
@@ -1120,7 +1168,7 @@ impl Run {
         let recovery_step = pass.recovery.step_record().map(&mut record_step);
         let unjudged_step = unjudged_step(&pass.unjudged).map(&mut record_step);
         let step = pass.outcome.step_record(policy).map(&mut record_step);
-        Ok(Retained {
+        Retained {
             outcome: pass.outcome,
             step,
             recovery: pass.recovery,
@@ -1129,7 +1177,7 @@ impl Run {
             unjudged: pass.unjudged.at_scan,
             unjudged_counted: pass.unjudged.counted,
             unjudged_step,
-        })
+        }
     }
 
     /// Applies retention by day to the shared history stream (spec §5.1 for the stream, §8): keeps
@@ -1231,6 +1279,7 @@ impl Run {
             // `name` is a place the writer's scrub leaves alone: it is scrubbed here.
             name: self.started.writer.scrubbed(identity.name()),
             sha256: String::from(identity.sha256()),
+            losses: identity.losses().clone(),
             schema: SchemaRef {
                 id: String::from(HistoryTransformLine::SCHEMA_ID),
                 version: String::from(HistoryTransformLine::SCHEMA_VERSION),

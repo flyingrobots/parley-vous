@@ -1,5 +1,6 @@
 //! Declared values withheld from the shared history copy (§8).
 use super::project::{ENVELOPE, HistoryTransform, TransformFailed, TransformIdentity};
+use crate::messages::{TransformLossEntry, TransformLosses, TransformLossesKnown};
 use crate::write::{SecretSet, scrub::projection_body};
 use serde_json::{Map, Value};
 
@@ -15,7 +16,17 @@ impl DeclaredProjection {
 
     /// This identity depends on the implementation and never on caller values.
     pub fn identity() -> TransformIdentity {
-        TransformIdentity::new("declaredProjection", include_str!("declared.rs"))
+        TransformIdentity::new("declaredProjection", include_str!("declared.rs")).with_losses(
+            TransformLosses {
+                known: TransformLossesKnown::Declared,
+                entries: Some(alloc::vec![TransformLossEntry {
+                    pointer: alloc::string::String::from("/*"),
+                    effect: alloc::string::String::from("narrowed"),
+                    extra: Map::new(),
+                }]),
+                extra: Map::new(),
+            },
+        )
     }
 }
 

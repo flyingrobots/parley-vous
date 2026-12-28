@@ -64,6 +64,7 @@ fn run_case(dir: &Path) -> Value {
         stdout: stdout.as_deref(),
         stderr: stderr.as_deref(),
         receipt,
+        exit_status: None,
     };
     verdict(&check(&capture))
 }

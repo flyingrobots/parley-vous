@@ -360,11 +360,11 @@ describe("RD-33 a drill-down is a recorded read", () => {
     const q = queries[0]!;
     expect(q.seq).toBe(answer.query.seq);
     expect(q.validation.state).toBe("validated");
-    expect((q.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.query", version: "1.0.0" });
+    expect((q.validation as { schema: { id: string; version: string } }).schema).toEqual({ id: "parley-vous.query", version: "2.0.0" });
     const record = q.record as Record<string, unknown>;
     expect(record.records).toEqual(ids);
     expect(record.view).toBe("how-it-decided");
-    expect(record.window).toEqual(WIDE);
+    expect(record.window).toEqual({ axis: "writer_t", ...WIDE });
     expect(record.budget).toEqual({ records: 2 });
     expect((record.asker as { tool: string }).tool).toBe("t");
     expect(record.note).toBe("resuming");

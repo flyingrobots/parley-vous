@@ -461,7 +461,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 57;
+const DOCUMENT_TYPED: usize = 32;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).
@@ -487,7 +487,15 @@ fn with_unknown_everywhere(value: &mut J) {
 fn an_unknown_field_is_kept_in_every_type_that_has_extra() {
     let registry = registry();
     let mut reached = BTreeSet::new();
-    for line in corpus() {
+    let mut lines = corpus();
+    // Cover nested 2.0.0 shapes that the corpus's prose examples leave empty or omitted.
+    lines.push(
+        r#"{"event":"lens","t":1767225600000,"seq":2,"run":"01M81NYC9E28S33150VJB09002","query":{"run":"01M81NYC9E28S33150VJB09002","seq":1},"asker":{"tool":"check"},"authority":{"policy":{"id":"local-user","version":"1.0.0"},"disclosure":"authorized_scope","narrowing":"none"},"evidence":{"identity":"unidentified","stable":"unknown","sources":[{"key":"repository","kind":"receipts","location":"repository"}]},"coverage":{"scope":"window","basis":"listing","inventory":"established","examined":"whole"},"validation":{"unvalidated":0},"view":"everything","budget":{"records":100},"window":{"axis":"writer_t","from":0,"to":1767312000000},"loss":{"bound":"count_only","by":[{"kind":"folded","unit":"record","quantity":"exact","count":1}],"excluded":1,"folded":1},"runs":[{"run":"01M81NYC9E28S33150VJB09001","reported":{"terminal":"end","code":0,"source":{"run":"01M81NYC9E28S33150VJB09001","seq":2}},"assessment":{"status":"succeeded"},"folded":{"others":1,"records":1,"stands_for":["01M81NYC9E28S33150VJB09003"]}}],"records":[{"run":"01M81NYC9E28S33150VJB09001","seq":2}],"_schema":{"id":"parley-vous.lens","version":"2.0.0"},"producer":{"tool":"parley-vous","v":"0.4.0","hostname":"localhost"}}"#.to_owned(),
+    );
+    lines.push(
+        r#"{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","losses":{"known":"declared","entries":[{"pointer":"/detail","effect":"removed"}]},"producer":{"tool":"example","v":"0.4.0","hostname":"localhost"},"_schema":{"id":"parley-vous.history.transform","version":"2.0.0"}}"#.to_owned(),
+    );
+    for line in lines {
         let Some(id) = id_of(&line).filter(|id| id.starts_with("parley-vous.")) else {
             continue;
         };

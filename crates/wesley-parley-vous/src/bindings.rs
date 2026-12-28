@@ -29,7 +29,7 @@ use swc_ecma_codegen::{Config, Emitter};
 
 use crate::json_schema;
 use crate::model::{Catalog, Message};
-use crate::production::{self, Domain, Presence, Supplier, Verdict, WRITER};
+use crate::production::{self, Domain, Presence, Supplier, Verdict, RESERVED_EVENTS, WRITER};
 use crate::Error;
 
 /// A message id with this prefix is the protocol's: the writer owns its lines.
@@ -221,6 +221,15 @@ impl Plan {
             if events.iter().any(String::is_empty) {
                 return Err(Error::Render(format!(
                     "message {}: `event` allows an empty name, which the writer refuses; every event must be a non-empty string",
+                    message.object
+                )));
+            }
+            if let Some(reserved) = events
+                .iter()
+                .find(|e| RESERVED_EVENTS.contains(&e.as_str()))
+            {
+                return Err(Error::Render(format!(
+                    "message {}: `event` allows `{reserved}`, which the writer reserves; a tool message cannot use a reserved event",
                     message.object
                 )));
             }

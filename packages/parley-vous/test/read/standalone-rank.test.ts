@@ -52,13 +52,13 @@ test("publicly loaded sidecars fold their restored results without exposing brid
     const name = `${run}/2.json`;
     writeFileSync(join(dir, name), body);
     const file = join(dir, `${run}.jsonl`);
-    const head = { event: "receipt.head", run, seq: 1, t, inv: invocation };
+    const head = { event: "receipt.head", run, seq: 1, t, inv: invocation, inv_derivation: "core/1", _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } };
     const sidecar = {
       event: "sidecar", run, seq: 3, t, source: 2, path: name,
       bytes: Buffer.byteLength(body), sha256: createHash("sha256").update(body).digest("hex"),
       _schema: { id: "parley-vous.sidecar", version: "1.0.0" },
     };
-    const end = { event: "end", run, seq: 4, t, status: 0, redacted: false };
+    const end = { event: "end", run, seq: 4, t, status: 0, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
     writeFileSync(file, [head, sidecar, end].map((line) => JSON.stringify(line)).join("\n") + "\n");
     const loaded = readReceiptFile(file).bundles[0]!.records;
     const restored = loaded.find((entry) => entry.event === "result")!;
@@ -78,11 +78,11 @@ test("foldRuns keeps non-candidate runs in rank order while folding shared-inv g
   const unique = "c".repeat(64);
   const plain1 = loaded("plain", 1, "receipt.head", "parley-vous.receipt.head");
   const plain2 = loaded("plain", 2, "end", "parley-vous.end", { status: 0, redacted: false });
-  const solo1 = loaded("solo", 1, "receipt.head", "parley-vous.receipt.head", { inv: unique });
+  const solo1 = loaded("solo", 1, "receipt.head", "parley-vous.receipt.head", { inv: unique, inv_derivation: "core/1" });
   const solo2 = loaded("solo", 2, "end", "parley-vous.end", { status: 0, redacted: false });
-  const first1 = loaded("first", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared });
+  const first1 = loaded("first", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared, inv_derivation: "core/1" });
   const first2 = loaded("first", 2, "end", "parley-vous.end", { status: 0, redacted: false });
-  const second1 = loaded("second", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared });
+  const second1 = loaded("second", 1, "receipt.head", "parley-vous.receipt.head", { inv: shared, inv_derivation: "core/1" });
   const second2 = loaded("second", 2, "end", "parley-vous.end", { status: 0, redacted: false });
   // Interleaved rank order; `first` appears before `second`, and `second` wins by run id tie-break.
   const ranked = [plain1, first1, solo1, second1, plain2, first2, solo2, second2];

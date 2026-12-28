@@ -579,14 +579,17 @@ fn rd_33b_a_drill_down_is_recorded_as_a_query_naming_the_ids_it_opens() {
     };
     assert_eq!(
         (schema.id.as_str(), schema.version.as_str()),
-        ("parley-vous.query", "1.0.0")
+        ("parley-vous.query", "2.0.0")
     );
     assert_eq!(
         q.value["records"],
         json!([{"run": a, "seq": 2}, {"run": c, "seq": 1}])
     );
     assert_eq!(q.value["view"], json!("how-it-decided"));
-    assert_eq!(q.value["window"], json!({"from": WIDE.0, "to": WIDE.1}));
+    assert_eq!(
+        q.value["window"],
+        json!({"axis": "writer_t", "from": WIDE.0, "to": WIDE.1})
+    );
     assert_eq!(q.value["budget"], json!({"records": 2}));
     assert_eq!(q.value["asker"]["tool"], json!("t"));
     assert_eq!(q.value["note"], json!("resuming"));

@@ -6,30 +6,30 @@ use std::io;
 
 use parley_vous::Adapter;
 use parley_vous::bridge::{EmitRequest, Route, StartConfiguration};
-use parley_vous_core::doctor::{self, Capture, Receipt};
+use parley_vous_core::doctor::{self, Capture, Claim, Receipt, Verdict};
 use parley_vous_core::write::StartupFailure;
 
 use crate::declaration::{TOOL, declaration};
 use crate::refusal::{SINK_FAILED, refuse};
 
-/// The flags `doctor` takes, each once, each followed by a path.
-const FLAGS: [&str; 3] = ["--stdout", "--stderr", "--receipt"];
+/// The flags `doctor` takes, each once, each followed by a value.
+const FLAGS: [&str; 5] = [
+    "--stdout",
+    "--stderr",
+    "--receipt",
+    "--claim",
+    "--exit-status",
+];
 
-/// Checks the capture the arguments name and returns the exit status: 0 when it conforms, 1 when
-/// it does not, 3 for arguments the command cannot take, 4 when a sink failed.
+/// Checks the capture the arguments name and returns the exit status: 0 when the named claim
+/// `CONFORMS` (zero violations and every obligation checked on the inputs given), 1 when it is
+/// `PARTIAL` or `NON_CONFORMING`, 3 for arguments the command cannot take, 4 when a sink failed.
 pub(crate) fn run(
     adapter: &mut Adapter,
     human: bool,
     rest: &[String],
     process_argv: Vec<String>,
 ) -> u8 {
-    if human {
-        return refuse(
-            adapter,
-            human,
-            StartupFailure::arguments_invalid("--human is not supported for doctor"),
-        );
-    }
     let files = match read_capture(rest) {
         Ok(files) => files,
         Err(message) => return refuse(adapter, human, StartupFailure::arguments_invalid(&message)),
@@ -39,11 +39,15 @@ pub(crate) fn run(
         None => Receipt::NotNamed,
         Some(bytes) => Receipt::Present(bytes),
     };
-    let report = doctor::check(&Capture {
-        stdout: files.stdout.as_deref(),
-        stderr: files.stderr.as_deref(),
-        receipt,
-    });
+    let report = doctor::check_claim(
+        &Capture {
+            stdout: files.stdout.as_deref(),
+            stderr: files.stderr.as_deref(),
+            receipt,
+            exit_status: files.exit_status,
+        },
+        files.claim,
+    );
     let Some(records) = doctor::records(&report) else {
         return refuse(
             adapter,
@@ -53,7 +57,7 @@ pub(crate) fn run(
             ),
         );
     };
-    let status = u8::from(!report.summary.passed);
+    let status = u8::from(report.summary.verdict != Verdict::Conforms);
     let config = StartConfiguration {
         argv: process_argv,
         source_member_order: None,
@@ -117,6 +121,8 @@ struct Named {
     stdout: Option<String>,
     stderr: Option<String>,
     receipt: Option<String>,
+    claim: Option<String>,
+    exit_status: Option<String>,
 }
 
 fn named(args: &[String]) -> Result<Named, String> {
@@ -124,6 +130,8 @@ fn named(args: &[String]) -> Result<Named, String> {
         stdout: None,
         stderr: None,
         receipt: None,
+        claim: None,
+        exit_status: None,
     };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -136,7 +144,9 @@ fn named(args: &[String]) -> Result<Named, String> {
         let slot = match arg.as_str() {
             "--stdout" => &mut named.stdout,
             "--stderr" => &mut named.stderr,
-            _ => &mut named.receipt,
+            "--receipt" => &mut named.receipt,
+            "--claim" => &mut named.claim,
+            _ => &mut named.exit_status,
         };
         if slot.is_some() {
             return Err(format!("{arg} is given twice"));
@@ -151,17 +161,45 @@ fn named(args: &[String]) -> Result<Named, String> {
     Ok(named)
 }
 
-/// The capture files the arguments name. `receipt_named` distinguishes a receipt path that was
-/// given and is not there, which the doctor reports, from no receipt path at all.
+/// The capture files and options the arguments name. `receipt_named` distinguishes a receipt path
+/// that was given and is not there, which the doctor reports, from no receipt path at all.
 struct CaptureFiles {
     stdout: Option<Vec<u8>>,
     stderr: Option<Vec<u8>>,
     receipt: Option<Vec<u8>>,
     receipt_named: bool,
+    claim: Claim,
+    exit_status: Option<i64>,
 }
 
 fn read_capture(rest: &[String]) -> Result<CaptureFiles, String> {
     let named = named(rest)?;
+    let claim = match named.claim.as_deref() {
+        None => Claim::RunConformance,
+        Some(name) => Claim::parse(name).ok_or_else(|| {
+            format!(
+                "--claim {name} is not known; expected one of {}",
+                Claim::ALL
+                    .iter()
+                    .map(|c| c.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?,
+    };
+    let exit_status = match named.exit_status.as_deref() {
+        None => None,
+        Some(text) => Some(
+            text.parse::<i64>()
+                .ok()
+                .filter(|v| (-2_147_483_648..=9_007_199_254_740_991).contains(v))
+                .ok_or_else(|| {
+                    format!(
+                        "--exit-status {text} is not an integer in -2147483648..=9007199254740991"
+                    )
+                })?,
+        ),
+    };
     let stdout = read_named(named.stdout.as_deref(), "--stdout")?;
     let stderr = read_named(named.stderr.as_deref(), "--stderr")?;
     let receipt_named = named.receipt.is_some();
@@ -178,6 +216,8 @@ fn read_capture(rest: &[String]) -> Result<CaptureFiles, String> {
         stderr,
         receipt,
         receipt_named,
+        claim,
+        exit_status,
     })
 }
 

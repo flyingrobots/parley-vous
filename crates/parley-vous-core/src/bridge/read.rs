@@ -10,6 +10,7 @@
 
 mod complete;
 mod open;
+pub(crate) use open::opened as opened_record;
 mod plan;
 mod ranked;
 mod standalone;
@@ -154,6 +155,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
         status: None,
         recorded: None,
         left: None,
+        refusals: None,
     }
 }
 
@@ -179,6 +181,7 @@ where
         host.streams,
         question,
         (options, numbers, complete),
+        None,
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),
@@ -212,7 +215,14 @@ where
                 .iter()
                 .map(|refusal| format!("/query/{}", field(refusal.field)))
                 .collect();
-            (answer(outcome::pointing(code, pointers)), None)
+            let structured = refusals.into_iter().map(plan::refusal).collect();
+            (
+                ReadAnswer {
+                    refusals: Some(structured),
+                    ..answer(outcome::pointing(code, pointers))
+                },
+                None,
+            )
         }
         Err(error) => (failure(error), None),
     }
@@ -403,7 +413,7 @@ fn budget_of(value: &Value, wrong: &mut Vec<String>) -> BudgetRequest {
 }
 
 fn window_of(value: &Value, wrong: &mut Vec<String>) -> WindowRequest {
-    let Some(object) = members(value, "/query/window", &["from", "to"], wrong) else {
+    let Some(object) = members(value, "/query/window", &["axis", "from", "to"], wrong) else {
         return WindowRequest::default();
     };
     WindowRequest {

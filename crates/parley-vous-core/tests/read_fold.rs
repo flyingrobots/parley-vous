@@ -80,9 +80,9 @@ impl Spec {
 
     /// head (seq 1), step (2), result (3), end (4).
     fn lines(&self, run: &str) -> Vec<String> {
-        let inv = self
-            .inv
-            .map_or(String::new(), |i| format!(",\"inv\":\"{i}\""));
+        let inv = self.inv.map_or(String::new(), |i| {
+            format!(",\"inv\":\"{i}\",\"inv_derivation\":\"core/1\"")
+        });
         let t = self.t0;
         vec![
             line(
@@ -812,13 +812,27 @@ fn rd_112a_a_window_that_closes_inside_two_runs_compares_what_it_holds() {
     // A answers 1 and, much later, 2, then ends; B answers 1 and ends after that.
     let (a, b) = (run_id(1), run_id(2));
     let la = vec![
-        line(&a, 1, 100, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(
+            &a,
+            1,
+            100,
+            "receipt.head",
+            false,
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
+        ),
         line(&a, 2, 101, "result", true, ",\"value\":1"),
         line(&a, 3, 500, "result", true, ",\"value\":2"),
         line(&a, 4, 501, "end", false, ",\"status\":0,\"redacted\":false"),
     ];
     let lb = vec![
-        line(&b, 1, 102, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(
+            &b,
+            1,
+            102,
+            "receipt.head",
+            false,
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
+        ),
         line(&b, 2, 103, "result", true, ",\"value\":1"),
         line(&b, 3, 200, "end", false, ",\"status\":0,\"redacted\":false"),
     ];
@@ -843,7 +857,7 @@ fn rd_112b_a_window_that_opens_after_a_runs_head_folds_on_what_follows() {
             t,
             "receipt.head",
             false,
-            ",\"inv\":\"sha256:aa\"",
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
         )];
         if let Some((ft, v)) = first {
             ls.push(line(run, 2, ft, "result", true, &format!(",\"value\":{v}")));
@@ -854,7 +868,7 @@ fn rd_112b_a_window_that_opens_after_a_runs_head_folds_on_what_follows() {
             t + 20,
             "receipt.inputs",
             false,
-            ",\"inv\":\"sha256:aa\"",
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
         ));
         ls.push(line(run, 4, t + 21, "result", true, ",\"value\":2"));
         ls.push(line(
@@ -883,7 +897,14 @@ fn rd_112c_two_runs_the_window_shows_to_have_failed_fold_across_its_closing_edge
     let (a, b) = (run_id(1), run_id(2));
     let mk = |run: &str, t: u32, extra_result: bool| {
         let mut ls = vec![
-            line(run, 1, t, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+            line(
+                run,
+                1,
+                t,
+                "receipt.head",
+                false,
+                ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
+            ),
             line(run, 2, t + 1, "error", false, ",\"code\":\"E1\""),
             line(run, 3, t + 2, "result", true, ",\"value\":1"),
         ];
@@ -913,7 +934,16 @@ fn rd_112c_two_runs_the_window_shows_to_have_failed_fold_across_its_closing_edge
 #[test]
 fn rd_112d_a_run_redacted_only_after_the_window_closes_folds_the_window_shows_nothing_redacted() {
     let (a, b) = (run_id(1), run_id(2));
-    let head = |run: &str, t: u32| line(run, 1, t, "receipt.head", false, ",\"inv\":\"sha256:aa\"");
+    let head = |run: &str, t: u32| {
+        line(
+            run,
+            1,
+            t,
+            "receipt.head",
+            false,
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
+        )
+    };
     let la = vec![
         head(&a, 100),
         line(&a, 2, 101, "result", true, ",\"value\":1"),
@@ -947,7 +977,14 @@ fn flyingrobots_parley_vous_165_what_a_window_holds_of_a_run_is_decided_by_membe
     // A run whose clock steps back at seq 3: its `t` runs 100, 200, 50, 300.
     let a = run_id(1);
     let ls = vec![
-        line(&a, 1, 100, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(
+            &a,
+            1,
+            100,
+            "receipt.head",
+            false,
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
+        ),
         line(&a, 2, 200, "result", true, ",\"value\":1"),
         line(&a, 3, 50, "result", true, ",\"value\":2"),
         line(&a, 4, 300, "end", false, ",\"status\":0,\"redacted\":false"),
@@ -1253,13 +1290,13 @@ fn sidecar_line(run: &str, id: Option<&str>, path: &str) -> String {
 fn a_sidecar_event_is_the_protocols_only_by_its_exact_pair_or_by_naming_none() {
     // The exact id `parley-vous.sidecar` is the protocol's; an id that names another pair, the
     // protocol's or a tool's, is not (the event is that pair's, under a name that happens to be
-    // `sidecar`); a line that names no pair, or an id that is not a string, is unattributable and
-    // is checked as the protocol's, so that a reference nothing can attribute is not trusted.
+    // `sidecar`); a line that names no pair, or an id that is not a string, is not a protocol
+    // record (contracts Table 3b-i, flyingrobots/parley-vous#584).
     for (id, resolved) in [
         (Some("\"parley-vous.sidecar\""), true),
-        (None, true),
-        (Some("5"), true),
-        (Some("null"), true),
+        (None, false),
+        (Some("5"), false),
+        (Some("null"), false),
         (Some("\"parley-vous.page\""), false),
         (Some("\"parley-vous.sidecar.v2\""), false),
         (Some("\"t.sidecar\""), false),
@@ -1330,10 +1367,9 @@ fn a_projection_s_tool_sidecar_does_not_account_for_a_record_the_projection_omit
 }
 
 #[test]
-fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folded_in() {
-    // The success path of the fallback: no `_schema` at all, a stored file whose size, digest, run
-    // and `seq` all check out. The event is taken for the protocol's, marked intact, and the record
-    // it points at joins the bundle.
+fn a_sidecar_event_that_names_no_pair_is_not_resolved_as_protocol() {
+    // Under contracts Table 3b-i (flyingrobots/parley-vous#584), a line with no `_schema` at all
+    // is not a protocol record, so it is neither resolved as a protocol sidecar nor folded in.
     let one = run_id(1);
     let stored = format!(
         "{{\"event\":\"x\",\"t\":2,\"seq\":3,\"run\":\"{one}\",\"big\":\"payload\",\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}\n"
@@ -1352,14 +1388,8 @@ fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folde
     put(&mut fs, &format!("{RECEIPTS}/r/3.json"), stored.as_bytes());
     let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
     let b = &l.bundles[0];
-    assert_eq!(b.sidecars.len(), 1);
-    assert_eq!(
-        b.sidecars[0].state,
-        parley_vous_core::read::SidecarState::Intact
-    );
-    let restored = b.records.iter().find(|r| r.seq == 3).expect("folded in");
-    assert!(restored.from_sidecar);
-    assert!(b.foldable());
+    assert_eq!(b.sidecars, []);
+    assert!(b.records.iter().all(|r| r.seq != 3));
 }
 
 // ---- #295: a record is protocol evidence only by its exact schema id --------------------------
@@ -1402,7 +1432,7 @@ fn a_tool_owned_head_or_end_never_supplies_an_inv_or_proof_of_no_redaction() {
             101,
             "receipt.inputs",
             false,
-            ",\"inv\":\"sha256:aa\"",
+            ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\"",
         )
     };
     assert_eq!(
@@ -1471,7 +1501,7 @@ fn a_second_protocol_head_carrying_redacted_blocks_the_fold() {
         110,
         "receipt.head",
         false,
-        ",\"inv\":\"sha256:aa\",\"redacted\":[\"/a\"]",
+        ",\"inv\":\"sha256:aa\",\"inv_derivation\":\"core/1\",\"redacted\":[\"/a\"]",
     ));
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 0);
 }

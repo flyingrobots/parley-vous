@@ -34,14 +34,18 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
+use super::accounting::LoadAccounting;
 use super::answer::QueryId;
 use super::bundle::LoadedRecord;
 use super::fold::{Outcome, RunFold, View, fold_runs};
 use super::query::AcceptedQuery;
+use super::validate::Validation;
 use crate::format;
 use crate::messages::{
-    DroppedField, Lens, LensAsker, LensBudget, LensLoss, LensLossBound, LensQueryRef, LensView,
-    LensWindow, RecordRef, RunFolded, RunOutcome, RunReason, RunSection, SchemaRef,
+    Authority, DroppedField, Lens, LensAsker, LensBudget, LensEvidence, LensEvidenceIdentity,
+    LensEvidenceStable, LensLoss, LensQueryRef, LensView, LensWindow, OutcomeAssessment,
+    OutcomeAssessmentStatus, PolicyRef, RecordRef, ReportedOutcome, ReportedOutcomeTerminal,
+    RunFolded, RunSection, SchemaRef,
 };
 use crate::write::{IntegerFault, MAX_DEPTH, Record, Refusal, Violation, render_value};
 
@@ -165,6 +169,346 @@ pub fn run_section(
     Ok(section)
 }
 
+/// The state of a single outcome-bearing record under contracts Table 3b-i.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordState {
+    /// Schema known, valid under it, held copies agree.
+    Usable,
+    /// Schema known, held copies agree, fails schema (or invalid `end.status`, e.g. `3`).
+    Unusable,
+    /// No schema for version, constraint undecided (§4.5 partial), or held copies disagree.
+    NotInterpreted,
+}
+
+/// The protocol schema id of `record` when it is one that bears on the outcome (Table 3b-i):
+/// `parley-vous.end`, `parley-vous.startup.failed`, or `parley-vous.error`.
+/// A `parley-vous.warning` changes no row; a tool-owned record or a record without `_schema.id`
+/// counts for nothing.
+fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
+    record
+        .value
+        .get("_schema")
+        .and_then(|s| s.get("id"))
+        .and_then(Value::as_str)
+        .filter(|id| {
+            matches!(
+                *id,
+                "parley-vous.end" | "parley-vous.startup.failed" | "parley-vous.error"
+            )
+        })
+}
+
+/// The `end.status` when it is an integer `0..=255` other than `3` (spec §3.4).
+fn end_status_code(record: &LoadedRecord) -> Option<i64> {
+    record
+        .value
+        .get("status")
+        .and_then(Value::as_i64)
+        .filter(|c| (0..=255).contains(c) && *c != 3)
+}
+
+/// Classifies a record carrying an outcome protocol id per contracts Table 3b-i.
+///
+/// Order: disagreeing copies make the occurrence `NotInterpreted` first, whatever each copy is;
+/// only then is a record with agreeing copies `Usable`, `Unusable`, or `NotInterpreted` (partial).
+fn record_state(record: &LoadedRecord) -> RecordState {
+    if record.copies_disagree {
+        return RecordState::NotInterpreted;
+    }
+    match &record.validation {
+        Validation::Partial { .. } => RecordState::NotInterpreted,
+        Validation::Invalid { .. } => RecordState::Unusable,
+        Validation::Validated { .. } | Validation::Unvalidated { .. } => {
+            if outcome_protocol_id(record) == Some("parley-vous.end")
+                && end_status_code(record).is_none()
+            {
+                RecordState::Unusable
+            } else {
+                RecordState::Usable
+            }
+        }
+    }
+}
+
+/// Applies a disclosure policy to `assessment.support` (contracts §`support`, after Table 3b-iii).
+///
+/// Any witness in `support` that `may_disclose` rejects is omitted. When at least one witness is
+/// withheld:
+/// - a `succeeded` or `failed` assessment becomes `not_established` with reason `support_withheld`
+///   (disclosing only that a forbidden witness exists);
+/// - an assessment that is already `not_established` keeps its own reason and drops only the
+///   withheld witness(es) from `support`;
+/// - `not_assessed` is unchanged.
+pub fn apply_support_disclosure(
+    mut assessment: OutcomeAssessment,
+    mut may_disclose: impl FnMut(&RecordRef) -> bool,
+) -> OutcomeAssessment {
+    let Some(support) = assessment.support.take() else {
+        return assessment;
+    };
+    let mut kept = Vec::new();
+    let mut withheld_any = false;
+    for witness in support {
+        if may_disclose(&witness) {
+            kept.push(witness);
+        } else {
+            withheld_any = true;
+        }
+    }
+    assessment.support = (!kept.is_empty()).then_some(kept);
+    if withheld_any
+        && matches!(
+            assessment.status,
+            OutcomeAssessmentStatus::Succeeded | OutcomeAssessmentStatus::Failed
+        )
+    {
+        assessment.status = OutcomeAssessmentStatus::NotEstablished;
+        assessment.reason = Some(String::from("support_withheld"));
+    }
+    assessment
+}
+
+/// Table 3b-ii: builds `reported` from the run's recognized and unread terminal records.
+fn build_reported(
+    recognized_terminals: &[(&LoadedRecord, RecordState)],
+    unread: Option<Vec<RecordRef>>,
+) -> ReportedOutcome {
+    match recognized_terminals {
+        [] if unread.is_some() => ReportedOutcome {
+            terminal: ReportedOutcomeTerminal::NotInterpreted,
+            code: None,
+            codes: None,
+            source: None,
+            unread,
+            extra: Map::new(),
+        },
+        [] => ReportedOutcome {
+            terminal: ReportedOutcomeTerminal::NoneInWindow,
+            code: None,
+            codes: None,
+            source: None,
+            unread: None,
+            extra: Map::new(),
+        },
+        [(record, state)] => match *state {
+            RecordState::Unusable => ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::EndUnusable,
+                code: None,
+                codes: None,
+                source: Some(lens_entry(record)),
+                unread,
+                extra: Map::new(),
+            },
+            RecordState::Usable if outcome_protocol_id(record) == Some("parley-vous.end") => {
+                ReportedOutcome {
+                    terminal: ReportedOutcomeTerminal::End,
+                    code: end_status_code(record),
+                    codes: None,
+                    source: Some(lens_entry(record)),
+                    unread,
+                    extra: Map::new(),
+                }
+            }
+            _ => ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::StartupFailed,
+                code: None,
+                codes: None,
+                source: Some(lens_entry(record)),
+                unread,
+                extra: Map::new(),
+            },
+        },
+        many => {
+            let mut codes_set: BTreeSet<i64> = BTreeSet::new();
+            for (record, state) in many {
+                if *state == RecordState::Usable
+                    && outcome_protocol_id(record) == Some("parley-vous.end")
+                    && let Some(c) = end_status_code(record)
+                {
+                    codes_set.insert(c);
+                }
+            }
+            ReportedOutcome {
+                terminal: ReportedOutcomeTerminal::Conflicting,
+                code: None,
+                codes: Some(codes_set.into_iter().collect()),
+                source: None,
+                unread,
+                extra: Map::new(),
+            }
+        }
+    }
+}
+
+/// Table 3b-iii: builds `assessment` from `reported`, recognized terminals, and errors.
+fn build_assessment(
+    reported: &ReportedOutcome,
+    recognized_terminals: &[(&LoadedRecord, RecordState)],
+    usable_errors: &[&LoadedRecord],
+    unread_errors: &[&LoadedRecord],
+) -> OutcomeAssessment {
+    let first_error = usable_errors.first().copied();
+    let has_error = first_error.is_some();
+    let has_unread_error = !unread_errors.is_empty();
+    let one_error = || first_error.map(|r| alloc::vec![lens_entry(r)]);
+    let all_unread_errors = || {
+        (!unread_errors.is_empty()).then(|| unread_errors.iter().map(|r| lens_entry(r)).collect())
+    };
+    let conflict_terminals = || {
+        (!recognized_terminals.is_empty()).then(|| {
+            recognized_terminals
+                .iter()
+                .map(|(r, _)| lens_entry(r))
+                .collect()
+        })
+    };
+    let not_established = |reason: &str, support: Option<Vec<RecordRef>>| OutcomeAssessment {
+        status: OutcomeAssessmentStatus::NotEstablished,
+        reason: Some(String::from(reason)),
+        support,
+        extra: Map::new(),
+    };
+
+    match reported.terminal {
+        // Row 1
+        ReportedOutcomeTerminal::Conflicting => {
+            not_established("records_conflict", conflict_terminals())
+        }
+        // Row 2
+        ReportedOutcomeTerminal::EndUnusable => not_established("terminal_unusable", None),
+        // Row 3: any terminal with `unread` present
+        _ if reported.unread.is_some() => not_established("records_not_interpreted", None),
+        // Rows 4, 5, 6: end of 0
+        ReportedOutcomeTerminal::End if reported.code == Some(0) && has_error => {
+            not_established("records_conflict", one_error())
+        }
+        ReportedOutcomeTerminal::End if reported.code == Some(0) && has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::End if reported.code == Some(0) => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Succeeded,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Row 7: end of 2 or 4
+        ReportedOutcomeTerminal::End if matches!(reported.code, Some(2 | 4)) => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Rows 8, 8a, 9: end with a tool-owned status (1, or 5..=255)
+        ReportedOutcomeTerminal::End if has_error => {
+            not_established("records_conflict", one_error())
+        }
+        ReportedOutcomeTerminal::End if has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::End => not_established("tool_defined_status", None),
+        // Row 10: startup.failed
+        ReportedOutcomeTerminal::StartupFailed => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        },
+        // Rows 11, 12, 13: none_in_window
+        ReportedOutcomeTerminal::NoneInWindow if has_error => OutcomeAssessment {
+            status: OutcomeAssessmentStatus::Failed,
+            reason: None,
+            support: one_error(),
+            extra: Map::new(),
+        },
+        ReportedOutcomeTerminal::NoneInWindow if has_unread_error => {
+            not_established("records_not_interpreted", all_unread_errors())
+        }
+        ReportedOutcomeTerminal::NoneInWindow => not_established("no_terminal_in_window", None),
+        // Already covered by the `unread.is_some()` guard (row 3)
+        ReportedOutcomeTerminal::NotInterpreted => not_established("records_not_interpreted", None),
+    }
+}
+
+/// Computes `reported` (Table 3b-ii) and `assessment` (Table 3b-iii) from `in_seq`, the window's
+/// records for one run sorted ascending by `seq`.
+///
+/// When `assess` is false (no outcome rule applied), `reported` is still transcribed and
+/// `assessment` is `not_assessed` with no `reason` and no `support`.
+fn reported_and_assessment(
+    in_seq: &[&LoadedRecord],
+    assess: bool,
+) -> (ReportedOutcome, OutcomeAssessment) {
+    let mut recognized_terminals: Vec<(&LoadedRecord, RecordState)> = Vec::new();
+    let mut unread_terminals: Vec<&LoadedRecord> = Vec::new();
+    let mut usable_errors: Vec<&LoadedRecord> = Vec::new();
+    let mut unread_errors: Vec<&LoadedRecord> = Vec::new();
+
+    for &record in in_seq {
+        let Some(id) = outcome_protocol_id(record) else {
+            continue;
+        };
+        let state = record_state(record);
+        match id {
+            "parley-vous.end" | "parley-vous.startup.failed" => {
+                if state == RecordState::NotInterpreted {
+                    unread_terminals.push(record);
+                } else {
+                    recognized_terminals.push((record, state));
+                }
+            }
+            "parley-vous.error" => {
+                if state == RecordState::Usable {
+                    usable_errors.push(record);
+                } else {
+                    // Recognized unusable or not interpreted: both are "an unread error".
+                    unread_errors.push(record);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let unread = (!unread_terminals.is_empty())
+        .then(|| unread_terminals.iter().map(|r| lens_entry(r)).collect());
+    let reported = build_reported(&recognized_terminals, unread);
+    let assessment = if assess {
+        build_assessment(
+            &reported,
+            &recognized_terminals,
+            &usable_errors,
+            &unread_errors,
+        )
+    } else {
+        OutcomeAssessment {
+            status: OutcomeAssessmentStatus::NotAssessed,
+            reason: None,
+            support: None,
+            extra: Map::new(),
+        }
+    };
+    (reported, assessment)
+}
+
+/// Reads the invocation pair `(inv, inv_derivation)` from the head, or else from `receipt.inputs`.
+fn invocation_pair<'a>(
+    head: Option<&'a LoadedRecord>,
+    inputs: Option<&'a LoadedRecord>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    match non_empty(head.and_then(|h| h.value.get("inv"))) {
+        Some(inv) => (
+            Some(inv),
+            non_empty(head.and_then(|h| h.value.get("inv_derivation"))),
+        ),
+        None => match inputs {
+            Some(i) => (
+                non_empty(i.value.get("inv")),
+                non_empty(i.value.get("inv_derivation")),
+            ),
+            None => (None, None),
+        },
+    }
+}
+
 /// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
 fn section_of(
     run: &str,
@@ -185,15 +529,17 @@ fn section_of(
             .map(|a| a.as_str().map(ToOwned::to_owned))
             .collect::<Option<Vec<String>>>()
     });
-    let inv =
-        non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
-    let reason = (outcome == Some(Outcome::Undetermined)).then(|| {
-        if in_seq.iter().any(|r| r.is_protocol("end")) {
-            RunReason::EndStatusUnusable
-        } else {
-            RunReason::NoEndInWindow
-        }
-    });
+    let (inv, inv_derivation) = invocation_pair(head.copied(), inputs.copied());
+    let (reported, assessment) = reported_and_assessment(&in_seq, outcome.is_some());
+    let mut extra = Map::new();
+    if inv.is_some()
+        && let Some(derivation) = inv_derivation
+    {
+        extra.insert(
+            String::from("inv_derivation"),
+            Value::String(derivation.to_owned()),
+        );
+    }
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
@@ -201,8 +547,8 @@ fn section_of(
         argv,
         resolved: field("resolved").and_then(Value::as_object).cloned(),
         inv: inv.map(ToOwned::to_owned),
-        outcome: outcome.map(run_outcome),
-        reason,
+        reported,
+        assessment,
         head: head.is_none().then(|| String::from("not_in_window")),
         folded: fold.map(|f| RunFolded {
             others: to_i64(f.others),
@@ -211,15 +557,7 @@ fn section_of(
             extra: Map::new(),
         }),
         dropped: None,
-        extra: Map::new(),
-    }
-}
-
-fn run_outcome(outcome: Outcome) -> RunOutcome {
-    match outcome {
-        Outcome::Failed => RunOutcome::Failed,
-        Outcome::Undetermined => RunOutcome::Undetermined,
-        Outcome::Succeeded => RunOutcome::Succeeded,
+        extra,
     }
 }
 
@@ -234,7 +572,11 @@ fn bound_section(mut section: RunSection) -> RunSection {
         let present = match field {
             DroppedField::Resolved => section.resolved.take().is_some(),
             DroppedField::Argv => section.argv.take().is_some(),
-            DroppedField::Inv => section.inv.take().is_some(),
+            DroppedField::Inv => {
+                let had_inv = section.inv.take().is_some();
+                let had_derivation = section.extra.remove("inv_derivation").is_some();
+                had_inv || had_derivation
+            }
             DroppedField::V => section.v.take().is_some(),
             DroppedField::Tool => section.tool.take().is_some(),
         };
@@ -323,16 +665,24 @@ fn lens_view(view: View) -> LensView {
 /// `folded` out, with `runs`, one section per run `kept` names, and `budget` the budget applied.
 /// The one place the lens's fields are written, so the smallest digest [`sufficient_bytes`]
 /// measures is the digest [`digest_for`] writes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "build_lens wires spec, accounting, producer, budget, entries, sections, counts, and optional evidence into one Lens"
+)]
 fn build_lens(
     spec: &DigestSpec<'_>,
+    accounting: &LoadAccounting,
     producer: crate::messages::Producer,
     budget: LensBudget,
     kept: Vec<RecordRef>,
     runs: Vec<RunSection>,
     counts: (usize, usize),
+    evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
 ) -> Lens {
     let (total, folded) = counts;
     let excluded = total.saturating_sub(kept.len());
+    let ledger = accounting.finish(excluded, folded);
     let query = spec.query;
     let asker = query.asker();
     let window = query.window();
@@ -352,25 +702,41 @@ fn build_lens(
             tool: asker.tool.clone(),
             cwd: asker.cwd.clone(),
             task: asker.task.clone(),
+            on_behalf_of: asker.on_behalf_of.clone(),
             extra: asker.extra.clone(),
         },
+        authority: authority.cloned().unwrap_or_else(|| Authority {
+            policy: PolicyRef {
+                id: String::from("local-user"),
+                version: String::from("1.0.0"),
+                extra: Map::new(),
+            },
+            disclosure: String::from("authorized_scope"),
+            narrowing: String::from("none"),
+            extra: Map::new(),
+        }),
+        evidence: evidence.cloned().unwrap_or_else(|| LensEvidence {
+            identity: LensEvidenceIdentity::Unidentified,
+            id: None,
+            stable: LensEvidenceStable::Unknown,
+            sources: Vec::new(),
+            extra: Map::new(),
+        }),
+        coverage: ledger.coverage,
+        validation: ledger.validation,
         view: lens_view(query.view()),
         budget,
         window: LensWindow {
+            axis: window.axis.clone(),
             from: window.from,
             to: window.to,
             extra: window.extra.clone(),
         },
         fold: query.fold(),
-        // `none` claims nothing was left out, so it is only ever paired with 0, and a fold leaves
-        // records out: a digest that folded anything is never `none` (flyingrobots/parley#46).
-        // Neither is one whose load could not read a source (flyingrobots/parley-vous#532).
+        // Computed by contracts Tables 3a-i to 3a-iii via `accounting.finish`.
         loss: LensLoss {
-            bound: if excluded == 0 && !spec.unread {
-                LensLossBound::None
-            } else {
-                LensLossBound::CountOnly
-            },
+            bound: ledger.bound,
+            by: ledger.by,
             excluded: to_i64(excluded),
             folded: Some(to_i64(folded)),
             extra: Map::new(),
@@ -437,24 +803,48 @@ pub fn sufficient_bytes(
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
-    sufficient_bytes_with_producer(spec, &crate::write::placeholder_producer(), total, folded)
+    sufficient_bytes_with_producer(
+        spec,
+        None,
+        &crate::write::placeholder_producer(),
+        total,
+        folded,
+    )
 }
 
 pub(crate) fn sufficient_bytes_with_producer(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     total: usize,
     folded: usize,
 ) -> Result<u64, Refusal> {
+    sufficient_bytes_with_evidence(spec, accounting, producer, total, folded, None, None)
+}
+
+pub(crate) fn sufficient_bytes_with_evidence(
+    spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
+    producer: &crate::messages::Producer,
+    total: usize,
+    folded: usize,
+    evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
+) -> Result<u64, Refusal> {
+    let owned_fallback = LoadAccounting::from_unread(spec.unread);
+    let accounting = accounting.unwrap_or(&owned_fallback);
     let size = |bytes: u64| {
         let budget = lens_budget(spec.query, Some(to_i64(bytes)));
         line_bytes(&build_lens(
             spec,
+            accounting,
             producer.clone(),
             budget,
             Vec::new(),
             Vec::new(),
             (total, folded),
+            evidence,
+            authority,
         ))
         .map(|n| u64::try_from(n).unwrap_or(u64::MAX))
     };
@@ -494,6 +884,7 @@ pub fn digest_for<'a>(
 ) -> Result<Digested<'a>, Refusal> {
     digest_for_with_producer(
         spec,
+        None,
         &crate::write::placeholder_producer(),
         ranked,
         outcomes,
@@ -503,11 +894,33 @@ pub fn digest_for<'a>(
 
 pub(crate) fn digest_for_with_producer<'a>(
     spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
     producer: &crate::messages::Producer,
     ranked: &[&'a LoadedRecord],
     outcomes: Option<&BTreeMap<String, Outcome>>,
     held_back: &BTreeSet<String>,
 ) -> Result<Digested<'a>, Refusal> {
+    digest_for_with_evidence(
+        spec, accounting, producer, ranked, outcomes, held_back, None, None,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal digest entry point wires optional evidence and effective authority alongside spec and ranking"
+)]
+pub(crate) fn digest_for_with_evidence<'a>(
+    spec: &DigestSpec<'_>,
+    accounting: Option<&LoadAccounting>,
+    producer: &crate::messages::Producer,
+    ranked: &[&'a LoadedRecord],
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    held_back: &BTreeSet<String>,
+    evidence: Option<&LensEvidence>,
+    authority: Option<&Authority>,
+) -> Result<Digested<'a>, Refusal> {
+    let owned_fallback = LoadAccounting::from_unread(spec.unread);
+    let accounting = accounting.unwrap_or(&owned_fallback);
     let query = spec.query;
     let folding = if query.fold() == Some(false) {
         fold_runs(ranked, None, None, held_back)
@@ -553,11 +966,14 @@ pub(crate) fn digest_for_with_producer<'a>(
             .collect();
         build_lens(
             spec,
+            accounting,
             producer.clone(),
             lens_budget(query, stated),
             kept,
             runs,
             counts,
+            evidence,
+            authority,
         )
     };
     let limit = stated.and_then(|b| usize::try_from(b).ok());

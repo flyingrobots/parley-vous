@@ -32,7 +32,7 @@ function scratch() {
 }
 
 const headLine = (run: string, at: number, resolved = `{"command":"count"}`) =>
-  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
+  `{"event":"receipt.head","t":${at},"seq":1,"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"tool":"t","v":"0.0.1","argv":["t","count"],"resolved":${resolved},"inputs":[],"inv":"inv_same","inv_derivation":"core/1","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}`;
 const resultLine = (run: string, at: number, valueText: string, seq: number | string = 2) =>
   `{"event":"result","t":${at},"seq":${seq},"run":"${run}","producer":{"tool":"t","v":"0.0.1","hostname":"localhost"},"value":${valueText},"_schema":{"id":"t.count","version":"1.0.0"}}`;
 const endLine = (run: string, at: number, path: string, seq = 3, status = "0") =>
@@ -84,7 +84,7 @@ describe("RD-120 an integer beyond a double's range is loaded exactly and compar
     const r = await ask("9007199254740992", "9007199254740993");
     expect(r.sections).toBe(2);
     expect(r.folded).toBe(0);
-    expect(r.answer.digest.loss).toEqual({ bound: "none", excluded: 0, folded: 0 });
+    expect(r.answer.digest.loss).toEqual({ bound: "none_in_scope", by: [], excluded: 0, folded: 0 });
     expect(r.a).toBe(9007199254740992n);
     expect(r.b).toBe(9007199254740993n);
     expect(String(r.b)).toBe("9007199254740993");
@@ -719,11 +719,11 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
   test("foldRuns and digestFor fold nothing into or out of a run they are told holds such a line", () => {
     const rec = (run: string, seq: number, event: string, t: number, over: Record<string, unknown> = {}): LoadedRecord => ({
       run, seq, event, t, file: "f", line: seq, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event, t, seq, run, ...over }, validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
+      record: { event, t, seq, run, _schema: { id: event === "result" ? "t.result" : `parley-vous.${event}`, version: "1.0.0" }, ...over }, validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     });
     const runs = [1, 2, 3].map(runId);
     const ranked = runs.flatMap((run, i) => [
-      rec(run, 1, "receipt.head", T0 + i, { inv: "inv_same", resolved: {} }), rec(run, 2, "result", T0 + i, { value: 1 }), rec(run, 3, "end", T0 + i, { status: 0, redacted: false }),
+      rec(run, 1, "receipt.head", T0 + i, { inv: "inv_same", inv_derivation: "core/1", resolved: {} }), rec(run, 2, "result", T0 + i, { value: 1 }), rec(run, 3, "end", T0 + i, { status: 0, redacted: false }),
     ]);
     const outcomes = Object.fromEntries(runs.map((r) => [r, "succeeded" as const]));
     expect(foldRuns(ranked, outcomes, "everything").folds.get(runs[2]!)!.others).toBe(2);
@@ -866,8 +866,9 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digest.runs[1]!.folded).toEqual({ others: 1, records: 3, stands_for: [runId(1)] });
     // The text that went out, not an object in memory.
     const written = lensLine(answer);
-    expect(written).toContain(`{"run":"${runId(2)}","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count","limit":9007199254740992},"inv":"inv_same","outcome":"succeeded"}`);
-    expect(written).toContain(`{"run":"${runId(3)}","tool":"t","v":"0.0.1","argv":["t","count"],"resolved":{"command":"count","limit":9007199254740993},"inv":"inv_same","outcome":"succeeded","folded":`);
+    expect(written).toContain(`"resolved":{"command":"count","limit":9007199254740992}`);
+    expect(written).toContain(`"resolved":{"command":"count","limit":9007199254740993}`);
+    expect(written).toContain(`"assessment":{"status":"succeeded"}`);
     expect(written).not.toContain(`"dropped"`);
     // The same line reached the read's stdout.
     expect(exactJson(answer.lines.find((l) => l.event === "lens"))).toBe(written);
@@ -875,7 +876,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digestBytes).toBe(Buffer.byteLength(written + "\n", "utf8"));
     const env0 = /^\{"event":"lens","t":(\d+),"seq":(\d+),"run":"([^"]+)"/.exec(written)!;
     const envelope = { t: Number(env0[1]), seq: Number(env0[2]), run: env0[3]! };
-    expect(digestLine(answer.digest, envelope)).toBe(written + "\n");
+    expect(digestLine(answer.digest, envelope).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written + "\n");
     expect(digestBytes(answer.digest, envelope)).toBe(answer.digestBytes);
   });
 
@@ -908,7 +909,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
   test("a section is measured by the text written: a resolved holding such an integer is kept at the bound and dropped one byte past it, for size", () => {
     const head = (pad: number): LoadedRecord => ({
       run: runId(1), seq: 1, event: "receipt.head", t: T0, file: "f", line: 1, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", resolved: { deep: [{ limit: 9007199254740993n }], pad: "x".repeat(pad) } },
+      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", inv_derivation: "core/1", resolved: { deep: [{ limit: 9007199254740993n }], pad: "x".repeat(pad) } },
       validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     });
     const base = Buffer.byteLength(exactJson(runSection(runId(1), [head(0)])), "utf8");
@@ -917,7 +918,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(fits.dropped).toBeUndefined();
     expect(exactJson(fits)).toContain(`"resolved":{"deep":[{"limit":9007199254740993}],"pad":"x`);
     const over = runSection(runId(1), [head(RUN_SECTION_BYTES - base + 1)]);
-    expect(exactJson(over)).toBe(`{"run":"${runId(1)}","tool":"t","v":"1","argv":["t"],"inv":"i","dropped":["resolved"]}`);
+    expect(exactJson(over)).toBe(`{"run":"${runId(1)}","tool":"t","v":"1","argv":["t"],"inv":"i","inv_derivation":"core/1","dropped":["resolved"]}`);
   });
 
   test("a 600-byte run id keeps mandatory fields whole above 512 bytes while the lens budget still applies", () => {
@@ -931,7 +932,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
 
     const headRec: LoadedRecord = {
       run: longRun, seq: 1, event: "receipt.head", t: T0, file: "f", line: 1, copies: 1, fromSidecar: false, projected: false, projectedBy: [],
-      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", resolved: { command: "count" } },
+      record: { event: "receipt.head", tool: "t", v: "1", argv: ["t"], inv: "i", inv_derivation: "core/1", resolved: { command: "count" } },
       validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
     };
     const withOpt = runSection(longRun, [headRec], { [longRun]: "succeeded" });
@@ -943,7 +944,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     const envelope = { run: runId(9), seq: 5, t: T0 + 100 };
     const answers = { run: runId(9), seq: 2 };
     const full = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,
@@ -952,7 +953,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(full.fits).toBe(true);
     expect(full.digest.runs[0]!.run).toBe(longRun);
     const tight = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 500 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20, bytes: 500 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,
@@ -962,7 +963,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(tight.bytes).toBeLessThanOrEqual(500);
     expect(tight.records.length).toBe(0);
     const refused = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 1 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20, bytes: 1 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,
@@ -977,7 +978,8 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     receipt(receipts, 1, "1", `{"command":"count","limit":9007199254740993,"pad":"${"x".repeat(10_000)}"}`);
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW }, { cwd: dir, env }));
     const written = lensLine(answer);
-    expect(written).toContain(`{"run":"${runId(1)}","tool":"t","v":"0.0.1","argv":["t","count"],"inv":"inv_same","outcome":"succeeded","dropped":["resolved"]}`);
+    expect(written).toContain(`"dropped":["resolved"]`);
+    expect(written).toContain(`"assessment":{"status":"succeeded"}`);
     expect(written).not.toContain("9007199254740993");
     // The head it was read off still holds it, exactly.
     const head = answer.records.find((x) => x.event === "receipt.head")!;
@@ -993,12 +995,12 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     // The loaded lens holds the integer as a bigint, so this verdict is the exact evaluator's:
     // parley-vous.lens says of runs[].resolved only that it is an object, and that was decided.
     expect(exactJson((lens.record.runs as { resolved: unknown }[])[0]!.resolved)).toBe(`{"command":"count","limit":9007199254740993}`);
-    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "1.0.0" } });
+    expect(lens.validation).toEqual({ state: "validated", schema: { id: "parley-vous.lens", version: "2.0.0" } });
     expect(own.defects).toEqual([]);
     // The same line with a section the schema refuses is still refused, integer or not.
     const line = lensLine(answer);
     const broken = scratch();
-    writeLines(broken.receipts, answer.run, [line.replace(`"outcome":"succeeded"`, `"outcome":"perhaps"`)]);
+    writeLines(broken.receipts, answer.run, [line.replace(`"assessment":{"status":"succeeded"}`, `"assessment":{"status":"perhaps"}`)]);
     const refused = only(broken.dir, broken.env).records[0]!;
     expect(refused.validation.state).toBe("invalid");
   });

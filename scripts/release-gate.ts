@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
+import { dependencyFootprintOf, loadInventoryManifest, verifyArtifactInventory, type DependencyFootprint, type InventoryResult } from "./artifact-inventory.ts";
 import { stageNpmCore } from "./pack-core.ts";
 import { buildPyWheel, verifyPyWheel } from "./build-py-wheel.ts";
 import { checkCoreArchive, checkNativeDirectoryBindings } from "./core-artifact.ts";
@@ -28,11 +29,12 @@ import { whyNotReleasable } from "./changelog-heading.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
 
 export const GATE_SCHEMA = { id: "parley-vous.tooling.release_gate", version: "1.0.0" } as const;
-export const REPORT_SCHEMA = { id: "parley-vous.tooling.release_report", version: "1.1.0" } as const;
+export const REPORT_SCHEMA = { id: "parley-vous.tooling.release_report", version: "1.2.0" } as const;
 
 export type GateCode =
   | "gate.tag_mismatch" | "gate.changelog_heading_missing" | "gate.not_on_default_branch" | "gate.dirty_tree"
   | "gate.artifact_mismatch" | "gate.manifest_differs" | "gate.workspace_range"
+  | "gate.inventory_unexpected" | "gate.inventory_missing"
   | ConsumerCode;
 
 export interface GateArtifact {
@@ -84,8 +86,16 @@ export interface Report {
     file: string; bytes: number; sha256: string;
     /** What npm prints as `shasum`, and what a lockfile and `npm stage view` record as `integrity`. */
     sha1: string; integrity: string;
-    /** Each file the artifact holds, by digest; for a tarball, relative to `package/`. */
-    files: { path: string; sha256: string }[];
+    /** Compressed archive size in bytes (equals `bytes`). */
+    compressed_bytes: number;
+    /** Sum of uncompressed sizes of every file inside the artifact. */
+    unpacked_bytes: number;
+    /** Declared runtime dependency footprint from the package manifest. */
+    dependency_footprint: DependencyFootprint;
+    /** Each file the artifact holds, by digest and byte size; for a tarball, relative to `package/`. */
+    files: { path: string; sha256: string; bytes: number }[];
+    /** Per-file §2 inclusion inventory check result when `artifact-inventory.json` is present. */
+    inventory: InventoryResult | null;
   } | null;
   gate: {
     phase: "publication"; passed: boolean; checker: { id: string; version: string };
@@ -453,10 +463,10 @@ export function runGate(o: GateOptions): Gate {
     lines.push({ event: "gate.artifact", package: pkg.name, version: inventory.version ?? pkg.version, file: basename(path), path, sha256, packed });
 
     const expected = pkg.kind === "py" ? pkg.file! : pkg.name;
-    const files: { path: string; sha256: string }[] = [];
+    const files: { path: string; sha256: string; bytes: number }[] = [];
     if (bytes && (inventory.name !== expected || inventory.version !== pkg.version)) {
       refuse("gate.artifact_mismatch", `${basename(path)} is ${inventory.name}@${inventory.version ?? "?"}, and the package being released is ${expected}@${pkg.version ?? "?"}`);
-    } else if (bytes && pkg.kind === "py") files.push({ path: basename(path), sha256: sha256! });
+    } else if (bytes && pkg.kind === "py") files.push({ path: basename(path), sha256: sha256!, bytes: bytes.length });
     else if (bytes && pkg.kind === "wheel") {
       try {
         verifyPyWheel(path, { requireCore: true });
@@ -466,7 +476,10 @@ export function runGate(o: GateOptions): Gate {
       const wheelDir = join(scratch, "wheel-unpacked");
       mkdirSync(wheelDir, { recursive: true });
       if (spawnSync("python3", ["-I", "-m", "zipfile", "-e", path, wheelDir]).status === 0) {
-        for (const f of filesUnder(wheelDir)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(wheelDir, f))) });
+        for (const f of filesUnder(wheelDir)) {
+          const data = readFileSync(join(wheelDir, f));
+          files.push({ path: f, sha256: digest("sha256", data), bytes: data.length });
+        }
         if (existsSync(join(repo, pkg.dir === "parley-vous-py" ? "packages/parley-vous-py/parley_vous/core/identity.json" : ""))) {
           try {
             checkCoreArchive(repo, path);
@@ -478,7 +491,10 @@ export function runGate(o: GateOptions): Gate {
     }
     else if (bytes && spawnSync("tar", ["-xzf", path, "-C", scratch]).status === 0 && existsSync(join(scratch, "package/package.json"))) {
       const root = join(scratch, "package");
-      for (const f of filesUnder(root)) files.push({ path: f, sha256: digest("sha256", readFileSync(join(root, f))) });
+      for (const f of filesUnder(root)) {
+        const data = readFileSync(join(root, f));
+        files.push({ path: f, sha256: digest("sha256", data), bytes: data.length });
+      }
       // npm rewrites or removes manifest fields it considers invalid when it packs, and publishes a
       // `workspace:` range verbatim. The published manifest must be the repository's.
       const packedManifest = parse(readFileSync(join(root, "package.json"), "utf8")) as Manifest | undefined;
@@ -501,6 +517,29 @@ export function runGate(o: GateOptions): Gate {
       }
       for (const map of ["dependencies", "peerDependencies", "optionalDependencies"] as const)
         for (const [dep, range] of Object.entries(packedManifest?.[map] ?? {})) if (String(range).startsWith("workspace:")) refuse("gate.workspace_range", `${basename(path)} declares ${dep}@${String(range)} in ${map}; npm publishes a workspace: range verbatim, and no installer outside this repository can resolve it`);
+    }
+
+    // ---- packed file inventory verification (flyingrobots/parley-vous#683) ----------------------
+    const unpackedBytes = files.reduce((sum, f) => sum + f.bytes, 0);
+    const pyprojectData = pkg.kind === "wheel" && existsSync(join(pkg.path, "pyproject.toml"))
+      ? (Bun.TOML.parse(readFileSync(join(pkg.path, "pyproject.toml"), "utf8")) as { project?: { dependencies?: unknown } })
+      : undefined;
+    const dependencyFootprint = dependencyFootprintOf(pkg.kind, pkg.manifest, pyprojectData);
+    const inventoryManifestPath = join(pkg.path, "artifact-inventory.json");
+    let inventoryResult: InventoryResult | null = null;
+    if (bytes && files.length > 0 && existsSync(inventoryManifestPath)) {
+      try {
+        const invManifest = loadInventoryManifest(inventoryManifestPath);
+        inventoryResult = verifyArtifactInventory(invManifest, files);
+        if (inventoryResult.unexpected.length > 0) {
+          refuse("gate.inventory_unexpected", `${basename(path)} contains ${inventoryResult.unexpected.length} file(s) not declared in packages/${pkg.dir}/artifact-inventory.json: ${inventoryResult.unexpected.slice(0, 10).join(", ")}${inventoryResult.unexpected.length > 10 ? ", …" : ""}`);
+        }
+        if (inventoryResult.missing.length > 0) {
+          refuse("gate.inventory_missing", `${basename(path)} is missing ${inventoryResult.missing.length} required file(s) declared in packages/${pkg.dir}/artifact-inventory.json: ${inventoryResult.missing.slice(0, 10).join(", ")}${inventoryResult.missing.length > 10 ? ", …" : ""}`);
+        }
+      } catch (error) {
+        refuse("gate.artifact_mismatch", `cannot verify inventory for ${basename(path)}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
 
     // ---- the reference released snapshots are compared with ---------------------------------------
@@ -557,7 +596,7 @@ export function runGate(o: GateOptions): Gate {
           : "same_json_value" as const;
         return { id: p.id, version: p.version, declared: declared.has(`${p.id}@${p.version}`), snapshot, snapshot_sha256: held ? digest("sha256", held) : null, released_in: naming[naming.length - 1]?.version ?? null, definition };
       }),
-      artifact: bytes && sha256 ? { file: basename(path), bytes: bytes.length, sha256, sha1: digest("sha1", bytes), integrity: `sha512-${digest("sha512", bytes, "base64")}`, files } : null,
+      artifact: bytes && sha256 ? { file: basename(path), bytes: bytes.length, sha256, sha1: digest("sha1", bytes), integrity: `sha512-${digest("sha512", bytes, "base64")}`, compressed_bytes: bytes.length, unpacked_bytes: unpackedBytes, dependency_footprint: dependencyFootprint, files, inventory: inventoryResult } : null,
       gate: {
         phase: "publication", passed, checker: { ...CHECK_SCHEMA },
         base: baseline?.event === "release.baseline" ? baseline.base : "", base_commit: baseline?.event === "release.baseline" ? baseline.commit : null,

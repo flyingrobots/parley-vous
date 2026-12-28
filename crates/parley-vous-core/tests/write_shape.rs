@@ -232,7 +232,7 @@ fn the_repository_pairs_other_than_end_and_error_are_held_too() {
     // H-F-3: a `redaction` line with `in` 0, above 2^53-1, a float, and null.
     let line = |member: &str| {
         format!(
-            r#"{{"event":"redaction","t":1,"seq":5,"run":"r",{member},"at":"/a","_schema":{{"id":"parley-vous.redaction","version":"1.0.0"}}}}"#
+            r#"{{"event":"redaction","t":1,"seq":5,"run":"r",{member},"at":"/a","_schema":{{"id":"parley-vous.redaction","version":"2.0.0"}}}}"#
         )
     };
     assert_eq!(check_line(&line(r#""in":1"#)), Ok(()));

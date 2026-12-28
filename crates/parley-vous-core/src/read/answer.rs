@@ -302,9 +302,14 @@ where
         streams,
         request,
         (opts, super::NumberProfile::Exact, false),
+        None,
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"
+)]
 pub(crate) fn query_with_profile<F, E, C, R, S>(
     fs: &mut F,
     env: &E,
@@ -313,6 +318,7 @@ pub(crate) fn query_with_profile<F, E, C, R, S>(
     streams: &mut S,
     request: &QueryRequest,
     (opts, numbers, package_layout): (&QueryOptions, super::NumberProfile<'_>, bool),
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<QueryOutcome, QueryError>
 where
     F: Filesystem,
@@ -344,7 +350,7 @@ where
         randomness,
         &mut run,
         accepted,
-        (&cwd, opts, &deadline, numbers, package_layout),
+        (&cwd, opts, &deadline, numbers, package_layout, admitted),
     )
     .map_err(|error| settle(&mut ports, run, error))
 }

@@ -136,7 +136,7 @@ if (modulePath === undefined) {
     const plan = (request: object) => JSON.parse(strict.decode(bridge.planOpen(utf8.encode(JSON.stringify({ request })))));
     expect(plan(question)).toEqual({
       outcome: { code: "open.planned" },
-      query: { asker: question.asker, view: "what-failed", window: question.window, budget: { records: 1 }, budgetDefaulted: false },
+      query: { asker: question.asker, view: "what-failed", window: { axis: "writer_t", ...question.window }, budget: { records: 1 }, budgetDefaulted: false },
       records: question.records,
     });
     const invalid = plan({});
@@ -150,8 +150,8 @@ if (modulePath === undefined) {
     const host = new MemoryHost();
     const bridge = instantiateBridge(module, host.ports());
     const id = { run: "missing", seq: 0 };
-    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
-      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [id, id] };
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "2.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { axis: "writer_t", from: 0, to: 5 }, records: [id, id] };
     const result = JSON.parse(strict.decode(bridge.read(utf8.encode(JSON.stringify({
       query, load: { history: ["absent.jsonl"], sidecars: false }, complete: true,
     })))));
@@ -171,8 +171,8 @@ if (modulePath === undefined) {
     const exact = '{"event":"thing","seq":1,"run":"seen","x":9007199254740993123,"nullable":null}';
     host.nodes.set("/work/profile.jsonl", { kind: "file", bytes: utf8.encode(raw + "\n" + exact + "\n") });
     const bridge = instantiateBridge(module, host.ports());
-    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
-      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 },
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "2.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { axis: "writer_t", from: 0, to: 5 },
       records: [{ run: "seen", seq: 0 }, { run: "seen", seq: 1 }, { run: "seen", seq: 1 }] };
     const text = strict.decode(bridge.read(utf8.encode(JSON.stringify({
       query, load: { history: ["profile.jsonl"], javascriptNumbers: true }, complete: true,

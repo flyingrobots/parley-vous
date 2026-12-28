@@ -108,6 +108,30 @@ pub(crate) fn quarantined_receipt_stem(name: &str) -> Option<&str> {
     parse(name).filter(|part| part.held).map(|part| part.stem)
 }
 
+/// The `(token, stem)` of a receipt set aside under the quarantine name `name` (`.held`), or
+/// `None` for any other name.
+pub(crate) fn quarantined_receipt_parts(name: &str) -> Option<(&str, &str)> {
+    parse(name)
+        .filter(|part| part.held)
+        .map(|part| (part.token, part.stem))
+}
+
+/// Whether `name` is the quarantined sidecar directory matching `token`, `stem`, and optional
+/// head digest prefix `owner`.
+pub(crate) fn quarantined_sidecars_matches(
+    name: &str,
+    token: &str,
+    stem: &str,
+    owner: Option<&str>,
+) -> bool {
+    parse(name).is_some_and(|part| {
+        !part.held
+            && part.token == token
+            && part.stem == stem
+            && owner.is_none_or(|expected| part.owner == Some(expected))
+    })
+}
+
 impl Part<'_> {
     /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
     pub(super) fn original(&self) -> String {

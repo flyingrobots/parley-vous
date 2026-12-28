@@ -33,11 +33,11 @@ impl Sources {
         let mut order = MemberOrder::new();
         let strings = |names: &[&str]| names.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         for (path, keys) in [
-            ("asker", &["tool", "cwd", "task"][..]),
+            ("asker", &["tool", "cwd", "task", "on_behalf_of"][..]),
             ("budget", &["records", "bytes", "ms"]),
             ("query", &["run", "seq"]),
-            ("window", &["from", "to"]),
-            ("loss", &["bound", "excluded", "folded"]),
+            ("window", &["axis", "from", "to"]),
+            ("loss", &["bound", "by", "excluded", "folded"]),
         ] {
             order.insert(vec![path.to_owned()], strings(keys));
         }
@@ -54,19 +54,30 @@ impl Sources {
             order.insert(
                 prefix.clone(),
                 strings(&[
-                    "run", "tool", "v", "argv", "resolved", "inv", "outcome", "reason", "head",
-                    "folded", "dropped",
+                    "run",
+                    "tool",
+                    "v",
+                    "argv",
+                    "resolved",
+                    "inv",
+                    "reported",
+                    "assessment",
+                    "head",
+                    "folded",
+                    "dropped",
                 ]),
             );
             let mut folded = prefix.clone();
             folded.push("folded".to_owned());
             order.insert(folded, strings(&["others", "records", "stands_for"]));
             let head = by_run.get(section.run.as_str()).and_then(|b| {
+                let (Some(from), Some(to)) = (window.from, window.to) else {
+                    return None;
+                };
                 b.records.iter().find(|r| {
                     r.is_protocol("receipt.head")
-                        && r.t.is_some_and(|t| {
-                            i64::try_from(t).is_ok_and(|t| window.from <= t && t <= window.to)
-                        })
+                        && r.t
+                            .is_some_and(|t| i64::try_from(t).is_ok_and(|t| from <= t && t <= to))
                 })
             });
             if section.resolved.is_some()

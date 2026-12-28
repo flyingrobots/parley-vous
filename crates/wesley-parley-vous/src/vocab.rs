@@ -54,6 +54,7 @@ pub const DIRECTIVES: &[(&str, &[&str])] = &[
     ("parley_vous_not_equal", &["int"]),
     ("parley_vous_minItems", &["value"]),
     ("parley_vous_maxItems", &["value"]),
+    ("parley_vous_uniqueItems", &[]),
     ("parley_vous_minProperties", &["value"]),
     ("parley_vous_exclusive", &["fields"]),
     ("parley_vous_any_non_empty", &["fields"]),
@@ -251,6 +252,15 @@ pub fn catalog(ir: &WesleyIR) -> Result<Catalog, Error> {
             return fail(format!(
                 "{}: message {} is declared twice",
                 t.name, identity.id
+            ));
+        }
+        if let Some(other) = messages
+            .iter()
+            .find(|m: &&Message| m.id.eq_ignore_ascii_case(&identity.id))
+        {
+            return fail(format!(
+                "{}: message {}'s schema file {}.schema.json is the message {}'s file but for case, and a case-insensitive volume holds one of them",
+                t.name, identity.id, identity.id, other.id
             ));
         }
         let object = object(&mut cx, t, Some(&identity))?;
@@ -802,6 +812,7 @@ fn field(
                 item: Box::new(item),
                 min_items: None,
                 max_items: None,
+                unique_items: false,
             }
         } else {
             item
@@ -868,6 +879,12 @@ fn field(
         } else {
             *max_items = Some(v);
         }
+    }
+    if arg(d, "parley_vous_uniqueItems", &at)?.is_some() {
+        let Value::List { unique_items, .. } = &mut value else {
+            return fail(format!("{at}: @parley_vous_uniqueItems needs a list"));
+        };
+        *unique_items = true;
     }
     if let Some(c) = arg(d, "parley_vous_minProperties", &at)? {
         let v = u64_arg(&c, "value", &at)?;

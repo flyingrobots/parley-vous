@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.history.transform/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.history.transform/2.0.0",
   "title": "parley-vous history transform",
   "description": "The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.",
   "type": "object",
@@ -11,6 +11,7 @@
     "run",
     "name",
     "sha256",
+    "losses",
     "_schema",
     "producer"
   ],
@@ -45,6 +46,119 @@
       "format": "parley-vous-sha256",
       "description": "SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it."
     },
+    "losses": {
+      "type": "object",
+      "required": [
+        "known"
+      ],
+      "properties": {
+        "known": {
+          "enum": [
+            "declared",
+            "unknown",
+            "withheld"
+          ],
+          "description": "Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "pointer",
+              "effect"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string",
+                "minLength": 1,
+                "description": "JSON Pointer template naming the affected position."
+              },
+              "effect": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it."
+              }
+            }
+          },
+          "description": "Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise."
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": [
+          "known"
+        ],
+        "properties": {
+          "known": {
+            "const": "declared"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "pointer",
+                "effect"
+              ],
+              "properties": {
+                "pointer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "JSON Pointer template naming the affected position."
+                },
+                "effect": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it."
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "type": "object",
+          "required": [
+            "entries"
+          ],
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "pointer",
+                  "effect"
+                ],
+                "properties": {
+                  "pointer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "JSON Pointer template naming the affected position."
+                  },
+                  "effect": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "What the transform's contract says it can lose from the lines it projects (contracts Table 6)."
+    },
     "_schema": {
       "type": "object",
       "required": [
@@ -57,7 +171,7 @@
           "const": "parley-vous.history.transform"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }

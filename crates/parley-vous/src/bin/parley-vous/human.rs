@@ -137,7 +137,7 @@ fn field_str<'a>(value: &'a Value, key: &str) -> &'a str {
 fn render_record(record: &Value, raw_line: &str) -> String {
     let event = field_str(record, "event");
     match event {
-        "run" | "query" => String::new(),
+        "run" | "query" | "page" => String::new(),
         "end" if record.get("status").and_then(Value::as_u64) == Some(0) => String::new(),
         "end" => {
             let status = record
@@ -193,13 +193,30 @@ fn render_lens(record: &Value) -> String {
     if let Some(window) = record.get("window")
         && let (Some(from), Some(to)) = (window.get("from"), window.get("to"))
     {
-        let _ = writeln!(out, "window: {from}..{to}");
+        if let Some(axis) = window
+            .get("axis")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = writeln!(out, "window: {axis} {from}..{to}");
+        } else {
+            let _ = writeln!(out, "window: {from}..{to}");
+        }
     }
     if let Some(budget) = record.get("budget") {
         write_budget(&mut out, budget, record.get("fold"));
     }
+    if let Some(coverage) = record.get("coverage") {
+        write_coverage(&mut out, coverage, record.get("evidence"));
+    }
+    if let Some(validation) = record.get("validation") {
+        write_validation(&mut out, validation);
+    }
+    if let Some(authority) = record.get("authority") {
+        write_authority(&mut out, authority);
+    }
     if let Some(loss) = record.get("loss") {
-        write_loss(&mut out, loss);
+        write_loss(&mut out, loss, record.get("coverage"));
     }
     write_runs(&mut out, record.get("runs").and_then(Value::as_array));
     write_records(&mut out, record.get("records").and_then(Value::as_array));
@@ -234,12 +251,71 @@ fn write_budget(out: &mut String, budget: &Value, fold: Option<&Value>) {
     out.push('\n');
 }
 
-fn write_loss(out: &mut String, loss: &Value) {
+fn write_coverage(out: &mut String, coverage: &Value, evidence: Option<&Value>) {
+    let scope = field_str(coverage, "scope");
+    let basis = field_str(coverage, "basis");
+    let inventory = field_str(coverage, "inventory");
+    let examined = field_str(coverage, "examined");
+    let stable = evidence.map_or("unknown", |e| {
+        let s = field_str(e, "stable");
+        if s.is_empty() { "unknown" } else { s }
+    });
+    let sources = evidence
+        .and_then(|e| e.get("sources"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let _ = write!(
+        out,
+        "coverage: {examined} (scope={scope}, basis={basis}, inventory={inventory}, stable={stable}, sources={sources})"
+    );
+    if examined == "whole" && basis == "listing" && stable == "unknown" {
+        let _ = write!(
+            out,
+            " — every enumerated record was examined; stable snapshot was not established"
+        );
+    } else if stable == "unknown" {
+        let _ = write!(out, " — stable snapshot was not established");
+    }
+    out.push('\n');
+}
+
+fn write_validation(out: &mut String, validation: &Value) {
+    let unvalidated = validation
+        .get("unvalidated")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if unvalidated != 0 {
+        let _ = writeln!(out, "validation: {unvalidated} record(s) not validated");
+    }
+}
+
+fn write_authority(out: &mut String, authority: &Value) {
+    let policy_id = authority.get("policy").map_or("", |p| field_str(p, "id"));
+    let policy_version = authority
+        .get("policy")
+        .map_or("", |p| field_str(p, "version"));
+    let disclosure = field_str(authority, "disclosure");
+    let narrowing = field_str(authority, "narrowing");
+    let _ = writeln!(
+        out,
+        "authority: policy={policy_id}@{policy_version}, disclosure={disclosure}, narrowing={narrowing}"
+    );
+}
+
+fn write_loss(out: &mut String, loss: &Value, coverage: Option<&Value>) {
     let bound = field_str(loss, "bound");
     let excluded = loss
         .get("excluded")
         .map_or_else(|| String::from("0"), ToString::to_string);
-    let _ = write!(out, "loss: {bound}, {excluded} excluded");
+    let _ = write!(out, "loss: {bound}");
+    if let Some(coverage) = coverage {
+        let scope = field_str(coverage, "scope");
+        let basis = field_str(coverage, "basis");
+        if !scope.is_empty() && !basis.is_empty() {
+            let _ = write!(out, " (scope={scope}, basis={basis})");
+        }
+    }
+    let _ = write!(out, ", {excluded} excluded");
     if let Some(folded) = loss.get("folded") {
         let _ = write!(out, ", {folded} folded");
     }

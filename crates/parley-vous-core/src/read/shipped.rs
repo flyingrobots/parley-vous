@@ -87,4 +87,33 @@ pub(super) const SHIPPED: &[(&str, &str)] = &[
         "parley-vous.warning",
         include_str!("../../schema-data/schemas/parley-vous.warning.schema.json"),
     ),
+    // Frozen released 1.0.0 snapshots kept alongside 2.0.0 so prior receipts stay valid (spec §4.5).
+    (
+        "parley-vous.cache.hit",
+        include_str!("../../schema-data/released/parley-vous.cache.hit/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.doctor.summary",
+        include_str!("../../schema-data/released/parley-vous.doctor.summary/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.end",
+        include_str!("../../schema-data/released/parley-vous.end/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.history.transform",
+        include_str!("../../schema-data/released/parley-vous.history.transform/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.lens",
+        include_str!("../../schema-data/released/parley-vous.lens/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.query",
+        include_str!("../../schema-data/released/parley-vous.query/1.0.0.schema.json"),
+    ),
+    (
+        "parley-vous.redaction",
+        include_str!("../../schema-data/released/parley-vous.redaction/1.0.0.schema.json"),
+    ),
 ];

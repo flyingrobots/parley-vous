@@ -7,6 +7,18 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Changed
+
+- **`parley-vous.doctor.summary` 2.0.0** names its claim, inputs, obligations and limitations (flyingrobots/parley-vous#592, RFC 0001 task T9, gate row F16, C10 Law of Non-Overstatement, OG-32). Adds `verdict` (`CONFORMS`, `PARTIAL`, `NON_CONFORMING`), `claim`, `inputs` (`stdout`, `stderr`, `receipt`, optional `exit_status`), `obligations` (`checked`, `skipped`), and `limitations` to `DoctorSummary`. `parley-vous doctor` adds `--claim CLAIM` (`run.conformance`, `receipt.conformance`, `schema.validation`, `protocol.envelope`), `--exit-status N` (reporting `R7.exit_status_mismatch` under spec §3.3 when it disagrees with the delivered `end.status`), and `--human` / `--humanize` rendered directly from the JSON verdict records. Exits `0` only on `CONFORMS` and `1` on `PARTIAL` or `NON_CONFORMING`. Hand-written fixtures live under `conformance/og/OG-32/`.
+
+- **`parley-vous.lens` 2.0.0** and **`parley-vous.query` 2.0.0** carry evidence, coverage, validation, loss and authority (flyingrobots/parley-vous#564, RFC 0001 task T4a, gate rows F1, F2, F3, F4 and F12, contracts Table 2, Table 3a-ii, Table 3a-iii, Table 3b-ii, Table 3b-iii and `parley-vous.query`). Adds shared `Authority` (`policy`, `disclosure`, `narrowing` — on `parley-vous.lens` only) and `RequestedAuthority` (`source`, optional `policy` required when `source` is `named`) on `parley-vous.query`; adds required `window.axis` (reserved-open, known `writer_t`, with `from` and `to` required when `axis` is `writer_t`) and optional `asker.on_behalf_of` on both messages; adds `evidence` (`identity`, optional `id: Commitment`, `stable`, `sources`), `coverage` (`scope`, `basis`, `inventory`, `examined`), `validation` (`unvalidated`) and `loss.by: [LossEntry!]!` on `parley-vous.lens`; updates `loss.bound` to the closed set `none_in_scope`, `count_only`, `unknown` (with root guard setting `excluded: 0, folded: 0` when `none_in_scope`); replaces `runs[].outcome` and `runs[].reason` with `runs[].reported: ReportedOutcome!` and `runs[].assessment: OutcomeAssessment!`.
+
+- **`parley-vous.cache.hit` 2.0.0** requires `receipt_id` and `inv_derivation`; `receipt` is optional (flyingrobots/parley-vous#567, RFC 0001 task T5, gate row F5, contracts Table 4, ruling B6). `receipt_id` is a required `Commitment` (`over: "receipt-bytes/1"`), asserting identification only and never verification against an expected commitment. `spec/parley-vous-v0.3.md` §2.3 documents the identification-only rule and the verify-before-serving obligation for any future component that serves cached answers.
+
+- **`parley-vous.history.transform` 2.0.0** requires `losses` (flyingrobots/parley-vous#569, RFC 0001 task T6, gate row F6, contracts Table 6). Adds `TransformLosses` (`known`: `declared` | `unknown` | `withheld`; `entries`: required exactly when `known` is `declared`, forbidden otherwise). The Rust writer emits `losses.known: "unknown"` by default for transforms that declare nothing, and `losses.known: "declared"` entries for built-in secret transforms. `spec/parley-vous-v0.3.md` §8 documents that a stream projection is identified by `(run, transform.sha256)`, its source is unbound, and it is never eligible for reuse as the original.
+
+- **`parley-vous.end` 2.0.0** and **`parley-vous.redaction` 2.0.0** track updated schema descriptions alongside the frozen `1.0.0` snapshots kept for multi-version validation.
+
 ## [0.4.0] — 2026-12-26
 
 First coordinated Parley-vous release aligning all four distribution surfaces (`parley-vous`,

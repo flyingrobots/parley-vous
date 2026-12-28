@@ -490,6 +490,8 @@
         "gate.artifact_mismatch",
         "gate.manifest_differs",
         "gate.workspace_range",
+        "gate.inventory_unexpected",
+        "gate.inventory_missing",
         "consumer.unreadable",
         "consumer.inside_workspace",
         "consumer.install_failed",

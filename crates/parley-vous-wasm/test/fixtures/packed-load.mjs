@@ -102,7 +102,7 @@ const makeSidecarRun = (id, t) => {
   writeFileSync(sidecarPath, restored);
   const head = {
     event: "receipt.head", t, seq: 1, run: id, tool: "t", v: "1.0.0",
-    argv: ["t", "go"], resolved: { command: "go" }, inputs: [], inv: invocation,
+    argv: ["t", "go"], resolved: { command: "go" }, inputs: [], inv: invocation, inv_derivation: "core/1",
     _schema: { id: "parley-vous.receipt.head", version: "1.0.0" },
   };
   const ref = {

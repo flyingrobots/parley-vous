@@ -70,6 +70,11 @@ pub struct Load {
     pub defects: Vec<Defect>,
     /// How many of each there are.
     pub counts: Counts,
+    /// Per-file raw byte identities keyed by normalised file path, for building the evidence
+    /// manifest (`read::evidence`).
+    pub(crate) file_identities: BTreeMap<String, super::file::FileIdentity>,
+    /// Files listed by the locator that failed to open/read during acquisition.
+    pub(crate) unreadable: Vec<(Where, String)>,
 }
 
 /// What a load found, counted.
@@ -119,7 +124,18 @@ pub(crate) fn load_for(
     opts: &LoadOptions,
     numbers: super::NumberProfile<'_>,
 ) -> Result<Load, LocateError> {
-    let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
+    load_for_admitted(fs, env, opts, numbers, None)
+}
+
+pub(crate) fn load_for_admitted(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+    admitted: Option<&super::AdmittedSources>,
+) -> Result<Load, LocateError> {
+    let loaded =
+        super::locate::read_located_for_admitted(fs, env, &opts.locate, numbers, admitted)?;
     Ok(assemble(fs, &loaded, opts, None, numbers))
 }
 
@@ -166,11 +182,10 @@ pub(super) fn assemble(
     load.defects.extend(loaded.located.problems.iter().cloned());
     let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
     attribute_located_receipts(&loaded.located.problems, &mut defects_by_run);
-    for (_, error) in &loaded.unreadable {
+    for (kind, error) in &loaded.unreadable {
         if let ReadError::Unreadable { defect, .. } = error {
             load.defects.push((**defect).clone());
-            // A receipt named for a run that could not be read is the run's own defect: its
-            // lines are missing from the run's sequence.
+            load.unreadable.push((*kind, defect.file.clone()));
             if let Some(run) = &defect.run {
                 defects_by_run
                     .entry(run.clone())
@@ -182,6 +197,10 @@ pub(super) fn assemble(
 
     let mut sources_by_run: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, (kind, read)) in loaded.reads.iter().enumerate() {
+        if let Some(identity) = &read.identity {
+            load.file_identities
+                .insert(read.path.clone(), identity.clone());
+        }
         load.files.push(FileSummary {
             file: read.path.clone(),
             kind: *kind,

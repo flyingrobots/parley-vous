@@ -87,6 +87,7 @@ where
         host.streams,
         request,
         (options, numbers),
+        None,
     ) {
         Ok(OpenOutcome::Answered(open)) if complete => super::complete::answered(*open),
         Ok(OpenOutcome::Declined(open)) if complete => super::complete::declined(*open),
@@ -117,7 +118,14 @@ where
                     format!("/query/{name}")
                 })
                 .collect();
-            answer(outcome::pointing(code, pointers))
+            let structured = refusals
+                .into_iter()
+                .map(super::plan::open_refusal)
+                .collect();
+            ReadAnswer {
+                refusals: Some(structured),
+                ..answer(outcome::pointing(code, pointers))
+            }
         }
         Err(error) => failure(error),
     }
@@ -132,7 +140,7 @@ fn body(record: LoadedRecord) -> Option<Map<String, Value>> {
     }
 }
 
-pub(super) fn opened(entry: Opened) -> OpenedRecord {
+pub(crate) fn opened(entry: Opened) -> OpenedRecord {
     let outcome = match entry.outcome {
         OpenOutcomeKind::Opened => OpenedKind::Opened,
         OpenOutcomeKind::OverBudget => OpenedKind::OverBudget,

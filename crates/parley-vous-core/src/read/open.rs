@@ -50,7 +50,7 @@ use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
-use super::direct::{Resolution, load_runs_writing};
+use super::direct::{Resolution, load_runs_admitted};
 use super::load::{Load, LoadOptions};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
@@ -63,7 +63,7 @@ use super::recorded::{
 use super::respond::decline_on_run;
 use super::retention::{expiry, retain_reads};
 use super::reuse::{Lookup, Ruling};
-use crate::messages::RecordId;
+use crate::messages::{Page, RecordId, SchemaRef};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
 
@@ -701,6 +701,8 @@ fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
         actual: None,
         matches_record: false,
         disagrees: false,
+        receipt_file: Some(pointer.file.clone()),
+        path_state: super::bundle::SidecarPathState::Present,
     };
     Found {
         record: Some(pointer),
@@ -979,9 +981,14 @@ where
         streams,
         request,
         (opts, super::NumberProfile::Exact),
+        None,
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"
+)]
 pub(crate) fn open_records_with_profile<F, E, C, R, S>(
     fs: &mut F,
     env: &E,
@@ -990,6 +997,7 @@ pub(crate) fn open_records_with_profile<F, E, C, R, S>(
     streams: &mut S,
     request: &OpenRequest,
     (opts, numbers): (&QueryOptions, super::NumberProfile<'_>),
+    admitted: Option<&super::AdmittedSources>,
 ) -> Result<OpenOutcome, QueryError>
 where
     F: Filesystem,
@@ -1027,7 +1035,7 @@ where
         randomness,
         &mut run,
         accepted,
-        (&cwd, opts, &deadline, numbers),
+        (&cwd, opts, &deadline, numbers, admitted),
     )
     .map_err(|error| settle(&mut ports, run, error))
 }
@@ -1039,10 +1047,16 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
-    read: (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
+    read: (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        Option<&super::AdmittedSources>,
+    ),
 ) -> Result<OpenOutcome, QueryError> {
     let opts = read.1;
-    let mut message = query_message(&accepted.query, opts.session.as_deref());
+    let mut message = query_message(&accepted.query, opts.session.as_deref(), read.4);
     message.records = Some(
         accepted
             .records
@@ -1124,7 +1138,13 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
-    (cwd, opts, deadline, numbers): (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
+    (cwd, opts, deadline, numbers, admitted): (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        Option<&super::AdmittedSources>,
+    ),
     (seq, recorded): (u64, bool),
 ) -> Result<OpenOutcome, QueryError> {
     let query = &accepted.query;
@@ -1154,16 +1174,29 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         validate: opts.validate,
     };
     let own_run = String::from(run.started().writer.id());
-    // The runs the ids name, each once; the drill-down's own run is never answered from a load.
-    let runs: BTreeSet<String> = accepted
+    // Table 3d rows 1 & 3: withheld runs are excluded before loading, probing, or reporting.
+    let visible_records: Vec<RecordKey> = accepted
         .records
+        .iter()
+        .filter(|k| !admitted.is_some_and(|a| a.is_run_withheld(&k.run)))
+        .cloned()
+        .collect();
+    // The runs the ids name, each once; the drill-down's own run is never answered from a load.
+    let runs: BTreeSet<String> = visible_records
         .iter()
         .filter(|k| k.run != own_run)
         .map(|k| k.run.clone())
         .collect();
-    let super::direct::RunsLoad { load, resolution } =
-        load_runs_writing(ports.fs, env, &load_options, &runs, Some(&own_run), numbers)
-            .map_err(|error| load_failed(ports, run, error))?;
+    let super::direct::RunsLoad { load, resolution } = load_runs_admitted(
+        ports.fs,
+        env,
+        &load_options,
+        &runs,
+        Some(&own_run),
+        numbers,
+        admitted,
+    )
+    .map_err(|error| load_failed(ports, run, error))?;
     if let Some(validator) = numbers.validator() {
         finish_validation(ports, run, validator)?;
     }
@@ -1184,7 +1217,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         );
     }
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
-    let opened = open_in_order_for(&load, &own_run, &accepted.records, bytes, numbers);
+    let opened = open_in_order_for(&load, &own_run, &visible_records, bytes, numbers);
     let reading = deadline.check(ports.clock);
     if reading.passed {
         drop(opened);
@@ -1197,6 +1230,35 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
         );
     }
     let counts = OpenCounts::of(&opened);
+    report_and_emit(ports, run, &opened, counts)?;
+    // The outcomes are built: retention now cannot delete beneath this drill-down's evaluation.
+    retain_reads(ports, randomness, run, opts.retention, &load)?;
+    let ended = run
+        .end(ports.fs, ports.clock, ports.streams, 0)
+        .map_err(QueryError::Write)?;
+    Ok(OpenOutcome::Answered(Box::new(OpenAnswer {
+        run: own_run,
+        receipt: run.started().place.path.clone(),
+        query: query_id,
+        accepted,
+        opened,
+        counts,
+        load,
+        resolution,
+        status: ended.status,
+        recorded,
+    })))
+}
+
+/// Records the drill-down's outcome counts step and emits one `parley-vous.page` line per
+/// requested identity, in request order, carrying the Wesley-generated `OpenedRecord` payload with
+/// the original record nested under its own envelope (flyingrobots/parley-vous#433).
+fn report_and_emit<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    opened: &[Opened],
+    counts: OpenCounts,
+) -> Result<(), QueryError> {
     ports.step(
         run,
         format!("opened {} of {} record(s)", counts.opened, counts.asked),
@@ -1214,23 +1276,34 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
             None,
         ),
     )?;
-    // The outcomes are built: retention now cannot delete beneath this drill-down's evaluation.
-    retain_reads(ports, randomness, run, opts.retention)?;
-    let ended = run
-        .end(ports.fs, ports.clock, ports.streams, 0)
-        .map_err(QueryError::Write)?;
-    Ok(OpenOutcome::Answered(Box::new(OpenAnswer {
-        run: own_run,
-        receipt: run.started().place.path.clone(),
-        query: query_id,
-        accepted,
-        opened,
-        counts,
-        load,
-        resolution,
-        status: ended.status,
-        recorded,
-    })))
+    for (index, entry) in opened.iter().enumerate() {
+        let cursor = opened
+            .get(index + 1)
+            .map(|next| format!("{}:{}:{}", index + 1, next.id.run, next.id.seq));
+        let has_more = cursor.is_some();
+        let payload = crate::bridge::opened_record(entry.clone());
+        let extra = match serde_json::to_value(&payload) {
+            Ok(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        let page = Page {
+            event: String::from("page"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            cursor,
+            has_more,
+            schema: SchemaRef {
+                id: String::from(Page::SCHEMA_ID),
+                version: String::from(Page::SCHEMA_VERSION),
+            },
+            producer: crate::write::placeholder_producer(),
+            extra,
+        };
+        let record = Record::from_message(&page).map_err(QueryError::Write)?;
+        ports.emit(run, Route::Stdout, &record)?;
+    }
+    Ok(())
 }
 
 /// Reports a drill-down past its deadline at `phase` as a read's decline (a step and a

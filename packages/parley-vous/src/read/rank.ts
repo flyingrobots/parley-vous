@@ -35,7 +35,6 @@
 import type { LoadedRecord } from "./load.ts";
 import type { AcceptedQuery, View } from "./query.ts";
 import { readerRule } from "../core/reader-rank.ts";
-import type { RunOutcome } from "../messages.generated.ts";
 
 /**
  * The three tiers, best first. A tier is a property of the record, except that the `failure` tier
@@ -50,9 +49,9 @@ export type Tier = (typeof TIERS)[number];
  * that failed is nearer what a change purpose needs than a run whose fate is unknown, which is
  * nearer than a run known to have succeeded.
  */
-export const OUTCOMES = ["failed", "undetermined", "succeeded"] as const satisfies readonly Outcome[];
+export const OUTCOMES = ["failed", "undetermined", "succeeded"] as const;
 /** A run's outcome, as `parley-vous.lens` carries it in a run section. */
-export type Outcome = RunOutcome;
+export type Outcome = (typeof OUTCOMES)[number];
 
 /**
  * The views that imply a change, derived from the vocabulary rather than from a field.

@@ -3,8 +3,14 @@ export type BookkeepingOp = "create" | "append" | "delete";
 export type DroppedField = "resolved" | "argv" | "inv" | "v" | "tool";
 export type FootprintComplete = "claimed_complete" | "known_partial" | "unknown";
 export type OutputState = "unknown" | "withheld";
-export type RunOutcome = "failed" | "undetermined" | "succeeded";
-export type RunReason = "no_end_in_window" | "end_status_unusable";
+export type TransformLossesKnown = "declared" | "unknown" | "withheld";
+export interface Authority {
+    policy: PolicyRef;
+    /** Reserved-open. Known: authorized_scope (every result field may describe the authorized scope), restricted (the policy withholds some result fields; fixed markers stand in for them). A reader that does not know the value reads it as restricted. */
+    disclosure: string;
+    /** Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. possible never depends on, and does not establish, that excluded evidence exists (B5, ruled). */
+    narrowing: string;
+}
 export interface Bookkeeping {
     op: BookkeepingOp;
     scope: string;
@@ -26,10 +32,24 @@ export interface Commitment {
     /** Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version). */
     hex: string;
 }
+export interface DoctorInputs {
+    stdout: boolean;
+    stderr: boolean;
+    receipt: "present" | "absent" | "not_named";
+    exit_status?: number;
+}
 export interface DoctorLineCounts {
     stdout: number;
     stderr: number;
     receipt: number;
+}
+export interface DoctorObligations {
+    checked: string[];
+    skipped: DoctorSkippedObligation[];
+}
+export interface DoctorSkippedObligation {
+    obligation: string;
+    reason: string;
 }
 export interface EmittedType {
     id: string;
@@ -85,27 +105,77 @@ export interface LensAsker {
     tool: string;
     cwd?: string;
     task?: string;
+    /** An asserted, unauthenticated principal. Grants nothing, and is never copied into authority. */
+    on_behalf_of?: string;
 }
 export interface LensBudget {
     records: number;
     bytes?: number;
     ms?: number;
 }
+export interface LensCoverage {
+    /** Reserved-open. Known: window, records. window means the authorized sources, cut by the lens's window on its axis. Stated before loading, never derived from what loaded. A reader that does not know the value treats coverage as unknown throughout (Table 3a-v). */
+    scope: string;
+    /** Reserved-open. Known: listing. What the inventory rests on. A reader that does not know the value treats inventory as unknown (Table 3a-v). */
+    basis: string;
+    /** Closed: established, unknown. established means every authorized source was enumerated without an enumeration error, relative to coverage.basis. */
+    inventory: "established" | "unknown";
+    /** Closed: whole, partial, unknown. Decided by Table 3a-ii and nothing else. whole is listing-relative when basis is listing and may stand beside stable: unknown. */
+    examined: "whole" | "partial" | "unknown";
+}
+export interface LensEvidence {
+    /** Closed: identified, unidentified, withheld. id is required exactly when identified. Under a policy that discloses identity: identified when a valid manifest identity was established, unidentified otherwise. Under a policy that withholds identity: withheld always. */
+    identity: "identified" | "unidentified" | "withheld";
+    /** A commitment over evidence-set/1 naming the reader's manifest. Present exactly when identity is identified. */
+    id?: Commitment;
+    /** Closed: stable, unstable, unknown. stable and unstable need a named snapshot mechanism. A reader with no such mechanism writes unknown. */
+    stable: "stable" | "unstable" | "unknown";
+    /** Logical tokens for the authorized sources, never paths; key as in the manifest (Table 8). Reserved-open: kind is receipts or history; location is repository, state or configured. An unknown token is read as "a source this reader cannot describe". */
+    sources: LensEvidenceSource[];
+}
+export interface LensEvidenceSource {
+    /** A label unique within the manifest, assigned by the host configuration, that names no path: repository, state, configured-1, configured-2 and so on. Reserved-open; an unknown token is read as "a source this reader cannot describe". */
+    key: string;
+    /** Reserved-open. Known: receipts, history. An unknown token is read as "a source this reader cannot describe". */
+    kind: string;
+    /** Reserved-open. Known: repository, state, configured. An unknown token is read as "a source this reader cannot describe". */
+    location: string;
+}
 export interface LensLoss {
-    /** What kind of statement the loss is. none: nothing in the window was left out, so the result and the window hold the same records and excluded must be 0. Not restricted to the identity view: a view orders a result and filters none of it (flyingrobots/parley#49), so any view whose result reached the end of its order lost nothing. count-only: the excluded count is all that is known, which is a weak proxy. A measured distortion bound needs a translator to measure it and is a later version of this schema. */
-    bound: "none" | "count-only";
-    /** How many records in the window the view did not name, whatever left them out: the budget, or a fold (folded). A proxy and a weak one: one withheld record can matter more than fifty, so this count cannot bound what the view loses. */
+    /** Closed: none_in_scope, count_only, unknown. Decided by Table 3a-iii and nothing else. none_in_scope requires excluded 0, folded 0, an empty by, and coverage.examined whole (the empty by and coverage.examined whole rules are reader checks until enforced by T4c). */
+    bound: "none_in_scope" | "count_only" | "unknown";
+    /** The loss ledger, one entry per kind and unit; may be empty. Empty is a claim, not a default. */
+    by: LossEntry[];
+    /** How many records the reader loaded and examined, other than those of a withheld run (Table 3d row 4), the answer does not name (the budget's cut and the fold's). Always exact. */
     excluded: number;
-    /** How many of excluded were left out because their run was folded into another run of the same invocation and the same result, rather than by the budget (flyingrobots/parley#79): the records of every run the fold left out. A runs section's folded.records counts those its own run stands for, so the sections' folded.records sum to this number unless the budget left a run that stands for others out of records; that run has no section, so the sum is then smaller and this count is all the lens says of its fold. It depends on the window, the view and fold, never on the budget, so excluded minus folded is what the budget cut. At most excluded, which a schema cannot check; a reader can. Optional so that lines written under the earlier drafts still validate; parley-read always writes it, 0 included. */
+    /** How many of excluded the fold left out. Always exact; at most excluded, which a schema cannot check; a reader can. */
     folded?: number;
 }
 export interface LensQueryRef {
     run: string;
     seq: number;
 }
+export interface LensValidation {
+    /** Distinct record occurrences (run, seq) in scope, other than those of a withheld run (Table 3d row 4), that carry a protocol id (parley-vous.*), were obtained and read, and were left partial under spec §4.5 (record.unknown_pair, record.number_undecided). Always exact. */
+    unvalidated: number;
+}
 export interface LensWindow {
-    from: number;
-    to: number;
+    /** The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window. */
+    axis: string;
+    /** Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history". */
+    from?: number;
+    /** Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from. */
+    to?: number;
+}
+export interface LossEntry {
+    /** Reserved-open. Known: budget, folded, filtered, unavailable, invalid, conflicting, redacted, not_permitted, not_retained, unknown. A reader that does not know the value reads the entry as kind unknown. */
+    kind: string;
+    /** What is counted. Reserved-open. Known: record, line, run, receipt, sidecar, segment. Counts in different units are never added, and a count in a unit the reader does not know is compared with nothing. */
+    unit: string;
+    /** Reserved-open. Known: exact (count is the number), unknown (the number is not established, and count is absent). A later contract may add a bounded quantity (RFC C3). A reader that does not know the value reads it as unknown and ignores count. count is required with exact; it is forbidden with unknown and on a not_permitted entry, as reader checks, and is left open under a later quantity, which may carry one. */
+    quantity: string;
+    /** At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written. The fixed marker of Table 3a-iv's fourth case carries no count and asserts no affected unit. */
+    count?: number;
 }
 export interface ManifestCommitment {
     /** The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching. */
@@ -134,6 +204,14 @@ export interface OccurrenceRef {
     slot: string;
     /** The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid. */
     seq?: number;
+}
+export interface OutcomeAssessment {
+    /** Closed; a further verdict is a major version. succeeded, failed: the rule was applied and yields it. not_established: the rule was applied and the reader writes neither, for the reason given. not_assessed: the reader did not apply the rule, and claims nothing about the records. */
+    status: "succeeded" | "failed" | "not_established" | "not_assessed";
+    /** Present exactly when status is not_established. Reserved-open. Known: records_conflict, terminal_unusable, records_not_interpreted, tool_defined_status, no_terminal_in_window, support_withheld. An unknown reason is read as not_established with no further claim. */
+    reason?: string;
+    /** Sufficient witnesses for this assessment, beyond reported.source and reported.unread: the records Table 3b-iii names for the row applied, less any the policy forbids disclosing, and no others. It is not an exhaustive list of related records. Absent when the row names none, or when every record it names may not be disclosed. */
+    support?: RecordRef[];
 }
 export interface OutputDescriptor {
     /** Names this occurrence. Unique within the run. */
@@ -170,6 +248,8 @@ export interface QueryAsker {
     cwd?: string;
     /** The caller's current task id, supplied by the caller and never inferred (flyingrobots/parley#61); omitted when the caller does not state it. Not the session: a session is a working period, a task is a unit of work inside one. */
     task?: string;
+    /** An asserted, unauthenticated principal. Grants nothing, and is never copied into authority. */
+    on_behalf_of?: string;
 }
 export interface QueryBudget {
     /** The most records the answer may name. Required: a view with no bound collapses into "return every record". */
@@ -180,10 +260,12 @@ export interface QueryBudget {
     ms?: number;
 }
 export interface QueryWindow {
-    /** Inclusive lower bound of the window, POSIX time in milliseconds. 0 means "from the start of the history". */
-    from: number;
-    /** Inclusive upper bound of the window, POSIX time in milliseconds. Never below from. */
-    to: number;
+    /** The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window. */
+    axis: string;
+    /** Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history". */
+    from?: number;
+    /** Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from. */
+    to?: number;
 }
 export interface ReceiptPaths {
     /** Absolute path of the receipt file for this run (spec §5). The only path the protocol defines; a program may add others it documents. */
@@ -204,6 +286,23 @@ export interface RecordRef {
     t?: number;
     /** On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in. */
     code?: string;
+}
+export interface ReportedOutcome {
+    /** Closed; decided by Table 3b-ii. A new terminal kind is a change to the specification and a major version of the lens. */
+    terminal: "conflicting" | "end_unusable" | "end" | "startup_failed" | "not_interpreted" | "none_in_window";
+    /** The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4). */
+    code?: number;
+    /** Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred. */
+    codes?: number[];
+    /** The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise. */
+    source?: RecordRef;
+    /** Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end. */
+    unread?: RecordRef[];
+}
+export interface RequestedAuthority {
+    /** Reserved-open. Known: named (the caller named a policy), none (the caller named none, and the read is refused). There is no defaulted value: nothing applies a policy the caller did not select (round 3, U2). Reserved-open so that a later way of selecting, such as a user-owned configured selection, is a minor version; a reader that does not know the value concludes nothing about how the policy was selected. */
+    source: string;
+    policy?: PolicyRef;
 }
 export interface RetentionOutcome {
     /** A slot of the intended record. Each intended slot has exactly one outcome in a settlement. */
@@ -257,10 +356,10 @@ export interface RunSection {
     resolved?: Record<string, unknown>;
     /** The run's inv (spec §2.2): the head's, or else the window's receipt.inputs for the run. Absent when neither carries one; never a placeholder. */
     inv?: string;
-    /** What the records in the window establish about the run: failed for an error, a startup failure or a non-zero end; succeeded for an end of 0 and nothing against it; undetermined otherwise (spec §1.2a). It is the window's verdict, not the digest's: a run whose end the bound cut is still succeeded. Absent when the reader established none. */
-    outcome?: RunOutcome;
-    /** Why the outcome is undetermined, present exactly when it is. no_end_in_window: the window holds no end for the run, which cannot say whether the run ended later or never did. end_status_unusable: the window holds an end whose status is not a number. */
-    reason?: RunReason;
+    /** The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii). */
+    reported: ReportedOutcome;
+    /** The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii). */
+    assessment: OutcomeAssessment;
     /** Present when the window does not hold the run's receipt head, so tool, v and argv are not known from it. Absent when it does. */
     head?: "not_in_window";
     /** Present when this run stands for other runs of the same invocation and the same result (flyingrobots/parley#79): runs with an equal inv (spec §2.2) whose outcome, reason, end status, error, warning and startup-failure codes and head's resolved are equal too, and whose result records are equal one for one in seq order: the tool's own records and any other record the protocol does not define, each page, each sidecar by its bytes and sha256, and a read's own lens without its session and the query it names, compared without the envelope's t, seq and run (flyingrobots/parley#133). A top-level session on a record of the tool's own or on a page is that record's own field and is compared (flyingrobots/parley#146). Under a view whose surface holds decision records those are equal as well, compared the same way: receipt.step under how-it-decided and everything, cache.hit under those two and what-ran. A decision record of a kind the view's surface does not hold is not compared, so runs that differ only in such records still stand for one another. Every comparison here is of the records the window holds: two runs whose results in the window differ are a divergence (spec §2.3) and do not stand for one another, and a run only partly inside the window is compared by the part the window holds, so runs that stand for one another under one window can differ under a wider one. A section marks a run the window did not hold whole in two cases: head not_in_window when the window does not hold the run's head, and outcome undetermined with reason no_end_in_window when it holds no end for the run and no failure either; a run the window shows to have failed is failed with or without its end, so its section does not say whether the window holds the end. This run is the most recent of them, by the latest t among each run's records in the window and, where those are equal, the greater run id; the others' records are not named, and stands_for lists the others' run ids. A run with no inv in the window, a run the window shows to be redacted (its head carries redacted, an end in the window states redacted true, or the window holds a redaction event of the run), and a run the window does not show to be unredacted, because it holds neither the run's receipt head nor an end that states redacted false, do not stand for another (spec §1.2a, §2.3). A run that stands for no other has no folded. Never dropped to fit the section's bound. */
@@ -273,10 +372,22 @@ export interface SchemaRef {
     /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
     version: string;
 }
+export interface TransformLossEntry {
+    /** JSON Pointer template naming the affected position. */
+    pointer: string;
+    /** Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it. */
+    effect: string;
+}
+export interface TransformLosses {
+    /** Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything. */
+    known: TransformLossesKnown;
+    /** Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise. */
+    entries?: TransformLossEntry[];
+}
 /**
  * Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).
  *
- * Message `parley-vous.cache.hit`, schema version `1.0.0`.
+ * Message `parley-vous.cache.hit`, schema version `2.0.0`.
  */
 export interface CacheHit {
     event: "cache.hit";
@@ -287,14 +398,18 @@ export interface CacheHit {
     /** The execution this line belongs to (spec §2.1). */
     run: string;
     inv: string;
+    /** The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4). */
+    inv_derivation: string;
     /** The run whose receipt supplied the answer. */
     served_run: string;
-    /** That receipt's path. */
-    receipt: string;
+    /** Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6). */
+    receipt_id: Commitment;
+    /** That receipt's path. Optional: a locator, absent where the policy withholds it. */
+    receipt?: string;
     _schema: {
         id: "parley-vous.cache.hit";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -329,9 +444,9 @@ export interface Command {
     producer: Producer;
 }
 /**
- * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+ * What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
  *
- * Message `parley-vous.doctor.summary`, schema version `1.0.0`.
+ * Message `parley-vous.doctor.summary`, schema version `2.0.0`.
  */
 export interface DoctorSummary {
     event: "doctor.summary";
@@ -343,6 +458,16 @@ export interface DoctorSummary {
     run: string;
     /** Whether no violation was found. */
     passed: boolean;
+    /** The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32). */
+    verdict: "CONFORMS" | "PARTIAL" | "NON_CONFORMING";
+    /** The claim the doctor checked. */
+    claim: string;
+    /** The inputs the doctor was given. */
+    inputs: DoctorInputs;
+    /** The obligations the doctor checked and skipped. */
+    obligations: DoctorObligations;
+    /** Material limitations accompanying this verdict (RFC 0001 C10). Empty when none. */
+    limitations: string[];
     /** How many violations were found, and how many `doctor.violation` lines precede this one. */
     violations: number;
     /** How many newline-terminated lines each captured stream held. */
@@ -356,7 +481,7 @@ export interface DoctorSummary {
     _schema: {
         id: "parley-vous.doctor.summary";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -393,9 +518,9 @@ export interface DoctorViolation {
     producer: Producer;
 }
 /**
- * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
+ * The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
  *
- * Message `parley-vous.end`, schema version `1.0.0`.
+ * Message `parley-vous.end`, schema version `2.0.0`.
  */
 export interface End {
     event: "end";
@@ -414,7 +539,7 @@ export interface End {
     _schema: {
         id: "parley-vous.end";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -456,7 +581,7 @@ export interface Error {
 /**
  * The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.
  *
- * Message `parley-vous.history.transform`, schema version `1.0.0`.
+ * Message `parley-vous.history.transform`, schema version `2.0.0`.
  */
 export interface HistoryTransform {
     event: "history.transform";
@@ -470,10 +595,12 @@ export interface HistoryTransform {
     name: string;
     /** SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it. */
     sha256: string;
+    /** What the transform's contract says it can lose from the lines it projects (contracts Table 6). */
+    losses: TransformLosses;
     _schema: {
         id: "parley-vous.history.transform";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -481,7 +608,7 @@ export interface HistoryTransform {
 /**
  * The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.
  *
- * Message `parley-vous.lens`, schema version `1.0.0`.
+ * Message `parley-vous.lens`, schema version `2.0.0`.
  */
 export interface Lens {
     event: "lens";
@@ -497,6 +624,14 @@ export interface Lens {
     query: LensQueryRef;
     /** Echoed from the query: who the result is for. */
     asker: LensAsker;
+    /** The effective authority context the host applied. narrowing is meaningful here only, never on parley-vous.query. */
+    authority: Authority;
+    /** The evidence the lens was built from (RFC 0001 C2, contracts Table 2). */
+    evidence: LensEvidence;
+    /** Coverage of the authorized sources in scope (RFC 0001 C2, contracts Table 2). */
+    coverage: LensCoverage;
+    /** Validation status of protocol records obtained and read in scope (RFC 0001 C10, contracts Table 2). */
+    validation: LensValidation;
     /** The view this result is. Echoed from the query, from the same closed set. */
     view: "what-ran" | "what-failed" | "what-changed" | "how-it-decided" | "everything";
     /** The budget actually applied, including a default the query did not supply. Constitutive, not decoration: two results computed under different budgets are not comparable, so a lens without it does not identify the view that produced the result. */
@@ -514,7 +649,7 @@ export interface Lens {
     _schema: {
         id: "parley-vous.lens";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -571,7 +706,7 @@ export interface Page {
 /**
  * A read against the history, recorded as an event: the asker it is for, the view it wants, the budget it will accept and the window it covers (spec §9, informative; the representation is decided in flyingrobots/parley#46 and read against the observer-geometry treatment in docs/topics/related-work/observer-geometry.md). The envelope's run is the read's own run; asker is who the read is for. A drill-down, which opens records a lens named, is the same message with records stating which.
  *
- * Message `parley-vous.query`, schema version `1.0.0`.
+ * Message `parley-vous.query`, schema version `2.0.0`.
  */
 export interface ReadQuery {
     event: "query";
@@ -585,11 +720,13 @@ export interface ReadQuery {
     session?: string;
     /** Who the read is for, and the context the budget is inferred from. The asker is not the view: two askers requesting the same view under the same budget get the same answer. */
     asker: QueryAsker;
+    /** The context the caller asked for. Never a statement of what was applied; narrowing and disclosure are never on parley-vous.query. */
+    authority: RequestedAuthority;
     /** The shape of the answer, one token from a closed set. Never inferred: there is no privileged view, so a missing view is refused rather than guessed. Adding a token is a version of this schema. */
     view: "what-ran" | "what-failed" | "what-changed" | "how-it-decided" | "everything";
     /** The size of answer the asker will accept. One documented default applies when it is not supplied, and the applied budget is carried verbatim by the result's lens, so a default is never invisible. */
     budget: QueryBudget;
-    /** The stretch of history the read covers, always stated as two timestamps and echoed by the result's lens. */
+    /** The stretch of history the read covers, always stated as an axis and, for writer_t, two timestamps, echoed by the result's lens. */
     window: QueryWindow;
     /** Free text from the asker, recorded and never parsed. Nothing in the answer branches on it. */
     note?: string;
@@ -600,7 +737,7 @@ export interface ReadQuery {
     _schema: {
         id: "parley-vous.query";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;
@@ -771,7 +908,7 @@ export interface ReceiptStep {
 /**
  * A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3).
  *
- * Message `parley-vous.redaction`, schema version `1.0.0`.
+ * Message `parley-vous.redaction`, schema version `2.0.0`.
  */
 export interface Redaction {
     event: "redaction";
@@ -781,14 +918,14 @@ export interface Redaction {
     seq: number;
     /** The execution this line belongs to (spec §2.1). */
     run: string;
-    /** The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source). */
+    /** The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source). */
     in: number;
     /** JSON Pointer (RFC 6901) within that record. */
     at: string;
     _schema: {
         id: "parley-vous.redaction";
         /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */
-        version: "1.0.0";
+        version: "2.0.0";
     };
     /** The process that emitted this line (spec §1.3). */
     producer: Producer;

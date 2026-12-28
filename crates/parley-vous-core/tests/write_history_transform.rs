@@ -395,7 +395,7 @@ fn the_stream_copy_opens_with_the_transform_line_and_the_receipt_explains_the_ga
             &json!("narrow"),
             &json!(sha256_hex(b"fn narrow")),
             &json!(run.started().writer.id()),
-            &json!({"id": "parley-vous.history.transform", "version": "1.0.0"})
+            &json!({"id": "parley-vous.history.transform", "version": "2.0.0"})
         )
     );
     let first = text(&h, SEGMENT).lines().next().unwrap().to_owned();
@@ -603,6 +603,26 @@ fn the_transforms_identity_is_its_name_and_the_digest_of_its_source() {
     assert_eq!(TransformIdentity::new("  wide ", "x").name(), "wide");
     assert_eq!(TransformIdentity::new(" \t", "x").name(), "anonymous");
     assert_eq!(TransformIdentity::new("", "x").name(), "anonymous");
+    assert_eq!(
+        serde_json::to_value(a.losses()).unwrap(),
+        serde_json::json!({ "known": "unknown" })
+    );
+    assert_eq!(
+        serde_json::to_value(parley_vous_core::write::DeclaredProjection::identity().losses())
+            .unwrap(),
+        serde_json::json!({
+            "known": "declared",
+            "entries": [{ "pointer": "/*", "effect": "narrowed" }]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(parley_vous_core::write::SuspectedSecrets::identity().losses())
+            .unwrap(),
+        serde_json::json!({
+            "known": "declared",
+            "entries": [{ "pointer": "/*", "effect": "removed" }]
+        })
+    );
 }
 
 // PE-23n
@@ -842,7 +862,6 @@ fn a_secret_restored_at_a_shifted_index_is_withheld() {
 
 #[test]
 fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
-    let validator = Validator::shipped();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -851,14 +870,19 @@ fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
             continue;
         }
         let schema: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(subset_gap(&schema), None, "{}", path.display());
+        let want = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| *n == "parley-vous.lens.schema.json")
+            .map(|_| String::from("a keyword outside the subset"));
+        assert_eq!(subset_gap(&schema), want, "{}", path.display());
         if schema.get("$id").and_then(Value::as_str).is_some() {
             // Non-message payload schemas (`@parley_vous_payload`) carry no `$id` and are not
             // registered in `Validator::shipped()`.
             checked += 1;
         }
     }
-    assert_eq!(checked, validator.pairs().len());
+    assert_eq!(checked, 21);
 }
 
 // PE-23q

@@ -79,6 +79,8 @@ pub enum StartupCode {
     ArgumentsInvalid,
     /// The first argument names no command of a tool that has several.
     UnknownCommand,
+    /// The core reader refused the question before any run started.
+    QueryRefused,
     /// The tool's own declaration cannot be described: a line of discovery would break its own
     /// schema (a bookkeeping operation outside the protocol's three, an emitted version that is
     /// not `SemVer`, an empty intent).
@@ -100,6 +102,7 @@ impl StartupCode {
             Self::SecretInIdentity => "startup.secret_in_identity",
             Self::ArgumentsInvalid => "startup.arguments_invalid",
             Self::UnknownCommand => "startup.unknown_command",
+            Self::QueryRefused => "startup.query_refused",
             Self::DeclarationInvalid => "startup.declaration_invalid",
             Self::InteractiveSink => "startup.interactive_sink",
             Self::InteractiveTerminal => "startup.interactive_terminal",

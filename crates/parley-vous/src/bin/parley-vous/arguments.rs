@@ -185,7 +185,7 @@ pub(crate) fn query_record(
     }
     record.insert(
         "_schema".to_owned(),
-        json!({"id": "parley-vous.query", "version": "1.0.0"}),
+        json!({"id": "parley-vous.query", "version": "2.0.0"}),
     );
     Ok(record)
 }

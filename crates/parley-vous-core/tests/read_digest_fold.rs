@@ -47,8 +47,10 @@ fn line_of(answer: &QueryAnswer) -> Value {
 
 /// A head carrying `inv` and `members`, a step, a result of `value`, and an end of 0.
 fn inv_run(w: &mut World, run: &str, at: u64, inv: &str, value: u64, members: &Value) {
-    let mut head = json!({"event": "receipt.head", "t": at, "seq": 1, "run": run, "tool": "count",
-        "v": "0.1.0", "argv": ["count"], "inv": inv, "inputs": [],
+    let mut head = json!({"event": "receipt.head", "t": at, "seq": 1, "run": run,
+        "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+        "tool": "count", "v": "0.1.0", "argv": ["count"], "resolved": {},
+        "inv": inv, "inv_derivation": "core/1", "inputs": [],
         "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"}});
     for (k, v) in members.as_object().unwrap() {
         head[k] = v.clone();
@@ -448,7 +450,7 @@ fn rd_110d_a_read_that_states_fold_false_folds_nothing_and_says_so() {
     });
     assert_eq!(unfolded.digest.records.len(), 20);
     assert!(sections(&unfolded).iter().all(|s| s.folded.is_none()));
-    assert_eq!(unfolded.digest.loss.bound, LensLossBound::None);
+    assert_eq!(unfolded.digest.loss.bound, LensLossBound::NoneInScope);
     assert_eq!(unfolded.digest.fold, Some(false));
     let own = w.records_of(&unfolded.run);
     for event in ["query", "lens"] {
@@ -516,7 +518,7 @@ fn rd_110h_the_lens_the_reader_writes_validates_and_1_0_0_refuses_a_malformed_st
     let line = line_of(&answer);
     assert_eq!(
         line["_schema"],
-        json!({"id": "parley-vous.lens", "version": "1.0.0"})
+        json!({"id": "parley-vous.lens", "version": "2.0.0"})
     );
     assert!(validates(&line));
     let at = sections(&answer)

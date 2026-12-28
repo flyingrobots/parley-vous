@@ -12,7 +12,7 @@ if (process.argv.includes("--mismatch")) {
 } else {
   assert.deepEqual(planOpen(input), {
     refused: false,
-    query: { asker: input.asker, view: input.view, window: input.window, budget: { records: 2 }, budgetDefaulted: false },
+    query: { asker: input.asker, view: input.view, window: { axis: "writer_t", ...input.window }, budget: { records: 2 }, budgetDefaulted: false },
     records: [id, id],
   });
   assert.deepEqual(planOpen({ ...input, records: [{ run: "one", seq: 1n }] }).refusals.map(r => r.code), ["open.records_invalid"]);
@@ -22,16 +22,19 @@ if (process.argv.includes("--mismatch")) {
   const history = resolve(cwd, "history.jsonl");
   writeFileSync(history, '{"event":"thing","run":"run-one","seq":0,"item":9007199254740993123}\n');
   const lines = [];
+  const rawLines = [];
   const answer = await openRecords(input, {
     cwd, history: [history], tool: { name: "consumer", version: "1.0.0" }, session: "owned-session",
-    stdout: { write(line) { lines.push(JSON.parse(line)); } },
+    stdout: { write(line) { rawLines.push(line); lines.push(JSON.parse(line)); } },
   });
   assert.equal(answer.status, 0);
   assert.equal(answer.opened[0].record.record.item, 9007199254740993123n);
   assert.equal(answer.opened[1].record, answer.opened[0].record);
   assert.equal(answer.opened[0].record.file, history);
   assert.equal(existsSync(answer.receipt), true);
-  assert.deepEqual(answer.lines, lines);
+  // Both wire lines keep the exact integer; JSON.parse rounds it to a Number in `lines`.
+  assert.equal(rawLines.filter(l => l.includes("9007199254740993123")).length, 2);
+  assert.deepEqual(answer.lines.map(l => JSON.parse(JSON.stringify(l, (_k, v) => typeof v === "bigint" ? Number(v) : v))), lines);
   const receipt = readFileSync(answer.receipt, "utf8").trimEnd().split("\n").map(JSON.parse);
   assert.equal(receipt.filter(r => r.event === "query").length, 1);
   assert.deepEqual(receipt.find(r => r.event === "query").records, [id, id]);

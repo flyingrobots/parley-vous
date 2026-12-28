@@ -98,6 +98,20 @@ impl SidecarState {
     }
 }
 
+/// State of the `path` member on a `sidecar` record (spec §2.5 manifest membership).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SidecarPathState {
+    /// `path` was a non-empty string.
+    #[default]
+    Present,
+    /// `path` was absent from the `sidecar` record.
+    Missing,
+    /// `path` was the empty string `""`.
+    Empty,
+    /// `path` was present but not a JSON string.
+    NotString,
+}
+
 /// One `sidecar` event and what the reader found of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidecarResolution {
@@ -127,6 +141,10 @@ pub struct SidecarResolution {
     /// (a `copies.disagree` defect, §1.3). False unless the sidecar is intact; a sidecar that
     /// only lacks members another copy carries does not disagree.
     pub disagrees: bool,
+    /// The normalised path of the receipt file that carried this `sidecar` event.
+    pub(crate) receipt_file: Option<String>,
+    /// Whether the `sidecar` event stated a usable string `path`.
+    pub(crate) path_state: SidecarPathState,
 }
 
 /// One event of a run: copies folded.
@@ -174,6 +192,10 @@ pub struct LoadedRecord {
     pub opener_only: bool,
     /// What validating the merged record found (spec §4.5, §4.6).
     pub validation: Validation,
+    /// Two or more held copies of this `(run, seq)` disagreed on a shared field
+    /// (`copies.disagree` or `copies.projected_disagree`): under contracts Table 3b-i the record
+    /// is `not_interpreted`, whatever each copy is.
+    pub copies_disagree: bool,
 }
 
 /// Everything read of one run.
@@ -430,7 +452,7 @@ fn fold(
 }
 
 fn envelope_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
-    defect(
+    let mut d = defect(
         DefectCode::CopiesDisagree,
         "§1.3",
         r.file,
@@ -440,7 +462,25 @@ fn envelope_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
             "seq {}: a projected copy disagrees with the record on {key}, which a projection never changes",
             r.seq
         ),
-    )
+    );
+    d.seq = Some(r.seq);
+    d
+}
+
+fn projected_disagree_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
+    let mut d = defect(
+        DefectCode::CopiesProjectedDisagree,
+        "§8",
+        r.file,
+        r.line,
+        run,
+        format!(
+            "seq {}: two projections of one event disagree on {key}, and neither copy is the less projected one, so neither is preferred",
+            r.seq
+        ),
+    );
+    d.seq = Some(r.seq);
+    d
 }
 
 fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
@@ -556,19 +596,26 @@ fn fold_projections(
                 Some(_) if ENVELOPE.contains(&key.as_str()) => {
                     defects.push(envelope_defect(key, r, run));
                 }
-                Some(_) => defects.push(defect(
-                    DefectCode::CopiesProjectedDisagree,
-                    "§8",
-                    r.file,
-                    r.line,
-                    run,
-                    format!("seq {}: two projections of one event disagree on {key}, and neither copy is the less projected one, so neither is preferred", r.seq),
-                )),
+                Some(_) => defects.push(projected_disagree_defect(key, r, run)),
             }
         }
         add_violations(&mut seen.violations, &r.record.violations);
     }
     notes
+}
+
+/// Sequences whose held copies disagreed on a shared field (Table 3b-i).
+fn disagreed_seqs_of(defects: &[Defect]) -> BTreeSet<u64> {
+    defects
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.code,
+                DefectCode::CopiesDisagree | DefectCode::CopiesProjectedDisagree
+            )
+        })
+        .filter_map(|d| d.seq)
+        .collect()
 }
 
 /// The pair a record names, as far as the core knows it.
@@ -631,11 +678,28 @@ fn parse_stored(bytes: &[u8]) -> Option<Map<String, Value>> {
 /// The canonical path and bytes of the sidecar file at `target`, which must lie strictly inside
 /// the canonical `dir` once every symbolic link is resolved. The error is the state and the path
 /// to report; a file outside is refused before any byte of it is read.
-fn read_inside(
+/// Result of reading a sidecar's verified-contained bytes.
+type SidecarRead = Result<(String, Vec<u8>), (SidecarState, Option<String>)>;
+
+/// Reads a sidecar inside `dir`, falling back to a quarantined sidecar directory matching the
+/// receipt's quarantine token when the original `<stem>/<file>` is absent.
+fn read_sidecar_bytes(
     fs: &impl Filesystem,
     dir: &str,
+    run: &str,
     target: &str,
-) -> Result<(String, Vec<u8>), (SidecarState, Option<String>)> {
+    quarantine_token: Option<&str>,
+) -> SidecarRead {
+    match read_inside(fs, dir, target) {
+        Ok(found) => Ok(found),
+        Err((SidecarState::Missing, resolved)) => quarantine_token
+            .and_then(|tok| read_quarantined_sidecar(fs, dir, tok, run, target))
+            .unwrap_or(Err((SidecarState::Missing, resolved))),
+        Err(err) => Err(err),
+    }
+}
+
+fn read_inside(fs: &impl Filesystem, dir: &str, target: &str) -> SidecarRead {
     let state_of = |e: &crate::port::FsError| {
         if e.kind() == FsErrorKind::NotFound {
             SidecarState::Missing
@@ -708,17 +772,25 @@ fn stored_record(
 /// lexically, then through the port's `canonicalize`, and the canonical file must lie under the
 /// canonical receipt directory, so a symbolic link out of it is refused before any byte is read
 /// and nothing of its target (length, digest) is shown.
+fn sidecar_path_of(obj: &Map<String, Value>) -> (Option<String>, SidecarPathState) {
+    match obj.get("path") {
+        None => (None, SidecarPathState::Missing),
+        Some(Value::String(s)) if s.is_empty() => (None, SidecarPathState::Empty),
+        Some(Value::String(s)) => (Some(s.clone()), SidecarPathState::Present),
+        Some(_) => (None, SidecarPathState::NotString),
+    }
+}
+
 fn resolve_sidecar(
     fs: &impl Filesystem,
     run: &str,
     event: &SidecarEvent,
     (read, numbers): (bool, super::NumberProfile<'_>),
+    quarantine_token: Option<&str>,
 ) -> (SidecarResolution, Option<StoredRecord>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
-    let path = str_of(obj, "path")
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned);
+    let (path, path_state) = sidecar_path_of(obj);
     let declared_bytes = plain_u64(obj.get("bytes"));
     let declared_sha256 = str_of(obj, "sha256").map(str::to_owned);
     let at = |state: SidecarState, resolved: Option<String>, actual: Option<(u64, String)>| {
@@ -733,6 +805,8 @@ fn resolve_sidecar(
             actual,
             matches_record: false,
             disagrees: false,
+            receipt_file: Some(event.file.clone()),
+            path_state,
         }
     };
     if !read {
@@ -759,7 +833,7 @@ fn resolve_sidecar(
     let Some(target) = within(dir, path) else {
         return (at(SidecarState::EscapesBundle, None, None), None);
     };
-    let (canonical, stored) = match read_inside(fs, dir, &target) {
+    let (canonical, stored) = match read_sidecar_bytes(fs, dir, run, &target, quarantine_token) {
         Ok(found) => found,
         Err((state, resolved)) => return (at(state, resolved, None), None),
     };
@@ -985,6 +1059,39 @@ type Verified = (usize, u64, usize, bool);
 /// at the `seq` it names (§5), and returns the resolutions and verification state. Run after receipt
 /// copies and before plain history and projections: a restored record is the receipt's own, and
 /// neither plain history nor a projection ever beats it.
+fn read_quarantined_sidecar(
+    fs: &impl Filesystem,
+    dir: &str,
+    token: &str,
+    stem: &str,
+    target: &str,
+) -> Option<SidecarRead> {
+    let prefix = if dir == "/" {
+        format!("/{stem}/")
+    } else {
+        format!("{dir}/{stem}/")
+    };
+    let rest = target.strip_prefix(&prefix)?;
+    let mut names = fs.list_dir(dir).ok()?;
+    names.sort_unstable();
+    for entry in names {
+        if !crate::write::quarantined_sidecars_matches(&entry, token, stem, None) {
+            continue;
+        }
+        let quarantined = if dir == "/" {
+            format!("/{entry}/{rest}")
+        } else {
+            format!("{dir}/{entry}/{rest}")
+        };
+        match read_inside(fs, dir, &quarantined) {
+            Ok(found) => return Some(Ok(found)),
+            Err((SidecarState::Missing, _)) => {}
+            Err(err) => return Some(Err(err)),
+        }
+    }
+    None
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -992,6 +1099,7 @@ fn restore_sidecars(
     plain_history: &[&Raw<'_>],
     defects: &mut Vec<Defect>,
     read: (bool, super::NumberProfile<'_>),
+    quarantine_tokens: &BTreeMap<&str, &str>,
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
     let mut by_seq: BTreeMap<u64, SidecarEvent> = held
         .iter()
@@ -1024,7 +1132,8 @@ fn restore_sidecars(
     let mut sidecars = Vec::new();
     let mut verified = Vec::new();
     for event in events {
-        let (resolution, stored) = resolve_sidecar(fs, run, &event, read);
+        let token = quarantine_tokens.get(event.file.as_str()).copied();
+        let (resolution, stored) = resolve_sidecar(fs, run, &event, read, token);
         let state = resolution.state;
         let source = resolution.source;
         let problem = sidecar_problem(&resolution);
@@ -1260,6 +1369,15 @@ pub(super) fn build_bundle(
         }
         fold_raw(&mut held, run, &mut defects, r);
     }
+    let quarantine_tokens: BTreeMap<&str, &str> = sources
+        .iter()
+        .filter_map(|s| {
+            s.read
+                .quarantine_token
+                .as_deref()
+                .map(|tok| (s.read.path.as_str(), tok))
+        })
+        .collect();
     let (mut sidecars, verified) = restore_sidecars(
         fs,
         run,
@@ -1267,6 +1385,7 @@ pub(super) fn build_bundle(
         &plain_history,
         &mut defects,
         read_sidecars,
+        &quarantine_tokens,
     );
     let restored = verified.len();
     for r in plain_history {
@@ -1277,6 +1396,7 @@ pub(super) fn build_bundle(
     mark_matches(&mut sidecars, verified, &held);
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
+    let disagreed_seqs = disagreed_seqs_of(&defects);
     let records: Vec<LoadedRecord> = held
         .into_iter()
         .map(|(seq, e)| LoadedRecord {
@@ -1299,6 +1419,7 @@ pub(super) fn build_bundle(
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
             },
+            copies_disagree: disagreed_seqs.contains(&seq),
             value: Value::Object(e.base),
         })
         .collect();

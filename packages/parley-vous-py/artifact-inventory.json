@@ -1,0 +1,37 @@
+{
+  "artifact": "parley-vous-py",
+  "kind": "wheel",
+  "exact": {
+    "parley_vous_bridge.py": "runtime-module",
+    "parley_vous_bridge.pyi": "type-declaration",
+    "parley_vous_messages.py": "runtime-module",
+    "parley_vous_messages.pyi": "type-declaration",
+    "parley_vous/__init__.py": "entrypoint",
+    "parley_vous/abi.py": "runtime-module",
+    "parley_vous/bridge.py": "runtime-module",
+    "parley_vous/core_loader.py": "runtime-module",
+    "parley_vous/core/identity.json": "wasm-core",
+    "parley_vous/core/parley-vous.wasm": "wasm-core",
+    "parley_vous/ports.py": "runtime-module",
+    "parley_vous/posix_host.py": "runtime-module",
+    "parley_vous/py.typed": "type-declaration",
+    "parley_vous/read.py": "entrypoint",
+    "parley_vous/write.py": "entrypoint"
+  },
+  "patterns": [
+    {
+      "glob": "parley_vous_py-*.dist-info/*",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous_py-*.dist-info/licenses/*",
+      "reason": "legal"
+    }
+  ],
+  "required": [
+    "parley_vous/__init__.py",
+    "parley_vous/core/identity.json",
+    "parley_vous/core/parley-vous.wasm",
+    "parley_vous/py.typed"
+  ]
+}

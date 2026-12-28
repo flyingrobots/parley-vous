@@ -1,6 +1,7 @@
 //! Refuse a suspected credential on the shared copy and report the location without its value.
 use super::project::{ENVELOPE, HistoryTransform, TransformFailed, TransformIdentity};
 use super::shapes;
+use crate::messages::{TransformLossEntry, TransformLosses, TransformLossesKnown};
 use crate::write::shape::escape;
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use serde_json::Value;
@@ -51,6 +52,15 @@ impl SuspectedSecrets {
             "refuseSuspectedSecrets",
             concat!(include_str!("suspected.rs"), include_str!("shapes.rs")),
         )
+        .with_losses(TransformLosses {
+            known: TransformLossesKnown::Declared,
+            entries: Some(alloc::vec![TransformLossEntry {
+                pointer: String::from("/*"),
+                effect: String::from("removed"),
+                extra: serde_json::Map::new(),
+            }]),
+            extra: serde_json::Map::new(),
+        })
     }
 
     fn matches(&self, text: &str) -> Option<&str> {

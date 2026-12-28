@@ -618,6 +618,43 @@
         "type": "string"
       },
       "description": "Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned."
+    },
+    "refusals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "field",
+          "problem",
+          "remedy",
+          "section"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The stable reason code."
+          },
+          "field": {
+            "type": "string",
+            "description": "The caller's field."
+          },
+          "problem": {
+            "type": "string",
+            "description": "What is wrong."
+          },
+          "remedy": {
+            "type": "string",
+            "description": "How to correct the request."
+          },
+          "section": {
+            "type": "string",
+            "description": "The protocol section governing the refusal."
+          }
+        }
+      },
+      "description": "Every refusal the core returned for the question, in evaluation order, with its code, field, problem, remedy and section; absent unless the question was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields."
     }
   }
 }

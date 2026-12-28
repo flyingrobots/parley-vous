@@ -50,7 +50,7 @@ fn validate_has_reports_shipped_pairs_exactly() {
     let wrong_version = call_validate(&json!({
         "operation": "has",
         "id": "parley-vous.end",
-        "version": "2.0.0"
+        "version": "9.9.9"
     }));
     assert_eq!(wrong_version["outcome"]["code"], "read.validated");
     assert_eq!(wrong_version["has"], false);
@@ -179,6 +179,20 @@ fn validate_integer_places_includes_absent_integer_candidates() {
         "operation": "integer-places",
         "recordJson": rec.to_string(),
         "places": ["/seq", "/t", "/status", "/run", "/redacted", "/missing"]
+    }));
+    assert_eq!(out["outcome"]["code"], "read.validated");
+    assert_eq!(out["integerPlaces"], json!(["/seq", "/t", "/status"]));
+}
+
+#[test]
+fn validate_integer_places_ignores_excessively_deep_pointer() {
+    let rec = end_record("r1", 1, 0);
+    let deep = "/a".repeat(parley_vous_core::read::READER_DEPTH_LIMIT + 1);
+    let very_deep = "/a".repeat(5_000);
+    let out = call_validate(&json!({
+        "operation": "integer-places",
+        "recordJson": rec.to_string(),
+        "places": [deep, very_deep, "/seq", "/t", "/status"]
     }));
     assert_eq!(out["outcome"]["code"], "read.validated");
     assert_eq!(out["integerPlaces"], json!(["/seq", "/t", "/status"]));
@@ -320,6 +334,7 @@ fn open_apply_budget_is_inclusive_and_keeps_smaller_later_records() {
             schema: None,
             why: parley_vous_core::read::UnvalidatedWhy::NoSchemaRef,
         },
+        copies_disagree: false,
     });
     let outcomes = json!([
         {

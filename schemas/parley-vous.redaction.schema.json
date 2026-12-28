@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.redaction/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.redaction/2.0.0",
   "title": "parley-vous redaction",
   "description": "A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3).",
   "type": "object",
@@ -39,7 +39,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 9007199254740991,
-      "description": "The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source)."
+      "description": "The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source)."
     },
     "at": {
       "type": "string",
@@ -59,7 +59,7 @@
           "const": "parley-vous.redaction"
         },
         "version": {
-          "const": "1.0.0",
+          "const": "2.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
         }
       }

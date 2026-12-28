@@ -47,12 +47,15 @@
 //! The integer bounds of a pair come from a table of the shipped schemas' integer fields
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
+mod accounting;
 mod answer;
+mod authority;
 mod bounds;
 mod budget;
 mod bundle;
 mod defect;
 mod direct;
+mod evidence;
 mod file;
 mod fold;
 pub(crate) mod identity;
@@ -62,6 +65,8 @@ mod lens_order;
 mod lines;
 mod load;
 mod locate;
+#[cfg(test)]
+mod noninterference_tests;
 mod number;
 mod open;
 mod path;
@@ -81,27 +86,43 @@ mod validate;
 pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
 };
+pub use accounting::{
+    ConsumerReading, DefectDisposition, EntryGroup, LensLedger, LoadAccounting, account_load,
+    account_load_admitted, compute_examined, compute_loss_bound, consumer_reading,
+    defect_disposition, drilldown_ledger, drilldown_ledger_admitted, drilldown_loss_entries,
+    entry_group,
+};
 pub(crate) use answer::query_with_profile;
 pub use answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
     ReaderIdentity, query_receipts,
 };
+pub use authority::{
+    AdmittedSources, AuthorityRefusal, AuthorityRefusalCode, AuthoritySelection,
+    HostAuthorityState, HostPolicyConfig, LOCAL_USER_DISCLOSURE, LOCAL_USER_NARROWING,
+    LOCAL_USER_POLICY_ID, LOCAL_USER_POLICY_VERSION, SourceSelection, fix_sources,
+    load_receipts_authorized, load_runs_authorized, locate_receipt_files_authorized,
+    open_records_authorized, query_receipts_authorized, read_lines_authorized,
+    read_located_authorized, read_receipt_file_authorized, receipt_locations_authorized,
+};
 pub use bounds::{MAX_INTEGER, integer_places};
 pub(crate) use bounds::{binds, keeps_integer_rules};
 pub use budget::{BudgetBound, BudgetDecline, BudgetFigures, BudgetPhase, OVER_BUDGET};
+pub(crate) use bundle::SidecarPathState;
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
 pub use defect::{Defect, DefectCode};
 pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy, load_runs};
+pub use evidence::{EvidenceOutcome, IdentityMode, build_evidence, build_load_evidence};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,
 };
 pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
 pub use lens::{
-    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, digest_for, lens_entry, lens_line,
-    run_section, sufficient_bytes,
+    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, apply_support_disclosure, digest_for,
+    lens_entry, lens_line, run_section, sufficient_bytes,
 };
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,

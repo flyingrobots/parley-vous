@@ -70,7 +70,7 @@ fn a_rule_one_case_is_refused_for_rule_one_and_a_rule_two_case_for_rule_two() {
 fn an_integer_fault_names_the_field_and_what_is_wrong_with_it() {
     let line = |t: &str| {
         format!(
-            r#"{{"event":"end","t":{t},"seq":4,"run":"r","status":0,"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+            r#"{{"event":"end","t":{t},"seq":4,"run":"r","status":0,"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"2.0.0"}}}}"#
         )
     };
     for (token, fault) in [
@@ -98,7 +98,7 @@ fn an_integer_fault_names_the_field_and_what_is_wrong_with_it() {
 fn a_refusal_never_carries_a_value_of_the_line() {
     // A repeated name that is a secret, an integer that is a secret: the refusal says where, and
     // what kind, and nothing else (spec §5.3).
-    let line = r#"{"event":"end","t":1,"seq":4,"run":"r","status":0,"receipt":"/p","redacted":false,"hunter2":1,"hunter2":2,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}"#;
+    let line = r#"{"event":"end","t":1,"seq":4,"run":"r","status":0,"receipt":"/p","redacted":false,"hunter2":1,"hunter2":2,"_schema":{"id":"parley-vous.end","version":"2.0.0"}}"#;
     let shown = format!("{:?} {}", check_line(line), check_line(line).unwrap_err());
     assert!(!shown.contains("hunter2"), "{shown}");
 }

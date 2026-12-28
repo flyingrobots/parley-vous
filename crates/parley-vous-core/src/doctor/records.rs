@@ -52,6 +52,32 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
         json!({"id": "parley-vous.doctor.summary", "version": "1.0.0"}),
     );
     record.insert("passed".to_owned(), json!(summary.passed));
+    record.insert("verdict".to_owned(), json!(summary.verdict.as_str()));
+    record.insert("claim".to_owned(), json!(summary.claim.as_str()));
+    let mut inputs = Map::new();
+    inputs.insert("stdout".to_owned(), json!(summary.inputs.stdout));
+    inputs.insert("stderr".to_owned(), json!(summary.inputs.stderr));
+    inputs.insert("receipt".to_owned(), json!(summary.inputs.receipt));
+    if let Some(exit_status) = summary.inputs.exit_status
+        && (-2_147_483_648..=crate::read::MAX_INTEGER).contains(&exit_status)
+    {
+        inputs.insert("exit_status".to_owned(), json!(exit_status));
+    }
+    record.insert("inputs".to_owned(), Value::Object(inputs));
+    let skipped: Vec<Value> = summary
+        .obligations
+        .skipped
+        .iter()
+        .map(|s| json!({"obligation": s.obligation, "reason": s.reason}))
+        .collect();
+    record.insert(
+        "obligations".to_owned(),
+        json!({
+            "checked": summary.obligations.checked,
+            "skipped": skipped,
+        }),
+    );
+    record.insert("limitations".to_owned(), json!(summary.limitations));
     record.insert("violations".to_owned(), json!(count(summary.violations)?));
     record.insert(
         "lines".to_owned(),

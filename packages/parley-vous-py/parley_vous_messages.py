@@ -4,8 +4,13 @@ BookkeepingOp = Literal['create', 'append', 'delete']
 DroppedField = Literal['resolved', 'argv', 'inv', 'v', 'tool']
 FootprintComplete = Literal['claimed_complete', 'known_partial', 'unknown']
 OutputState = Literal['unknown', 'withheld']
-RunOutcome = Literal['failed', 'undetermined', 'succeeded']
-RunReason = Literal['no_end_in_window', 'end_status_unusable']
+TransformLossesKnown = Literal['declared', 'unknown', 'withheld']
+_AuthorityRequired = TypedDict('_AuthorityRequired', {'policy': 'PolicyRef', 'disclosure': str, 'narrowing': str})
+
+class Authority(_AuthorityRequired):
+    """disclosure: Reserved-open. Known: authorized_scope (every result field may describe the authorized scope), restricted (the policy withholds some result fields; fixed markers stand in for them). A reader that does not know the value reads it as restricted.
+    narrowing: Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. possible never depends on, and does not establish, that excluded evidence exists (B5, ruled).
+    """
 _BookkeepingRequired = TypedDict('_BookkeepingRequired', {'op': BookkeepingOp, 'scope': str})
 
 class Bookkeeping(_BookkeepingRequired):
@@ -23,9 +28,22 @@ class Commitment(_CommitmentRequired):
     alg: The digest algorithm. Reserved-open. Known: sha256. Same fallback.
     hex: Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version).
     """
+_DoctorInputsRequired = TypedDict('_DoctorInputsRequired', {'stdout': bool, 'stderr': bool, 'receipt': Literal['present', 'absent', 'not_named']})
+_DoctorInputsOptional = TypedDict('_DoctorInputsOptional', {'exit_status': int}, total=False)
+
+class DoctorInputs(_DoctorInputsRequired, _DoctorInputsOptional):
+    pass
 _DoctorLineCountsRequired = TypedDict('_DoctorLineCountsRequired', {'stdout': int, 'stderr': int, 'receipt': int})
 
 class DoctorLineCounts(_DoctorLineCountsRequired):
+    pass
+_DoctorObligationsRequired = TypedDict('_DoctorObligationsRequired', {'checked': List[str], 'skipped': List['DoctorSkippedObligation']})
+
+class DoctorObligations(_DoctorObligationsRequired):
+    pass
+_DoctorSkippedObligationRequired = TypedDict('_DoctorSkippedObligationRequired', {'obligation': str, 'reason': str})
+
+class DoctorSkippedObligation(_DoctorSkippedObligationRequired):
     pass
 _EmittedTypeRequired = TypedDict('_EmittedTypeRequired', {'id': str, 'version': str})
 
@@ -66,31 +84,73 @@ class InputDescriptor(_InputDescriptorRequired, _InputDescriptorOptional):
     origin: Reserved-open. Known: external. A reader that does not know the value draws no conclusion about the origin, and reports it as stated and not interpreted, never as unstated. Mutually exclusive with from.
     """
 _LensAskerRequired = TypedDict('_LensAskerRequired', {'tool': str})
-_LensAskerOptional = TypedDict('_LensAskerOptional', {'cwd': str, 'task': str}, total=False)
+_LensAskerOptional = TypedDict('_LensAskerOptional', {'cwd': str, 'task': str, 'on_behalf_of': str}, total=False)
 
 class LensAsker(_LensAskerRequired, _LensAskerOptional):
-    pass
+    """on_behalf_of: An asserted, unauthenticated principal. Grants nothing, and is never copied into authority."""
 _LensBudgetRequired = TypedDict('_LensBudgetRequired', {'records': int})
 _LensBudgetOptional = TypedDict('_LensBudgetOptional', {'bytes': int, 'ms': int}, total=False)
 
 class LensBudget(_LensBudgetRequired, _LensBudgetOptional):
     pass
-_LensLossRequired = TypedDict('_LensLossRequired', {'bound': Literal['none', 'count-only'], 'excluded': int})
+_LensCoverageRequired = TypedDict('_LensCoverageRequired', {'scope': str, 'basis': str, 'inventory': Literal['established', 'unknown'], 'examined': Literal['whole', 'partial', 'unknown']})
+
+class LensCoverage(_LensCoverageRequired):
+    """scope: Reserved-open. Known: window, records. window means the authorized sources, cut by the lens's window on its axis. Stated before loading, never derived from what loaded. A reader that does not know the value treats coverage as unknown throughout (Table 3a-v).
+    basis: Reserved-open. Known: listing. What the inventory rests on. A reader that does not know the value treats inventory as unknown (Table 3a-v).
+    inventory: Closed: established, unknown. established means every authorized source was enumerated without an enumeration error, relative to coverage.basis.
+    examined: Closed: whole, partial, unknown. Decided by Table 3a-ii and nothing else. whole is listing-relative when basis is listing and may stand beside stable: unknown.
+    """
+_LensEvidenceRequired = TypedDict('_LensEvidenceRequired', {'identity': Literal['identified', 'unidentified', 'withheld'], 'stable': Literal['stable', 'unstable', 'unknown'], 'sources': List['LensEvidenceSource']})
+_LensEvidenceOptional = TypedDict('_LensEvidenceOptional', {'id': Commitment}, total=False)
+
+class LensEvidence(_LensEvidenceRequired, _LensEvidenceOptional):
+    """identity: Closed: identified, unidentified, withheld. id is required exactly when identified. Under a policy that discloses identity: identified when a valid manifest identity was established, unidentified otherwise. Under a policy that withholds identity: withheld always.
+    id: A commitment over evidence-set/1 naming the reader's manifest. Present exactly when identity is identified.
+    stable: Closed: stable, unstable, unknown. stable and unstable need a named snapshot mechanism. A reader with no such mechanism writes unknown.
+    sources: Logical tokens for the authorized sources, never paths; key as in the manifest (Table 8). Reserved-open: kind is receipts or history; location is repository, state or configured. An unknown token is read as "a source this reader cannot describe".
+    """
+_LensEvidenceSourceRequired = TypedDict('_LensEvidenceSourceRequired', {'key': str, 'kind': str, 'location': str})
+
+class LensEvidenceSource(_LensEvidenceSourceRequired):
+    """key: A label unique within the manifest, assigned by the host configuration, that names no path: repository, state, configured-1, configured-2 and so on. Reserved-open; an unknown token is read as "a source this reader cannot describe".
+    kind: Reserved-open. Known: receipts, history. An unknown token is read as "a source this reader cannot describe".
+    location: Reserved-open. Known: repository, state, configured. An unknown token is read as "a source this reader cannot describe".
+    """
+_LensLossRequired = TypedDict('_LensLossRequired', {'bound': Literal['none_in_scope', 'count_only', 'unknown'], 'by': List['LossEntry'], 'excluded': int})
 _LensLossOptional = TypedDict('_LensLossOptional', {'folded': int}, total=False)
 
 class LensLoss(_LensLossRequired, _LensLossOptional):
-    """bound: What kind of statement the loss is. none: nothing in the window was left out, so the result and the window hold the same records and excluded must be 0. Not restricted to the identity view: a view orders a result and filters none of it (flyingrobots/parley#49), so any view whose result reached the end of its order lost nothing. count-only: the excluded count is all that is known, which is a weak proxy. A measured distortion bound needs a translator to measure it and is a later version of this schema.
-    excluded: How many records in the window the view did not name, whatever left them out: the budget, or a fold (folded). A proxy and a weak one: one withheld record can matter more than fifty, so this count cannot bound what the view loses.
-    folded: How many of excluded were left out because their run was folded into another run of the same invocation and the same result, rather than by the budget (flyingrobots/parley#79): the records of every run the fold left out. A runs section's folded.records counts those its own run stands for, so the sections' folded.records sum to this number unless the budget left a run that stands for others out of records; that run has no section, so the sum is then smaller and this count is all the lens says of its fold. It depends on the window, the view and fold, never on the budget, so excluded minus folded is what the budget cut. At most excluded, which a schema cannot check; a reader can. Optional so that lines written under the earlier drafts still validate; parley-read always writes it, 0 included.
+    """bound: Closed: none_in_scope, count_only, unknown. Decided by Table 3a-iii and nothing else. none_in_scope requires excluded 0, folded 0, an empty by, and coverage.examined whole (the empty by and coverage.examined whole rules are reader checks until enforced by T4c).
+    by: The loss ledger, one entry per kind and unit; may be empty. Empty is a claim, not a default.
+    excluded: How many records the reader loaded and examined, other than those of a withheld run (Table 3d row 4), the answer does not name (the budget's cut and the fold's). Always exact.
+    folded: How many of excluded the fold left out. Always exact; at most excluded, which a schema cannot check; a reader can.
     """
 _LensQueryRefRequired = TypedDict('_LensQueryRefRequired', {'run': str, 'seq': int})
 
 class LensQueryRef(_LensQueryRefRequired):
     pass
-_LensWindowRequired = TypedDict('_LensWindowRequired', {'from': int, 'to': int})
+_LensValidationRequired = TypedDict('_LensValidationRequired', {'unvalidated': int})
 
-class LensWindow(_LensWindowRequired):
-    pass
+class LensValidation(_LensValidationRequired):
+    """unvalidated: Distinct record occurrences (run, seq) in scope, other than those of a withheld run (Table 3d row 4), that carry a protocol id (parley-vous.*), were obtained and read, and were left partial under spec §4.5 (record.unknown_pair, record.number_undecided). Always exact."""
+_LensWindowRequired = TypedDict('_LensWindowRequired', {'axis': str})
+_LensWindowOptional = TypedDict('_LensWindowOptional', {'from': int, 'to': int}, total=False)
+
+class LensWindow(_LensWindowRequired, _LensWindowOptional):
+    """axis: The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window.
+    from: Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history".
+    to: Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from.
+    """
+_LossEntryRequired = TypedDict('_LossEntryRequired', {'kind': str, 'unit': str, 'quantity': str})
+_LossEntryOptional = TypedDict('_LossEntryOptional', {'count': int}, total=False)
+
+class LossEntry(_LossEntryRequired, _LossEntryOptional):
+    """kind: Reserved-open. Known: budget, folded, filtered, unavailable, invalid, conflicting, redacted, not_permitted, not_retained, unknown. A reader that does not know the value reads the entry as kind unknown.
+    unit: What is counted. Reserved-open. Known: record, line, run, receipt, sidecar, segment. Counts in different units are never added, and a count in a unit the reader does not know is compared with nothing.
+    quantity: Reserved-open. Known: exact (count is the number), unknown (the number is not established, and count is absent). A later contract may add a bounded quantity (RFC C3). A reader that does not know the value reads it as unknown and ignores count. count is required with exact; it is forbidden with unknown and on a not_permitted entry, as reader checks, and is left open under a later quantity, which may carry one.
+    count: At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written. The fixed marker of Table 3a-iv's fourth case carries no count and asserts no affected unit.
+    """
 _ManifestCommitmentRequired = TypedDict('_ManifestCommitmentRequired', {'over': str, 'alg': str, 'hex': str})
 
 class ManifestCommitment(_ManifestCommitmentRequired):
@@ -113,6 +173,14 @@ _OccurrenceRefOptional = TypedDict('_OccurrenceRefOptional', {'seq': int}, total
 class OccurrenceRef(_OccurrenceRefRequired, _OccurrenceRefOptional):
     """slot: The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production.
     seq: The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid.
+    """
+_OutcomeAssessmentRequired = TypedDict('_OutcomeAssessmentRequired', {'status': Literal['succeeded', 'failed', 'not_established', 'not_assessed']})
+_OutcomeAssessmentOptional = TypedDict('_OutcomeAssessmentOptional', {'reason': str, 'support': List['RecordRef']}, total=False)
+
+class OutcomeAssessment(_OutcomeAssessmentRequired, _OutcomeAssessmentOptional):
+    """status: Closed; a further verdict is a major version. succeeded, failed: the rule was applied and yields it. not_established: the rule was applied and the reader writes neither, for the reason given. not_assessed: the reader did not apply the rule, and claims nothing about the records.
+    reason: Present exactly when status is not_established. Reserved-open. Known: records_conflict, terminal_unusable, records_not_interpreted, tool_defined_status, no_terminal_in_window, support_withheld. An unknown reason is read as not_established with no further claim.
+    support: Sufficient witnesses for this assessment, beyond reported.source and reported.unread: the records Table 3b-iii names for the row applied, less any the policy forbids disclosing, and no others. It is not an exhaustive list of related records. Absent when the row names none, or when every record it names may not be disclosed.
     """
 _OutputDescriptorRequired = TypedDict('_OutputDescriptorRequired', {'slot': str, 'path': str, 'op': str})
 _OutputDescriptorOptional = TypedDict('_OutputDescriptorOptional', {'sha256': str, 'bytes': int, 'state': OutputState}, total=False)
@@ -138,12 +206,13 @@ class Producer(_ProducerRequired, _ProducerOptional):
     instance: Optional logical instance or worker ID when one process hosts multiple independent workers.
     """
 _QueryAskerRequired = TypedDict('_QueryAskerRequired', {'tool': str})
-_QueryAskerOptional = TypedDict('_QueryAskerOptional', {'cwd': str, 'task': str}, total=False)
+_QueryAskerOptional = TypedDict('_QueryAskerOptional', {'cwd': str, 'task': str, 'on_behalf_of': str}, total=False)
 
 class QueryAsker(_QueryAskerRequired, _QueryAskerOptional):
     """tool: The calling program, named as in spec §2.1. Established from the caller's own identity or supplied as one argument; never invented, so a read that cannot establish it is refused.
     cwd: Absolute POSIX working directory the read was made from. Inferred from the process; omitted when it is not meaningful.
     task: The caller's current task id, supplied by the caller and never inferred (flyingrobots/parley#61); omitted when the caller does not state it. Not the session: a session is a working period, a task is a unit of work inside one.
+    on_behalf_of: An asserted, unauthenticated principal. Grants nothing, and is never copied into authority.
     """
 _QueryBudgetRequired = TypedDict('_QueryBudgetRequired', {'records': int})
 _QueryBudgetOptional = TypedDict('_QueryBudgetOptional', {'bytes': int, 'ms': int}, total=False)
@@ -153,11 +222,13 @@ class QueryBudget(_QueryBudgetRequired, _QueryBudgetOptional):
     bytes: The most bytes the answer may occupy.
     ms: The most wall-clock milliseconds the read may spend.
     """
-_QueryWindowRequired = TypedDict('_QueryWindowRequired', {'from': int, 'to': int})
+_QueryWindowRequired = TypedDict('_QueryWindowRequired', {'axis': str})
+_QueryWindowOptional = TypedDict('_QueryWindowOptional', {'from': int, 'to': int}, total=False)
 
-class QueryWindow(_QueryWindowRequired):
-    """from: Inclusive lower bound of the window, POSIX time in milliseconds. 0 means "from the start of the history".
-    to: Inclusive upper bound of the window, POSIX time in milliseconds. Never below from.
+class QueryWindow(_QueryWindowRequired, _QueryWindowOptional):
+    """axis: The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window.
+    from: Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means "from the start of the history".
+    to: Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from.
     """
 _ReceiptPathsRequired = TypedDict('_ReceiptPathsRequired', {'receipt': str})
 
@@ -176,6 +247,21 @@ class RecordRef(_RecordRefRequired, _RecordRefOptional):
     t: The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one.
     code: On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in.
     """
+_ReportedOutcomeRequired = TypedDict('_ReportedOutcomeRequired', {'terminal': Literal['conflicting', 'end_unusable', 'end', 'startup_failed', 'not_interpreted', 'none_in_window']})
+_ReportedOutcomeOptional = TypedDict('_ReportedOutcomeOptional', {'code': int, 'codes': List[int], 'source': RecordRef, 'unread': List[RecordRef]}, total=False)
+
+class ReportedOutcome(_ReportedOutcomeRequired, _ReportedOutcomeOptional):
+    """terminal: Closed; decided by Table 3b-ii. A new terminal kind is a change to the specification and a major version of the lens.
+    code: The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4).
+    codes: Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred.
+    source: The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise.
+    unread: Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end.
+    """
+_RequestedAuthorityRequired = TypedDict('_RequestedAuthorityRequired', {'source': str})
+_RequestedAuthorityOptional = TypedDict('_RequestedAuthorityOptional', {'policy': PolicyRef}, total=False)
+
+class RequestedAuthority(_RequestedAuthorityRequired, _RequestedAuthorityOptional):
+    """source: Reserved-open. Known: named (the caller named a policy), none (the caller named none, and the read is refused). There is no defaulted value: nothing applies a policy the caller did not select (round 3, U2). Reserved-open so that a later way of selecting, such as a user-owned configured selection, is a minor version; a reader that does not know the value concludes nothing about how the policy was selected."""
 _RetentionOutcomeRequired = TypedDict('_RetentionOutcomeRequired', {'slot': str, 'outcome': Literal['observed_absent', 'observed_present', 'unknown'], 'parts': List['RetentionPartOutcome']})
 
 class RetentionOutcome(_RetentionOutcomeRequired):
@@ -211,8 +297,8 @@ class RunFolded(_RunFoldedRequired, _RunFoldedOptional):
     records: How many records of those other runs, in the window, the fold left out of records, this run's own excluded; each is counted in loss.excluded and loss.folded.
     stands_for: The run ids of the other runs this section stands for, this run excluded, most recent first by the rule that makes this run the most recent of them: the latest t among each run's records in the window, then the greater run id, a run with no dated record last (flyingrobots/parley#133). It names runs, not records: the others' seq numbers are not listed and need not be this run's, so their records are read under a window that holds them with fold false, or opened by (run, seq) once their seq is known. As many as others, which a schema cannot check; a reader can. Optional, as every field a minor version adds is (spec §4.5); parley-read always writes it, never shortens it, never drops it to fit the section's bound and does not count it against that bound. It is part of the line budget.bytes bounds: when the line cannot hold it whole, no record of this run is named and this section is absent, and loss.folded still counts the fold.
     """
-_RunSectionRequired = TypedDict('_RunSectionRequired', {'run': str})
-_RunSectionOptional = TypedDict('_RunSectionOptional', {'tool': str, 'v': str, 'argv': List[str], 'resolved': Dict[str, Any], 'inv': str, 'outcome': RunOutcome, 'reason': RunReason, 'head': Literal['not_in_window'], 'folded': RunFolded, 'dropped': List[DroppedField]}, total=False)
+_RunSectionRequired = TypedDict('_RunSectionRequired', {'run': str, 'reported': ReportedOutcome, 'assessment': OutcomeAssessment})
+_RunSectionOptional = TypedDict('_RunSectionOptional', {'tool': str, 'v': str, 'argv': List[str], 'resolved': Dict[str, Any], 'inv': str, 'head': Literal['not_in_window'], 'folded': RunFolded, 'dropped': List[DroppedField]}, total=False)
 
 class RunSection(_RunSectionRequired, _RunSectionOptional):
     """run: The run this section is about: one that records names.
@@ -221,8 +307,8 @@ class RunSection(_RunSectionRequired, _RunSectionOptional):
     argv: The run's receipt head's argv (spec §5), already redacted there (spec §5.3). Never cut part-way: when it does not fit the section's bound it is dropped whole and named in dropped.
     resolved: The run's receipt head's resolved (spec §5): its interpretation after defaults, environment and path resolution, copied whole and already redacted there (spec §5.3), so a reader can tell, say, which commits a run compared without opening the head (flyingrobots/parley#90). Its shape is the tool's; the reader chooses none of its keys. Never cut part-way: when it does not fit the section's bound it is dropped whole, first of all fields, and named in dropped. Absent when the window does not hold the head or the head's resolved is not an object.
     inv: The run's inv (spec §2.2): the head's, or else the window's receipt.inputs for the run. Absent when neither carries one; never a placeholder.
-    outcome: What the records in the window establish about the run: failed for an error, a startup failure or a non-zero end; succeeded for an end of 0 and nothing against it; undetermined otherwise (spec §1.2a). It is the window's verdict, not the digest's: a run whose end the bound cut is still succeeded. Absent when the reader established none.
-    reason: Why the outcome is undetermined, present exactly when it is. no_end_in_window: the window holds no end for the run, which cannot say whether the run ended later or never did. end_status_unusable: the window holds an end whose status is not a number.
+    reported: The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii).
+    assessment: The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii).
     head: Present when the window does not hold the run's receipt head, so tool, v and argv are not known from it. Absent when it does.
     folded: Present when this run stands for other runs of the same invocation and the same result (flyingrobots/parley#79): runs with an equal inv (spec §2.2) whose outcome, reason, end status, error, warning and startup-failure codes and head's resolved are equal too, and whose result records are equal one for one in seq order: the tool's own records and any other record the protocol does not define, each page, each sidecar by its bytes and sha256, and a read's own lens without its session and the query it names, compared without the envelope's t, seq and run (flyingrobots/parley#133). A top-level session on a record of the tool's own or on a page is that record's own field and is compared (flyingrobots/parley#146). Under a view whose surface holds decision records those are equal as well, compared the same way: receipt.step under how-it-decided and everything, cache.hit under those two and what-ran. A decision record of a kind the view's surface does not hold is not compared, so runs that differ only in such records still stand for one another. Every comparison here is of the records the window holds: two runs whose results in the window differ are a divergence (spec §2.3) and do not stand for one another, and a run only partly inside the window is compared by the part the window holds, so runs that stand for one another under one window can differ under a wider one. A section marks a run the window did not hold whole in two cases: head not_in_window when the window does not hold the run's head, and outcome undetermined with reason no_end_in_window when it holds no end for the run and no failure either; a run the window shows to have failed is failed with or without its end, so its section does not say whether the window holds the end. This run is the most recent of them, by the latest t among each run's records in the window and, where those are equal, the greater run id; the others' records are not named, and stands_for lists the others' run ids. A run with no inv in the window, a run the window shows to be redacted (its head carries redacted, an end in the window states redacted true, or the window holds a redaction event of the run), and a run the window does not show to be unredacted, because it holds neither the run's receipt head nor an end that states redacted false, do not stand for another (spec §1.2a, §2.3). A run that stands for no other has no folded. Never dropped to fit the section's bound.
     dropped: The fields left out, whole, to bound the section's serialised JSON, in the order they were dropped, each at most once: resolved, then argv, then inv, then v, then tool. The bound is the reader's to state (parley-read: 512 UTF-8 bytes); a string or an object is never cut part-way.
@@ -231,22 +317,38 @@ _SchemaRefRequired = TypedDict('_SchemaRefRequired', {'id': str, 'version': str}
 
 class SchemaRef(_SchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_CacheHitSchemaRefRequired = TypedDict('_CacheHitSchemaRefRequired', {'id': Literal['parley-vous.cache.hit'], 'version': Literal['1.0.0']})
+_TransformLossEntryRequired = TypedDict('_TransformLossEntryRequired', {'pointer': str, 'effect': str})
+
+class TransformLossEntry(_TransformLossEntryRequired):
+    """pointer: JSON Pointer template naming the affected position.
+    effect: Effect on the content at pointer. Reserved-open; known: removed, narrowed. A reader that does not know the value treats the content at pointer as changed in a way it cannot describe, and so as lost for any conclusion that depends on it.
+    """
+_TransformLossesRequired = TypedDict('_TransformLossesRequired', {'known': TransformLossesKnown})
+_TransformLossesOptional = TypedDict('_TransformLossesOptional', {'entries': List[TransformLossEntry]}, total=False)
+
+class TransformLosses(_TransformLossesRequired, _TransformLossesOptional):
+    """known: Whether the transform's author declared its losses. Fixed by the transform's contract, not by whether a given line lost anything.
+    entries: Declared loss entries; required exactly when known is declared (may be empty) and forbidden otherwise.
+    """
+_CacheHitSchemaRefRequired = TypedDict('_CacheHitSchemaRefRequired', {'id': Literal['parley-vous.cache.hit'], 'version': Literal['2.0.0']})
 
 class CacheHitSchemaRef(_CacheHitSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_CacheHitRequired = TypedDict('_CacheHitRequired', {'event': Literal['cache.hit'], 't': int, 'seq': int, 'run': str, 'inv': str, 'served_run': str, 'receipt': str, '_schema': CacheHitSchemaRef, 'producer': Producer})
+_CacheHitRequired = TypedDict('_CacheHitRequired', {'event': Literal['cache.hit'], 't': int, 'seq': int, 'run': str, 'inv': str, 'inv_derivation': str, 'served_run': str, 'receipt_id': Commitment, '_schema': CacheHitSchemaRef, 'producer': Producer})
+_CacheHitOptional = TypedDict('_CacheHitOptional', {'receipt': str}, total=False)
 
-class CacheHit(_CacheHitRequired):
+class CacheHit(_CacheHitRequired, _CacheHitOptional):
     """Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).
 
-    Message `parley-vous.cache.hit`, schema version `1.0.0`.
+    Message `parley-vous.cache.hit`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The execution this line belongs to (spec §2.1).
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4).
     served_run: The run whose receipt supplied the answer.
-    receipt: That receipt's path.
+    receipt_id: Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6).
+    receipt: That receipt's path. Optional: a locator, absent where the policy withholds it.
     producer: The process that emitted this line (spec §1.3).
     """
 _CommandSchemaRefRequired = TypedDict('_CommandSchemaRefRequired', {'id': Literal['parley-vous.command'], 'version': Literal['1.0.0']})
@@ -268,22 +370,27 @@ class Command(_CommandRequired):
     emits: Message types this command can emit, by exact (id, version).
     producer: The process that emitted this line (spec §1.3).
     """
-_DoctorSummarySchemaRefRequired = TypedDict('_DoctorSummarySchemaRefRequired', {'id': Literal['parley-vous.doctor.summary'], 'version': Literal['1.0.0']})
+_DoctorSummarySchemaRefRequired = TypedDict('_DoctorSummarySchemaRefRequired', {'id': Literal['parley-vous.doctor.summary'], 'version': Literal['2.0.0']})
 
 class DoctorSummarySchemaRef(_DoctorSummarySchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef, 'producer': Producer})
+_DoctorSummaryRequired = TypedDict('_DoctorSummaryRequired', {'event': Literal['doctor.summary'], 't': int, 'seq': int, 'run': str, 'passed': bool, 'verdict': Literal['CONFORMS', 'PARTIAL', 'NON_CONFORMING'], 'claim': str, 'inputs': DoctorInputs, 'obligations': DoctorObligations, 'limitations': List[str], 'violations': int, 'lines': DoctorLineCounts, 'partial': int, '_schema': DoctorSummarySchemaRef, 'producer': Producer})
 _DoctorSummaryOptional = TypedDict('_DoctorSummaryOptional', {'capture': str, 'status': int}, total=False)
 
 class DoctorSummary(_DoctorSummaryRequired, _DoctorSummaryOptional):
-    """What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
+    """What `parley-vous doctor` concluded about a captured run (flyingrobots/parley-vous#436, flyingrobots/parley-vous#592). The last line of the doctor's stdout before `end`. `passed` is true exactly when `violations` is 0. `verdict` is `CONFORMS` only when `violations` is 0 and every obligation of the named `claim` was checked on the inputs given (RFC 0001 C10, OG-32). `capture` is the run the capture is about, absent when none is named: the line's own `run` is the doctor's execution (spec §2.1) and cannot also name the capture. `status` is the status the capture's `end` gave, when it has one that is an integer, and is absent otherwise. `capture` and `status` are never null: an optional field is absent when unset.
 
-    Message `parley-vous.doctor.summary`, schema version `1.0.0`.
+    Message `parley-vous.doctor.summary`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The doctor's own execution (spec §2.1).
     passed: Whether no violation was found.
+    verdict: The verdict for the named claim: CONFORMS only when violations is 0 and every obligation of the claim was checked on the inputs given (RFC 0001 C10, OG-32).
+    claim: The claim the doctor checked.
+    inputs: The inputs the doctor was given.
+    obligations: The obligations the doctor checked and skipped.
+    limitations: Material limitations accompanying this verdict (RFC 0001 C10). Empty when none.
     violations: How many violations were found, and how many `doctor.violation` lines precede this one.
     lines: How many newline-terminated lines each captured stream held.
     capture: The run the capture is about, when one is named. Absent when none is; never null.
@@ -312,16 +419,16 @@ class DoctorViolation(_DoctorViolationRequired):
     problem: What is wrong, in one sentence.
     producer: The process that emitted this line (spec §1.3).
     """
-_EndSchemaRefRequired = TypedDict('_EndSchemaRefRequired', {'id': Literal['parley-vous.end'], 'version': Literal['1.0.0']})
+_EndSchemaRefRequired = TypedDict('_EndSchemaRefRequired', {'id': Literal['parley-vous.end'], 'version': Literal['2.0.0']})
 
 class EndSchemaRef(_EndSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
 _EndRequired = TypedDict('_EndRequired', {'event': Literal['end'], 't': int, 'seq': int, 'run': str, 'status': int, 'receipt': str, 'redacted': bool, '_schema': EndSchemaRef, 'producer': Producer})
 
 class End(_EndRequired):
-    """The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec §3.3).
+    """The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. When writing the bootstrap line fails after the receipt was created, a receipt-only end with status 4 closes the receipt (spec §3.1, §3.4). Its seq is the run's final sequence number (spec §3.3).
 
-    Message `parley-vous.end`, schema version `1.0.0`.
+    Message `parley-vous.end`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
@@ -354,35 +461,36 @@ class Error(_ErrorRequired, _ErrorOptional):
     remedy_target: What the remedy applies to.
     producer: The process that emitted this line (spec §1.3).
     """
-_HistoryTransformSchemaRefRequired = TypedDict('_HistoryTransformSchemaRefRequired', {'id': Literal['parley-vous.history.transform'], 'version': Literal['1.0.0']})
+_HistoryTransformSchemaRefRequired = TypedDict('_HistoryTransformSchemaRefRequired', {'id': Literal['parley-vous.history.transform'], 'version': Literal['2.0.0']})
 
 class HistoryTransformSchemaRef(_HistoryTransformSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_HistoryTransformRequired = TypedDict('_HistoryTransformRequired', {'event': Literal['history.transform'], 't': int, 'seq': int, 'run': str, 'name': str, 'sha256': str, '_schema': HistoryTransformSchemaRef, 'producer': Producer})
+_HistoryTransformRequired = TypedDict('_HistoryTransformRequired', {'event': Literal['history.transform'], 't': int, 'seq': int, 'run': str, 'name': str, 'sha256': str, 'losses': TransformLosses, '_schema': HistoryTransformSchemaRef, 'producer': Producer})
 
 class HistoryTransform(_HistoryTransformRequired):
     """The opening line of a projected copy of a run on the shared history stream: every line of this run that follows on this stream is a projection of the receipt copy by the named transform, so a reader can tell a projected copy from a whole one and by what (spec §8, informative). Stream only: the receipt copy is never projected and never carries this line.
 
-    Message `parley-vous.history.transform`, schema version `1.0.0`.
+    Message `parley-vous.history.transform`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3). This line takes a seq of its own and reaches no other sink, so the receipt copy has no line at this seq.
     run: The execution whose copy on this stream is a projection (spec §2.1).
     name: What the transform is called: the name its configuration gave it, or the function's own name.
     sha256: SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it.
+    losses: What the transform's contract says it can lose from the lines it projects (contracts Table 6).
     producer: The process that emitted this line (spec §1.3).
     """
-_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.0.0']})
+_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['2.0.0']})
 
 class LensSchemaRef(_LensSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_LensRequired = TypedDict('_LensRequired', {'event': Literal['lens'], 't': int, 'seq': int, 'run': str, 'query': LensQueryRef, 'asker': LensAsker, 'view': Literal['what-ran', 'what-failed', 'what-changed', 'how-it-decided', 'everything'], 'budget': LensBudget, 'window': LensWindow, 'loss': LensLoss, 'records': List[RecordRef], '_schema': LensSchemaRef, 'producer': Producer})
+_LensRequired = TypedDict('_LensRequired', {'event': Literal['lens'], 't': int, 'seq': int, 'run': str, 'query': LensQueryRef, 'asker': LensAsker, 'authority': Authority, 'evidence': LensEvidence, 'coverage': LensCoverage, 'validation': LensValidation, 'view': Literal['what-ran', 'what-failed', 'what-changed', 'how-it-decided', 'everything'], 'budget': LensBudget, 'window': LensWindow, 'loss': LensLoss, 'records': List[RecordRef], '_schema': LensSchemaRef, 'producer': Producer})
 _LensOptional = TypedDict('_LensOptional', {'session': str, 'fold': bool, 'runs': List[RunSection]}, total=False)
 
 class Lens(_LensRequired, _LensOptional):
     """The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.
 
-    Message `parley-vous.lens`, schema version `1.0.0`.
+    Message `parley-vous.lens`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
@@ -390,6 +498,10 @@ class Lens(_LensRequired, _LensOptional):
     session: Working period spanning runs. Supplied by the caller or inherited; never invented (spec §2.1).
     query: The recorded query this result answers, by (run, seq). Required: §9 records every query, and a result whose query was not recorded cannot be audited.
     asker: Echoed from the query: who the result is for.
+    authority: The effective authority context the host applied. narrowing is meaningful here only, never on parley-vous.query.
+    evidence: The evidence the lens was built from (RFC 0001 C2, contracts Table 2).
+    coverage: Coverage of the authorized sources in scope (RFC 0001 C2, contracts Table 2).
+    validation: Validation status of protocol records obtained and read in scope (RFC 0001 C10, contracts Table 2).
     view: The view this result is. Echoed from the query, from the same closed set.
     budget: The budget actually applied, including a default the query did not supply. Constitutive, not decoration: two results computed under different budgets are not comparable, so a lens without it does not identify the view that produced the result.
     window: The stretch of history the result covers, echoed from the query.
@@ -434,26 +546,27 @@ class Page(_PageRequired, _PageOptional):
     cursor: Opaque to the caller.
     producer: The process that emitted this line (spec §1.3).
     """
-_ReadQuerySchemaRefRequired = TypedDict('_ReadQuerySchemaRefRequired', {'id': Literal['parley-vous.query'], 'version': Literal['1.0.0']})
+_ReadQuerySchemaRefRequired = TypedDict('_ReadQuerySchemaRefRequired', {'id': Literal['parley-vous.query'], 'version': Literal['2.0.0']})
 
 class ReadQuerySchemaRef(_ReadQuerySchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
-_ReadQueryRequired = TypedDict('_ReadQueryRequired', {'event': Literal['query'], 't': int, 'seq': int, 'run': str, 'asker': QueryAsker, 'view': Literal['what-ran', 'what-failed', 'what-changed', 'how-it-decided', 'everything'], 'budget': QueryBudget, 'window': QueryWindow, '_schema': ReadQuerySchemaRef, 'producer': Producer})
+_ReadQueryRequired = TypedDict('_ReadQueryRequired', {'event': Literal['query'], 't': int, 'seq': int, 'run': str, 'asker': QueryAsker, 'authority': RequestedAuthority, 'view': Literal['what-ran', 'what-failed', 'what-changed', 'how-it-decided', 'everything'], 'budget': QueryBudget, 'window': QueryWindow, '_schema': ReadQuerySchemaRef, 'producer': Producer})
 _ReadQueryOptional = TypedDict('_ReadQueryOptional', {'session': str, 'note': str, 'fold': bool, 'records': List[RecordId]}, total=False)
 
 class ReadQuery(_ReadQueryRequired, _ReadQueryOptional):
     """A read against the history, recorded as an event: the asker it is for, the view it wants, the budget it will accept and the window it covers (spec §9, informative; the representation is decided in flyingrobots/parley#46 and read against the observer-geometry treatment in docs/topics/related-work/observer-geometry.md). The envelope's run is the read's own run; asker is who the read is for. A drill-down, which opens records a lens named, is the same message with records stating which.
 
-    Message `parley-vous.query`, schema version `1.0.0`.
+    Message `parley-vous.query`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The execution this line belongs to: the read itself, not the runs being read (spec §2.1).
     session: Working period spanning runs. Supplied by the caller or inherited; never invented (spec §2.1).
     asker: Who the read is for, and the context the budget is inferred from. The asker is not the view: two askers requesting the same view under the same budget get the same answer.
+    authority: The context the caller asked for. Never a statement of what was applied; narrowing and disclosure are never on parley-vous.query.
     view: The shape of the answer, one token from a closed set. Never inferred: there is no privileged view, so a missing view is refused rather than guessed. Adding a token is a version of this schema.
     budget: The size of answer the asker will accept. One documented default applies when it is not supplied, and the applied budget is carried verbatim by the result's lens, so a default is never invisible.
-    window: The stretch of history the read covers, always stated as two timestamps and echoed by the result's lens.
+    window: The stretch of history the read covers, always stated as an axis and, for writer_t, two timestamps, echoed by the result's lens.
     note: Free text from the asker, recorded and never parsed. Nothing in the answer branches on it.
     fold: Whether the read may fold runs it judges to be repeats of one invocation with one result into the most recent of them (flyingrobots/parley#79). false: nothing is folded, so every run in the window keeps its own records and the budget alone decides what the answer names (flyingrobots/parley#133). true or absent: the reader folds, and the result's lens names the runs a fold stands for in the section of the run that stands for them (parley-vous.lens runs.folded.stands_for). The budget can leave that run out of the answer, and its section with it; the lens then reports that fold as a count alone (parley-vous.lens loss.folded). Never inferred: the reader records it only when the asker states it, and the lens echoes it. It selects nothing on a drill-down.
     records: Present only on a drill-down: the records the read asks for by (run, seq), the identity a parley-vous.lens names them by, in the order asked (flyingrobots/parley#51). A drill-down answers with exactly these records in full, a sidecar's stored record included, and an outcome per id; the view and window are recorded and select nothing, budget.records is the number of ids asked, and budget.bytes, when stated, bounds the records opened: whole records in the order asked while their summed size stays within it, and an over_budget outcome with no contents for each id past it (flyingrobots/parley#78). Absent on a read that answers with a digest.
@@ -568,7 +681,7 @@ class ReceiptStep(_ReceiptStepRequired, _ReceiptStepOptional):
     run: The execution this line belongs to (spec §2.1).
     producer: The process that emitted this line (spec §1.3).
     """
-_RedactionSchemaRefRequired = TypedDict('_RedactionSchemaRefRequired', {'id': Literal['parley-vous.redaction'], 'version': Literal['1.0.0']})
+_RedactionSchemaRefRequired = TypedDict('_RedactionSchemaRefRequired', {'id': Literal['parley-vous.redaction'], 'version': Literal['2.0.0']})
 
 class RedactionSchemaRef(_RedactionSchemaRefRequired):
     """version: Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."""
@@ -577,12 +690,12 @@ _RedactionRequired = TypedDict('_RedactionRequired', {'event': Literal['redactio
 class Redaction(_RedactionRequired):
     """A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec §5.3).
 
-    Message `parley-vous.redaction`, schema version `1.0.0`.
+    Message `parley-vous.redaction`, schema version `2.0.0`.
 
     t: POSIX time in milliseconds (spec §1.3).
     seq: The run's single counter (spec §1.3).
     run: The execution this line belongs to (spec §2.1).
-    in: The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source).
+    in: The seq of the affected record: the head, a result, an error, a warning, a reasoning line, or the stored record a sidecar holds (its source).
     at: JSON Pointer (RFC 6901) within that record.
     producer: The process that emitted this line (spec §1.3).
     """

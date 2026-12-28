@@ -97,11 +97,12 @@ export const omitEmits: EmittedType = {
     version: "1.0.0",
     schema: omitSchema
 };
-export type OmitFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type OmitFields = Omit<Message0, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitOmit(run: Run, fields: OmitFields): number {
@@ -229,11 +230,12 @@ export const pickEmits: EmittedType = {
     version: "1.0.0",
     schema: pickSchema
 };
-export type PickFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema"> & {
+export type PickFields = Omit<Message1, "event" | "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
     readonly event?: never;
 };
 export function emitPick(run: Run, fields: PickFields): number {
@@ -363,11 +365,12 @@ export const requiredEmits: EmittedType = {
     version: "1.0.0",
     schema: requiredSchema
 };
-export type RequiredFields = Omit<Message2, "t" | "seq" | "run" | "_schema"> & {
+export type RequiredFields = Omit<Message2, "t" | "seq" | "run" | "_schema" | "producer"> & {
     readonly t?: never;
     readonly seq?: never;
     readonly run?: never;
     readonly _schema?: never;
+    readonly producer?: never;
 } & Required<Pick<Message2, "event">>;
 export function emitRequired(run: Run, fields: RequiredFields): number {
     const field0 = givenField(fields, "event");

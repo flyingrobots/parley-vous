@@ -667,3 +667,72 @@ fn when_forbid_refusals() {
     let e = refusal(&v);
     assert!(e.contains("forbidOtherwise"), "{e}");
 }
+
+#[test]
+fn case_insensitive_message_id_collision_is_refused() {
+    let mut v = tiny();
+    let mut second = v["types"][1].clone();
+    second["name"] = json!("TinyUpper");
+    second["directives"]["parley_vous_message"]["id"] = json!("parley-vous.TINY");
+    v["types"].as_array_mut().expect("array").push(second);
+    let e = refusal(&v);
+    assert!(
+        e.contains("parley-vous.TINY") && e.contains("parley-vous.tiny") && e.contains("case"),
+        "{e}"
+    );
+}
+
+#[test]
+fn unique_items_on_a_list_emits_unique_items_true() {
+    let mut v = tiny();
+    tiny_type(&mut v)["fields"].as_array_mut().expect("array").push(json!({
+        "name": "tags",
+        "type": { "base": "String", "nullable": true, "isList": true, "listItemNullable": false },
+        "directives": {
+            "parley_vous_optional": true,
+            "parley_vous_minItems": { "value": 1 },
+            "parley_vous_maxItems": { "value": 5 },
+            "parley_vous_uniqueItems": true
+        }
+    }));
+    let s = schema(&v);
+    assert_eq!(
+        s["properties"]["tags"],
+        json!({
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true
+        })
+    );
+}
+
+#[test]
+fn unique_items_on_a_non_list_field_is_refused() {
+    let mut v = tiny();
+    tiny_type(&mut v)["fields"][1]["directives"]["parley_vous_uniqueItems"] = json!(true);
+    let e = refusal(&v);
+    assert!(
+        e.contains("Tiny.note") && e.contains("@parley_vous_uniqueItems needs a list"),
+        "{e}"
+    );
+}
+
+#[test]
+fn unique_items_with_an_argument_is_refused() {
+    let mut v = tiny();
+    tiny_type(&mut v)["fields"].as_array_mut().expect("array").push(json!({
+        "name": "tags",
+        "type": { "base": "String", "nullable": true, "isList": true, "listItemNullable": false },
+        "directives": {
+            "parley_vous_optional": true,
+            "parley_vous_uniqueItems": { "value": true }
+        }
+    }));
+    let e = refusal(&v);
+    assert!(
+        e.contains("Tiny.tags") && e.contains("@parley_vous_uniqueItems has no argument value"),
+        "{e}"
+    );
+}
