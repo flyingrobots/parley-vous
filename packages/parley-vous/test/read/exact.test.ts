@@ -918,7 +918,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(fits.dropped).toBeUndefined();
     expect(exactJson(fits)).toContain(`"resolved":{"deep":[{"limit":9007199254740993}],"pad":"x`);
     const over = runSection(runId(1), [head(RUN_SECTION_BYTES - base + 1)]);
-    expect(exactJson(over)).toBe(`{"run":"${runId(1)}","tool":"t","v":"1","argv":["t"],"inv":"i","dropped":["resolved"]}`);
+    expect(exactJson(over)).toBe(`{"run":"${runId(1)}","tool":"t","v":"1","argv":["t"],"inv":"i","inv_derivation":"core/1","dropped":["resolved"]}`);
   });
 
   test("a 600-byte run id keeps mandatory fields whole above 512 bytes while the lens budget still applies", () => {

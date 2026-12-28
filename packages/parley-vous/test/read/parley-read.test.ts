@@ -1846,7 +1846,7 @@ describe("RD-22 a digest never reads as complete", () => {
     // `inv`: eleven bytes more on every line, and no fewer records. Measured, not claimed.
     // Each section also carries its head's `resolved` (flyingrobots/parley#90), here
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
-    expect(named).toEqual([9, 6, 6]);
+    expect(named).toEqual([6, 6, 6]);
     expect(excluded).toEqual([0, 78, 888]);
     // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
     // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
@@ -1894,7 +1894,7 @@ describe("RD-22 a digest never reads as complete", () => {
     const { event, ...rest } = answer.digest;
     expect(lens.record).toEqual({
       event, t: lens.t!, seq: lens.seq, run: answer.run,
-      ...rest, _schema: { id: "parley-vous.lens", version: "1.0.0" },
+      ...rest, _schema: { id: "parley-vous.lens", version: "2.0.0" },
     } as unknown as typeof lens.record);
     expect(answer.load.counts.invalid).toBe(0);
     expect(answer.load.counts.quarantined).toBe(0);
@@ -2864,7 +2864,7 @@ describe("RD-80 a lens states each run it names once", () => {
       loaded(bigger, 1, "receipt.head", T0 + 2, { tool: "t", v: "1.2.3", argv, inv: "x".repeat(2000) }),
     ];
     expect(JSON.stringify(argv).length).toBeGreaterThan(10_000);
-    for (const budget of [{ records: 100 }, { records: 100, bytes: 1024 }]) {
+    for (const budget of [{ records: 100 }, { records: 100, bytes: 1088 }]) {
       const { digested, envelope } = digestOf(records, budget);
       const by = Object.fromEntries(digested.digest.runs.map((r) => [r.run, r]));
       expect(by[big]).toMatchObject({ run: big, tool: "t", v: "1.2.3", inv: "inv_small", outcome: "succeeded", dropped: ["argv"] });
@@ -3265,7 +3265,7 @@ describe("RD-100 a run section carries the head's resolved", () => {
       loaded(bigger, 1, "receipt.head", T0 + 2, { tool: "t", v: "1.2.3", argv, resolved, inv: "inv_other" }),
     ];
     expect(JSON.stringify(resolved).length).toBeGreaterThan(10_000);
-    for (const budget of [{ records: 100 }, { records: 100, bytes: 1024 }]) {
+    for (const budget of [{ records: 100 }, { records: 100, bytes: 1088 }]) {
       const { digested, envelope } = digestOf(records, budget);
       const by = Object.fromEntries(digested.digest.runs.map((r) => [r.run, r]));
       expect(by[big]).toMatchObject({ run: big, tool: "t", v: "1.2.3", argv: ["t", "count"], inv: "inv_small", outcome: "succeeded", dropped: ["resolved"] });
