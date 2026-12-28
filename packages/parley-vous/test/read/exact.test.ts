@@ -944,7 +944,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     const envelope = { run: runId(9), seq: 5, t: T0 + 100 };
     const answers = { run: runId(9), seq: 2 };
     const full = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,
@@ -953,7 +953,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(full.fits).toBe(true);
     expect(full.digest.runs[0]!.run).toBe(longRun);
     const tight = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 500 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20, bytes: 500 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,
@@ -963,7 +963,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(tight.bytes).toBeLessThanOrEqual(500);
     expect(tight.records.length).toBe(0);
     const refused = digestFor(
-      { asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 20, bytes: 1 }, budgetDefaulted: false },
+      { asker: { tool: "t" }, view: "everything", window: { axis: "writer_t", ...WINDOW }, budget: { records: 20, bytes: 1 }, budgetDefaulted: false },
       answers,
       [headRec],
       envelope,

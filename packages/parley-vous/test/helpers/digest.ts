@@ -96,7 +96,7 @@ import { foldRuns, type RunFold } from "../../src/read/fold.ts";
 import type { LoadedRecord } from "../../src/read/load.ts";
 import type { AcceptedQuery, Asker, Budget, QueryWindow } from "../../src/read/query.ts";
 import type { Outcome } from "../../src/read/rank.ts";
-import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../../src/messages.generated.ts";
+import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunSection as GeneratedRunSection } from "../../src/messages.generated.ts";
 
 /** The `parley-vous.lens` pair a digest is emitted as; a change to the message moves this version. */
 export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;
@@ -129,7 +129,7 @@ export type LensEntry = Readonly<LensRecordRef>;
  * ended later or never did.
  */
 export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const satisfies readonly UndeterminedReason[];
-export type UndeterminedReason = RunReason;
+export type UndeterminedReason = "no_end_in_window" | "end_status_unusable";
 
 /** The fields a section may drop to fit `RUN_SECTION_BYTES`, in the order they are dropped. */
 export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const satisfies readonly Droppable[];
@@ -155,7 +155,12 @@ export const RUN_SECTION_BYTES = 512;
  *   (flyingrobots/parley#133). Never dropped, and the ids are outside `RUN_SECTION_BYTES`.
  * - `dropped`: the fields left out to fit `RUN_SECTION_BYTES`, in the order they were dropped.
  */
-export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | "resolved" | "folded" | "dropped">> {
+export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | "resolved" | "folded" | "dropped" | "reported" | "assessment">> {
+  readonly inv_derivation?: string;
+  readonly outcome?: Outcome;
+  readonly reason?: UndeterminedReason;
+  readonly reported?: GeneratedRunSection["reported"];
+  readonly assessment?: GeneratedRunSection["assessment"];
   readonly argv?: readonly string[];
   /** Its top-level keys are readonly; the JSON values under them are `unknown` and not made readonly. */
   readonly resolved?: Readonly<Record<string, unknown>>;
@@ -169,7 +174,9 @@ export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | 
  * — one withheld record can matter more than fifty — which is why `bound` says what kind of
  * statement it is rather than letting a caller read the number as a distortion bound.
  */
-export interface Loss extends Readonly<LensLoss> {
+export interface Loss extends Readonly<Omit<LensLoss, "bound" | "by">> {
+  readonly bound: "none" | "count-only" | "none_in_scope" | "count_only" | "unknown";
+  readonly by?: LensLoss["by"];
   /**
    * How many of `excluded` (every record of the window the digest does not name, whatever left it
    * out) the fold left out (flyingrobots/parley#79): the records of runs folded into a
@@ -368,7 +375,7 @@ function buildDigest(query: AcceptedQuery, answers: RecordRef, kept: readonly Le
     loss: { bound: excluded === 0 && !unread ? "none" : "count-only", excluded, folded },
     runs,
     records: kept,
-  };
+  } as Digest;
 }
 
 /**

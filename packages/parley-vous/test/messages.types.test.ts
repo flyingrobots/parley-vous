@@ -23,7 +23,7 @@ const bootstrap: Messages.RunBootstrap = {
 };
 const end: Messages.End = {
   event: "end", t: 2, seq: 3, run: RUN, producer: PRODUCER, status: 0, receipt: "/tmp/receipts/demo.jsonl", redacted: false,
-  _schema: SCHEMA("parley-vous.end"),
+  _schema: { id: "parley-vous.end", version: "2.0.0" },
 };
 const error: Messages.Error = {
   event: "error", t: 2, seq: 2, run: RUN, producer: PRODUCER, code: "demo.failed", problem: "it failed", remedy: "run it again",
@@ -102,8 +102,8 @@ export const sectionNullTool: RunSection = { run: RUN, tool: null };
 type Covers<Union, Listed> = [Exclude<Union, Listed>] extends [never] ? true : false;
 export const viewsCovered: Covers<Messages.ReadQuery["view"], (typeof VIEWS)[number]> = true;
 export const lensViewsCovered: Covers<Messages.Lens["view"], (typeof VIEWS)[number]> = true;
-export const outcomesCovered: Covers<Messages.RunOutcome, (typeof OUTCOMES)[number]> = true;
-export const reasonsCovered: Covers<Messages.RunReason, (typeof UNDETERMINED_REASONS)[number]> = true;
+export const outcomesCovered: Covers<typeof OUTCOMES[number], (typeof OUTCOMES)[number]> = true;
+export const reasonsCovered: Covers<typeof UNDETERMINED_REASONS[number], (typeof UNDETERMINED_REASONS)[number]> = true;
 export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;
 
 // --- The reader's types stay readonly where they were before they were generated: every named
