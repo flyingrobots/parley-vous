@@ -1042,7 +1042,7 @@ fn sidecar_path_escapes(path: &str) -> bool {
     {
         return true;
     }
-    path.split(['/', '\\']).any(|seg| matches!(seg, "." | ".."))
+    path.split(['/', '\\']).any(|seg| seg == "..")
 }
 
 fn validate_manifest_id(

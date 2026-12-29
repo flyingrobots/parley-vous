@@ -1202,7 +1202,6 @@ fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar
         "C:rel.json",
         r"..\escape.json",
         r"a\..\b.json",
-        r"a\.\b.json",
     ] {
         let input = parse_manifest_input(&sidecar_path_case("bad", bad_path).input);
         assert_eq!(
@@ -1210,6 +1209,108 @@ fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar
             Err(ManifestRefusal::SidecarPathEscapes),
             "sidecar path {bad_path:?} must be refused"
         );
+    }
+}
+
+#[test]
+fn positive_backslash_dot_sidecar_agrees_across_rust_python_and_typescript_oracles() {
+    let cases = [
+        ("sidecar-backslash-dot", r"a\.\b.json"),
+        ("sidecar-backslash-plain", r"a\b.json"),
+    ];
+
+    let temp = TempCorpusDir::new("pos-backslash-sidecar");
+    let mut jsonl = String::new();
+    let mut inputs = Vec::with_capacity(cases.len());
+    for (name, path) in cases {
+        let input_json = manifest_json(
+            default_sources(),
+            json!([{"source": "repository", "unit": "r1.jsonl"}]),
+            json!([
+                valid_receipt_entry("repository", "r1.jsonl"),
+                {
+                    "kind": "defect",
+                    "origin": "sidecar",
+                    "source": "repository",
+                    "receipt_unit": "r1.jsonl",
+                    "unit": path,
+                    "code": "unavailable"
+                }
+            ]),
+        );
+        let row = json!({
+            "name": name,
+            "cases": ["OG-25"],
+            "about": name,
+            "because": "spec §4.7 splits logical relative paths only at '/' and permits backslashes",
+            "input": input_json,
+            "expected": {
+                "built": true
+            }
+        });
+        jsonl.push_str(&serde_json::to_string(&row).expect("serialize vector row"));
+        jsonl.push('\n');
+        inputs.push((name, input_json));
+    }
+    fs::write(temp.path.join("manifest-vectors.jsonl"), &jsonl)
+        .expect("write temp manifest-vectors.jsonl");
+
+    let rust_built = inputs
+        .iter()
+        .map(|(name, input_json)| {
+            let input = parse_manifest_input(input_json);
+            let built = build_manifest(&input)
+                .unwrap_or_else(|r| panic!("rust: {name}: expected built, got {r:?}"));
+            (*name, built)
+        })
+        .collect::<Vec<_>>();
+
+    let py_oracle = corpus_dir().join("oracles/oracle.py");
+    let py_oracle_str = py_oracle.to_str().expect("py oracle utf-8 path");
+    let py_rows = run_oracle_manifests("python3", &[py_oracle_str], &temp.path)
+        .expect("python3 must be available to cross-check oracle.py");
+    assert_eq!(py_rows.len(), rust_built.len(), "oracle.py row count");
+    for ((name, built), row) in rust_built.iter().zip(&py_rows) {
+        assert_eq!(row["name"].as_str(), Some(*name), "oracle.py name");
+        assert_eq!(row["built"].as_bool(), Some(true), "oracle.py: {name}");
+        assert_eq!(
+            row["manifest_bytes"].as_str(),
+            Some(built.bytes.as_str()),
+            "oracle.py: {name}: manifest_bytes"
+        );
+        assert_eq!(
+            row["evidence_set_1_hex"].as_str(),
+            Some(built.evidence_set_1_hex.as_str()),
+            "oracle.py: {name}: evidence_set_1_hex"
+        );
+    }
+
+    let ts_oracle = corpus_dir().join("oracles/oracle.ts");
+    let ts_oracle_str = ts_oracle.to_str().expect("ts oracle utf-8 path");
+    match run_oracle_manifests("bun", &["run", ts_oracle_str], &temp.path) {
+        Some(ts_rows) => {
+            assert_eq!(ts_rows.len(), rust_built.len(), "oracle.ts row count");
+            for ((name, built), row) in rust_built.iter().zip(&ts_rows) {
+                assert_eq!(row["name"].as_str(), Some(*name), "oracle.ts name");
+                assert_eq!(row["built"].as_bool(), Some(true), "oracle.ts: {name}");
+                assert_eq!(
+                    row["manifest_bytes"].as_str(),
+                    Some(built.bytes.as_str()),
+                    "oracle.ts: {name}: manifest_bytes"
+                );
+                assert_eq!(
+                    row["evidence_set_1_hex"].as_str(),
+                    Some(built.evidence_set_1_hex.as_str()),
+                    "oracle.ts: {name}: evidence_set_1_hex"
+                );
+            }
+        }
+        None => {
+            assert!(
+                std::env::var_os("PARLEY_VOUS_REQUIRE_TS_ORACLE").is_none(),
+                "PARLEY_VOUS_REQUIRE_TS_ORACLE is set, but `bun` was not found on PATH"
+            );
+        }
     }
 }
 
