@@ -35,6 +35,7 @@ function sanitizeAsker(asker: unknown) {
     tool: scalarString(obj["tool"]),
     cwd: scalarString(obj["cwd"]),
     task: scalarString(obj["task"]),
+    on_behalf_of: scalarString(obj["on_behalf_of"]),
   };
 }
 
@@ -42,7 +43,11 @@ function sanitizeWindow(window: unknown) {
   if (window === undefined) return undefined;
   const obj = plainRecord(window);
   if (!obj) return { from: null, to: null };
-  return { from: scalarNumber(obj["from"]), to: scalarNumber(obj["to"]) };
+  return {
+    axis: obj["axis"] === undefined ? undefined : typeof obj["axis"] === "string" ? obj["axis"] : null,
+    from: scalarNumber(obj["from"]),
+    to: scalarNumber(obj["to"]),
+  };
 }
 
 function sanitizeBudget(budget: unknown, withRecords: boolean) {

@@ -75,11 +75,13 @@ fn query_request(records: i64) -> QueryRequest {
             tool: Some(String::from("test-asker")),
             cwd: Some(String::from(CWD)),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some(String::from("what-ran")),
         window: Some(WindowRequest {
             from: Some(serde_json::json!(0)),
             to: Some(serde_json::json!(10_000)),
+            ..WindowRequest::default()
         }),
         budget: Some(BudgetRequest {
             records: Some(serde_json::json!(records)),

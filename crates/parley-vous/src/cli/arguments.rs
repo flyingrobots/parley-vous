@@ -7,6 +7,7 @@
 //! `plan_open`) rather than this parser by different ones. Every refusal here is found before the
 //! bootstrap line (spec §3.2).
 
+use crate::bridge::{AuthoritySelectionInput, AuthoritySelectionKind};
 use crate::messages::from_line;
 use crate::read::DEFAULT_RECORDS;
 use serde_json::{Map, Value, json};
@@ -123,6 +124,26 @@ fn members(pairs: [(&str, Option<Value>); 3]) -> Option<Value> {
     (!object.is_empty()).then_some(Value::Object(object))
 }
 
+/// Formats the requested authority for `parley-vous.query@2.0.0` from the CLI's selection.
+fn requested_authority(authority: &AuthoritySelectionInput) -> Value {
+    match authority.kind {
+        AuthoritySelectionKind::Named => match (&authority.id, &authority.version) {
+            (Some(id), Some(version)) if !id.is_empty() && !version.is_empty() => json!({
+                "source": "named",
+                "policy": { "id": id, "version": version },
+            }),
+            _ => json!({ "source": "none" }),
+        },
+        AuthoritySelectionKind::None => json!({ "source": "none" }),
+        AuthoritySelectionKind::Unknown => match authority.id.as_deref() {
+            Some(source) if !source.is_empty() && source != "named" => {
+                json!({ "source": source })
+            }
+            _ => json!({ "source": "none" }),
+        },
+    }
+}
+
 /// The `parley-vous.query` record for `read`, from the arguments after the command's name.
 ///
 /// # Errors
@@ -131,6 +152,7 @@ pub(crate) fn query_record(
     read: Read,
     name: &str,
     args: &[String],
+    authority: &AuthoritySelectionInput,
 ) -> Result<Map<String, Value>, String> {
     let Given { flags, ids } = given(read, name, args)?;
     let mut record = Map::new();
@@ -141,6 +163,7 @@ pub(crate) fn query_record(
         ("cwd", None),
     ]);
     let window = json!({
+        "axis": "writer_t",
         "from": scalar_of(&flags, "--from").unwrap_or_else(|| json!(0)),
         "to": scalar_of(&flags, "--to").unwrap_or_else(|| json!(LATEST)),
     });
@@ -157,6 +180,7 @@ pub(crate) fn query_record(
     };
     for (member, value) in [
         ("asker", asker),
+        ("authority", Some(requested_authority(authority))),
         ("view", text(&flags, "--view")),
         ("window", Some(window)),
         ("budget", budget),
@@ -201,6 +225,7 @@ pub(crate) fn flag_of(pointer: &str) -> &'static str {
         .unwrap_or_default();
     match member {
         "asker" => "--asker or --task",
+        "authority" => "host configuration or authority selection",
         "view" => "--view",
         "window" => "--from or --to",
         "budget" => "--records, --bytes or --ms",
@@ -223,8 +248,12 @@ mod tests {
     use parley_vous_core::read::{Validation, Validator};
 
     #[test]
-    #[ignore = "RED: flyingrobots/parley-vous#814"]
     fn query_record_emits_schema_valid_query_200_fields_including_window_axis_and_authority() {
+        let named = AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::Named,
+            id: Some("local-user".to_owned()),
+            version: Some("1.0.0".to_owned()),
+        };
         let args: Vec<String> = [
             "--asker",
             "agent",
@@ -240,11 +269,11 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        let mut record = query_record(Read::Query, "query", &args).unwrap();
+        let mut record = query_record(Read::Query, "query", &args, &named).unwrap();
         assert_eq!(record["window"]["axis"], json!("writer_t"));
-        assert!(
-            record.contains_key("authority"),
-            "query_record must include authority for parley-vous.query@2.0.0: {record:?}"
+        assert_eq!(
+            record["authority"],
+            json!({"source": "named", "policy": {"id": "local-user", "version": "1.0.0"}})
         );
         record.insert("t".to_owned(), json!(100));
         record.insert("seq".to_owned(), json!(2));
@@ -260,6 +289,11 @@ mod tests {
             "expected valid parley-vous.query@2.0.0, got {verdict:?}: {value}"
         );
 
+        let none = AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::None,
+            id: None,
+            version: None,
+        };
         let open_args: Vec<String> = [
             "--asker",
             "agent",
@@ -270,11 +304,8 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        let open_record = query_record(Read::Open, "open", &open_args).unwrap();
+        let open_record = query_record(Read::Open, "open", &open_args, &none).unwrap();
         assert_eq!(open_record["window"]["axis"], json!("writer_t"));
-        assert!(
-            open_record.contains_key("authority"),
-            "open query_record must include authority: {open_record:?}"
-        );
+        assert_eq!(open_record["authority"], json!({"source": "none"}));
     }
 }

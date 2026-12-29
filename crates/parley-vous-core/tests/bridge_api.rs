@@ -1257,7 +1257,6 @@ fn read_preserves_explicit_sources_when_builtin_discovery_enabled() {
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#814"]
 fn a_read_accepts_schema_valid_query_200_with_asker_on_behalf_of_and_matching_authority() {
     use parley_vous_core::read::{Validation, Validator};
 
@@ -1335,7 +1334,6 @@ fn a_read_accepts_schema_valid_query_200_with_asker_on_behalf_of_and_matching_au
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#814"]
 fn a_read_refuses_empty_or_non_string_asker_on_behalf_of() {
     let mut base: Value = serde_json::from_str(QUERY).unwrap();
 
@@ -1371,7 +1369,6 @@ fn a_read_refuses_empty_or_non_string_asker_on_behalf_of() {
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#814"]
 fn a_read_refuses_unsupported_or_non_string_window_axis_without_coercing() {
     let cases = [
         (
@@ -1431,30 +1428,52 @@ fn a_read_refuses_unsupported_or_non_string_window_axis_without_coercing() {
     }
 }
 
-#[test]
-#[ignore = "RED: flyingrobots/parley-vous#814"]
-fn query_authority_cannot_override_host_verified_read_request_authority() {
-    let base_query = |query_authority: Value| {
-        json!({
-            "event": "query",
-            "asker": { "tool": "agent" },
-            "authority": query_authority,
-            "view": "what-ran",
-            "window": { "axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_i64 },
-            "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
-        })
+fn query_with_authority(query_authority: &Value) -> Value {
+    json!({
+        "event": "query",
+        "asker": { "tool": "agent" },
+        "authority": query_authority,
+        "view": "what-ran",
+        "window": { "axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_i64 },
+        "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
+    })
+}
+
+fn established_local_authority() -> Value {
+    json!({
+        "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+        "host": { "kind": "established", "allowBuiltinDiscovery": true },
+        "sources": { "builtinDiscovery": true }
+    })
+}
+
+fn read_without_fs(request: &Value) -> Value {
+    let mut world = World::new();
+    let calls = core::cell::Cell::new(0);
+    let mut fs = NoFs(&calls);
+    let mut host = parley_vous_core::bridge::Host {
+        fs: &mut fs,
+        env: &world.env,
+        clock: &mut world.clock,
+        randomness: &mut world.randomness,
+        streams: &mut world.streams,
     };
+    let ans = value(Bridge::read(
+        &mut host,
+        &serde_json::to_vec(request).unwrap(),
+    ));
+    assert_eq!(calls.get(), 0, "expected zero fs calls: {ans}");
+    assert_eq!(world.stdout(), "", "expected empty stdout: {ans}");
+    assert_eq!(world.stderr(), "", "expected empty stderr: {ans}");
+    ans
+}
+
+#[test]
+fn query_authority_cannot_override_missing_or_unestablished_read_request_authority() {
     let named_local = json!({
         "source": "named",
         "policy": { "id": "local-user", "version": "1.0.0" }
     });
-    let established_local = json!({
-        "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
-        "host": { "kind": "established", "allowBuiltinDiscovery": true },
-        "sources": { "builtinDiscovery": true }
-    });
-
-    // 1. query.authority must NEVER override missing/none/unestablished ReadRequest.authority.
     let override_cases = [
         (
             "omitted ReadRequest.authority",
@@ -1482,31 +1501,22 @@ fn query_authority_cannot_override_host_verified_read_request_authority() {
     ];
     for (label, top_auth, expected_code) in override_cases {
         for is_open in [false, true] {
-            let mut req = json!({ "query": base_query(named_local.clone()) });
+            let mut req = json!({ "query": query_with_authority(&named_local) });
             if is_open {
                 req["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
             }
             if let Some(auth) = &top_auth {
                 req["authority"] = auth.clone();
             }
-            let mut world = World::new();
-            let calls = core::cell::Cell::new(0);
-            let mut fs = NoFs(&calls);
-            let mut host = parley_vous_core::bridge::Host {
-                fs: &mut fs,
-                env: &world.env,
-                clock: &mut world.clock,
-                randomness: &mut world.randomness,
-                streams: &mut world.streams,
-            };
-            let ans = value(Bridge::read(&mut host, &serde_json::to_vec(&req).unwrap()));
+            let ans = read_without_fs(&req);
             assert_eq!(code(&ans), expected_code, "{label} (open={is_open}): {ans}");
             assert_structured_authority_refusal(&ans, expected_code, label);
-            assert_eq!(calls.get(), 0, "{label} (open={is_open}): zero fs calls");
         }
     }
+}
 
-    // 2. A conflicting query.authority must be refused rather than silently rewritten.
+#[test]
+fn query_authority_contradicting_read_request_authority_is_refused_without_fs() {
     let mismatch_cases = [
         ("query.authority source none", json!({"source": "none"})),
         (
@@ -1521,33 +1531,24 @@ fn query_authority_cannot_override_host_verified_read_request_authority() {
     for (label, query_auth) in mismatch_cases {
         for is_open in [false, true] {
             let mut req = json!({
-                "query": base_query(query_auth.clone()),
-                "authority": established_local.clone()
+                "query": query_with_authority(&query_auth),
+                "authority": established_local_authority()
             });
             if is_open {
                 req["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
             }
-            let mut world = World::new();
-            let calls = core::cell::Cell::new(0);
-            let mut fs = NoFs(&calls);
-            let mut host = parley_vous_core::bridge::Host {
-                fs: &mut fs,
-                env: &world.env,
-                clock: &mut world.clock,
-                randomness: &mut world.randomness,
-                streams: &mut world.streams,
-            };
-            let ans = value(Bridge::read(&mut host, &serde_json::to_vec(&req).unwrap()));
+            let ans = read_without_fs(&req);
             assert_eq!(
                 (code(&ans), pointers(&ans)),
                 ("bridge.payload_invalid", vec!["/query/authority"]),
                 "{label} (open={is_open}): {ans}"
             );
-            assert_eq!(calls.get(), 0, "{label} (open={is_open}): zero fs calls");
         }
     }
+}
 
-    // 3. Malformed query.authority shapes fail with bridge.payload_invalid and zero fs calls.
+#[test]
+fn malformed_query_authority_is_refused_with_payload_invalid_without_fs() {
     let malformed_cases = [
         ("non-object", json!("named"), "/query/authority"),
         ("missing source", json!({}), "/query/authority/source"),
@@ -1574,26 +1575,15 @@ fn query_authority_cannot_override_host_verified_read_request_authority() {
     ];
     for (label, bad_auth, expected_ptr) in malformed_cases {
         let req = json!({
-            "query": base_query(bad_auth),
-            "authority": established_local.clone()
+            "query": query_with_authority(&bad_auth),
+            "authority": established_local_authority()
         });
-        let mut world = World::new();
-        let calls = core::cell::Cell::new(0);
-        let mut fs = NoFs(&calls);
-        let mut host = parley_vous_core::bridge::Host {
-            fs: &mut fs,
-            env: &world.env,
-            clock: &mut world.clock,
-            randomness: &mut world.randomness,
-            streams: &mut world.streams,
-        };
-        let ans = value(Bridge::read(&mut host, &serde_json::to_vec(&req).unwrap()));
+        let ans = read_without_fs(&req);
         assert_eq!(
             (code(&ans), pointers(&ans)),
             ("bridge.payload_invalid", vec![expected_ptr]),
             "{label}: {ans}"
         );
-        assert_eq!(calls.get(), 0, "{label}: zero fs calls");
     }
 }
 
