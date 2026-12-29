@@ -152,7 +152,16 @@ describe.skipIf(!RUN_WASM_EXAMPLES)("parley-emit-py: the doctor over captured ru
     const c = example(["--schema"]);
     expect(c.status).toBe(0);
     const ids = objs(c.stdout).filter((o) => o.event === "schema").map((o) => `${o.id}@${o.version}`);
-    for (const want of ["count.result@1.0.0", "parley-vous.error@1.0.0", "parley-vous.run.bootstrap@1.0.0", "parley-vous.receipt.head@1.0.0", "parley-vous.end@1.0.0", "parley-vous.sidecar@1.0.0"]) expect(ids).toContain(want);
+    for (const want of [
+      "count.result@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.run.bootstrap@1.0.0",
+      "parley-vous.receipt.head@1.0.0",
+      "parley-vous.end@2.0.0",
+      "parley-vous.sidecar@1.0.0",
+      "parley-vous.redaction@2.0.0",
+      "parley-vous.history.transform@2.0.0",
+    ]) expect(ids).toContain(want);
     expect(violations(c)).toEqual([]);
     expectLoadsClean(c, 1);
   }, SLOW);
