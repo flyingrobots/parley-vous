@@ -14,6 +14,7 @@ mod read_query_common;
 
 use std::collections::BTreeSet;
 
+mod read_local_user;
 use parley_vous_core::messages::{
     DroppedField, OutcomeAssessmentStatus, ReportedOutcomeTerminal, RunSection,
 };
@@ -21,9 +22,10 @@ use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
     DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryError, QueryId,
     QueryOptions, RUN_SECTION_BYTES, Validation, Validator, digest_for, lens_line, plan_query,
-    query_receipts, rank_records, run_section,
+    rank_records, run_section,
 };
 use parley_vous_core::write::{Refusal, render_value};
+use read_local_user::query_receipts;
 use read_query_common::{
     DAY, Kind, T0, World, budgeted, dated, end, error, head, millis, request, result, rich, run_id,
     silent, step, warning, writer_run,

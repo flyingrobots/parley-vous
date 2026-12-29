@@ -10,14 +10,9 @@ import {
   SCHEMA_SOURCE,
   VIEWS,
   foldRuns,
-  loadReceipts,
   onFailureSurface,
-  openRecords,
   planQuery,
-  queryReceipts,
   rankRecords,
-  readHistorySegment,
-  readReceiptFile,
   validator,
   type Bundle,
   type LoadedRecord,
@@ -27,6 +22,7 @@ import {
   type QueryRefusal,
   type Ranking,
 } from "../../src/read/index.ts";
+import { loadReceipts, openRecords, queryReceipts, readHistorySegment, readReceiptFile } from "../helpers/authority.ts";
 import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, sufficientBytes } from "../helpers/digest.ts";
 import { LineBuffer, splitLines } from "../helpers/lines.ts";
 import { receiptLocations } from "../helpers/locate.ts";
@@ -1846,11 +1842,13 @@ describe("RD-22 a digest never reads as complete", () => {
     // `inv`: eleven bytes more on every line, and no fewer records. Measured, not claimed.
     // Each section also carries its head's `resolved` (flyingrobots/parley#90), here
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
-    expect(named).toEqual([6, 6, 6]);
-    expect(excluded).toEqual([3, 84, 894]);
-    // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
-    // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
-    expect(sizes).toEqual([1894, 1896, 1898]);
+    expect(named).toEqual([4, 4, 4]);
+    expect(excluded).toEqual([5, 86, 896]);
+    // Adding real AdmittedSources evidence-set/1 identity and sources grew the fixed header,
+    // so 4 records fit at 3, 30, and 300 receipts alike; the line only grows by the digit count
+    // of `excluded` and its matching `loss.by` budget entry count, and stays within BYTES.
+    expect(sizes[1]! - sizes[0]!).toBe(2 * (String(excluded[1]).length - String(excluded[0]).length));
+    expect(sizes[2]! - sizes[1]!).toBe(2 * (String(excluded[2]).length - String(excluded[1]).length));
     // Every line is inside the stated byte bound: the line does not grow with history.
     expect(sizes.every((b) => b <= BYTES)).toBe(true);
   }, 120_000);

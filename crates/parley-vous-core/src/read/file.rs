@@ -899,7 +899,7 @@ fn read_receipt_lines(
 /// - [`ReadError::NoCurrentDir`] when the path is relative and no working directory is available.
 /// - [`ReadError::Unreadable`] when the file is missing or cannot be read (carrying the
 ///   `receipt.unreadable` or `history.unreadable` [`Defect`] and the underlying port error).
-pub fn read_receipt_file(
+pub(super) fn read_receipt_file(
     fs: &impl Filesystem,
     env: &impl Environment,
     path: &str,

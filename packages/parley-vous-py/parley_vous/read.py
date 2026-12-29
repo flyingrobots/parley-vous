@@ -19,6 +19,7 @@ from parley_vous_bridge import (
     QueryPlanOutcome,
     QueryPlanRequest,
     ReadAnswer,
+    ReadAuthority,
     ReaderPackage,
     ReaderPath,
     ReaderPathStep,
@@ -102,6 +103,7 @@ def load_receipts(
     file: Optional[str] = None,
     where: Optional[Where] = None,
     options: Optional[ReadLoadOptions] = None,
+    authority: Optional[ReadAuthority] = None,
 ) -> ReadLoadOutcome:
     """Load one named receipt file or discover and merge receipts through the core."""
     payload: ReadLoadRequest = {}
@@ -111,10 +113,14 @@ def load_receipts(
         payload["where"] = where
     if options is not None:
         payload["load"] = dict(options)  # type: ignore[typeddict-item]
+    if authority is not None:
+        payload["authority"] = dict(authority)  # type: ignore[typeddict-item]
     parsed = decode_exact(bridge.load_receipts(encode_exact(payload)))
     outcome = _require_outcome(parsed)
     if outcome["code"] != "read.loaded":
-        raise RefusalError(outcome)
+        raw_refusals = parsed.get("refusals")
+        refusals = raw_refusals if isinstance(raw_refusals, list) else None
+        raise RefusalError(outcome, refusals=refusals)
     # Invariant: outcome.code is read.loaded, matching ReadLoadOutcome.
     return cast(ReadLoadOutcome, parsed)
 
@@ -126,6 +132,7 @@ def read(
     reader: Optional[ReaderPackage] = None,
     load: Optional[ReadLoadOptions] = None,
     complete: Optional[bool] = None,
+    authority: Optional[ReadAuthority] = None,
 ) -> ReadAnswer:
     """Execute a recorded read (ranked query or drill-down open) through the core bridge."""
     query_record: Dict[str, Any] = {
@@ -140,6 +147,8 @@ def read(
         payload["load"] = dict(load)  # type: ignore[typeddict-item]
     if complete is not None:
         payload["complete"] = complete
+    if authority is not None:
+        payload["authority"] = dict(authority)  # type: ignore[typeddict-item]
     parsed = decode_exact(bridge.read(encode_exact(payload)))
     _require_outcome(parsed)
     # Invariant: parsed is a JSON object with a valid outcome, matching ReadAnswer.
@@ -153,9 +162,10 @@ def query_receipts(
     reader: Optional[ReaderPackage] = None,
     load: Optional[ReadLoadOptions] = None,
     complete: Optional[bool] = None,
+    authority: Optional[ReadAuthority] = None,
 ) -> ReadAnswer:
     """Execute a recorded ranked query through ``bridge.read``."""
-    return read(bridge, request, reader=reader, load=load, complete=complete)
+    return read(bridge, request, reader=reader, load=load, complete=complete, authority=authority)
 
 
 def open_records(
@@ -165,9 +175,10 @@ def open_records(
     reader: Optional[ReaderPackage] = None,
     load: Optional[ReadLoadOptions] = None,
     complete: Optional[bool] = None,
+    authority: Optional[ReadAuthority] = None,
 ) -> ReadAnswer:
     """Execute a recorded drill-down open through ``bridge.read``."""
-    return read(bridge, request, reader=reader, load=load, complete=complete)
+    return read(bridge, request, reader=reader, load=load, complete=complete, authority=authority)
 
 
 def apply_reader_rule(

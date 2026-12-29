@@ -1,12 +1,12 @@
 //! The exit status of a read, and the core's startup failure for arguments it cannot take.
 
-use crate::arguments::flag_of;
-use crate::declaration::{TOOL, VERSION};
-use crate::human::HumanStreams;
-use parley_vous::Adapter;
-use parley_vous::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer, ReadPlanRefusal};
-use parley_vous::port::Streams;
-use parley_vous::read::OVER_BUDGET;
+use super::arguments::flag_of;
+use super::declaration::{TOOL, VERSION};
+use super::human::HumanStreams;
+use crate::Adapter;
+use crate::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer, ReadPlanRefusal};
+use crate::port::Streams;
+use crate::read::OVER_BUDGET;
 use parley_vous_core::write::{
     STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartFailed, StartupCode,
     StartupFailure, reserve_run,
@@ -15,10 +15,15 @@ use parley_vous_core::write::{
 /// Protocol output could not be written, or the protocol has nothing to say (spec §3.4).
 pub(crate) const SINK_FAILED: u8 = 4;
 
-/// Writes the core's one `startup.failed` line for `failure` and returns its status, 3: the
-/// run is given up before its bootstrap line, with no receipt (spec §3.2,
+/// Writes the core's one `startup.failed` line for `failure` to `streams` and returns its status,
+/// 3: the run is given up before its bootstrap line, with no receipt (spec §3.2,
 /// `write::StartConfig::early_failure`).
-pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure) -> u8 {
+pub(crate) fn refuse_with_streams<S: Streams>(
+    adapter: &mut Adapter,
+    streams: &mut S,
+    human: bool,
+    failure: StartupFailure,
+) -> u8 {
     let (_, host) = adapter.wire();
     let config = StartConfig {
         tool: TOOL,
@@ -30,13 +35,13 @@ pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure
         early_failure: Some(failure.clone()),
     };
     if human {
-        let mut streams = HumanStreams::new(host.streams);
+        let mut human_streams = HumanStreams::new(streams);
         refuse_to(
             host.fs,
             host.env,
             host.clock,
             host.randomness,
-            &mut streams,
+            &mut human_streams,
             &config,
             failure,
         )
@@ -46,7 +51,7 @@ pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure
             host.env,
             host.clock,
             host.randomness,
-            host.streams,
+            streams,
             &config,
             failure,
         )
@@ -54,10 +59,10 @@ pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure
 }
 
 fn refuse_to<S: Streams>(
-    fs: &mut parley_vous::NativeFilesystem,
-    env: &parley_vous::NativeEnvironment,
-    clock: &mut parley_vous::NativeClock,
-    randomness: &mut parley_vous::NativeRandomness,
+    fs: &mut crate::NativeFilesystem,
+    env: &crate::NativeEnvironment,
+    clock: &mut crate::NativeClock,
+    randomness: &mut crate::NativeRandomness,
     streams: &mut S,
     config: &StartConfig<'_>,
     failure: StartupFailure,
@@ -88,6 +93,7 @@ fn refused(outcome: &Outcome) -> Option<String> {
     let code = outcome.code.as_str();
     let refusal = (code.starts_with("query.") && code != OVER_BUDGET)
         || code.starts_with("open.")
+        || code.starts_with("authority.")
         || code == PAYLOAD_INVALID;
     if !refusal {
         return None;
@@ -132,11 +138,16 @@ fn core_refusal(refusals: &[ReadPlanRefusal]) -> StartupFailure {
 /// in a `startup.failed` line (`startup.query_refused`). A read whose own run could not start has
 /// had its `startup.failed` line written by the core. Any other read without a status wrote no
 /// `end` (spec §3.4: 4).
-pub(crate) fn finish(adapter: &mut Adapter, answer: &ReadAnswer, human: bool) -> u8 {
+pub(crate) fn finish_with_streams<S: Streams>(
+    adapter: &mut Adapter,
+    streams: &mut S,
+    answer: &ReadAnswer,
+    human: bool,
+) -> u8 {
     if let Some(refusals) = answer.refusals.as_deref()
         && !refusals.is_empty()
     {
-        return refuse(adapter, human, core_refusal(refusals));
+        return refuse_with_streams(adapter, streams, human, core_refusal(refusals));
     }
     if let Some(message) = refused(&answer.outcome) {
         let failure = if answer.outcome.code == PAYLOAD_INVALID {
@@ -148,7 +159,7 @@ pub(crate) fn finish(adapter: &mut Adapter, answer: &ReadAnswer, human: bool) ->
                 remedy: String::from("fix the arguments; see the command's --help"),
             }
         };
-        return refuse(adapter, human, failure);
+        return refuse_with_streams(adapter, streams, human, failure);
     }
     match answer.status {
         Some(status) => u8::try_from(status).unwrap_or(SINK_FAILED),

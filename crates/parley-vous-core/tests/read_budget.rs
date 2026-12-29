@@ -377,7 +377,8 @@ fn a_decline_over_both_bounds_names_a_pair_a_retry_meets_across_a_digit() {
     // `"ms":9`); `sufficient` the one a retry states, with its own `bytes` and `"ms":100`.
     assert_eq!(out.decline.measured.ms, Some(100));
     assert_eq!(out.decline.measured.bytes, Some(rendered_empty(&w, &out)));
-    assert_eq!(out.decline.measured.bytes, Some(bytes - 4));
+    // `"bytes":1` -> `"bytes":1101` (+3 digits) and `"ms":9` -> `"ms":100` (+2 digits).
+    assert_eq!(out.decline.measured.bytes, Some(bytes - 5));
     let mut clock = Scripted::new(&[0, 1, 2, 100]);
     let retry = answered(w.ask_on(
         &mut clock,
@@ -425,6 +426,25 @@ fn rendered_empty(w: &World, out: &QueryDeclined) -> u64 {
     assert_eq!(d.records.len(), 0);
     let mut lens = d.lens;
     lens.producer = serde_json::from_value(step.value["producer"].clone()).unwrap();
+    let admitted = parley_vous_core::read::fix_sources(
+        &w.env,
+        &parley_vous_core::read::AuthoritySelection::local_user(),
+        &parley_vous_core::read::HostAuthorityState::Established(
+            parley_vous_core::read::HostPolicyConfig {
+                allow_builtin_discovery: true,
+                ..parley_vous_core::read::HostPolicyConfig::default()
+            },
+        ),
+        &parley_vous_core::read::SourceSelection::builtin_discovery(),
+    )
+    .unwrap();
+    lens.evidence = parley_vous_core::read::build_load_evidence(
+        &load,
+        &admitted,
+        parley_vous_core::read::IdentityMode::Disclose,
+        Some(&out.receipt),
+    )
+    .evidence;
     u64::try_from(parley_vous_core::read::lens_line(&lens).unwrap().len()).unwrap()
 }
 

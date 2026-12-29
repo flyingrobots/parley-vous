@@ -1,6 +1,6 @@
 //! This module owns answering a read once its run has started (spec §9): recording the question,
 //! the load, the ranking and the digest, with `budget.ms` checked between them, and the decline in
-//! place of the digest when the budget cannot be met. [`query_receipts`](super::query_receipts)
+//! place of the digest when the budget cannot be met. [`query_receipts_authorized`](super::query_receipts_authorized)
 //! starts the run and hands it here.
 
 use alloc::boxed::Box;

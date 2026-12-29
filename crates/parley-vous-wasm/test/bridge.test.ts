@@ -152,8 +152,13 @@ if (modulePath === undefined) {
     const id = { run: "missing", seq: 0 };
     const query = { event: "query", _schema: { id: "parley-vous.query", version: "2.0.0" },
       asker: { tool: "fixture" }, view: "what-failed", window: { axis: "writer_t", from: 0, to: 5 }, records: [id, id] };
+    const authority = {
+      selection: { kind: "named", id: "local-user", version: "1.0.0" },
+      host: { kind: "established", sources: [], allowEnvVars: [], allowBuiltinDiscovery: true },
+      sources: { explicitSources: [], builtinDiscovery: true },
+    };
     const result = JSON.parse(strict.decode(bridge.read(utf8.encode(JSON.stringify({
-      query, load: { history: ["absent.jsonl"], sidecars: false }, complete: true,
+      query, load: { history: ["absent.jsonl"], sidecars: false }, complete: true, authority,
     })))));
     expect(result.outcome.code).toBe("read.recorded");
     const detail = result.complete;
@@ -174,8 +179,13 @@ if (modulePath === undefined) {
     const query = { event: "query", _schema: { id: "parley-vous.query", version: "2.0.0" },
       asker: { tool: "fixture" }, view: "what-failed", window: { axis: "writer_t", from: 0, to: 5 },
       records: [{ run: "seen", seq: 0 }, { run: "seen", seq: 1 }, { run: "seen", seq: 1 }] };
+    const authority = {
+      selection: { kind: "named", id: "local-user", version: "1.0.0" },
+      host: { kind: "established", sources: [], allowEnvVars: [], allowBuiltinDiscovery: true },
+      sources: { explicitSources: [], builtinDiscovery: true },
+    };
     const text = strict.decode(bridge.read(utf8.encode(JSON.stringify({
-      query, load: { history: ["profile.jsonl"], javascriptNumbers: true }, complete: true,
+      query, load: { history: ["profile.jsonl"], javascriptNumbers: true }, complete: true, authority,
     }))));
     const result = JSON.parse(text);
     expect(result.outcome.code).toBe("read.recorded");

@@ -15,6 +15,7 @@ mod read_query_common;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+mod read_local_user;
 use parley_vous_core::memory::MemoryFilesystem;
 use parley_vous_core::messages::{
     Lens, LensAsker, LensBudget, LensCoverage, LensCoverageExamined, LensCoverageInventory,
@@ -26,8 +27,9 @@ use parley_vous_core::port::{
 };
 use parley_vous_core::read::{
     DefectCode, DefectDisposition, OpenOutcomeKind, QueryOptions, QueryOutcome, compute_examined,
-    compute_loss_bound, consumer_reading, defect_disposition, drilldown_ledger, query_receipts,
+    compute_loss_bound, consumer_reading, defect_disposition, drilldown_ledger,
 };
+use read_local_user::query_receipts;
 use read_query_common::{DAY, RECEIPTS, T0, World, budgeted, end, head, request};
 use serde_json::{Map, Value, json};
 

@@ -40,6 +40,11 @@ try {
 
 const lines = raw.split(/\r?\n/).filter((line) => line.length > 0);
 const workDir = mkdtempSync(join(tmpdir(), "pv-conformance-ts-"));
+const authority = {
+  selection: { kind: "named" as const, id: "local-user", version: "1.0.0" },
+  host: { kind: "established" as const, sources: [workDir], allowBuiltinDiscovery: false },
+  sources: { explicitSources: [workDir], builtinDiscovery: false },
+};
 try {
   for (let i = 0; i < lines.length; i += 1) {
     let parsed: unknown;
@@ -60,7 +65,7 @@ try {
     writeFileSync(receiptPath, `${c.line}\n`, "utf8");
     let loaded: ReturnType<typeof readReceiptFile>;
     try {
-      loaded = readReceiptFile(receiptPath);
+      loaded = readReceiptFile(receiptPath, { authority });
     } catch (error) {
       fail(`line ${i + 1} (${c.name}): readReceiptFile failed: ${error instanceof Error ? error.message : String(error)}`);
     }

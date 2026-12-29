@@ -7,6 +7,11 @@ import { foldRuns, loadReceipts, readHistorySegment, readReceiptFile, runOutcome
 
 const cwd = resolve("standalone-reader");
 mkdirSync(cwd);
+const authority = {
+  selection: { kind: "named", id: "local-user", version: "1.0.0" },
+  host: { kind: "established", allowBuiltinDiscovery: true },
+  sources: { builtinDiscovery: true },
+};
 const file = resolve(cwd, "writer.jsonl");
 writeFileSync(file, '{"z":0,"run":"writer","seq":1,"t":2,"event":"thing","n":9007199254740993123}\n');
 const expected = readdirSync(cwd);
@@ -24,9 +29,9 @@ WebAssembly.Instance = class extends Instance {
   }
 };
 for (const [where, read] of [
-  ["other", (validate) => readReceiptFile(file, { validate })],
-  ["history", (validate) => readHistorySegment(file, { validate })],
-  ["history", (validate) => loadReceipts({ cwd, env: {}, history: [file], validate })],
+  ["other", (validate) => readReceiptFile(file, { authority, validate })],
+  ["history", (validate) => readHistorySegment(file, { authority, validate })],
+  ["history", (validate) => loadReceipts({ cwd, env: {}, history: [file], authority, validate })],
 ]) {
   const before = callbacks;
   const result = read(validator());
@@ -45,12 +50,12 @@ const stopped = {
   },
 };
 assert.throws(
-  () => readReceiptFile(file, { validate: stopped }),
+  () => readReceiptFile(file, { authority, validate: stopped }),
   (err) => err === sentinel,
 );
 const missing = resolve(cwd, "missing.jsonl");
 assert.throws(
-  () => readReceiptFile(missing),
+  () => readReceiptFile(missing, { authority }),
   (err) => err.code === "ENOENT" && err.path === missing,
 );
 assert.deepEqual(readdirSync(cwd), expected);
@@ -69,7 +74,7 @@ const end = {
   _schema: { id: "parley-vous.end", version: "1.0.0" },
 };
 writeFileSync(receipt, "broken\n" + JSON.stringify(end) + "\n");
-const [damaged] = readReceiptFile(receipt).bundles;
+const [damaged] = readReceiptFile(receipt, { authority }).bundles;
 assert.equal(damaged.terminated, true);
 assert.equal(damaged.status, 0);
 assert.deepEqual(damaged.reuse, { unavailable: true, reasons: ["line.quarantined"] });
@@ -81,7 +86,7 @@ const stoppedPlaces = {
   },
 };
 assert.throws(
-  () => readReceiptFile(file, { validate: stoppedPlaces }),
+  () => readReceiptFile(file, { authority, validate: stoppedPlaces }),
   (err) => err === sentinel,
 );
 
@@ -119,8 +124,8 @@ const makeSidecarRun = (id, t) => {
 };
 const runA = "01M81NYC9E28S33150VJB8ZP8A";
 const runB = "01M81NYC9E28S33150VJB8ZP8B";
-const [bA] = readReceiptFile(makeSidecarRun(runA, 1001)).bundles;
-const [bB] = readReceiptFile(makeSidecarRun(runB, 1002)).bundles;
+const [bA] = readReceiptFile(makeSidecarRun(runA, 1001), { authority }).bundles;
+const [bB] = readReceiptFile(makeSidecarRun(runB, 1002), { authority }).bundles;
 const restoredA = bA.records.find((r) => r.event === "result");
 assert.equal(restoredA.fromSidecar, true);
 assert.equal(restoredA.record.payload, "x".repeat(64));

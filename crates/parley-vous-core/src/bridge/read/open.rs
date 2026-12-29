@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
-use super::{answer, failure, field, members, optional_string};
+use super::{DecodedAuthority, answer, failure, field, members, optional_string};
 use crate::bridge::generated::{
     OpenedBundle, OpenedId, OpenedKind, OpenedRecord, OpenedReuseEligibility, OpenedSidecar,
     OpenedSidecarState, ReadAnswer,
@@ -18,7 +18,7 @@ use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
     LoadedRecord, NumberProfile, OVER_BUDGET, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind,
     OpenRefusalField, OpenRequest, Opened, QueryOptions, QueryRequest, RecordRequest, Ruling,
-    SidecarResolution, SidecarState, open_records_with_profile,
+    SidecarResolution, SidecarState, fix_sources, open_records_with_profile,
 };
 
 pub(super) fn request(
@@ -69,6 +69,7 @@ pub(super) fn run<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     request: &OpenRequest,
     options: &QueryOptions,
+    authority: &DecodedAuthority,
     complete: bool,
     numbers: NumberProfile<'_>,
 ) -> ReadAnswer
@@ -79,6 +80,24 @@ where
     R: Randomness,
     S: Streams,
 {
+    let admitted = match fix_sources(
+        host.env,
+        &authority.selection,
+        &authority.host,
+        &authority.sources,
+    ) {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            let code = refusal.code.as_str();
+            return ReadAnswer {
+                refusals: Some(alloc::vec![super::plan::authority_refusal(refusal)]),
+                ..answer(outcome::pointing(
+                    code,
+                    alloc::vec![alloc::string::String::from("/authority")],
+                ))
+            };
+        }
+    };
     match open_records_with_profile(
         host.fs,
         host.env,
@@ -87,7 +106,7 @@ where
         host.streams,
         request,
         (options, numbers),
-        None,
+        Some(&admitted),
     ) {
         Ok(OpenOutcome::Answered(open)) if complete => super::complete::answered(*open),
         Ok(OpenOutcome::Declined(open)) if complete => super::complete::declined(*open),

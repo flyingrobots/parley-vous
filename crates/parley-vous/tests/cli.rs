@@ -12,17 +12,30 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous::bridge::{EmitRequest, StartConfiguration, ToolDeclaration};
+use nix::unistd::{Uid, User};
+use parley_vous::bridge::{
+    AuthoritySelectionInput, AuthoritySelectionKind, EmitRequest, HostAuthorityInput,
+    HostAuthorityKind, ReadAuthority, SourceSelectionInput, StartConfiguration, ToolDeclaration,
+};
+use parley_vous::host_context::HOST_CONFIG_RELATIVE_PATH;
 use parley_vous::messages::from_line;
+use parley_vous::port::{StreamError, StreamName, Streams};
 use parley_vous::read::{Validation, Validator};
 use parley_vous::{Adapter, AdapterError};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Set by a parent test to make `the_seed_child_writes_one_sample_run` write its run.
 const SEED: &str = "PARLEY_VOUS_CLI_TEST_SEED";
+/// Set by a parent test to invoke `the_authorized_cli_child` with explicit test authority.
+const AUTH_ARGS: &str = "PARLEY_VOUS_CLI_TEST_AUTH_ARGS";
+const AUTH_STDOUT: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STDOUT";
+const AUTH_STDERR: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STDERR";
+const AUTH_STATUS: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STATUS";
+const AUTH_BROKEN_STDERR: &str = "PARLEY_VOUS_CLI_TEST_BROKEN_STDERR";
 
 /// What one invocation printed and how it exited.
 #[derive(Debug)]
@@ -73,8 +86,8 @@ impl Scene {
         command
     }
 
-    /// Runs the built `parley-vous` with `args`.
-    fn cli(&self, args: &[&str]) -> Printed {
+    /// Runs the built `parley-vous` binary directly with `args` (real OS host-context check).
+    fn cli_binary(&self, args: &[&str]) -> Printed {
         let output = self
             .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
             .args(args)
@@ -85,6 +98,57 @@ impl Scene {
             stdout: lines(&output.stdout),
             stderr: lines(&output.stderr),
         }
+    }
+
+    /// Runs the CLI command in an isolated subprocess with an established test host authority.
+    fn cli(&self, args: &[&str]) -> Printed {
+        let capture = tempfile::tempdir().unwrap();
+        let out_path = capture.path().join("stdout");
+        let err_path = capture.path().join("stderr");
+        let status_path = capture.path().join("status");
+        let output = self
+            .command(&std::env::current_exe().unwrap())
+            .args(["--exact", "the_authorized_cli_child"])
+            .env(AUTH_ARGS, serde_json::to_string(args).unwrap())
+            .env(AUTH_STDOUT, &out_path)
+            .env(AUTH_STDERR, &err_path)
+            .env(AUTH_STATUS, &status_path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "authorized cli child failed");
+        let stdout_bytes = std::fs::read(&out_path).unwrap_or_default();
+        let stderr_bytes = std::fs::read(&err_path).unwrap_or_default();
+        let status_text = std::fs::read_to_string(&status_path).unwrap();
+        Printed {
+            status: Some(status_text.trim().parse::<i32>().unwrap()),
+            stdout: lines(&stdout_bytes),
+            stderr: lines(&stderr_bytes),
+        }
+    }
+
+    /// Runs the CLI command with an established test host authority and a closed stderr pipe.
+    fn cli_broken_stderr(&self, args: &[&str]) -> i32 {
+        let capture = tempfile::tempdir().unwrap();
+        let out_path = capture.path().join("stdout");
+        let err_path = capture.path().join("stderr");
+        let status_path = capture.path().join("status");
+        let output = self
+            .command(&std::env::current_exe().unwrap())
+            .args(["--exact", "the_authorized_cli_child"])
+            .env(AUTH_ARGS, serde_json::to_string(args).unwrap())
+            .env(AUTH_STDOUT, &out_path)
+            .env(AUTH_STDERR, &err_path)
+            .env(AUTH_STATUS, &status_path)
+            .env(AUTH_BROKEN_STDERR, "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "authorized cli child failed");
+        let status_text = std::fs::read_to_string(&status_path).unwrap();
+        status_text.trim().parse::<i32>().unwrap()
     }
 
     /// Has the crate's writer record one run of a sample tool here, and returns its run id.
@@ -153,6 +217,121 @@ fn assert_every_line_validates<'a>(lines: impl IntoIterator<Item = &'a Value>) -
         count += 1;
     }
     count
+}
+
+#[test]
+fn the_authorized_cli_child() -> Result<(), Box<dyn std::error::Error>> {
+    struct CaptureStreams {
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        broken_stderr: bool,
+    }
+    impl Streams for CaptureStreams {
+        fn write(&mut self, stream: StreamName, bytes: &[u8]) -> Result<(), StreamError> {
+            match stream {
+                StreamName::Stdout => {
+                    self.stdout.extend_from_slice(bytes);
+                    Ok(())
+                }
+                StreamName::Stderr => {
+                    if self.broken_stderr {
+                        let (reader, mut writer) =
+                            std::io::pipe().map_err(|e| StreamError::new(stream, e.to_string()))?;
+                        drop(reader);
+                        writer
+                            .write_all(bytes)
+                            .map_err(|e| StreamError::new(stream, e.to_string()))
+                    } else {
+                        self.stderr.extend_from_slice(bytes);
+                        Ok(())
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(raw_args) = std::env::var_os(AUTH_ARGS) else {
+        return Ok(());
+    };
+    let args: Vec<String> = serde_json::from_str(&raw_args.to_string_lossy())?;
+    let authority = ReadAuthority {
+        selection: AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::Named,
+            id: Some("local-user".to_owned()),
+            version: Some("1.0.0".to_owned()),
+        },
+        host: HostAuthorityInput {
+            kind: HostAuthorityKind::Established,
+            sources: None,
+            allow_env_vars: None,
+            allow_builtin_discovery: Some(true),
+            reason: None,
+        },
+        sources: SourceSelectionInput {
+            explicit_sources: None,
+            env_var: None,
+            builtin_discovery: Some(true),
+        },
+    };
+    let mut streams = CaptureStreams {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        broken_stderr: std::env::var_os(AUTH_BROKEN_STDERR).is_some(),
+    };
+    let status =
+        parley_vous::cli::run_argv_with_authority_and_streams(args, &authority, &mut streams);
+    std::fs::write(std::env::var_os(AUTH_STDOUT).unwrap(), &streams.stdout)?;
+    std::fs::write(std::env::var_os(AUTH_STDERR).unwrap(), &streams.stderr)?;
+    std::fs::write(std::env::var_os(AUTH_STATUS).unwrap(), status.to_string())?;
+    Ok(())
+}
+
+fn passwd_home_config_path() -> PathBuf {
+    let euid = rustix::process::geteuid().as_raw();
+    let entry = User::from_uid(Uid::from_raw(euid))
+        .expect("getpwuid_r")
+        .expect("current euid has passwd entry");
+    entry.dir.join(HOST_CONFIG_RELATIVE_PATH)
+}
+
+#[test]
+fn query_and_open_without_host_config_refuse_through_startup_failure_lifecycle() {
+    if passwd_home_config_path().exists() {
+        return;
+    }
+    let scene = Scene::new();
+    for args in [
+        &["query", "--asker", "cli-test", "--view", "everything"][..],
+        &[
+            "open",
+            "01M81NYC9E28S33150VJB00001:1",
+            "--asker",
+            "cli-test",
+            "--view",
+            "everything",
+        ][..],
+    ] {
+        let printed = scene.cli_binary(args);
+        assert_startup_failure(&scene, &printed, "startup.query_refused");
+        assert_eq!(assert_every_line_validates(printed.all()), 1);
+        let line = &printed.stderr[0];
+        let problem = line["problem"].as_str().unwrap();
+        let remedy = line["remedy"].as_str().unwrap();
+        assert!(
+            problem.contains("authority.policy_not_applicable"),
+            "{args:?}: {line}"
+        );
+        assert!(remedy.contains("host.json"), "{args:?}: {line}");
+    }
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = scene
+        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+        .args(["query", "--asker", "cli-test", "--view", "everything"])
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
 }
 
 #[test]
@@ -676,15 +855,7 @@ fn a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it() 
     assert_eq!(printed.stderr.len(), 1, "{printed:?}");
     assert_eq!(printed.stderr[0]["event"], "startup.failed", "{printed:?}");
     assert!(printed.stdout.is_empty(), "{printed:?}");
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let status = scene
-        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
-        .args(args)
-        .stderr(writer)
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(4));
+    assert_eq!(scene.cli_broken_stderr(&args), 4);
     for dir in ["work", "state"] {
         std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -720,7 +891,7 @@ fn doctor_args(dir: &Path) -> Vec<String> {
 fn doctor_cli(scene: &Scene, dir: &Path) -> Printed {
     let args = doctor_args(dir);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    scene.cli(&refs)
+    scene.cli_binary(&refs)
 }
 
 fn json_file(path: &Path) -> Value {
@@ -914,5 +1085,43 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         "{} case(s) differ:\n{}",
         wrong.len(),
         wrong.join("\n")
+    );
+}
+
+#[test]
+fn doctor_routes_output_and_refusals_through_supplied_streams() {
+    let scene = Scene::new();
+    let sample_dir = std::fs::read_dir(doctor_cases())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .min()
+        .expect("at least one doctor fixture");
+    let args = doctor_args(&sample_dir);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let captured = scene.cli(&refs);
+    assert!(
+        matches!(captured.status, Some(0 | 1)),
+        "expected doctor exit 0 or 1, got {captured:?}"
+    );
+    assert!(
+        captured
+            .stdout
+            .iter()
+            .any(|line| line["event"] == "doctor.summary"),
+        "expected doctor.summary on supplied stdout sink: {captured:?}"
+    );
+
+    let refused = scene.cli(&["doctor", "--no-such-flag"]);
+    assert_eq!(refused.status, Some(3), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    assert_eq!(refused.stderr.len(), 1, "{refused:?}");
+    assert_eq!(refused.stderr[0]["event"], "startup.failed");
+    assert_eq!(refused.stderr[0]["code"], "startup.arguments_invalid");
+
+    let broken_status = scene.cli_broken_stderr(&["doctor", "--no-such-flag"]);
+    assert_eq!(
+        broken_status, 4,
+        "doctor startup refusal must return 4 when the caller stderr sink fails"
     );
 }

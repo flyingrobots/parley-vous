@@ -11,12 +11,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   applyBudget,
-  loadReceipts,
   openOne,
-  openRecords,
   planOpen,
   planQuery,
-  queryReceipts,
   validator,
   type LoadedRecord,
   type OpenAnswer,
@@ -26,6 +23,7 @@ import {
   type QueryAnswer,
   type QueryOutcome,
 } from "../../src/read/index.ts";
+import { loadReceipts, openRecords, queryReceipts } from "../helpers/authority.ts";
 
 liftDefaultTimeout();
 

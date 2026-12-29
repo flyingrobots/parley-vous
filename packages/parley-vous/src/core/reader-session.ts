@@ -44,6 +44,7 @@ export function recordRead(query: ReadRequest["query"], cwd: string, started: nu
       ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }),
     },
     query: { event: "query", _schema: QUERY_SCHEMA, ...query, ...(session === undefined ? {} : { session }) },
+    ...(opts.authority === undefined ? {} : { authority: opts.authority }),
   };
   const result = response<ReadAnswer>(bridge.read(utf8.encode(exactText(request))));
   const lines = stdout.lines.flatMap((line) => {

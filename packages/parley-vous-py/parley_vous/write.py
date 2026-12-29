@@ -34,12 +34,30 @@ SCHEMA_STEP = {"id": "parley-vous.receipt.step", "version": "1.0.0"}
 
 
 class RefusalError(RuntimeError):
-    """Raised when the core refuses a writer operation."""
+    """Raised when the core refuses a writer or standalone reader operation."""
 
-    def __init__(self, outcome: Mapping[str, Any], message: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        outcome: Mapping[str, Any],
+        message: Optional[str] = None,
+        *,
+        refusals: Optional[Sequence[Mapping[str, Any]]] = None,
+    ) -> None:
         code = str(outcome.get("code", "unknown"))
+        refusal_list = [dict(r) for r in refusals] if refusals else []
         if message is None:
-            if code == "write.copies_disagree":
+            if refusal_list:
+                first = refusal_list[0]
+                first_code = str(first.get("code", code))
+                problem = str(first.get("problem", ""))
+                remedy = str(first.get("remedy", ""))
+                if problem and remedy:
+                    message = f"{first_code}: {problem} ({remedy})"
+                elif problem:
+                    message = f"{first_code}: {problem}"
+                else:
+                    message = first_code
+            elif code == "write.copies_disagree":
                 message = "write.copies_disagree: a field in receiptExtra differs from the record's value"
             else:
                 pointers = outcome.get("pointers") or []
@@ -47,6 +65,7 @@ class RefusalError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.outcome = dict(outcome)
+        self.refusals: List[Dict[str, Any]] = refusal_list
 
 
 class RunClosedError(RuntimeError):

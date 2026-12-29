@@ -19,14 +19,15 @@ mod read_common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::FsErrorKind;
 use parley_vous_core::read::{
     Bundle, LoadOptions, LoadedRecord, Outcome, View, coverage, fold_bundles, fold_runs,
-    load_receipts,
 };
 use read_common::{RECEIPTS, lines, put, world};
+use read_local_user::load_receipts;
 
 fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
     let (fs, mut env) = world();

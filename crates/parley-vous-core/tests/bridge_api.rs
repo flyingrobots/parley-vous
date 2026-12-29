@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 const COUNT: &str = r#"{"tool":"count","version":"0.1.0","commands":[{"name":"count","intent":"count what it is given","effects":{"reads":["<cwd>/**"],"writes":[],"network":false,"idempotent":true},"secrets":["--token"],"emits":[{"id":"count.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
 const PAIR: &str = r#"{"tool":"pair","version":"2.0.0","commands":[{"name":"plan","intent":"plan","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"pair.plan","version":"1.0.0","schema":{"type":"object"}}]},{"name":"apply","intent":"apply","effects":{"reads":[],"writes":[],"network":false,"idempotent":false},"secrets":[],"emits":[{"id":"pair.applied","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
-const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}"#;
+const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}},"authority":{"selection":{"kind":"named","id":"local-user","version":"1.0.0"},"host":{"kind":"established","allowBuiltinDiscovery":true},"sources":{"builtinDiscovery":true}}}"#;
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("a result is UTF-8")
@@ -964,6 +964,296 @@ fn a_read_records_the_embedding_package_separately_from_the_asker() {
         .find(|line| line["event"] == "query")
         .unwrap();
     assert_eq!(query["asker"]["tool"], "agent");
+}
+
+struct NoFs<'a>(&'a core::cell::Cell<usize>);
+macro_rules! forbid_fs {
+    ($self:expr) => {{
+        $self.0.set($self.0.get() + 1);
+        panic!("fs called before authority check");
+    }};
+}
+impl parley_vous_core::port::Filesystem for NoFs<'_> {
+    fn read(&self, _: &str) -> Result<Vec<u8>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn read_at(
+        &self,
+        _: &str,
+        _: parley_vous_core::port::ByteWindow,
+    ) -> Result<Vec<u8>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn metadata(
+        &self,
+        _: &str,
+    ) -> Result<parley_vous_core::port::Metadata, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn list_dir(&self, _: &str) -> Result<Vec<String>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn canonicalize(&self, _: &str) -> Result<String, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn create_dir_all(
+        &mut self,
+        _: &str,
+        _: parley_vous_core::port::Access,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn create_new(
+        &mut self,
+        _: &str,
+        _: &[u8],
+        _: parley_vous_core::port::Access,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn creates_anchored(&self) -> bool {
+        false
+    }
+    fn append(
+        &mut self,
+        _: &str,
+        _: &[u8],
+        _: parley_vous_core::port::IfAbsent,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn hard_link(&mut self, _: &str, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn remove_file(&mut self, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn remove_dir_all(&mut self, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+}
+
+#[test]
+fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_output() {
+    let query = json!({
+        "event": "query",
+        "asker": { "tool": "agent" },
+        "view": "what-ran",
+        "window": { "axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_i64 },
+        "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
+    });
+    let cases = [
+        ("omitted authority", None, "authority.policy_required"),
+        (
+            "explicit selection none",
+            Some(json!({
+                "selection": { "kind": "none" },
+                "host": { "kind": "established", "allowBuiltinDiscovery": true },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_required",
+        ),
+        (
+            "unestablished host context",
+            Some(json!({
+                "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+                "host": { "kind": "not_established", "reason": "config_absent" },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_not_applicable",
+        ),
+        (
+            "unsupported policy",
+            Some(json!({
+                "selection": { "kind": "named", "id": "other-policy", "version": "1.0.0" },
+                "host": { "kind": "established", "allowBuiltinDiscovery": true },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_unsupported",
+        ),
+    ];
+
+    for (label, authority, expected_code) in cases {
+        let mut request = json!({ "query": query });
+        if let Some(auth) = authority {
+            request["authority"] = auth;
+        }
+        let mut world = World::new();
+        let calls = core::cell::Cell::new(0);
+        let mut fs = NoFs(&calls);
+        let mut host = parley_vous_core::bridge::Host {
+            fs: &mut fs,
+            env: &world.env,
+            clock: &mut world.clock,
+            randomness: &mut world.randomness,
+            streams: &mut world.streams,
+        };
+        let answer = value(Bridge::read(
+            &mut host,
+            &serde_json::to_vec(&request).unwrap(),
+        ));
+        assert_eq!(code(&answer), expected_code, "{label}: {answer}");
+        assert_eq!(answer.get("answer"), None, "{label}: {answer}");
+        assert_structured_authority_refusal(&answer, expected_code, label);
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls");
+
+        let mut open_request = request.clone();
+        open_request["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
+        let open_answer = value(Bridge::read(
+            &mut host,
+            &serde_json::to_vec(&open_request).unwrap(),
+        ));
+        assert_eq!(code(&open_answer), expected_code, "{label}: {open_answer}");
+        assert_structured_authority_refusal(&open_answer, expected_code, label);
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on open");
+        assert_eq!(world.stdout(), "", "{label}: expected empty stdout");
+        assert_eq!(world.stderr(), "", "{label}: expected empty stderr");
+
+        let mut load_request = json!({});
+        if let Some(auth) = request.get("authority") {
+            load_request["authority"] = auth.clone();
+        }
+        let load_answer = value(Bridge::new().load_receipts(
+            &fs,
+            &world.env,
+            &serde_json::to_vec(&load_request).unwrap(),
+        ));
+        assert_eq!(code(&load_answer), expected_code, "{label}: {load_answer}");
+        assert_eq!(load_answer.get("load"), None, "{label}: {load_answer}");
+        assert_structured_authority_refusal(&load_answer, expected_code, label);
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on load");
+    }
+}
+
+fn assert_structured_authority_refusal(answer: &Value, expected_code: &str, label: &str) {
+    assert_eq!(
+        answer["outcome"]["pointers"],
+        json!(["/authority"]),
+        "{label}: {answer}"
+    );
+    let refusals = answer["refusals"]
+        .as_array()
+        .expect("authority refusal carries structured refusals");
+    assert_eq!(refusals.len(), 1, "{label}: {answer}");
+    assert_eq!(refusals[0]["code"], expected_code, "{label}: {answer}");
+    assert_eq!(refusals[0]["field"], "authority", "{label}: {answer}");
+    assert!(
+        refusals[0]["problem"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{label}: {answer}"
+    );
+    assert!(
+        refusals[0]["remedy"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{label}: {answer}"
+    );
+}
+
+#[test]
+fn load_receipts_resolves_relative_file_before_admission() {
+    use parley_vous_core::port::Access;
+    let mut world = World::new();
+    world
+        .fs
+        .create_dir_all("/work/receipts", Access::Default)
+        .unwrap();
+    let file_abs = "/work/receipts/run.jsonl";
+    let receipt_line = r#"{"event":"receipt.head","t":1,"seq":1,"run":"01JTEST","tool":"t","v":"1.0.0","argv":[],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"t","v":"1.0.0","hostname":"h"}}"#;
+    world
+        .fs
+        .create_new(
+            file_abs,
+            format!("{receipt_line}\n").as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    let request = json!({
+        "file": "receipts/run.jsonl",
+        "authority": {
+            "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+            "host": {
+                "kind": "established",
+                "sources": ["/work/receipts"],
+                "allowBuiltinDiscovery": false
+            },
+            "sources": {
+                "explicitSources": ["/work/receipts"],
+                "builtinDiscovery": false
+            }
+        }
+    });
+    let answer = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&answer), "read.loaded", "{answer}");
+
+    let mut outside_request = request;
+    outside_request["file"] = json!("/elsewhere/run.jsonl");
+    let refused = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&outside_request).unwrap(),
+    ));
+    assert_eq!(
+        code(&refused),
+        "authority.policy_not_applicable",
+        "{refused}"
+    );
+    assert_structured_authority_refusal(
+        &refused,
+        "authority.policy_not_applicable",
+        "outside file",
+    );
+}
+
+#[test]
+fn read_preserves_explicit_sources_when_builtin_discovery_enabled() {
+    use parley_vous_core::port::Access;
+    let mut world = World::new();
+    let explicit_dir = "/external/receipts";
+    world
+        .fs
+        .create_dir_all(explicit_dir, Access::Default)
+        .unwrap();
+    let file_abs = "/external/receipts/run.jsonl";
+    let receipt_line = r#"{"event":"receipt.head","t":1,"seq":1,"run":"01JEXT","tool":"ext","v":"1.0.0","argv":[],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"ext","v":"1.0.0","hostname":"h"}}"#;
+    world
+        .fs
+        .create_new(
+            file_abs,
+            format!("{receipt_line}\n").as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    let request = json!({
+        "authority": {
+            "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+            "host": {
+                "kind": "established",
+                "sources": [explicit_dir],
+                "allowBuiltinDiscovery": true
+            },
+            "sources": {
+                "explicitSources": [explicit_dir],
+                "builtinDiscovery": true
+            }
+        }
+    });
+    let answer = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&answer), "read.loaded", "{answer}");
+    let serialized = serde_json::to_string(&answer).unwrap();
+    assert!(
+        serialized.contains("01JEXT"),
+        "expected explicit source receipt in load: {serialized}"
+    );
 }
 
 #[path = "bridge_api/drilldown.rs"]

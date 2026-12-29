@@ -6,9 +6,9 @@
 //! JSON Lines written directly by the core.
 #![forbid(unsafe_code)]
 
-use parley_vous::bridge::{OpenedKind, OpenedRecord};
-use parley_vous::messages::from_line;
-use parley_vous::port::{StreamError, StreamName, Streams};
+use crate::bridge::{OpenedKind, OpenedRecord};
+use crate::messages::from_line;
+use crate::port::{StreamError, StreamName, Streams};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 

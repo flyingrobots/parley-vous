@@ -1,5 +1,5 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`](crate::read::query_receipts) or [`open_records`](crate::read::open_records),
+//! answers through its reader ([`query_receipts_authorized`](crate::read::query_receipts_authorized) or [`open_records_authorized`](crate::read::open_records_authorized),
 //! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
@@ -24,15 +24,18 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use super::generated::{ReadAnswer, ReadRequest};
+use super::generated::{
+    AuthoritySelectionKind, HostAuthorityKind, ReadAnswer, ReadAuthority, ReadRequest,
+};
 use super::outcome::{self, Outcome};
 use super::payload::{self, READ_REQUEST};
 use super::session::{Bridge, Host};
 use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
-    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_with_profile,
+    AskerRequest, AuthoritySelection, BudgetRequest, HostAuthorityState, HostPolicyConfig,
+    OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome, QueryRequest, ReaderIdentity,
+    RefusalField, SourceSelection, WindowRequest, fix_sources, query_with_profile,
 };
 use crate::write::{SINK_FAILED_STATUS, StartError};
 
@@ -120,20 +123,25 @@ impl Bridge {
                     options.sidecars = load.sidecars.unwrap_or(options.sidecars);
                     options.validate = load.validate.unwrap_or(options.validate);
                 }
+                let authority = decode_authority(request.authority)?;
                 Ok((
                     question,
                     options,
+                    authority,
                     request.complete.unwrap_or(false),
                     (javascript, custom),
                 ))
             }) {
-                Ok((question, options, complete, (javascript, custom))) => {
+                Ok((question, options, authority, complete, (javascript, custom))) => {
                     let numbers = validator::profile(javascript, custom.as_ref());
                     match question {
-                        Question::Open(request) => {
-                            (open::run(host, &request, &options, complete, numbers), None)
+                        Question::Open(request) => (
+                            open::run(host, &request, &options, &authority, complete, numbers),
+                            None,
+                        ),
+                        Question::Query(query) => {
+                            ask(host, &query, &options, &authority, complete, numbers)
                         }
-                        Question::Query(query) => ask(host, &query, &options, complete, numbers),
                     }
                 }
                 Err(refused) => (answer(refused), None),
@@ -159,10 +167,75 @@ fn answer(outcome: Outcome) -> ReadAnswer {
     }
 }
 
+pub(super) struct DecodedAuthority {
+    pub selection: AuthoritySelection,
+    pub host: HostAuthorityState,
+    pub sources: SourceSelection,
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
+pub(super) fn decode_authority(raw: Option<ReadAuthority>) -> Result<DecodedAuthority, Outcome> {
+    let Some(auth) = raw else {
+        return Ok(DecodedAuthority {
+            selection: AuthoritySelection::None,
+            host: HostAuthorityState::NotEstablished {
+                reason: String::from("host_context_not_supplied"),
+            },
+            sources: SourceSelection::none(),
+        });
+    };
+    let selection = match auth.selection.kind {
+        AuthoritySelectionKind::None => AuthoritySelection::None,
+        AuthoritySelectionKind::Named => match (auth.selection.id, auth.selection.version) {
+            (Some(id), Some(version)) => AuthoritySelection::Named { id, version },
+            (id, version) => {
+                let mut wrong = Vec::new();
+                if id.is_none() {
+                    wrong.push("/authority/selection/id".to_owned());
+                }
+                if version.is_none() {
+                    wrong.push("/authority/selection/version".to_owned());
+                }
+                return Err(outcome::pointing(outcome::PAYLOAD_INVALID, wrong));
+            }
+        },
+        AuthoritySelectionKind::Unknown => {
+            AuthoritySelection::Unknown(auth.selection.id.unwrap_or_default())
+        }
+    };
+    let host = match auth.host.kind {
+        HostAuthorityKind::Established => HostAuthorityState::Established(HostPolicyConfig {
+            sources: auth.host.sources.unwrap_or_default(),
+            allow_env_vars: auth.host.allow_env_vars.unwrap_or_default(),
+            allow_builtin_discovery: auth.host.allow_builtin_discovery.unwrap_or(false),
+        }),
+        HostAuthorityKind::NotEstablished => HostAuthorityState::NotEstablished {
+            reason: auth
+                .host
+                .reason
+                .unwrap_or_else(|| "host_context_not_established".to_owned()),
+        },
+    };
+    let sources = SourceSelection {
+        explicit_sources: auth.sources.explicit_sources.unwrap_or_default(),
+        env_var: auth.sources.env_var,
+        builtin_discovery: auth.sources.builtin_discovery.unwrap_or(false),
+    };
+    Ok(DecodedAuthority {
+        selection,
+        host,
+        sources,
+    })
+}
+
 fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     options: &QueryOptions,
+    authority: &DecodedAuthority,
     complete: bool,
     numbers: crate::read::NumberProfile<'_>,
 ) -> (ReadAnswer, Option<String>)
@@ -173,6 +246,24 @@ where
     R: Randomness,
     S: Streams,
 {
+    let admitted = match fix_sources(
+        host.env,
+        &authority.selection,
+        &authority.host,
+        &authority.sources,
+    ) {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            let code = refusal.code.as_str();
+            return (
+                ReadAnswer {
+                    refusals: Some(vec![plan::authority_refusal(refusal)]),
+                    ..answer(outcome::pointing(code, vec![String::from("/authority")]))
+                },
+                None,
+            );
+        }
+    };
     match query_with_profile(
         host.fs,
         host.env,
@@ -181,7 +272,7 @@ where
         host.streams,
         question,
         (options, numbers, complete),
-        None,
+        Some(&admitted),
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),

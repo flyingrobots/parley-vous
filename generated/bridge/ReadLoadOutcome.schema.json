@@ -72,6 +72,43 @@
     "load": {
       "type": "object",
       "description": "Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested."
+    },
+    "refusals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "field",
+          "problem",
+          "remedy",
+          "section"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The stable reason code."
+          },
+          "field": {
+            "type": "string",
+            "description": "The caller's field."
+          },
+          "problem": {
+            "type": "string",
+            "description": "What is wrong."
+          },
+          "remedy": {
+            "type": "string",
+            "description": "How to correct the request."
+          },
+          "section": {
+            "type": "string",
+            "description": "The protocol section governing the refusal."
+          }
+        }
+      },
+      "description": "Every refusal the core returned for the load, in evaluation order, with its code, field, problem, remedy and section; absent unless the load was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields."
     }
   }
 }

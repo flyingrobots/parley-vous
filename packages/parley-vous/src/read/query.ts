@@ -115,6 +115,11 @@ export interface QueryRequest {
   readonly fold?: boolean;
 }
 
+export type AuthorityRefusalCode =
+  | "authority.policy_required"
+  | "authority.policy_unsupported"
+  | "authority.policy_not_applicable";
+
 export type QueryRefusalCode =
   | "query.asker_unnamed"
   | "query.asker_invalid"
@@ -125,7 +130,8 @@ export type QueryRefusalCode =
   | "query.window_inverted"
   | "query.budget_invalid"
   | "query.note_empty"
-  | "query.fold_invalid";
+  | "query.fold_invalid"
+  | AuthorityRefusalCode;
 
 /**
  * Why a read was refused. The field names are §6's: a caller that is itself a parley tool can hand
@@ -133,7 +139,7 @@ export type QueryRefusalCode =
  */
 export interface QueryRefusal {
   readonly code: QueryRefusalCode;
-  readonly field: "asker" | "view" | "budget" | "window" | "note" | "fold";
+  readonly field: "asker" | "view" | "budget" | "window" | "note" | "fold" | "authority";
   readonly problem: string;
   readonly remedy: string;
   /** What the refusal is measured against. */

@@ -582,7 +582,13 @@ for (const fault of ["describe", "uncaught", "end"]) {
   const line = stored.toString("utf8");
   assert(Buffer.byteLength(line, "utf8") > 65_536);
   assert(line.includes(`"ids":[${ids.map(String).join(",")}]`));
-  const evidence = readReceiptFile(receiptPath);
+  const evidence = readReceiptFile(receiptPath, {
+    authority: {
+      selection: { kind: "named", id: "local-user", version: "1.0.0" },
+      host: { kind: "established", sources: [dirname(receiptPath)], allowBuiltinDiscovery: false },
+      sources: { explicitSources: [dirname(receiptPath)], builtinDiscovery: false },
+    },
+  });
   assert.deepEqual(evidence.quarantined, []);
   assert.equal(evidence.bundles.length, 1);
   const [bundle] = evidence.bundles;

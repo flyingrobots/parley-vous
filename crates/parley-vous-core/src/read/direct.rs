@@ -10,7 +10,7 @@
 //!    for it, in either location, holds a record of it. A receipt named for it that holds none
 //!    (its lines are another run's), or that cannot be read, locates nothing.
 //! 2. **A run the names do not locate is looked for everywhere.** When any run named is not
-//!    located, the whole history is loaded as [`load_receipts`](crate::read::load_receipts) loads it, and the answer says
+//!    located, the whole history is loaded as [`load_receipts_authorized`](crate::read::load_receipts_authorized) loads it, and the answer says
 //!    which runs were not located and why ([`Resolution::Scanned`]): a renamed receipt, a missing
 //!    one, a run only on the history stream and a run known only by a held-back line are each
 //!    answered exactly as the full load answers them.
@@ -57,7 +57,7 @@ pub enum Resolution {
     /// Every run named was found by the name of its receipt and confirmed by its contents, and no
     /// receipt named for another run holds its id.
     Direct,
-    /// At least one was not, so the whole history was loaded, as [`load_receipts`](crate::read::load_receipts) loads it.
+    /// At least one was not, so the whole history was loaded, as [`load_receipts_authorized`](crate::read::load_receipts_authorized) loads it.
     Scanned(Vec<Unlocated>),
 }
 
@@ -93,35 +93,6 @@ pub struct RunsLoad {
     pub load: Load,
     /// How the runs were found.
     pub resolution: Resolution,
-}
-
-/// The bundles of `runs`: directly, by their receipts' names, when every one is located that way,
-/// else from the whole history (see the module's rules). The other options are the load's: the
-/// working directory, the history segments, sidecars and validation.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn load_runs(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    runs: &BTreeSet<String>,
-) -> Result<RunsLoad, LocateError> {
-    load_runs_writing(fs, env, opts, runs, None, super::NumberProfile::Exact)
-}
-
-/// As [`load_runs`], for a caller writing the receipt of run `writing`, whose lines are that run's
-/// own: that receipt is not searched for the runs named (the module's rule 6).
-pub(super) fn load_runs_writing(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    runs: &BTreeSet<String>,
-    writing: Option<&str>,
-    numbers: super::NumberProfile<'_>,
-) -> Result<RunsLoad, LocateError> {
-    load_runs_admitted(fs, env, opts, runs, writing, numbers, None)
 }
 
 pub(super) fn load_runs_admitted(

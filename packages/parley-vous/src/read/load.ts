@@ -26,7 +26,9 @@
 // say, with each claim labelled by how well it is established (§1.2a).
 import { resolve } from "node:path";
 import { standaloneLoad } from "../core/reader-standalone.ts";
+import type { ReadAuthority } from "../bridge.generated.ts";
 import type { LocateOptions, ReceiptLocation, Validation, Validator, Where } from "../core/contracts.ts";
+export type { ReadAuthority };
 
 // ---- what a load reports ------------------------------------------------------------------
 
@@ -256,6 +258,15 @@ export interface ReadOptions {
   /** Resolve and check sidecars; on by default. Off reports the `sidecar` events and restores no record. */
   readonly sidecars?: boolean;
   readonly validate?: Validator;
+  /**
+   * Explicit authority selection, host context, and source selection for this read
+   * (RFC 0001 C4, U2, V1, W1). When omitted, no authority is claimed and the core refuses
+   * with `authority.policy_required` before touching the filesystem: `queryReceipts` and
+   * `openRecords` return `{ refused: true, refusals }`, while standalone loaders
+   * (`loadReceipts`, `readReceiptFile`, `readHistorySegment`) throw an `Error` carrying
+   * `outcome` and structured `refusals` (with `problem` and `remedy` in the message).
+   */
+  readonly authority?: ReadAuthority;
 }
 
 export interface LoadOptions extends LocateOptions, ReadOptions {

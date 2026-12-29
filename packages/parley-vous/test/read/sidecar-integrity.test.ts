@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { readReceiptFile } from "../../src/read/index.ts";
+import { readReceiptFile } from "../helpers/authority.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";
 const OTHER = "01M81NYC9E28S33150VJB00002";

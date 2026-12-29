@@ -14,7 +14,7 @@
 //!    note, a bound past 2^53-1) is refused rather than written as a line that fails its own
 //!    schema.
 //!
-//! Making the read, recording it and answering it is [`query_receipts`](super::query_receipts).
+//! Making the read, recording it and answering it is [`query_receipts_authorized`](super::query_receipts_authorized).
 
 use alloc::borrow::ToOwned;
 use alloc::format;

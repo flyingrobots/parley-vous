@@ -334,7 +334,7 @@ impl LoadAccounting {
 /// Computes load-stage coverage, validation, and loss accounting from `load` for `window`,
 /// excluding `own_run`.
 ///
-/// Deduplicates defects that [`load_receipts`](super::load_receipts) retains in both
+/// Deduplicates defects that [`load_receipts_authorized`](super::load_receipts_authorized) retains in both
 /// `Load::defects` / `Load::quarantined` and `Bundle::defects`.
 #[must_use]
 pub fn account_load(load: &Load, own_run: &str, window: &QueryWindow) -> LoadAccounting {

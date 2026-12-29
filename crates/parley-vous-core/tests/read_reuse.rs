@@ -13,14 +13,15 @@
 
 mod read_common;
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Filesystem, FsErrorKind};
 use parley_vous_core::read::{
     Bundle, DefectCode, Load, LoadOptions, LocateOptions, Lookup, ReuseReason, SidecarState,
-    load_receipts,
 };
 use read_common::{RECEIPTS, RUN, RUN2, end, lines, ok_end, put, rec, world};
+use read_local_user::load_receipts;
 
 fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
     let (fs, mut env) = world();

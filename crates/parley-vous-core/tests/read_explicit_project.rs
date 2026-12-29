@@ -21,15 +21,17 @@ use explicit_project::{
     FixtureWorld, HISTORY_DAY, NATIVE_CWD, NATIVE_RUN, RUN, native_receipts_dir, project_dir,
     project_receipt_path, write_golden_receipt, write_history_fixtures, write_mixed_receipt,
 };
+mod read_local_user;
 use parley_vous_core::memory::{MemoryClock, MemoryRandomness, MemoryStreams};
 use parley_vous_core::messages::LensLossBound;
 use parley_vous_core::port::{Filesystem, MonotonicNanos, UnixMillis};
 use parley_vous_core::read::{
     AskerRequest, BudgetRequest, DefectCode, LoadOptions, LocateOptions, QueryOptions,
     QueryOutcome, QueryRequest, ReadOptions, Source, UnvalidatedWhy, Validation, View,
-    WindowRequest, load_receipts, locate_receipt_files, query_receipts, read_receipt_file,
+    WindowRequest,
 };
 use parley_vous_core::write::{RunId, SecretSet, place_receipt};
+use read_local_user::{load_receipts, locate_receipt_files, query_receipts, read_receipt_file};
 use serde_json::json;
 
 fn golden_world() -> FixtureWorld {

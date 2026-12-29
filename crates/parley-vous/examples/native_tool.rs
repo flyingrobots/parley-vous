@@ -5,18 +5,29 @@ use parley_vous::{Adapter, AdapterError, process_arguments};
 use std::error::Error;
 use std::process::ExitCode;
 
-fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let argv = process_arguments().map_err(|error| error.to_string())?;
-    let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
-    if argv.first().is_some_and(|arg| arg == "query") {
-        let request: ReadRequest = from_line(
-            r#"{"query":{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}"#,
-        )?;
-        let answer = adapter.read(&request)?;
-        return Ok(ExitCode::from(u8::try_from(
-            answer.status.ok_or("query refused")?,
-        )?));
+fn run_query(adapter: &mut Adapter) -> Result<ExitCode, Box<dyn Error>> {
+    let request = ReadRequest {
+        reader: None,
+        query: from_line(
+            r#"{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}"#,
+        )?,
+        load: None,
+        complete: None,
+        authority: Some(parley_vous::cli::local_user_authority()),
+    };
+    let answer = adapter.read(&request)?;
+    if let Some(status) = answer.status {
+        return Ok(ExitCode::from(u8::try_from(status)?));
     }
+    if let Some(refusal) = answer.refusals.as_deref().and_then(|list| list.first()) {
+        eprintln!("{}: {} ({})", refusal.code, refusal.problem, refusal.remedy);
+    } else {
+        eprintln!("query refused: {}", answer.outcome.code);
+    }
+    Ok(ExitCode::from(3))
+}
+
+fn run_count(adapter: &mut Adapter, argv: Vec<String>) -> Result<ExitCode, Box<dyn Error>> {
     let tool: ToolDeclaration = from_line(
         r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count one value","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"sample.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#,
     )?;
@@ -60,4 +71,14 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     Ok(ExitCode::from(u8::try_from(
         status.ok_or("run remains open")?,
     )?))
+}
+
+fn main() -> Result<ExitCode, Box<dyn Error>> {
+    let argv = process_arguments().map_err(|error| error.to_string())?;
+    let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
+    if argv.first().is_some_and(|arg| arg == "query") {
+        run_query(&mut adapter)
+    } else {
+        run_count(&mut adapter, argv)
+    }
 }
