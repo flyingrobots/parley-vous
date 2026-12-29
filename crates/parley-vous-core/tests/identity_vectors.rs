@@ -367,14 +367,21 @@ fn sidecar_refusal_reasons_cover_all_variants() {
         ManifestRefusal::DuplicateEntryBytes,
         ManifestRefusal::UnitNotUtf8,
         ManifestRefusal::InventoryUnitUnopened,
+        ManifestRefusal::UnlistedInventoryUnit,
         ManifestRefusal::InventoryEntryForbidsReceiptUnit,
         ManifestRefusal::SidecarPathEscapes,
         ManifestRefusal::SidecarPathMissing,
         ManifestRefusal::SidecarPathEmpty,
         ManifestRefusal::SidecarPathNotString,
         ManifestRefusal::EmptySources,
+        ManifestRefusal::InvalidSource,
         ManifestRefusal::DuplicateSourceKey,
+        ManifestRefusal::InvalidInventoryUnit,
+        ManifestRefusal::InvalidDefect,
+        ManifestRefusal::InvalidCommitment,
+        ManifestRefusal::InvalidArtifact,
         ManifestRefusal::InvalidSidecarDefect,
+        ManifestRefusal::UnknownSidecarReceipt,
     ];
     for r in reasons {
         assert_ne!(r.as_reason_str(), "");
@@ -1050,7 +1057,6 @@ fn run_oracle_manifests(program: &str, args: &[&str], corpus_dir: &Path) -> Opti
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_undeclared_source_keys() {
     let cases = negative_manifest_corpus()
         .into_iter()
@@ -1073,7 +1079,6 @@ fn build_manifest_refuses_undeclared_source_keys() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_empty_source_fields() {
     let cases = negative_manifest_corpus()
         .into_iter()
@@ -1096,7 +1101,6 @@ fn build_manifest_refuses_empty_source_fields() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_orphan_sidecar_defects() {
     let cases = negative_manifest_corpus()
         .into_iter()
@@ -1119,7 +1123,6 @@ fn build_manifest_refuses_orphan_sidecar_defects() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_malformed_manifest_ids() {
     let cases = negative_manifest_corpus()
         .into_iter()
@@ -1142,7 +1145,6 @@ fn build_manifest_refuses_malformed_manifest_ids() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_non_relative_inventory_units_and_receipt_units() {
     let cases = negative_manifest_corpus()
         .into_iter()
@@ -1169,7 +1171,6 @@ fn build_manifest_refuses_non_relative_inventory_units_and_receipt_units() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar_paths() {
     // Spec §4.7 parley-vous-relative-path forbids every U+0000..=U+001F control char.
     for byte in 0x00_u8..=0x1f_u8 {
@@ -1234,7 +1235,6 @@ fn build_manifest_accepts_dot_prefixed_relative_names_and_valid_sidecars() {
 }
 
 #[test]
-#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
 fn negative_manifest_corpus_agrees_across_rust_python_and_typescript_oracles() {
     let cases = negative_manifest_corpus();
     assert_eq!(cases.len(), 58, "expected all 58 negative manifest cases");
