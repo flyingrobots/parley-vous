@@ -16,7 +16,11 @@ mod refusal;
 use arguments::{Read, query_record};
 use declaration::{COMMANDS, TOOL, VERSION, declaration};
 use human::{HumanStreams, render_opened};
-use parley_vous::bridge::{Host, ReadAnswer, ReadRequest, ReaderPackage, StartConfiguration};
+use parley_vous::bridge::{
+    AuthoritySelectionInput, AuthoritySelectionKind, Host, HostAuthorityInput, HostAuthorityKind,
+    ReadAnswer, ReadAuthority, ReadRequest, ReaderPackage, SourceSelectionInput,
+    StartConfiguration,
+};
 use parley_vous::{Adapter, process_arguments};
 use parley_vous_core::write::{Invocation, StartupFailure, parse_invocation};
 use refusal::{SINK_FAILED, finish, refuse};
@@ -93,6 +97,25 @@ fn command(
         query,
         load: None,
         complete: None,
+        authority: Some(ReadAuthority {
+            selection: AuthoritySelectionInput {
+                kind: AuthoritySelectionKind::Named,
+                id: Some("local-user".to_owned()),
+                version: Some("1.0.0".to_owned()),
+            },
+            host: HostAuthorityInput {
+                kind: HostAuthorityKind::Established,
+                sources: None,
+                allow_env_vars: None,
+                allow_builtin_discovery: Some(true),
+                reason: None,
+            },
+            sources: SourceSelectionInput {
+                explicit_sources: None,
+                env_var: None,
+                builtin_discovery: Some(true),
+            },
+        }),
     };
     let Some(answer) = read_with_mode(adapter, &request, human) else {
         return SINK_FAILED;

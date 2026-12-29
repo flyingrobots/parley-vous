@@ -787,6 +787,57 @@ type CompleteOpenRead @parley_vous_closed {
   decline: ProtocolMessage @parley_vous_optional
 }
 
+enum AuthoritySelectionKind {
+  none
+  named
+  unknown
+}
+
+type AuthoritySelectionInput @parley_vous_closed {
+  "What authority policy the caller explicitly selected: none, named, or unknown."
+  kind: AuthoritySelectionKind!
+  "Policy identifier for named, or the unrecognized source value for unknown."
+  id: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Policy version for named."
+  version: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}
+
+enum HostAuthorityKind {
+  established
+  not_established
+}
+
+type HostAuthorityInput @parley_vous_closed {
+  "Whether the host independently established the local user's authority context."
+  kind: HostAuthorityKind!
+  "Absolute source paths explicitly admitted by the trusted host configuration (for established)."
+  sources: [String!] @parley_vous_optional
+  "Environment variable names explicitly enabled by the trusted host configuration (for established)."
+  allowEnvVars: [String!] @parley_vous_optional
+  "Whether built-in discovery (cwd, XDG_STATE_HOME, home dir) is explicitly enabled (for established)."
+  allowBuiltinDiscovery: Boolean @parley_vous_optional
+  "Stable reason code when the host did not establish the context (for not_established)."
+  reason: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}
+
+type SourceSelectionInput @parley_vous_closed {
+  "Explicit source paths supplied by the caller with this read."
+  explicitSources: [String!] @parley_vous_optional
+  "Optional environment variable name whose value names source path(s); admitted only when listed in allowEnvVars."
+  envVar: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Whether the caller requests built-in discovery; admitted only when allowBuiltinDiscovery is true."
+  builtinDiscovery: Boolean @parley_vous_optional
+}
+
+type ReadAuthority @parley_vous_closed {
+  "What authority policy the caller explicitly selected."
+  selection: AuthoritySelectionInput!
+  "Whether the host independently established the authority context and its trusted config."
+  host: HostAuthorityInput!
+  "Source selection mechanisms requested by the caller."
+  sources: SourceSelectionInput!
+}
+
 "Discover and merge receipts, or read one named file, without recording a reader run."
 type ReadLoadRequest @parley_vous_payload @parley_vous_closed {
   "One file to read on its own. When omitted, discover and merge receipts for the host working directory."
@@ -795,6 +846,8 @@ type ReadLoadRequest @parley_vous_payload @parley_vous_closed {
   where: String @parley_vous_optional
   "Sidecar resolution, history paths, exact-number profile and validator for this load."
   load: ReadLoadOptions @parley_vous_optional
+  "Explicit authority selection, host context, and source selection (RFC 0001 C4, U2, V1, W1). When omitted, no policy is selected and the core refuses with authority.policy_required before any filesystem call."
+  authority: ReadAuthority @parley_vous_optional
 }
 
 "The standalone loader's result, with no reader run, receipt or stream output."
@@ -815,6 +868,8 @@ type ReadRequest @parley_vous_payload @parley_vous_closed {
   load: ReadLoadOptions @parley_vous_optional
   "Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer."
   complete: Boolean @parley_vous_optional
+  "Explicit authority selection, host context, and source selection (RFC 0001 C4, U2, V1, W1). When omitted, no policy is selected and the core refuses with authority.policy_required before any filesystem call."
+  authority: ReadAuthority @parley_vous_optional
 }
 
 "The reader's answer."

@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 const COUNT: &str = r#"{"tool":"count","version":"0.1.0","commands":[{"name":"count","intent":"count what it is given","effects":{"reads":["<cwd>/**"],"writes":[],"network":false,"idempotent":true},"secrets":["--token"],"emits":[{"id":"count.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
 const PAIR: &str = r#"{"tool":"pair","version":"2.0.0","commands":[{"name":"plan","intent":"plan","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"pair.plan","version":"1.0.0","schema":{"type":"object"}}]},{"name":"apply","intent":"apply","effects":{"reads":[],"writes":[],"network":false,"idempotent":false},"secrets":[],"emits":[{"id":"pair.applied","version":"1.0.0","schema":{"type":"object"}}]}]}"#;
-const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}"#;
+const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}},"authority":{"selection":{"kind":"named","id":"local-user","version":"1.0.0"},"host":{"kind":"established","allowBuiltinDiscovery":true},"sources":{"builtinDiscovery":true}}}"#;
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("a result is UTF-8")
@@ -964,6 +964,149 @@ fn a_read_records_the_embedding_package_separately_from_the_asker() {
         .find(|line| line["event"] == "query")
         .unwrap();
     assert_eq!(query["asker"]["tool"], "agent");
+}
+
+struct NoFs<'a>(&'a core::cell::Cell<usize>);
+macro_rules! forbid_fs {
+    ($self:expr) => {{
+        $self.0.set($self.0.get() + 1);
+        panic!("fs called before authority check");
+    }};
+}
+impl parley_vous_core::port::Filesystem for NoFs<'_> {
+    fn read(&self, _: &str) -> Result<Vec<u8>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn read_at(
+        &self,
+        _: &str,
+        _: parley_vous_core::port::ByteWindow,
+    ) -> Result<Vec<u8>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn metadata(
+        &self,
+        _: &str,
+    ) -> Result<parley_vous_core::port::Metadata, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn list_dir(&self, _: &str) -> Result<Vec<String>, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn canonicalize(&self, _: &str) -> Result<String, parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn create_dir_all(
+        &mut self,
+        _: &str,
+        _: parley_vous_core::port::Access,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn create_new(
+        &mut self,
+        _: &str,
+        _: &[u8],
+        _: parley_vous_core::port::Access,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn creates_anchored(&self) -> bool {
+        false
+    }
+    fn append(
+        &mut self,
+        _: &str,
+        _: &[u8],
+        _: parley_vous_core::port::IfAbsent,
+    ) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn hard_link(&mut self, _: &str, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn remove_file(&mut self, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+    fn remove_dir_all(&mut self, _: &str) -> Result<(), parley_vous_core::port::FsError> {
+        forbid_fs!(self)
+    }
+}
+
+#[test]
+fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_output() {
+    let query = json!({
+        "event": "query",
+        "asker": { "tool": "agent" },
+        "view": "what-ran",
+        "window": { "axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_i64 },
+        "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
+    });
+    let cases = [
+        ("omitted authority", None, "authority.policy_required"),
+        (
+            "explicit selection none",
+            Some(json!({
+                "selection": { "kind": "none" },
+                "host": { "kind": "established", "allowBuiltinDiscovery": true },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_required",
+        ),
+        (
+            "unestablished host context",
+            Some(json!({
+                "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+                "host": { "kind": "not_established", "reason": "config_absent" },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_not_applicable",
+        ),
+        (
+            "unsupported policy",
+            Some(json!({
+                "selection": { "kind": "named", "id": "other-policy", "version": "1.0.0" },
+                "host": { "kind": "established", "allowBuiltinDiscovery": true },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_unsupported",
+        ),
+    ];
+
+    for (label, authority, expected_code) in cases {
+        let mut request = json!({ "query": query });
+        if let Some(auth) = authority {
+            request["authority"] = auth;
+        }
+        let mut world = World::new();
+        let calls = core::cell::Cell::new(0);
+        let mut fs = NoFs(&calls);
+        let mut host = parley_vous_core::bridge::Host {
+            fs: &mut fs,
+            env: &world.env,
+            clock: &mut world.clock,
+            randomness: &mut world.randomness,
+            streams: &mut world.streams,
+        };
+        let answer = value(Bridge::read(
+            &mut host,
+            &serde_json::to_vec(&request).unwrap(),
+        ));
+        assert_eq!(code(&answer), expected_code, "{label}: {answer}");
+        assert_eq!(answer.get("answer"), None, "{label}: {answer}");
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls");
+        assert_eq!(world.stdout(), "", "{label}: expected empty stdout");
+        assert_eq!(world.stderr(), "", "{label}: expected empty stderr");
+
+        let load_answer = value(Bridge::new().load_receipts(&fs, &world.env, b"{}"));
+        assert_eq!(
+            code(&load_answer),
+            "authority.policy_required",
+            "{label}: {load_answer}"
+        );
+        assert_eq!(load_answer.get("load"), None, "{label}: {load_answer}");
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on load");
+    }
 }
 
 #[path = "bridge_api/drilldown.rs"]

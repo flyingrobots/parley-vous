@@ -1,1 +1,1 @@
-{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}
+{"query":{"event":"query","asker":{"tool":"agent"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}},"authority":{"selection":{"kind":"named","id":"local-user","version":"1.0.0"},"host":{"kind":"established","allowBuiltinDiscovery":true},"sources":{"builtinDiscovery":true}}}

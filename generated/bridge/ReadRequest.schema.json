@@ -68,6 +68,109 @@
     "complete": {
       "type": "boolean",
       "description": "Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer."
+    },
+    "authority": {
+      "type": "object",
+      "required": [
+        "selection",
+        "host",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "selection": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "named",
+                "unknown"
+              ],
+              "description": "What authority policy the caller explicitly selected: none, named, or unknown."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Policy identifier for named, or the unrecognized source value for unknown."
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Policy version for named."
+            }
+          },
+          "description": "What authority policy the caller explicitly selected."
+        },
+        "host": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "established",
+                "not_established"
+              ],
+              "description": "Whether the host independently established the local user's authority context."
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Absolute source paths explicitly admitted by the trusted host configuration (for established)."
+            },
+            "allowEnvVars": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Environment variable names explicitly enabled by the trusted host configuration (for established)."
+            },
+            "allowBuiltinDiscovery": {
+              "type": "boolean",
+              "description": "Whether built-in discovery (cwd, XDG_STATE_HOME, home dir) is explicitly enabled (for established)."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Stable reason code when the host did not establish the context (for not_established)."
+            }
+          },
+          "description": "Whether the host independently established the authority context and its trusted config."
+        },
+        "sources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "explicitSources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Explicit source paths supplied by the caller with this read."
+            },
+            "envVar": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional environment variable name whose value names source path(s); admitted only when listed in allowEnvVars."
+            },
+            "builtinDiscovery": {
+              "type": "boolean",
+              "description": "Whether the caller requests built-in discovery; admitted only when allowBuiltinDiscovery is true."
+            }
+          },
+          "description": "Source selection mechanisms requested by the caller."
+        }
+      },
+      "description": "Explicit authority selection, host context, and source selection (RFC 0001 C4, U2, V1, W1). When omitted, no policy is selected and the core refuses with authority.policy_required before any filesystem call."
     }
   }
 }

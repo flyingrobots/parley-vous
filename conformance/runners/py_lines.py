@@ -96,7 +96,15 @@ def main(argv: List[str]) -> int:
             receipt_file.write_text(f"{line_text}\n", encoding="utf-8")
 
             try:
-                outcome = parley_vous.load_receipts(bridge, file=str(receipt_file))
+                outcome = parley_vous.load_receipts(
+                    bridge,
+                    file=str(receipt_file),
+                    authority={
+                        "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+                        "host": {"kind": "established", "allowBuiltinDiscovery": True},
+                        "sources": {"explicitSources": [str(receipt_file)]},
+                    },
+                )
             except Exception as exc:
                 fail(f"line {index} ({name}): load_receipts failed: {exc}")
 

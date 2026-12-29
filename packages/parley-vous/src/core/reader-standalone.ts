@@ -37,6 +37,11 @@ export function standaloneLoad(opts: LoadOptions, file?: string, where?: Where):
       ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }),
       ...(opts.validate ? { validatorSlot: 1 } : {}),
     },
+    authority: {
+      selection: { kind: "named", id: "local-user", version: "1.0.0" },
+      host: { kind: "established", allowBuiltinDiscovery: true },
+      sources: { builtinDiscovery: true },
+    },
   };
   const result = response<ReadLoadOutcome>(bridge.loadReceipts(new TextEncoder().encode(exactText(request))));
   if (failure) throw failure.error;

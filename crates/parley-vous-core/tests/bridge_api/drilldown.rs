@@ -281,7 +281,14 @@ fn refused_read_carries_structured_refusals_in_full() {
         ),
     ];
 
-    for (req, expected) in cases {
+    for (mut req, expected) in cases {
+        if req.get("authority").is_none() {
+            req["authority"] = json!({
+                "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+                "host": {"kind": "established", "allowBuiltinDiscovery": true},
+                "sources": {"builtinDiscovery": true}
+            });
+        }
         let mut world = World::new();
         let answer = read(&mut world, &req);
         assert_eq!(code(&answer), expected[0].0, "{answer}");

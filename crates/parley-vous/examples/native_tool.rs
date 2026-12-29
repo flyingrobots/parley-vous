@@ -10,7 +10,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
     if argv.first().is_some_and(|arg| arg == "query") {
         let request: ReadRequest = from_line(
-            r#"{"query":{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}}"#,
+            r#"{"query":{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}},"authority":{"selection":{"kind":"named","id":"local-user","version":"1.0.0"},"host":{"kind":"established","allowBuiltinDiscovery":true},"sources":{"builtinDiscovery":true}}}"#,
         )?;
         let answer = adapter.read(&request)?;
         return Ok(ExitCode::from(u8::try_from(

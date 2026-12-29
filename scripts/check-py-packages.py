@@ -123,7 +123,15 @@ with tempfile.TemporaryDirectory(prefix="pv-py-smoke-") as tmp:
             raise SystemExit("writer handler did not record a receipt path")
 
         reader_bridge = load_reader_bridge(ports)
-        loaded = load_receipts(reader_bridge, file=receipt_paths[0])
+        loaded = load_receipts(
+            reader_bridge,
+            file=receipt_paths[0],
+            authority={
+                "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+                "host": {"kind": "established", "allowBuiltinDiscovery": True},
+                "sources": {"explicitSources": [receipt_paths[0]]},
+            },
+        )
         if loaded["outcome"]["code"] != "read.loaded":
             raise SystemExit(f"unexpected load outcome: {loaded['outcome']}")
         load_data = loaded.get("load") or {}

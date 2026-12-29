@@ -1,12 +1,14 @@
 //! A load that never starts a writer. Single files use the same merge as located receipts.
-use super::{Bridge, bridge_local_user_admitted, complete, validator};
+use super::{Bridge, complete, decode_authority, validator};
 use crate::bridge::{
     generated::{ReadLoadOutcome, ReadLoadRequest},
     outcome::{self, Outcome},
     payload,
 };
 use crate::port::{Environment, Filesystem};
-use crate::read::{LoadOptions, ReadValidator, Where, load_for_admitted, load_one_for};
+use crate::read::{
+    LoadOptions, ReadValidator, Where, fix_sources, load_for_admitted, load_one_for,
+};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use serde_json::{Map, Value};
 
@@ -68,9 +70,18 @@ impl Bridge {
             callback = self.read_callback(load.validator_slot, opts.validate)?;
         }
         let numbers = validator::profile(javascript, callback.as_ref());
-        let admitted = bridge_local_user_admitted(env)
-            .map_err(|refusal| outcome::code(refusal.code.as_str()))?;
+        let authority = decode_authority(request.authority).map_err(Box::new)?;
+        let admitted = fix_sources(
+            env,
+            &authority.selection,
+            &authority.host,
+            &authority.sources,
+        )
+        .map_err(|refusal| outcome::code(refusal.code.as_str()))?;
         let load = if let Some(file) = request.file {
+            if !admitted.admits(&file) {
+                return Err(outcome::code("authority.policy_not_applicable").into());
+            }
             load_one_for(fs, env, &file, source, &opts, numbers)
                 .map_err(|_| outcome::code("read.file_unavailable"))?
         } else {

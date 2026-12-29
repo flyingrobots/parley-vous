@@ -11,6 +11,24 @@
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum AuthoritySelectionKind {
+    #[serde(rename = "none")]
+    None,
+    #[serde(rename = "named")]
+    Named,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum CaptureContract {
     #[serde(rename = "console_v1")]
     ConsoleV1,
@@ -124,6 +142,22 @@ pub enum HookContract {
     HistoryAppendV1,
     #[serde(rename = "history_close_v1")]
     HistoryCloseV1,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum HostAuthorityKind {
+    #[serde(rename = "established")]
+    Established,
+    #[serde(rename = "not_established")]
+    NotEstablished,
 }
 #[derive(
     Debug,
@@ -307,6 +341,26 @@ pub struct AbortOutcome {
     pub outcome: Outcome,
     /// Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone.
     pub left: ::alloc::vec::Vec<::alloc::string::String>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthoritySelectionInput {
+    /// What authority policy the caller explicitly selected: none, named, or unknown.
+    pub kind: AuthoritySelectionKind,
+    /// Policy identifier for named, or the unrecognized source value for unknown.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_authority_selection_input_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub id: ::core::option::Option<::alloc::string::String>,
+    /// Policy version for named.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_authority_selection_input_version",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub version: ::core::option::Option<::alloc::string::String>,
 }
 /// The canonical JSON text produced by the core.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -949,6 +1003,44 @@ pub struct HookRequest {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct HostAuthorityInput {
+    /// Whether the host independently established the local user's authority context.
+    pub kind: HostAuthorityKind,
+    /// Absolute source paths explicitly admitted by the trusted host configuration (for established).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_host_authority_input_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sources: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// Environment variable names explicitly enabled by the trusted host configuration (for established).
+    #[serde(rename = "allowEnvVars")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_host_authority_input_allow_env_vars",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub allow_env_vars: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+    /// Whether built-in discovery (cwd, XDG_STATE_HOME, home dir) is explicitly enabled (for established).
+    #[serde(rename = "allowBuiltinDiscovery")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_host_authority_input_allow_builtin_discovery",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub allow_builtin_discovery: ::core::option::Option<bool>,
+    /// Stable reason code when the host did not establish the context (for not_established).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_host_authority_input_reason",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub reason: ::core::option::Option<::alloc::string::String>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HumanRenderer {
     /// A positive slot in the adapter's callback registry.
     pub slot: i64,
@@ -1496,6 +1588,16 @@ pub struct ReadAnswer {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ReadAuthority {
+    /// What authority policy the caller explicitly selected.
+    pub selection: AuthoritySelectionInput,
+    /// Whether the host independently established the authority context and its trusted config.
+    pub host: HostAuthorityInput,
+    /// Source selection mechanisms requested by the caller.
+    pub sources: SourceSelectionInput,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReadLoadOptions {
     /// The synchronous validator to consult before merging and once per merged record.
     #[serde(rename = "validatorSlot")]
@@ -1576,6 +1678,13 @@ pub struct ReadLoadRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub load: ::core::option::Option<ReadLoadOptions>,
+    /// Explicit authority selection, host context, and source selection (RFC 0001 C4, U2, V1, W1). When omitted, no policy is selected and the core refuses with authority.policy_required before any filesystem call.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_request_authority",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub authority: ::core::option::Option<ReadAuthority>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1618,6 +1727,13 @@ pub struct ReadRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub complete: ::core::option::Option<bool>,
+    /// Explicit authority selection, host context, and source selection (RFC 0001 C4, U2, V1, W1). When omitted, no policy is selected and the core refuses with authority.policy_required before any filesystem call.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_request_authority",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub authority: ::core::option::Option<ReadAuthority>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1984,6 +2100,36 @@ pub struct ScrubRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub include_pointers: ::core::option::Option<bool>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceSelectionInput {
+    /// Explicit source paths supplied by the caller with this read.
+    #[serde(rename = "explicitSources")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_source_selection_input_explicit_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub explicit_sources: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+    /// Optional environment variable name whose value names source path(s); admitted only when listed in allowEnvVars.
+    #[serde(rename = "envVar")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_source_selection_input_env_var",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub env_var: ::core::option::Option<::alloc::string::String>,
+    /// Whether the caller requests built-in discovery; admitted only when allowBuiltinDiscovery is true.
+    #[serde(rename = "builtinDiscovery")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_source_selection_input_builtin_discovery",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub builtin_discovery: ::core::option::Option<bool>,
 }
 /// Pure reader results refer to positions in the input so the caller can return its original records.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -2532,6 +2678,16 @@ where
         }
     }
 }
+fn deserialize_authority_selection_input_id<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "id")
+}
+fn deserialize_authority_selection_input_version<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "version")
+}
 fn deserialize_canonical_outcome_text<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -2877,6 +3033,33 @@ fn deserialize_hook_reply_text<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "text")
+}
+fn deserialize_host_authority_input_allow_builtin_discovery<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(deserializer: D) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "allowBuiltinDiscovery")
+}
+fn deserialize_host_authority_input_allow_env_vars<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "allowEnvVars")
+}
+fn deserialize_host_authority_input_reason<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "reason")
+}
+fn deserialize_host_authority_input_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "sources")
 }
 fn deserialize_human_renderer_verbatim<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -3235,6 +3418,11 @@ fn deserialize_read_load_outcome_load<'de, D: ::serde::Deserializer<'de>>(
 > {
     refuse_null_field(deserializer, "load")
 }
+fn deserialize_read_load_request_authority<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<ReadAuthority>, D::Error> {
+    refuse_null_field(deserializer, "authority")
+}
 fn deserialize_read_load_request_file<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -3249,6 +3437,11 @@ fn deserialize_read_load_request_where<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "where")
+}
+fn deserialize_read_request_authority<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<ReadAuthority>, D::Error> {
+    refuse_null_field(deserializer, "authority")
 }
 fn deserialize_read_request_complete<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -3513,6 +3706,28 @@ fn deserialize_scrub_request_skip_keys<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "skipKeys")
+}
+fn deserialize_source_selection_input_builtin_discovery<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(deserializer: D) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "builtinDiscovery")
+}
+fn deserialize_source_selection_input_env_var<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "envVar")
+}
+fn deserialize_source_selection_input_explicit_sources<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "explicitSources")
 }
 fn deserialize_standalone_rank_outcome_folding<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
