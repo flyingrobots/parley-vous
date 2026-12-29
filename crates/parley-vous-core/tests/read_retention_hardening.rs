@@ -288,6 +288,7 @@ fn dry_run_retention_step_does_not_claim_run_expired() {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(vec![RecordRequest {
             run: Some(missing_run),

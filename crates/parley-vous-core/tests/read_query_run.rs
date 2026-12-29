@@ -366,6 +366,7 @@ fn a_drill_down_without_a_working_directory_emits_startup_failed() {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(vec![RecordRequest {
             run: Some("01M8TBWYSDXG03X4NG1KBTJWA3".to_owned()),

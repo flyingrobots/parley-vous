@@ -52,6 +52,7 @@ fn ask(ids: Vec<RecordRequest>, bytes: Option<Value>) -> OpenRequest {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(ids),
         budget: bytes.map(|b| OpenBudgetRequest {

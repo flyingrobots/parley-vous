@@ -68,8 +68,7 @@ generates; `bun run generate:check` regenerates in the image and compares byte f
 the candidate's own), so a message version that breaks spec §4.5 fails `bun run generate` and
 `generate:check` too, and the Docker-free `bun test` tier alone does not certify the version policy
 (`bun run generate:versions-cases` shows each rejection by the generator's own verdict). It runs in CI's
-`generate` job, in the release gates of both packages (`release-parley-vous.yml`,
-`release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley`, `config.wesleyParleyVous`, `config.wesleyParleyVousPy`
+`generate` job, in the lockstep release workflow (`release-lockstep.yml`) and its dry runs, and by hand. The pinned generators are `config.wesley`, `config.wesleyParleyVous`, `config.wesleyParleyVousPy`
 and `config.wesleyPython` in `package.json`. See [Message SDL](docs/topics/message-sdl/README.md).
 
 The bridge's payloads (ADR 0001) are not protocol, so they have an SDL of their own,
@@ -82,11 +81,15 @@ hand, regenerate on any edit, commit with the SDL. An embedded protocol message 
 
 ## The libraries
 
-`packages/` holds the conforming implementations as Bun workspace packages: `parley-vous` is the
-writer (`parley-vous/write`, `src/write/`) and the reader (`parley-vous/read`, `src/read/`) in one
-npm package, and `parley-emit-py` is the Python writer. They are consumers of the spec and the
-schemas: `bun run sync-schemas` in a package copies the schemas in, pinned by commit and digest,
-and a test fails when the copy is stale. `parley-vous` has one bundle, `src/schemas.ts`, for both. The gate for
+`packages/` holds the conforming implementations as Bun workspace packages: `packages/parley-vous` is the
+TypeScript writer (`parley-vous/write`, `src/write/`) and reader (`parley-vous/read`, `src/read/`) in one
+npm package, and `packages/parley-vous-py` is the Python adapter (`parley_vous`, PyPI distribution
+`parley-vous`, workspace package `@flyingrobots/parley-emit-py`), a thin writer and reader over the
+Rust/WebAssembly core with generated `TypedDict` modules (`parley_vous_messages.py`, `parley_vous_bridge.py`).
+They are consumers of the spec and the schemas: `bun run sync-schemas` in `packages/parley-vous` copies
+the schemas into its one bundle, `src/schemas.ts`, pinned by commit and digest (and a test fails when the
+copy is stale), while `packages/parley-vous-py` bundles the verified WebAssembly core
+(`parley_vous/core/{parley-vous.wasm,identity.json}`) via `scripts/build-py-wheel.ts`. The gate for
 the whole repository is `bun test`, `bun run check` and `bun run typecheck`. `bun run typecheck` also type-checks `scripts/` and every package's `test/`
 through the root `tsconfig.json`, under the same strict options as the packages.
 

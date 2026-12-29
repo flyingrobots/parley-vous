@@ -322,6 +322,7 @@ fn ask(world: &mut FixtureWorld, history: Vec<String>) -> QueryOutcome {
             window: Some(WindowRequest {
                 from: Some(json!(0)),
                 to: Some(json!(1_900_000_000_000_u64)),
+                ..WindowRequest::default()
             }),
             budget: Some(BudgetRequest {
                 records: Some(json!(1000)),
