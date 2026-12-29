@@ -13,6 +13,11 @@ const authority = {
   sources: { explicitSources: [cwd], builtinDiscovery: true },
 };
 const file = resolve(cwd, "writer.jsonl");
+const historyAuthority = {
+  selection: { kind: "named", id: "local-user", version: "1.0.0" },
+  host: { kind: "established", sources: [file], allowBuiltinDiscovery: true },
+  sources: { explicitSources: [file], builtinDiscovery: true },
+};
 writeFileSync(file, '{"z":0,"run":"writer","seq":1,"t":2,"event":"thing","n":9007199254740993123}\n');
 const expected = readdirSync(cwd);
 const Instance = WebAssembly.Instance;
@@ -31,7 +36,7 @@ WebAssembly.Instance = class extends Instance {
 for (const [where, read] of [
   ["other", (validate) => readReceiptFile(file, { authority, validate })],
   ["history", (validate) => readHistorySegment(file, { authority, validate })],
-  ["history", (validate) => loadReceipts({ cwd, env: {}, history: [file], authority, validate })],
+  ["history", (validate) => loadReceipts({ cwd, env: {}, history: [file], authority: historyAuthority, validate })],
 ]) {
   const before = callbacks;
   const result = read(validator());
