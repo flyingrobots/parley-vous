@@ -467,7 +467,7 @@ fn build_assessment(
 ///
 /// When `assess` is false (no outcome rule applied), `reported` is still transcribed and
 /// `assessment` is `not_assessed` with no `reason` and no `support`.
-fn reported_and_assessment(
+pub(super) fn reported_and_assessment(
     in_seq: &[&LoadedRecord],
     assess: bool,
 ) -> (ReportedOutcome, OutcomeAssessment) {
