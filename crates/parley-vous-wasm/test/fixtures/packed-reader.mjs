@@ -23,8 +23,13 @@ if (process.argv.includes("--mismatch")) {
   writeFileSync(history, '{"event":"thing","run":"run-one","seq":0,"item":9007199254740993123}\n');
   const lines = [];
   const rawLines = [];
+  const authority = {
+    selection: { kind: "named", id: "local-user", version: "1.0.0" },
+    host: { kind: "established", allowBuiltinDiscovery: true },
+    sources: { builtinDiscovery: true },
+  };
   const answer = await openRecords(input, {
-    cwd, history: [history], tool: { name: "consumer", version: "1.0.0" }, session: "owned-session",
+    cwd, history: [history], authority, tool: { name: "consumer", version: "1.0.0" }, session: "owned-session",
     stdout: { write(line) { rawLines.push(line); lines.push(JSON.parse(line)); } },
   });
   assert.equal(answer.status, 0);
@@ -62,7 +67,7 @@ if (process.argv.includes("--mismatch")) {
       return shipped.validate(record);
     },
   };
-  const custom = await openRecords(input, { cwd, history: [history], validate });
+  const custom = await openRecords(input, { cwd, history: [history], authority, validate });
   assert.equal(custom.status, 0);
   assert.equal(customCalls, 1);
   assert.ok(dispatches >= customCalls, "the packaged core dispatched the validator");
@@ -93,7 +98,7 @@ if (process.argv.includes("--mismatch")) {
       return { state:"invalid", schema: validated, errors:["/a declined by fixture"] };
     },
   };
-  const chosen = await openRecords(customInput, {cwd:customCwd, history:[customHistory], validate:hooks});
+  const chosen = await openRecords(customInput, {cwd:customCwd, history:[customHistory], authority, validate:hooks});
   assert.deepEqual(observed, ["places","validate"]);
   assert.deepEqual(chosen.opened[0].record.validation, {state:"invalid",schema:validated,errors:["/a declined by fixture"]});
   assert.equal(chosen.opened[1].outcome, "seq_not_found");
@@ -112,7 +117,7 @@ if (process.argv.includes("--mismatch")) {
       console.error("validator about to fail");
       throw Error("custom validator refused " + phase);
     }};
-    const failure = openRecords(customInput, {cwd:failedCwd, history:[customHistory],validate:crash,
+    const failure = openRecords(customInput, {cwd:failedCwd, history:[customHistory], authority, validate:crash,
       stdout:{write(line){lines.push(JSON.parse(line));}},stderr:{write(line){stderr.push(JSON.parse(line));}}});
     if (phase === "integerPlaces") {
       const answer = await failure;
