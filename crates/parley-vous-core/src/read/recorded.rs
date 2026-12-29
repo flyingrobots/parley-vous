@@ -353,6 +353,12 @@ fn question(accepted: &AcceptedQuery) -> Map<String, Value> {
     if let Some(task) = &asker.task {
         who.insert(String::from("task"), Value::String(task.clone()));
     }
+    if let Some(on_behalf_of) = &asker.on_behalf_of {
+        who.insert(
+            String::from("on_behalf_of"),
+            Value::String(on_behalf_of.clone()),
+        );
+    }
     detail(
         json!({
             "command": "read",
@@ -438,7 +444,7 @@ fn bookkeeping(place: &Place, retains: bool, history: &[crate::write::Bookkeepin
     Value::Array(entries)
 }
 
-/// The `parley-vous.query@1.0.0` message of an accepted read, carrying the caller's session when
+/// The `parley-vous.query@2.0.0` message of an accepted read, carrying the caller's session when
 /// one was supplied (§2.1). The writer owns the envelope.
 pub(super) fn query_message(
     accepted: &AcceptedQuery,
