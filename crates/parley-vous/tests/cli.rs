@@ -1210,7 +1210,6 @@ fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0
 }
 
 #[test]
-#[ignore = "RED: #818 doctor status normalization not yet implemented"]
 fn doctor_cli_normalizes_negative_zero_and_fractional_exponent_end_status_without_sink_failure() {
     // Oracle: issue #818, spec §1.5 (writer rejects -0/fraction/exponent on integer fields),
     // and schemas/parley-vous.doctor.summary.schema.json (2.0.0).

@@ -132,7 +132,6 @@ fn non_protocol_end_stdout(raw_status: &str) -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "RED: #818 doctor status normalization not yet implemented"]
 fn doctor_normalizes_negative_zero_and_fractional_exponent_integer_end_statuses() {
     // Oracle: spec §1.5 (integer fields written as digits, never -0/fraction/exponent) and
     // schemas/parley-vous.doctor.summary.schema.json (status integer in -2^31..=2^53-1).
@@ -194,7 +193,6 @@ fn doctor_normalizes_negative_zero_and_fractional_exponent_integer_end_statuses(
 }
 
 #[test]
-#[ignore = "RED: #818 doctor status normalization not yet implemented"]
 fn doctor_terminal_rules_apply_equally_to_non_canonical_integer_end_statuses() {
     // Oracle: spec §3.3 (exit status agreement and fail-closed status 4) and §3.4 (status 0/2
     // agreement with structured errors).
@@ -277,7 +275,6 @@ fn doctor_terminal_rules_apply_equally_to_non_canonical_integer_end_statuses() {
 }
 
 #[test]
-#[ignore = "RED: #818 doctor status normalization not yet implemented"]
 fn doctor_records_normalizes_raw_arbitrary_precision_status_directly() {
     // Oracle: spec §1.5 — even if a Report carries a raw arbitrary_precision Number directly,
     // doctor::records must emit a canonical integer rather than cloning raw "-0" or dropping "1.0"/"1e2".
