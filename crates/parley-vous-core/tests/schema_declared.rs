@@ -633,3 +633,62 @@ fn unique_items_non_boolean_is_undecided_without_quoting_schema() {
         assert_eq!(gaps(&nested, "{}"), [want], "{nested}");
     }
 }
+
+#[test]
+fn unique_items_exact_number_object_and_combinator_vectors() {
+    // Decimals colliding in IEEE-754 f64 remain distinct; mathematically equal spellings collide.
+    assert_eq!(
+        evaluate_declared(
+            &json(r#"{"uniqueItems":true}"#),
+            &json("[9007199254740992, 9007199254740993, 1e-400, 1e-401]")
+        ),
+        Declared::Valid
+    );
+    assert!(matches!(
+        evaluate_declared(&json(r#"{"uniqueItems":true}"#), &json("[-0, 0.0e10]")),
+        Declared::Invalid { .. }
+    ));
+    assert!(matches!(
+        evaluate_declared(
+            &json(r#"{"uniqueItems":true}"#),
+            &json(r#"[{"a":1,"b":[1,2]}, {"b":[1.0,2.0],"a":1e0}]"#)
+        ),
+        Declared::Invalid { .. }
+    ));
+    // Distinct types (1 vs true, 0 vs false, "1" vs 1) are unique.
+    assert_eq!(
+        evaluate_declared(
+            &json(r#"{"uniqueItems":true}"#),
+            &json(r#"[1, true, 0, false, "1", null]"#)
+        ),
+        Declared::Valid
+    );
+    // Combinators (`not`, `anyOf`, `oneOf`, `if`/`then`/`else`) evaluate uniqueItems cleanly.
+    assert_eq!(
+        evaluate_declared(&json(r#"{"not":{"uniqueItems":true}}"#), &json("[1, 1.0]")),
+        Declared::Valid
+    );
+    assert!(matches!(
+        evaluate_declared(&json(r#"{"not":{"uniqueItems":true}}"#), &json("[1, 2]")),
+        Declared::Invalid { .. }
+    ));
+    // Multi-error: maxItems failure does not short-circuit uniqueItems duplicate reporting.
+    let multi = evaluate_declared(
+        &json(r#"{"maxItems":2,"uniqueItems":true}"#),
+        &json("[1, 2, 1]"),
+    );
+    match multi {
+        Declared::Invalid { errors: errs, .. } => {
+            assert!(
+                errs.iter().any(|e| e.contains("more than 2 items")),
+                "{errs:?}"
+            );
+            assert!(
+                errs.iter()
+                    .any(|e| e.contains("items ## 2 and 0 are identical")),
+                "{errs:?}"
+            );
+        }
+        other => panic!("expected Invalid with both maxItems and uniqueItems, got {other:?}"),
+    }
+}
