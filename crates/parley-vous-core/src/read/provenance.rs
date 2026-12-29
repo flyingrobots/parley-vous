@@ -582,25 +582,25 @@ fn index_outputs_competing(
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
 ) {
     let mut valid_copy_slots: Vec<BTreeMap<&str, &Value>> = Vec::new();
-    let mut has_non_valid_outputs_copy = false;
+    let mut has_conflicting_copy = false;
 
     for copy in copies {
         let Some(obj) = copy.value.as_object() else {
-            has_non_valid_outputs_copy = true;
+            has_conflicting_copy = true;
             continue;
         };
         if !is_outputs_obj(obj) {
-            has_non_valid_outputs_copy = true;
+            has_conflicting_copy = true;
             continue;
         }
         match &copy.validation {
             Validation::Validated { .. } => {
                 let Some(outputs) = obj.get("outputs").and_then(Value::as_array) else {
-                    has_non_valid_outputs_copy = true;
+                    has_conflicting_copy = true;
                     continue;
                 };
                 if !satisfies_table5a(outputs) {
-                    has_non_valid_outputs_copy = true;
+                    has_conflicting_copy = true;
                     continue;
                 }
                 let mut slot_map = BTreeMap::new();
@@ -612,11 +612,12 @@ fn index_outputs_competing(
                 valid_copy_slots.push(slot_map);
             }
             Validation::Partial { .. } => {
+                // Table 1a & 1b: an unsupported future-version copy is uninterpreted, not
+                // affirmative evidence of a conflicting binding.
                 uninterpreted_outputs_runs.insert(record.run.clone());
-                has_non_valid_outputs_copy = true;
             }
             Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
-                has_non_valid_outputs_copy = true;
+                has_conflicting_copy = true;
             }
         }
     }
@@ -631,7 +632,7 @@ fn index_outputs_competing(
 
     let mut any_agreed = false;
     for slot in all_slots {
-        let agreed_entry = if has_non_valid_outputs_copy {
+        let agreed_entry = if has_conflicting_copy {
             None
         } else if let Some((first_map, rest)) = valid_copy_slots.split_first() {
             first_map.get(slot).copied().filter(|first_entry| {
@@ -1077,6 +1078,7 @@ fn resolve_triggered_by(
             }
             RecordCopies::Competing(copies) => {
                 let mut saw_tb_in_seq = false;
+                let mut has_invalid_carrier_copy = false;
                 let mut events_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
                 let mut schemas_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
 
@@ -1086,19 +1088,27 @@ fn resolve_triggered_by(
                     };
                     events_in_seq.insert(obj.get("event").and_then(Value::as_str));
                     schemas_in_seq.insert(schema_id_of(obj));
-                    if is_triggered_by_carrier(obj)
-                        && matches!(copy.validation, Validation::Validated { .. })
-                        && let Some(pair) = extract_triggered_by(obj)
-                    {
-                        saw_tb_in_seq = true;
-                        values.insert(pair);
+                    if is_triggered_by_carrier(obj) {
+                        match &copy.validation {
+                            Validation::Validated { .. } => {
+                                if let Some(pair) = extract_triggered_by(obj) {
+                                    saw_tb_in_seq = true;
+                                    values.insert(pair);
+                                }
+                            }
+                            Validation::Partial { .. } => {}
+                            Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
+                                has_invalid_carrier_copy = true;
+                            }
+                        }
                     }
                 }
 
                 if saw_tb_in_seq
                     && (events_in_seq.len() > 1
                         || schemas_in_seq.len() > 1
-                        || has_copy_defect_on(bundle, record.seq, &["triggered_by"]))
+                        || (has_invalid_carrier_copy
+                            && has_copy_defect_on(bundle, record.seq, &["triggered_by"])))
                 {
                     copy_disagreed = true;
                 }

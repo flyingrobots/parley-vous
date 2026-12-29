@@ -1298,3 +1298,129 @@ fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
     );
     assert_eq!(golden_checked, 7, "expected all 7 OG-47 golden fixtures");
 }
+
+#[test]
+fn partial_future_version_outputs_copy_keeps_validated_slots_matched_and_marks_unbound_not_interpreted()
+ {
+    // Oracle: RFC 0001 Table 1a & Table 1b — an uninterpreted future-version copy (`Validation::Partial`)
+    // must not fabricate `Conflicting` on validated slots, while unbound slots still resolve
+    // `BindingNotInterpreted`.
+    let (mut fs, env, mut opts) = world_with_history();
+    let copy_v1 = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let mut copy_v99 = copy_v1.clone();
+    copy_v99["_schema"]["version"] = json!("99.0.0");
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("b.txt", SHA_B, "p1", "s_other")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[copy_v1]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy_v99]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::BindingNotInterpreted
+    );
+}
+
+#[test]
+fn invalid_outputs_copy_alongside_validated_copy_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1b & C7 — a genuinely invalid copy (schema-invalid or Table 5a failure)
+    // competing at the same seq still marks the slot Conflicting.
+    let (mut fs, env, mut opts) = world_with_history();
+    let valid_copy = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let bad_copy = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([{
+            "slot": "s1",
+            "path": "a.txt",
+            "op": "delete",
+            "sha256": SHA_A
+        }]),
+    );
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/p1.jsonl"),
+        &jsonl(&[valid_copy]),
+    );
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[bad_copy]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+fn partial_future_version_triggered_by_copy_does_not_fabricate_conflict() {
+    // Oracle: RFC 0001 Table 1a & Table 1c — an uninterpreted future-version head copy
+    // (`Validation::Partial`) must not fabricate `TriggeredByStatus::Conflicting`.
+    let (mut fs, env, mut opts) = world_with_history();
+    let parent = head_record("parent", 1, 90, "p", &json!([]), None, "1.0.0");
+    let child_v1 = head_record(
+        "child",
+        1,
+        100,
+        "c",
+        &json!([]),
+        Some(("parent", 1)),
+        "1.0.0",
+    );
+    let child_v99 = head_record(
+        "child",
+        1,
+        100,
+        "c",
+        &json!([]),
+        Some(("other", 1)),
+        "99.0.0",
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/parent.jsonl"),
+        &jsonl(&[parent]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/child.jsonl"),
+        &jsonl(&[child_v1]),
+    );
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[child_v99]));
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_tb(&report, "child").status, TriggeredByStatus::Held);
+}
