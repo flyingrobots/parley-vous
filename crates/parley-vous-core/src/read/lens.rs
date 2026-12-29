@@ -181,25 +181,34 @@ enum RecordState {
     NotInterpreted,
 }
 
-/// The protocol schema id of `record` when it carries a well-formed outcome-bearing protocol
-/// identity `(_schema.id, _schema.version, event)` under Table 3b-i:
-/// `parley-vous.end` (`event: "end"`), `parley-vous.startup.failed` (`event: "startup.failed"`),
-/// or `parley-vous.error` (`event: "error"`), with a non-empty `_schema.version` string.
+/// The protocol schema id of `record` when it is one that bears on the outcome (Table 3b-i):
+/// `parley-vous.end`, `parley-vous.startup.failed`, or `parley-vous.error`.
+/// A `parley-vous.warning` changes no row; a tool-owned record or a record without `_schema.id`
+/// counts for nothing.
 ///
-/// A `parley-vous.warning` changes no row; a tool-owned record, a record with a mismatched
-/// `event`, or a record missing `_schema.id` or `_schema.version` counts for nothing.
+/// Records carrying one of these ids stay in outcome accounting even when `_schema.version` or
+/// `event` is missing or malformed so Table 3b-i never mistakes a malformed or unvalidated
+/// protocol record for an absent one; [`record_state`] decides whether its contents may be used.
 fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
-    let schema = record.value.get("_schema")?;
-    let id = schema.get("id").and_then(Value::as_str)?;
-    let _version = schema
-        .get("version")
+    record
+        .value
+        .get("_schema")
+        .and_then(|s| s.get("id"))
         .and_then(Value::as_str)
-        .filter(|v| !v.is_empty())?;
-    let event = record.value.get("event").and_then(Value::as_str)?;
-    match (id, event) {
-        ("parley-vous.end", "end")
-        | ("parley-vous.startup.failed", "startup.failed")
-        | ("parley-vous.error", "error") => Some(id),
+        .filter(|id| {
+            matches!(
+                *id,
+                "parley-vous.end" | "parley-vous.startup.failed" | "parley-vous.error"
+            )
+        })
+}
+
+/// The `event` token required for an outcome-bearing protocol schema id.
+fn expected_outcome_event(id: &str) -> Option<&'static str> {
+    match id {
+        "parley-vous.end" => Some("end"),
+        "parley-vous.startup.failed" => Some("startup.failed"),
+        "parley-vous.error" => Some("error"),
         _ => None,
     }
 }
@@ -218,8 +227,8 @@ fn end_status_code(record: &LoadedRecord) -> Option<i64> {
 /// Order: disagreeing copies make the occurrence `NotInterpreted` first, whatever each copy is;
 /// partial and unvalidated records are `NotInterpreted` (never `Usable`); invalid records are
 /// `Unusable`; only a `Validation::Validated` record whose `(_schema.id, _schema.version)` is a
-/// shipped pair matching its validation schema can be `Usable` (with `end.status` checked against
-/// spec §3.4).
+/// shipped pair matching its validation schema and whose `event` matches that protocol id can be
+/// `Usable` (with `end.status` checked against spec §3.4).
 fn record_state(record: &LoadedRecord) -> RecordState {
     if record.copies_disagree {
         return RecordState::NotInterpreted;
@@ -235,9 +244,12 @@ fn record_state(record: &LoadedRecord) -> RecordState {
                 .value
                 .get("_schema")
                 .and_then(|s| s.get("version"))
-                .and_then(Value::as_str);
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty());
+            let record_event = record.value.get("event").and_then(Value::as_str);
             if schema.id != record_id
                 || record_version != Some(schema.version.as_str())
+                || record_event != expected_outcome_event(record_id)
                 || super::bounds::shipped(&schema.id, &schema.version).is_none()
             {
                 return RecordState::NotInterpreted;

@@ -1,5 +1,7 @@
 //! Regression tests for flyingrobots/parley-vous#815:
-//! 1. `lens.rs::outcome_protocol_id` checks full `(_schema.id, _schema.version, event)`.
+//! 1. `lens.rs::outcome_protocol_id` keeps outcome-id records in accounting so malformed protocol
+//!    records are never mistaken for absence, while `lens.rs::record_state` requires full
+//!    validated `(_schema.id, _schema.version, event)` identity against a shipped pair.
 //! 2. `lens.rs::record_state` never classifies `Validation::Unvalidated` (or unshipped versions)
 //!    as `RecordState::Usable` (RFC 0001 Table 3b-i).
 //! 3. A recorded read with `QueryOptions::validate == false` does not emit a `parley-vous.lens`
@@ -23,7 +25,7 @@ use parley_vous_core::read::{
     QueryError, QueryOptions, SchemaRef, SourceSelection, UnvalidatedWhy, Validation,
     query_receipts_authorized, run_section,
 };
-use read_query_common::{DAY, T0, World, dated, head, request, run_id};
+use read_query_common::{DAY, T0, World, dated, end, head, request, run_id};
 use serde_json::{Value, json};
 
 const RUN: &str = "01M81NYC9E28S33150VJB08150";
@@ -72,8 +74,9 @@ fn local_user_host() -> HostAuthorityState {
     })
 }
 
-/// Oracle: RFC 0001 Table 3b-i and spec §4.6 — a record whose `event` is `"result"` and whose
-/// `_schema` omits `version` is not a `parley-vous.end` protocol record and must never establish
+/// Oracle: RFC 0001 Table 3b-i — a malformed record advertising `_schema.id: "parley-vous.end"`
+/// with `event: "result"` and missing `_schema.version` stays in outcome accounting as
+/// `NotInterpreted` (never absent, never `Usable`) and must never establish
 /// `assessment.status == "succeeded"`.
 #[test]
 fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() {
@@ -88,7 +91,8 @@ fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() 
     });
 
     // Direct `run_section` check under both Unvalidated (what Validator::shipped produces) and a
-    // synthetic Validated claim: neither may establish `succeeded`.
+    // synthetic Validated claim: neither may establish `succeeded`, and both classify as
+    // `NotInterpreted` rather than absent (`NoneInWindow`).
     for validation in [
         Validation::Unvalidated {
             schema: None,
@@ -105,15 +109,16 @@ fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() 
         );
         assert_eq!(
             section.reported.terminal,
-            ReportedOutcomeTerminal::NoneInWindow
+            ReportedOutcomeTerminal::NotInterpreted
         );
+        assert_eq!(seqs(section.reported.unread.as_deref()), vec![2]);
         assert_eq!(
             section.assessment.status,
             OutcomeAssessmentStatus::NotEstablished
         );
         assert_eq!(
             section.assessment.reason.as_deref(),
-            Some("no_terminal_in_window")
+            Some("records_not_interpreted")
         );
     }
 
@@ -136,15 +141,16 @@ fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() 
     );
     assert_eq!(
         section.reported.terminal,
-        ReportedOutcomeTerminal::NoneInWindow
+        ReportedOutcomeTerminal::NotInterpreted
     );
+    assert_eq!(seqs(section.reported.unread.as_deref()), vec![2]);
     assert_eq!(
         section.assessment.status,
         OutcomeAssessmentStatus::NotEstablished
     );
     assert_eq!(
         section.assessment.reason.as_deref(),
-        Some("no_terminal_in_window")
+        Some("records_not_interpreted")
     );
 }
 
@@ -211,7 +217,13 @@ fn malformed_outcome_identity_boundaries_do_not_establish_succeeded() {
         );
         assert_eq!(
             section.reported.terminal,
-            ReportedOutcomeTerminal::NoneInWindow,
+            ReportedOutcomeTerminal::NotInterpreted,
+            "{label}"
+        );
+        assert_eq!(seqs(section.reported.unread.as_deref()), vec![2], "{label}");
+        assert_eq!(
+            section.assessment.reason.as_deref(),
+            Some("records_not_interpreted"),
             "{label}"
         );
     }
@@ -419,6 +431,192 @@ fn unshipped_outcome_version_remains_not_interpreted_and_cannot_become_usable() 
     assert_eq!(s.assessment.status, OutcomeAssessmentStatus::NotEstablished);
     assert_eq!(
         s.assessment.reason.as_deref(),
+        Some("records_not_interpreted")
+    );
+}
+
+/// Oracle: RFC 0001 Table 3b-i & Table 3b-iii row 5 — a malformed record advertising
+/// `parley-vous.error` beside a valid `end(0)` must NOT be dropped as absent; it prevents
+/// `assessment: succeeded` and yields `not_established / records_not_interpreted`.
+#[test]
+fn malformed_error_beside_valid_end_prevents_succeeded() {
+    let cases = [
+        (
+            "wrong event with shipped version 1.0.0 (Validation::Invalid -> Unusable unread error)",
+            json!({
+                "event": "result",
+                "t": T0 + 2,
+                "seq": 2,
+                "run": RUN,
+                "code": "x.y",
+                "problem": "failed",
+                "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+                "_schema": {"id": "parley-vous.error", "version": "1.0.0"}
+            }),
+        ),
+        (
+            "wrong event with missing _schema.version (Validation::Unvalidated -> NotInterpreted unread error)",
+            json!({
+                "event": "result",
+                "t": T0 + 2,
+                "seq": 2,
+                "run": RUN,
+                "code": "x.y",
+                "problem": "failed",
+                "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+                "_schema": {"id": "parley-vous.error"}
+            }),
+        ),
+    ];
+
+    for (label, malformed_error) in cases {
+        let mut w = World::new();
+        w.receipt(
+            RUN,
+            &[head(RUN, 1, T0), malformed_error, end(RUN, 3, T0 + 3, 0)],
+        );
+        let answer = w.answer(&request("everything", PAST));
+        let section = answer
+            .digest
+            .runs
+            .as_deref()
+            .unwrap()
+            .iter()
+            .find(|s| s.run == RUN)
+            .unwrap();
+        assert_eq!(
+            section.reported.terminal,
+            ReportedOutcomeTerminal::End,
+            "{label}"
+        );
+        assert_eq!(section.reported.code, Some(0), "{label}");
+        assert_eq!(
+            section.assessment.status,
+            OutcomeAssessmentStatus::NotEstablished,
+            "{label}: malformed error must prevent succeeded: {section:?}"
+        );
+        assert_eq!(
+            section.assessment.reason.as_deref(),
+            Some("records_not_interpreted"),
+            "{label}"
+        );
+        assert_eq!(
+            seqs(section.assessment.support.as_deref()),
+            vec![2],
+            "{label}"
+        );
+    }
+}
+
+/// Oracle: RFC 0001 Table 3b-i, 3b-ii, 3b-iii — a malformed terminal record advertising
+/// `parley-vous.end` beside a valid `end(0)` must NOT be dropped as absent; it prevents
+/// `assessment: succeeded`.
+#[test]
+fn malformed_terminal_beside_valid_end_prevents_succeeded() {
+    // End-to-end (a): wrong event with shipped version 2.0.0 -> Validation::Invalid ->
+    // Recognized unusable terminal beside usable end(0) -> Conflicting / records_conflict.
+    let malformed_v2 = json!({
+        "event": "result",
+        "t": T0 + 2,
+        "seq": 2,
+        "run": RUN,
+        "status": 0,
+        "receipt": "/work/.parley-vous/receipts/r.jsonl",
+        "redacted": false,
+        "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+        "_schema": {"id": "parley-vous.end", "version": "2.0.0"}
+    });
+    let mut w1 = World::new();
+    w1.receipt(
+        RUN,
+        &[
+            head(RUN, 1, T0),
+            malformed_v2.clone(),
+            end(RUN, 3, T0 + 3, 0),
+        ],
+    );
+    let a1 = w1.answer(&request("everything", PAST));
+    let s1 = a1
+        .digest
+        .runs
+        .as_deref()
+        .unwrap()
+        .iter()
+        .find(|s| s.run == RUN)
+        .unwrap();
+    assert_eq!(s1.reported.terminal, ReportedOutcomeTerminal::Conflicting);
+    assert_eq!(
+        s1.assessment.status,
+        OutcomeAssessmentStatus::NotEstablished
+    );
+    assert_eq!(s1.assessment.reason.as_deref(), Some("records_conflict"));
+    assert_eq!(seqs(s1.assessment.support.as_deref()), vec![2, 3]);
+
+    // End-to-end (b): wrong event with missing _schema.version -> Validation::Unvalidated ->
+    // NotInterpreted terminal beside usable end(0) -> unread / records_not_interpreted.
+    let malformed_no_ver = json!({
+        "event": "result",
+        "t": T0 + 2,
+        "seq": 2,
+        "run": RUN,
+        "status": 0,
+        "producer": {"tool": "count", "v": "0.1.0", "hostname": "localhost"},
+        "_schema": {"id": "parley-vous.end"}
+    });
+    let mut w2 = World::new();
+    w2.receipt(
+        RUN,
+        &[head(RUN, 1, T0), malformed_no_ver, end(RUN, 3, T0 + 3, 0)],
+    );
+    let a2 = w2.answer(&request("everything", PAST));
+    let s2 = a2
+        .digest
+        .runs
+        .as_deref()
+        .unwrap()
+        .iter()
+        .find(|s| s.run == RUN)
+        .unwrap();
+    assert_eq!(s2.reported.terminal, ReportedOutcomeTerminal::End);
+    assert_eq!(seqs(s2.reported.unread.as_deref()), vec![2]);
+    assert_eq!(
+        s2.assessment.status,
+        OutcomeAssessmentStatus::NotEstablished
+    );
+    assert_eq!(
+        s2.assessment.reason.as_deref(),
+        Some("records_not_interpreted")
+    );
+
+    // Direct `run_section` (c): even if synthetically marked Validated, wrong event on
+    // parley-vous.end@2.0.0 beside valid end(0) yields NotInterpreted / records_not_interpreted.
+    let synth_malformed = synthetic(
+        2,
+        "result",
+        malformed_v2,
+        validated("parley-vous.end", "2.0.0"),
+    );
+    let valid_end = synthetic(
+        3,
+        "end",
+        end_payload(3, "1.0.0"),
+        validated("parley-vous.end", "1.0.0"),
+    );
+    let s3 = run_section(
+        RUN,
+        &[&synth_malformed, &valid_end],
+        Some(Outcome::Succeeded),
+        None,
+    )
+    .unwrap();
+    assert_eq!(s3.reported.terminal, ReportedOutcomeTerminal::End);
+    assert_eq!(seqs(s3.reported.unread.as_deref()), vec![2]);
+    assert_eq!(
+        s3.assessment.status,
+        OutcomeAssessmentStatus::NotEstablished
+    );
+    assert_eq!(
+        s3.assessment.reason.as_deref(),
         Some("records_not_interpreted")
     );
 }
