@@ -298,7 +298,7 @@ class RunFolded(_RunFoldedRequired, _RunFoldedOptional):
     stands_for: The run ids of the other runs this section stands for, this run excluded, most recent first by the rule that makes this run the most recent of them: the latest t among each run's records in the window, then the greater run id, a run with no dated record last (flyingrobots/parley#133). It names runs, not records: the others' seq numbers are not listed and need not be this run's, so their records are read under a window that holds them with fold false, or opened by (run, seq) once their seq is known. As many as others, which a schema cannot check; a reader can. Optional, as every field a minor version adds is (spec §4.5); parley-read always writes it, never shortens it, never drops it to fit the section's bound and does not count it against that bound. It is part of the line budget.bytes bounds: when the line cannot hold it whole, no record of this run is named and this section is absent, and loss.folded still counts the fold.
     """
 _RunSectionRequired = TypedDict('_RunSectionRequired', {'run': str, 'reported': ReportedOutcome, 'assessment': OutcomeAssessment})
-_RunSectionOptional = TypedDict('_RunSectionOptional', {'tool': str, 'v': str, 'argv': List[str], 'resolved': Dict[str, Any], 'inv': str, 'head': Literal['not_in_window'], 'folded': RunFolded, 'dropped': List[DroppedField]}, total=False)
+_RunSectionOptional = TypedDict('_RunSectionOptional', {'tool': str, 'v': str, 'argv': List[str], 'resolved': Dict[str, Any], 'inv': str, 'inv_derivation': str, 'head': Literal['not_in_window'], 'folded': RunFolded, 'dropped': List[DroppedField]}, total=False)
 
 class RunSection(_RunSectionRequired, _RunSectionOptional):
     """run: The run this section is about: one that records names.
@@ -306,7 +306,8 @@ class RunSection(_RunSectionRequired, _RunSectionOptional):
     v: The run's receipt head's v (spec §5), as the loader read it.
     argv: The run's receipt head's argv (spec §5), already redacted there (spec §5.3). Never cut part-way: when it does not fit the section's bound it is dropped whole and named in dropped.
     resolved: The run's receipt head's resolved (spec §5): its interpretation after defaults, environment and path resolution, copied whole and already redacted there (spec §5.3), so a reader can tell, say, which commits a run compared without opening the head (flyingrobots/parley#90). Its shape is the tool's; the reader chooses none of its keys. Never cut part-way: when it does not fit the section's bound it is dropped whole, first of all fields, and named in dropped. Absent when the window does not hold the head or the head's resolved is not an object.
-    inv: The run's inv (spec §2.2): the head's, or else the window's receipt.inputs for the run. Absent when neither carries one; never a placeholder.
+    inv: The run's inv (spec §2.2): the established invocation identity across the window's carriers for the run (contracts Table 5). Absent when no valid pair is established or carriers conflict; never a placeholder.
+    inv_derivation: The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
     reported: The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii).
     assessment: The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii).
     head: Present when the window does not hold the run's receipt head, so tool, v and argv are not known from it. Absent when it does.

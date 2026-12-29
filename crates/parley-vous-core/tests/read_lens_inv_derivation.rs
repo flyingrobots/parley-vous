@@ -110,7 +110,6 @@ fn digest_and_render(w: &World) -> Value {
 }
 
 #[test]
-#[ignore = "RED for #813: RunSection.inv_derivation not yet declared in SDL"]
 fn lens_rejects_malformed_run_section_inv_derivation_values() {
     let validator = Validator::shipped();
     // Valid baseline must pass.
@@ -138,7 +137,6 @@ fn lens_rejects_malformed_run_section_inv_derivation_values() {
 }
 
 #[test]
-#[ignore = "RED for #813: section_of not yet routed through invocation_pair_state"]
 fn section_of_bare_inv_head_does_not_emit_self_invalidating_lens() {
     let mut w = World::new();
     let run = run_id(1);
@@ -167,7 +165,6 @@ fn section_of_bare_inv_head_does_not_emit_self_invalidating_lens() {
 }
 
 #[test]
-#[ignore = "RED for #813: section_of not yet routed through invocation_pair_state"]
 fn section_of_conflicting_head_and_inputs_carriers_omits_inv_pair_and_validates() {
     for (label, inputs_inv, inputs_derivation) in [
         ("conflicting inv_derivation", "sha256:aa", "ts/1"),
@@ -210,7 +207,6 @@ fn section_of_conflicting_head_and_inputs_carriers_omits_inv_pair_and_validates(
 }
 
 #[test]
-#[ignore = "RED for #813: section_of not yet routed through invocation_pair_state"]
 fn section_of_malformed_inv_derivation_on_head_omits_inv_pair_and_validates() {
     for (label, bad_derivation) in [
         ("empty string", json!("")),
@@ -261,6 +257,8 @@ fn dropping_inv_for_section_size_drops_inv_derivation_together() {
             .is_some_and(|d| d.contains(&DroppedField::Inv)),
         "oversized inv must be dropped: {section:?}"
     );
+    assert_eq!(section.inv, None);
+    assert_eq!(section.inv_derivation, None);
     let serialized = serde_json::to_value(&section).unwrap();
     assert!(serialized.get("inv").is_none());
     assert!(serialized.get("inv_derivation").is_none());
@@ -270,5 +268,35 @@ fn dropping_inv_for_section_size_drops_inv_derivation_together() {
     assert!(
         matches!(verdict, Validation::Validated { .. }),
         "emitted lens after dropping inv must validate, got {verdict:?}"
+    );
+}
+
+#[test]
+fn section_of_established_pair_populates_typed_inv_derivation_not_extra() {
+    let mut w = World::new();
+    let run = run_id(5);
+    let mut h = head(&run, 1, T0);
+    h["inv"] = json!("sha256:established");
+    h["inv_derivation"] = json!("core/1");
+    w.receipt(&run, &[h, end(&run, 2, T0 + 1, 0)]);
+
+    let load = w.load();
+    let own: Vec<&LoadedRecord> = load.bundles[0].records.iter().collect();
+    let section = run_section(&run, &own, Some(Outcome::Succeeded), None).unwrap();
+    assert_eq!(section.inv.as_deref(), Some("sha256:established"));
+    assert_eq!(section.inv_derivation.as_deref(), Some("core/1"));
+    assert!(
+        section.extra.is_empty(),
+        "inv_derivation must live on typed RunSection.inv_derivation, not extra: {:?}",
+        section.extra
+    );
+
+    let line = digest_and_render(&w);
+    assert_eq!(line["runs"][0]["inv"], json!("sha256:established"));
+    assert_eq!(line["runs"][0]["inv_derivation"], json!("core/1"));
+    let verdict = Validator::shipped().validate(&line);
+    assert!(
+        matches!(verdict, Validation::Validated { .. }),
+        "emitted lens with established pair must validate, got {verdict:?}"
     );
 }
