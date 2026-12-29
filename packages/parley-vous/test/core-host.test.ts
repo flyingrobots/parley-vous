@@ -655,6 +655,52 @@ test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8
   }
 });
 
+test.skip("pathPorts.canonicalize calls fs.realpathSync.native rather than fs.realpathSync (spec §5 step 3)", () => {
+  const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
+  const probe = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+        import { mock } from "bun:test";
+        import * as realFs from "node:fs";
+        const calls = [];
+        const fakeRealpath = Object.assign(
+          (path, options) => {
+            calls.push(["js", path]);
+            const bytes = Buffer.from("/tmp/casedir", "utf8");
+            return options === "buffer" || (options && options.encoding === "buffer")
+              ? bytes
+              : bytes.toString("utf8");
+          },
+          {
+            native: (path, options) => {
+              calls.push(["native", path]);
+              const bytes = Buffer.from("/tmp/CaseDir", "utf8");
+              return options === "buffer" || (options && options.encoding === "buffer")
+                ? bytes
+                : bytes.toString("utf8");
+            },
+          },
+        );
+        mock.module("node:fs", () => ({
+          ...realFs,
+          realpathSync: fakeRealpath,
+        }));
+        const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
+        const res = pathPorts({ cwd: "/tmp" }).canonicalize("/tmp/casedir");
+        console.log(JSON.stringify({ res, calls }));
+      `,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(probe.status, probe.stderr).toBe(0);
+  expect(JSON.parse(probe.stdout.trim())).toEqual({
+    res: { ok: "/tmp/CaseDir" },
+    calls: [["native", "/tmp/casedir"]],
+  });
+});
+
 test("pathPorts.createNew and append handle partial progress, zero-length writes, and errors after progress (#501)", () => {
   const root = mkdtempSync(join(tmpdir(), "parley-write-counts-"));
   try {
