@@ -277,6 +277,16 @@ struct Raw<'a> {
     projection: Option<Transform>,
 }
 
+/// One competing copy of a `(run, seq)` occurrence retained when copies disagreed
+/// (`copies.disagree` or `copies.projected_disagree`), together with its validation verdict.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CompetingCopy {
+    /// The unmerged JSON object carried by this copy.
+    pub(crate) value: Value,
+    /// What validating this individual copy found (spec §4.5, §4.6).
+    pub(crate) validation: Validation,
+}
+
 struct Held {
     base: Map<String, Value>,
     kind: Where,
@@ -290,6 +300,17 @@ struct Held {
     only_openers: bool,
     /// The file and line of the copy that supplied each retained field.
     field_at: BTreeMap<String, (String, usize)>,
+    /// Unmerged competing copies of this `(run, seq)` when any competing copy differed.
+    competing_copies: Vec<Map<String, Value>>,
+}
+
+fn record_competing_copy(seen: &mut Held, obj: &Map<String, Value>) {
+    if !seen.competing_copies.is_empty() || !objects_equal(&seen.base, obj) {
+        if seen.competing_copies.is_empty() {
+            seen.competing_copies.push(seen.base.clone());
+        }
+        seen.competing_copies.push(obj.clone());
+    }
 }
 
 fn field_sources(
@@ -405,6 +426,7 @@ fn fold(
                 violations: copy.violations.to_vec(),
                 only_openers: copy.opener,
                 field_at: field_sources(copy.obj, copy.file, copy.line),
+                competing_copies: Vec::new(),
             },
         );
         return;
@@ -414,6 +436,7 @@ fn fold(
     seen.from_sidecar |= copy.from_sidecar;
     seen.restored_by.extend(copy.restored_by);
     add_violations(&mut seen.violations, copy.violations);
+    record_competing_copy(seen, copy.obj);
     for (key, value) in copy.obj {
         match seen.base.get(key) {
             None => {
@@ -559,6 +582,7 @@ fn fold_projections(
                     violations: r.record.violations.clone(),
                     only_openers: is_opener(r, t),
                     field_at: field_sources(r.obj, r.file, r.line),
+                    competing_copies: Vec::new(),
                 },
             );
             continue;
@@ -566,12 +590,17 @@ fn fold_projections(
         seen.copies += 1;
         seen.only_openers &= is_opener(r, t);
         if seen.projected_by.is_empty() {
+            let mut envelope_disagreed = false;
             for key in ENVELOPE {
                 if let (Some(a), Some(b)) = (r.obj.get(key), seen.base.get(key))
                     && !values_equal(a, b)
                 {
+                    envelope_disagreed = true;
                     defects.push(envelope_defect(key, r, run));
                 }
+            }
+            if envelope_disagreed {
+                record_competing_copy(seen, r.obj);
             }
             if !objects_equal(&seen.base, r.obj)
                 && let Some(note) = notes.get_mut(at)
@@ -585,6 +614,7 @@ fn fold_projections(
         if !seen.projected_by.contains(&t.name) {
             seen.projected_by.push(t.name.clone());
         }
+        record_competing_copy(seen, r.obj);
         for (key, value) in r.obj {
             match seen.base.get(key) {
                 None => {
@@ -1343,6 +1373,58 @@ fn fold_raw(held: &mut BTreeMap<u64, Held>, run: &str, defects: &mut Vec<Defect>
     fold(held, r.seq, run, defects, &copy);
 }
 
+fn validate_competing_copies(
+    raw_copies: Vec<Map<String, Value>>,
+    validator: Option<&Validator>,
+) -> Vec<CompetingCopy> {
+    raw_copies
+        .into_iter()
+        .map(|map| {
+            let value = Value::Object(map);
+            let validation = validator.map_or_else(
+                || Validation::Unvalidated {
+                    schema: None,
+                    why: UnvalidatedWhy::NoSchemaRef,
+                },
+                |v| v.validate(&value),
+            );
+            CompetingCopy { value, validation }
+        })
+        .collect()
+}
+
+fn loaded_record_from_held(
+    run: &str,
+    seq: u64,
+    e: Held,
+    run_held_back: bool,
+    copies_disagree: bool,
+) -> LoadedRecord {
+    LoadedRecord {
+        run: run.to_owned(),
+        seq,
+        event: str_of(&e.base, "event").map(str::to_owned),
+        t: plain_u64(e.base.get("t")),
+        file: e.file,
+        line: e.line,
+        copies: e.copies,
+        from_sidecar: e.from_sidecar,
+        restored_by: e.restored_by,
+        projected: !e.projected_by.is_empty(),
+        projected_by: e.projected_by,
+        violations: e.violations,
+        pair: pair_of_value(&e.base),
+        run_held_back,
+        opener_only: e.only_openers,
+        validation: Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        },
+        copies_disagree,
+        value: Value::Object(e.base),
+    }
+}
+
 /// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
 /// against it.
 pub(super) fn build_bundle(
@@ -1352,7 +1434,7 @@ pub(super) fn build_bundle(
     attributed: Vec<Defect>,
     read_sidecars: (bool, super::NumberProfile<'_>),
     validator: Option<&Validator>,
-) -> Bundle {
+) -> (Bundle, BTreeMap<u64, Vec<CompetingCopy>>) {
     let mut defects = attributed;
     let (raws, bundle_sources) = gather(run, sources, read_sidecars.1.javascript());
     let mut held: BTreeMap<u64, Held> = BTreeMap::new();
@@ -1397,33 +1479,22 @@ pub(super) fn build_bundle(
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
     let disagreed_seqs = disagreed_seqs_of(&defects);
-    let records: Vec<LoadedRecord> = held
-        .into_iter()
-        .map(|(seq, e)| LoadedRecord {
-            run: run.to_owned(),
+    let mut competing_copies: BTreeMap<u64, Vec<CompetingCopy>> = BTreeMap::new();
+    let mut records: Vec<LoadedRecord> = Vec::with_capacity(held.len());
+    for (seq, mut e) in held {
+        let copies_disagree = disagreed_seqs.contains(&seq);
+        if copies_disagree && e.competing_copies.len() >= 2 {
+            let raw_copies = core::mem::take(&mut e.competing_copies);
+            competing_copies.insert(seq, validate_competing_copies(raw_copies, validator));
+        }
+        records.push(loaded_record_from_held(
+            run,
             seq,
-            event: str_of(&e.base, "event").map(str::to_owned),
-            t: plain_u64(e.base.get("t")),
-            file: e.file,
-            line: e.line,
-            copies: e.copies,
-            from_sidecar: e.from_sidecar,
-            restored_by: e.restored_by,
-            projected: !e.projected_by.is_empty(),
-            projected_by: e.projected_by,
-            violations: e.violations,
-            pair: pair_of_value(&e.base),
+            e,
             run_held_back,
-            opener_only: e.only_openers,
-            validation: Validation::Unvalidated {
-                schema: None,
-                why: UnvalidatedWhy::NoSchemaRef,
-            },
-            copies_disagree: disagreed_seqs.contains(&seq),
-            value: Value::Object(e.base),
-        })
-        .collect();
-    let mut records = records;
+            copies_disagree,
+        ));
+    }
     validate_bundle(
         read_sidecars.1.validator(),
         validator,
@@ -1453,7 +1524,7 @@ pub(super) fn build_bundle(
     bundle.status = status;
     bundle.redacted = redacted;
     bundle.reuse = reuse;
-    bundle
+    (bundle, competing_copies)
 }
 
 impl LoadedRecord {
@@ -1510,6 +1581,7 @@ mod tests {
             violations: Vec::new(),
             only_openers: false,
             field_at: BTreeMap::new(),
+            competing_copies: Vec::new(),
         }
     }
 

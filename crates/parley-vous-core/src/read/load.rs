@@ -75,6 +75,9 @@ pub struct Load {
     pub(crate) file_identities: BTreeMap<String, super::file::FileIdentity>,
     /// Files listed by the locator that failed to open/read during acquisition.
     pub(crate) unreadable: Vec<(Where, String)>,
+    /// Competing copies for `(run, seq)` occurrences where copies disagreed
+    /// (`copies.disagree` or `copies.projected_disagree`), retained for provenance resolution.
+    pub(crate) competing_copies: BTreeMap<(String, u64), Vec<super::bundle::CompetingCopy>>,
 }
 
 /// What a load found, counted.
@@ -203,17 +206,7 @@ pub(super) fn assemble(
             }
         }
     }
-    let by_run: Vec<BTreeMap<String, Vec<usize>>> = loaded
-        .reads
-        .iter()
-        .map(|(_, read)| {
-            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-            for (i, r) in read.records.iter().enumerate() {
-                index.entry(r.run.clone()).or_default().push(i);
-            }
-            index
-        })
-        .collect();
+    let by_run = index_reads_by_run(&loaded.reads);
     let validator = (opts.validate && numbers.validator().is_none()).then(Validator::shipped);
     for (run, indexes) in sources_by_run {
         if numbers
@@ -235,17 +228,35 @@ pub(super) fn assemble(
             })
             .collect();
         let attributed = defects_by_run.remove(&run).unwrap_or_default();
-        load.bundles.push(build_bundle(
+        let (bundle, copies) = build_bundle(
             fs,
             &run,
             &sources,
             attributed,
             (opts.sidecars, numbers),
             validator.as_ref(),
-        ));
+        );
+        load.competing_copies
+            .extend(copies.into_iter().map(|(seq, c)| ((run.clone(), seq), c)));
+        load.bundles.push(bundle);
     }
     load.counts = count(&load);
     load
+}
+
+fn index_reads_by_run(
+    reads: &[(Where, super::file::FileRead)],
+) -> Vec<BTreeMap<String, Vec<usize>>> {
+    reads
+        .iter()
+        .map(|(_, read)| {
+            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (i, r) in read.records.iter().enumerate() {
+                index.entry(r.run.clone()).or_default().push(i);
+            }
+            index
+        })
+        .collect()
 }
 
 /// A receipt the locator listed but could not inspect is not read. When that failure names a
