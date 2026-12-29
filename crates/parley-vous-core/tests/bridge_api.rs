@@ -299,7 +299,6 @@ fn a_discovery_run_is_written_and_ended_within_start_and_has_no_handle() {
 }
 
 #[test]
-#[ignore = "RED: #811 discovery still hardcodes 1.0.0"]
 fn discovery_schema_versions_match_emitted_end_record_version() {
     // Oracle: spec §4.2 — `--schema` discovery must advertise every writer schema at its exact
     // runtime version, including `end`, `redaction`, and `history.transform` at `2.0.0`.

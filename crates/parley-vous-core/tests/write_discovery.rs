@@ -182,22 +182,22 @@ fn pe_10a_schema_is_a_run_one_command_line_per_command_and_one_schema_line_per_t
             "count.error@1.0.0"
         ]
     );
-    // Then the writer's own messages, each once.
-    for own in [
-        "parley-vous.run.bootstrap",
-        "parley-vous.receipt.head",
-        "parley-vous.receipt.step",
-        "parley-vous.receipt.inputs",
-        "parley-vous.warning",
-        "parley-vous.end",
-        "parley-vous.sidecar",
-        "parley-vous.redaction",
-        "parley-vous.command",
-        "parley-vous.schema",
-        "parley-vous.page",
-        "parley-vous.history.transform",
+    // Then the writer's own messages, each once at its shipped schema version.
+    for (own, version) in [
+        ("parley-vous.run.bootstrap", "1.0.0"),
+        ("parley-vous.receipt.head", "1.0.0"),
+        ("parley-vous.receipt.step", "1.0.0"),
+        ("parley-vous.receipt.inputs", "1.0.0"),
+        ("parley-vous.warning", "1.0.0"),
+        ("parley-vous.end", "2.0.0"),
+        ("parley-vous.sidecar", "1.0.0"),
+        ("parley-vous.redaction", "2.0.0"),
+        ("parley-vous.command", "1.0.0"),
+        ("parley-vous.schema", "1.0.0"),
+        ("parley-vous.page", "1.0.0"),
+        ("parley-vous.history.transform", "2.0.0"),
     ] {
-        let at = format!("{own}@1.0.0");
+        let at = format!("{own}@{version}");
         assert_eq!(types.iter().filter(|t| **t == at).count(), 1, "{at}");
     }
     let mut unique = types.clone();
@@ -1327,7 +1327,6 @@ fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
 }
 
 #[test]
-#[ignore = "RED: #811 discovery still hardcodes 1.0.0"]
 fn schema_discovery_publishes_generated_writer_versions_without_duplicate_end() {
     // Oracle: spec §4.2 + `crate::messages::generated::*::SCHEMA_VERSION` — discovery must publish
     // every writer message at the exact version the writer emits at runtime, with zero duplicate

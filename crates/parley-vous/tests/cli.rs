@@ -1127,7 +1127,6 @@ fn doctor_routes_output_and_refusals_through_supplied_streams() {
 }
 
 #[test]
-#[ignore = "RED: #811 discovery still hardcodes 1.0.0"]
 fn cli_schema_discovery_publishes_exact_writer_versions_without_duplicate_end() {
     // Oracle: spec §4.2 — `parley-vous --schema` must publish each writer schema once at its
     // shipped version (`2.0.0` for `end`, `redaction`, `history.transform`; `1.0.0` for unchanged
