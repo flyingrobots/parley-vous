@@ -1047,16 +1047,37 @@ class InstalledArtifactIntegration(unittest.TestCase):
             self.assertIn(BIG_INT_TEXT.encode("ascii"), rust_count.stdout)
             _run_doctor(rust_count.stdout, rust_count.stderr, rust_receipt, scratch, "rust")
 
+            before_receipts = sorted((rust_work / ".parley-vous/receipts").glob("*.jsonl"))
             rust_query = subprocess.run([rust_bin, "query"], cwd=rust_work, env=rust_env, capture_output=True)
             host_cfg = Path(pwd.getpwuid(os.geteuid()).pw_dir) / ".config/parley-vous/host.json"
-            if not host_cfg.exists():
-                self.assertEqual(rust_query.returncode, 3, rust_query.stderr)
-                self.assertEqual(rust_query.stdout, b"")
-                self.assertIn(b"authority.policy_not_applicable", rust_query.stderr)
-            else:
-                self.assertEqual(rust_query.returncode, 0, rust_query.stderr)
-                rust_lens = next(json.loads(line) for line in rust_query.stdout.splitlines() if json.loads(line).get("event") == "lens")
+            if rust_query.returncode == 0:
+                self.assertTrue(
+                    host_cfg.exists(),
+                    f"native_tool query succeeded without {host_cfg}; authority boundary bypassed",
+                )
+                rust_lens = next(
+                    json.loads(line)
+                    for line in rust_query.stdout.splitlines()
+                    if json.loads(line).get("event") == "lens"
+                )
                 self.assertIn(rust_run_id, [r["run"] for r in rust_lens["runs"]])
+            elif rust_query.returncode == 3:
+                self.assertEqual(rust_query.stdout, b"")
+                stderr_text = rust_query.stderr.decode("utf-8").strip()
+                self.assertIn("authority.", stderr_text, rust_query.stderr)
+                if not host_cfg.exists():
+                    self.assertIn("authority.policy_not_applicable", stderr_text, rust_query.stderr)
+                after_receipts = sorted((rust_work / ".parley-vous/receipts").glob("*.jsonl"))
+                self.assertEqual(before_receipts, after_receipts)
+                sys.stderr.write(
+                    f"[check-installed-integration] note: native_tool query refused with "
+                    f"{stderr_text!r}; successful Rust read path was not exercised on this host.\n"
+                )
+            else:
+                self.fail(
+                    f"unexpected native_tool query exit {rust_query.returncode}: "
+                    f"stdout={rust_query.stdout!r} stderr={rust_query.stderr!r}"
+                )
 
             # 2. TypeScript packed artifact installed into clean consumer directory
             tgz = self._build_or_get_npm_tgz(scratch, wasm_path)

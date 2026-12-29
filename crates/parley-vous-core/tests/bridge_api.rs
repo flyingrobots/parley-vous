@@ -1125,6 +1125,11 @@ fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_out
 }
 
 fn assert_structured_authority_refusal(answer: &Value, expected_code: &str, label: &str) {
+    assert_eq!(
+        answer["outcome"]["pointers"],
+        json!(["/authority"]),
+        "{label}: {answer}"
+    );
     let refusals = answer["refusals"]
         .as_array()
         .expect("authority refusal carries structured refusals");

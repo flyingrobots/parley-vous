@@ -58,12 +58,6 @@ pub(crate) fn refuse_with_streams<S: Streams>(
     }
 }
 
-/// Writes the core's one `startup.failed` line for `failure` to the process streams.
-pub(crate) fn refuse(adapter: &mut Adapter, human: bool, failure: StartupFailure) -> u8 {
-    let mut streams = crate::NativeStreams;
-    refuse_with_streams(adapter, &mut streams, human, failure)
-}
-
 fn refuse_to<S: Streams>(
     fs: &mut crate::NativeFilesystem,
     env: &crate::NativeEnvironment,

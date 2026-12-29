@@ -1087,3 +1087,41 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn doctor_routes_output_and_refusals_through_supplied_streams() {
+    let scene = Scene::new();
+    let sample_dir = std::fs::read_dir(doctor_cases())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .min()
+        .expect("at least one doctor fixture");
+    let args = doctor_args(&sample_dir);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let captured = scene.cli(&refs);
+    assert!(
+        matches!(captured.status, Some(0 | 1)),
+        "expected doctor exit 0 or 1, got {captured:?}"
+    );
+    assert!(
+        captured
+            .stdout
+            .iter()
+            .any(|line| line["event"] == "doctor.summary"),
+        "expected doctor.summary on supplied stdout sink: {captured:?}"
+    );
+
+    let refused = scene.cli(&["doctor", "--no-such-flag"]);
+    assert_eq!(refused.status, Some(3), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    assert_eq!(refused.stderr.len(), 1, "{refused:?}");
+    assert_eq!(refused.stderr[0]["event"], "startup.failed");
+    assert_eq!(refused.stderr[0]["code"], "startup.arguments_invalid");
+
+    let broken_status = scene.cli_broken_stderr(&["doctor", "--no-such-flag"]);
+    assert_eq!(
+        broken_status, 4,
+        "doctor startup refusal must return 4 when the caller stderr sink fails"
+    );
+}

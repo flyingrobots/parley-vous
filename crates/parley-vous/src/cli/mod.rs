@@ -168,7 +168,7 @@ fn command<S: Streams>(
         );
     }
     if name == "doctor" {
-        return doctor::run(adapter, human, rest, process_argv);
+        return doctor::run(adapter, streams, human, rest, process_argv);
     }
     let Some(read) = Read::named(name) else {
         return refuse_with_streams(

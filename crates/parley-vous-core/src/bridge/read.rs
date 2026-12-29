@@ -258,7 +258,7 @@ where
             return (
                 ReadAnswer {
                     refusals: Some(vec![plan::authority_refusal(refusal)]),
-                    ..answer(outcome::code(code))
+                    ..answer(outcome::pointing(code, vec![String::from("/authority")]))
                 },
                 None,
             );

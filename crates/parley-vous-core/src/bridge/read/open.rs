@@ -91,7 +91,10 @@ where
             let code = refusal.code.as_str();
             return ReadAnswer {
                 refusals: Some(alloc::vec![super::plan::authority_refusal(refusal)]),
-                ..answer(outcome::code(code))
+                ..answer(outcome::pointing(
+                    code,
+                    alloc::vec![alloc::string::String::from("/authority")],
+                ))
             };
         }
     };

@@ -5,12 +5,15 @@ use std::fs;
 use std::io;
 
 use crate::Adapter;
-use crate::bridge::{EmitRequest, Route, StartConfiguration};
+use crate::bridge::{
+    EmitOutcome, EmitRequest, EndOutcome, Host, Route, StartConfiguration, StartOutcome,
+};
+use crate::port::Streams;
 use parley_vous_core::doctor::{self, Capture, Claim, Receipt, Verdict};
 use parley_vous_core::write::StartupFailure;
 
 use super::declaration::{TOOL, declaration};
-use super::refusal::{SINK_FAILED, refuse};
+use super::refusal::{SINK_FAILED, refuse_with_streams};
 
 /// The flags `doctor` takes, each once, each followed by a value.
 const FLAGS: [&str; 5] = [
@@ -24,15 +27,23 @@ const FLAGS: [&str; 5] = [
 /// Checks the capture the arguments name and returns the exit status: 0 when the named claim
 /// `CONFORMS` (zero violations and every obligation checked on the inputs given), 1 when it is
 /// `PARTIAL` or `NON_CONFORMING`, 3 for arguments the command cannot take, 4 when a sink failed.
-pub(crate) fn run(
+pub(crate) fn run<S: Streams>(
     adapter: &mut Adapter,
+    streams: &mut S,
     human: bool,
     rest: &[String],
     process_argv: Vec<String>,
 ) -> u8 {
     let files = match read_capture(rest) {
         Ok(files) => files,
-        Err(message) => return refuse(adapter, human, StartupFailure::arguments_invalid(&message)),
+        Err(message) => {
+            return refuse_with_streams(
+                adapter,
+                streams,
+                human,
+                StartupFailure::arguments_invalid(&message),
+            );
+        }
     };
     let receipt = match files.receipt.as_deref() {
         None if files.receipt_named => Receipt::Absent,
@@ -49,8 +60,9 @@ pub(crate) fn run(
         files.claim,
     );
     let Some(records) = doctor::records(&report) else {
-        return refuse(
+        return refuse_with_streams(
             adapter,
+            streams,
             human,
             StartupFailure::arguments_invalid(
                 "a count or a line number is past the largest integer a line may state",
@@ -77,7 +89,7 @@ pub(crate) fn run(
         pid: Some(i64::from(std::process::id())),
         instance: None,
     };
-    let Ok(started) = adapter.start(&declaration(), &config) else {
+    let Some(started) = start_with_streams(adapter, streams, &config) else {
         return SINK_FAILED;
     };
     let Some(handle) = started.run.and_then(|run| u32::try_from(run).ok()) else {
@@ -95,17 +107,17 @@ pub(crate) fn run(
             receipt_extra: None,
             route: Route::Stdout,
         };
-        match adapter.emit(handle, &request) {
-            Ok(outcome) if outcome.outcome.code == "write.written" => {}
+        match emit_with_streams(adapter, streams, handle, &request) {
+            Some(outcome) if outcome.outcome.code == "write.written" => {}
             _ => {
-                let _ = adapter.end(handle, 4);
+                let _ = end_with_streams(adapter, streams, handle, SINK_FAILED);
                 let _ = adapter.close(handle);
                 return SINK_FAILED;
             }
         }
     }
-    match adapter.end(handle, status) {
-        Ok(ended) => {
+    match end_with_streams(adapter, streams, handle, status) {
+        Some(ended) => {
             let code = ended
                 .status
                 .and_then(|status| u8::try_from(status).ok())
@@ -113,8 +125,64 @@ pub(crate) fn run(
             let _ = adapter.close(handle);
             code
         }
-        Err(_) => SINK_FAILED,
+        None => SINK_FAILED,
     }
+}
+
+fn start_with_streams<S: Streams>(
+    adapter: &mut Adapter,
+    streams: &mut S,
+    config: &StartConfiguration,
+) -> Option<StartOutcome> {
+    let tool_bytes = serde_json::to_vec(&declaration()).ok()?;
+    let config_bytes = serde_json::to_vec(config).ok()?;
+    let (bridge, host) = adapter.wire();
+    let mut start_host = Host {
+        fs: host.fs,
+        env: host.env,
+        clock: host.clock,
+        randomness: host.randomness,
+        streams,
+    };
+    let bytes = bridge.start(&mut start_host, &tool_bytes, &config_bytes);
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn emit_with_streams<S: Streams>(
+    adapter: &mut Adapter,
+    streams: &mut S,
+    handle: u32,
+    request: &EmitRequest,
+) -> Option<EmitOutcome> {
+    let payload = serde_json::to_vec(request).ok()?;
+    let (bridge, host) = adapter.wire();
+    let mut emit_host = Host {
+        fs: host.fs,
+        env: host.env,
+        clock: host.clock,
+        randomness: host.randomness,
+        streams,
+    };
+    let bytes = bridge.emit(&mut emit_host, handle, &payload);
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn end_with_streams<S: Streams>(
+    adapter: &mut Adapter,
+    streams: &mut S,
+    handle: u32,
+    status: u8,
+) -> Option<EndOutcome> {
+    let (bridge, host) = adapter.wire();
+    let mut end_host = Host {
+        fs: host.fs,
+        env: host.env,
+        clock: host.clock,
+        randomness: host.randomness,
+        streams,
+    };
+    let bytes = bridge.end(&mut end_host, handle, status);
+    serde_json::from_slice(&bytes).ok()
 }
 
 struct Named {

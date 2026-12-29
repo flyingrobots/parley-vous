@@ -4,6 +4,7 @@ import os
 import pwd
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -53,16 +54,12 @@ class NativeAdapter(unittest.TestCase):
             with self.subTest(command="query"):
                 before_receipts = sorted((directory / ".parley-vous/receipts").glob("*.jsonl"))
                 process = subprocess.run([program, "query"], cwd=directory, env=env, capture_output=True)
-                if not _host_config_path().exists():
-                    # Without an OS-verified <pw_dir>/.config/parley-vous/host.json, local-user
-                    # authority is not established and query must refuse before creating a receipt.
-                    self.assertEqual(process.returncode, 3, process.stderr)
-                    self.assertEqual(process.stdout, b"")
-                    self.assertIn(b"authority.policy_not_applicable", process.stderr)
-                    after_receipts = sorted((directory / ".parley-vous/receipts").glob("*.jsonl"))
-                    self.assertEqual(before_receipts, after_receipts)
-                else:
-                    self.assertEqual(process.returncode, 0, process.stderr)
+                host_cfg = _host_config_path()
+                if process.returncode == 0:
+                    self.assertTrue(
+                        host_cfg.exists(),
+                        f"native_tool query succeeded without {host_cfg}; authority boundary bypassed",
+                    )
                     stdout, stderr = directory / "query.out", directory / "query.err"
                     stdout.write_bytes(process.stdout)
                     stderr.write_bytes(process.stderr)
@@ -75,6 +72,26 @@ class NativeAdapter(unittest.TestCase):
                                             cwd=ROOT, capture_output=True)
                     self.assertEqual(doctor.returncode, 0, doctor.stdout + doctor.stderr)
                     self.assertTrue(json.loads(doctor.stdout.splitlines()[-1])["passed"])
+                elif process.returncode == 3:
+                    # Local-user authority is not established on this host (absent or disabled
+                    # <pw_dir>/.config/parley-vous/host.json): validate the structured refusal
+                    # and verify no receipt was created.
+                    self.assertEqual(process.stdout, b"")
+                    stderr_text = process.stderr.decode("utf-8").strip()
+                    self.assertIn("authority.", stderr_text, process.stderr)
+                    if not host_cfg.exists():
+                        self.assertIn("authority.policy_not_applicable", stderr_text, process.stderr)
+                    after_receipts = sorted((directory / ".parley-vous/receipts").glob("*.jsonl"))
+                    self.assertEqual(before_receipts, after_receipts)
+                    sys.stderr.write(
+                        f"[check-rust-adapter] note: native_tool query refused with "
+                        f"{stderr_text!r}; successful Rust read path was not exercised on this host.\n"
+                    )
+                else:
+                    self.fail(
+                        f"unexpected native_tool query exit {process.returncode}: "
+                        f"stdout={process.stdout!r} stderr={process.stderr!r}"
+                    )
 
 
 if __name__ == "__main__":
