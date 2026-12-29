@@ -203,7 +203,6 @@ fn inv_head(run: &str, t: u64) -> Value {
 // ---- Bundle::foldable() (Table 1a) --------------------------------------------------------------
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn bundle_foldable_rejects_partial_protocol_record() {
     let (a, b) = (run_id(1), run_id(2));
     let partial_warn = |run: &str, t: u64| {
@@ -260,7 +259,6 @@ fn bundle_foldable_rejects_partial_protocol_record() {
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn bundle_foldable_allows_tool_owned_record_with_unshipped_version() {
     let (a, b) = (run_id(3), run_id(4));
     let tool_notice = |run: &str, t: u64| {
@@ -303,7 +301,6 @@ fn bundle_foldable_allows_tool_owned_record_with_unshipped_version() {
 // ---- fold.rs Table 3b fold_key (Acceptance #1) --------------------------------------------------
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn fold_runs_does_not_fold_valid_end_0_with_invalid_end_0() {
     let (a, b) = (run_id(10), run_id(11));
     let items = [
@@ -331,7 +328,6 @@ fn fold_runs_does_not_fold_valid_end_0_with_invalid_end_0() {
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn fold_runs_does_not_fold_valid_end_0_with_partial_unvalidated_disagreeing_or_mismatched_end_0() {
     let a = run_id(20);
     let b = run_id(21);
@@ -425,7 +421,6 @@ fn fold_runs_does_not_fold_valid_end_0_with_partial_unvalidated_disagreeing_or_m
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn fold_runs_separates_records_conflict_from_records_not_interpreted_and_folds_equal_conflicts_across_seqs()
  {
     let (a, b, c) = (run_id(30), run_id(31), run_id(32));
@@ -475,7 +470,6 @@ fn fold_runs_separates_records_conflict_from_records_not_interpreted_and_folds_e
 // ---- rank.rs Table 3b outcomes and what-changed ranking (Acceptance #2) -------------------------
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn run_outcomes_and_what_changed_do_not_promote_tool_owned_exit_statuses() {
     for status in [1_u64, 5, 42, 255] {
         let run = run_id(40);
@@ -524,7 +518,6 @@ fn run_outcomes_and_what_changed_do_not_promote_tool_owned_exit_statuses() {
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn run_outcomes_and_what_changed_do_not_promote_end_0_plus_error_or_tool_status_plus_error() {
     for status in [0_u64, 1] {
         let run = run_id(50);
@@ -568,7 +561,6 @@ fn run_outcomes_and_what_changed_do_not_promote_end_0_plus_error_or_tool_status_
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn run_outcomes_rejects_unvalidated_invalid_partial_disagreeing_and_mismatched_records() {
     let run = run_id(60);
     let mut wrong_event_end = end(&run, 2, 101, 2);
@@ -652,7 +644,6 @@ fn run_outcomes_rejects_unvalidated_invalid_partial_disagreeing_and_mismatched_r
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn run_outcomes_matches_table_3b_iii_multi_record_rows() {
     let run = run_id(61);
 
@@ -750,7 +741,6 @@ fn run_outcomes_matches_table_3b_iii_multi_record_rows() {
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn query_ranking_outcomes_agree_with_lens_assessment_across_table_3b_cases() {
     let mut w = World::new();
     let r_ok = run_id(70);

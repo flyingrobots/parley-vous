@@ -6,8 +6,8 @@ use super::{
     payload,
 };
 use crate::read::{
-    LoadedRecord, Outcome, PairStatus, UnvalidatedWhy, Validation, View, fold_runs,
-    on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
+    LoadedRecord, Outcome, PairStatus, SchemaRef, UnvalidatedWhy, Validation, View, fold_runs,
+    is_shipped_pair, on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
 };
 use alloc::{
     boxed::Box,
@@ -52,6 +52,44 @@ fn object(value: Value) -> Map<String, Value> {
     }
 }
 
+fn standalone_validation(record: &Map<String, Value>) -> Validation {
+    let pair = record
+        .get("_schema")
+        .and_then(Value::as_object)
+        .and_then(|s| {
+            let id = s
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())?;
+            let version = s
+                .get("version")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())?;
+            Some(SchemaRef {
+                id: String::from(id),
+                version: String::from(version),
+            })
+        });
+    match pair {
+        Some(schema) if is_shipped_pair(&schema.id, &schema.version) => {
+            Validation::Validated { schema }
+        }
+        Some(schema) if schema.id.starts_with("parley-vous.") => Validation::Partial {
+            schema,
+            missing: Vec::new(),
+            undecided: Vec::new(),
+        },
+        Some(schema) => Validation::Unvalidated {
+            schema: Some(schema),
+            why: UnvalidatedWhy::ToolOwned,
+        },
+        None => Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        },
+    }
+}
+
 fn record_at(
     index: usize,
     input: StandaloneRankRecord,
@@ -72,6 +110,7 @@ fn record_at(
                 .map_err(|_| Box::new(invalid(format!("/records/{index}/restoredBy"))))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let validation = standalone_validation(&input.record);
     // No rule in this operation uses physical file metadata. These synthetic source lines
     // retain the input position through ranking's clones without changing record identity.
     Ok(LoadedRecord {
@@ -91,10 +130,7 @@ fn record_at(
         pair: PairStatus::NoSchemaRef,
         run_held_back: input.run_held_back.unwrap_or(false),
         opener_only: false,
-        validation: Validation::Unvalidated {
-            schema: None,
-            why: UnvalidatedWhy::NoSchemaRef,
-        },
+        validation,
         copies_disagree: false,
     })
 }

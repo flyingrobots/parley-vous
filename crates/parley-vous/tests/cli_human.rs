@@ -710,7 +710,6 @@ fn seed_outcome_receipt(
 }
 
 #[test]
-#[ignore = "red before #826 fix"]
 fn query_human_renders_200_reported_and_assessment_outcomes_on_every_run_line() {
     let scene = Scene::new();
     let receipts_dir = scene.dir("work").join(".parley-vous/receipts");
