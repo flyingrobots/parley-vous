@@ -705,7 +705,11 @@ fn index_outputs_competing(
                 valid_copy_slots.push(slot_map);
             }
             Validation::Partial { .. } => {}
-            Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
+            Validation::Invalid { .. } => {
+                uninterpreted_outputs_runs.insert(record.run.clone());
+                has_conflicting_copy = true;
+            }
+            Validation::Unvalidated { .. } => {
                 has_conflicting_copy = true;
             }
         }

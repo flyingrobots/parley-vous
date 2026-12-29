@@ -1766,3 +1766,82 @@ fn validated_triggered_by_copies_disagreeing_on_extension_members_or_absence_are
         assert_eq!(tb.target_seq, Some(1));
     }
 }
+
+#[test]
+fn schema_invalid_competing_outputs_copy_marks_missing_slot_binding_not_interpreted() {
+    // Schema-invalid outputs copy (missing required `producer` -> Validation::Invalid) that
+    // names slot `s2` alongside a valid copy at the same `(run, seq)` that omits `s2`.
+    let mut invalid_copy =
+        outputs_record("p1", 2, 100, &json!([out_produce("s2", "b.txt", SHA_B)]));
+    invalid_copy.as_object_mut().unwrap().remove("producer");
+
+    // Case 1: valid copy A has slot s1 (lacks s2); invalid copy B names s2.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let valid_a = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+        let consumer = head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([
+                from_input("a.txt", SHA_A, "p1", "s1"),
+                from_input("b.txt", SHA_B, "p1", "s2")
+            ]),
+            None,
+            "1.0.0",
+        );
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[valid_a]));
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(&invalid_copy)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(&[consumer]),
+        );
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_from(&report, "c1", 1, 0).status,
+            FromStatus::Conflicting
+        );
+        assert_eq!(
+            find_from(&report, "c1", 1, 1).status,
+            FromStatus::BindingNotInterpreted
+        );
+    }
+
+    // Case 2: valid copy A has no valid slots (empty outputs array); invalid copy B names s2.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let empty_a = outputs_record("p1", 2, 100, &json!([]));
+        let consumer = head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([from_input("b.txt", SHA_B, "p1", "s2")]),
+            None,
+            "1.0.0",
+        );
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[empty_a]));
+        put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[invalid_copy]));
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(&[consumer]),
+        );
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_from(&report, "c1", 1, 0).status,
+            FromStatus::BindingNotInterpreted
+        );
+    }
+}

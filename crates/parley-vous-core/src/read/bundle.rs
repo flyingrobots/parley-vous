@@ -303,6 +303,9 @@ struct Held {
     copies: usize,
     from_sidecar: bool,
     restored_by: Vec<u64>,
+    /// Original sidecar attribution of the retained first copy (before merging later copies).
+    base_from_sidecar: bool,
+    base_restored_by: Option<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
     only_openers: bool,
@@ -326,8 +329,8 @@ fn record_competing_copy(
                 obj: seen.base.clone(),
                 file: seen.file.clone(),
                 line: seen.line,
-                from_sidecar: seen.from_sidecar,
-                restored_by: seen.restored_by.first().copied(),
+                from_sidecar: seen.base_from_sidecar,
+                restored_by: seen.base_restored_by,
             });
         }
         seen.competing_copies.push(RawCompetingCopy {
@@ -449,6 +452,8 @@ fn fold(
                 copies: 1,
                 from_sidecar: copy.from_sidecar,
                 restored_by: copy.restored_by.into_iter().collect(),
+                base_from_sidecar: copy.from_sidecar,
+                base_restored_by: copy.restored_by,
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
                 only_openers: copy.opener,
@@ -612,6 +617,8 @@ fn fold_projections(
                     copies: 1,
                     from_sidecar: false,
                     restored_by: Vec::new(),
+                    base_from_sidecar: false,
+                    base_restored_by: None,
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
                     only_openers: is_opener(r, t),
@@ -1689,6 +1696,8 @@ mod tests {
             copies: 1,
             from_sidecar: false,
             restored_by: Vec::new(),
+            base_from_sidecar: false,
+            base_restored_by: None,
             projected_by: Vec::new(),
             violations: Vec::new(),
             only_openers: false,
@@ -1890,5 +1899,91 @@ mod tests {
         mark_withheld(&mut notes, &raws, &held);
 
         assert_eq!(notes[0].withheld, vec![withheld_seq]);
+    }
+
+    #[test]
+    fn competing_copy_preserves_inline_base_attribution_after_identical_sidecar_copy() {
+        let base_val = json!({
+            "event": "step",
+            "value": "a",
+            "_schema": { "id": "parley-vous.step", "version": "1.0.0" }
+        });
+        let diff_val = json!({
+            "event": "step",
+            "value": "b",
+            "_schema": { "id": "parley-vous.step", "version": "1.0.0" }
+        });
+        let base_obj = base_val.as_object().unwrap();
+        let diff_obj = diff_val.as_object().unwrap();
+
+        let mut held = BTreeMap::new();
+        let mut defects = Vec::new();
+
+        // 1. Inline base copy
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: base_obj,
+                kind: Where::Repo,
+                file: "inline.jsonl",
+                line: 1,
+                from_sidecar: false,
+                restored_by: None,
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+        // 2. Identical sidecar-restored copy (updates merged Held flags)
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: base_obj,
+                kind: Where::History,
+                file: "sidecar.jsonl",
+                line: 2,
+                from_sidecar: true,
+                restored_by: Some(10),
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+        // 3. Differing copy (triggers competing_copies initialization)
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: diff_obj,
+                kind: Where::History,
+                file: "diff.jsonl",
+                line: 3,
+                from_sidecar: false,
+                restored_by: None,
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+
+        let entry = &held[&1];
+        assert!(entry.from_sidecar);
+        assert_eq!(entry.restored_by, vec![10]);
+        assert_eq!(entry.competing_copies.len(), 2);
+        // Retained copy 0 must keep its original inline attribution, not sidecar seq 10.
+        assert_eq!(entry.competing_copies[0].file, "inline.jsonl");
+        assert_eq!(entry.competing_copies[0].line, 1);
+        assert!(!entry.competing_copies[0].from_sidecar);
+        assert_eq!(entry.competing_copies[0].restored_by, None);
+        assert_eq!(entry.competing_copies[1].file, "diff.jsonl");
+        assert_eq!(entry.competing_copies[1].line, 3);
     }
 }
