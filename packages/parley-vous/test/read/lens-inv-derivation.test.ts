@@ -67,22 +67,22 @@ describe("RunSection.inv_derivation validation on parley-vous.lens@2.0.0 (#813)"
     expect(result.state).toBe("validated");
   });
 
-  test.skip("rejects empty string inv_derivation", () => {
+  test("rejects empty string inv_derivation", () => {
     const result = jsValidator.validate(lensWithRunInv("sha256:aa", ""));
     expect(result.state).toBe("invalid");
   });
 
-  test.skip("rejects null inv_derivation", () => {
+  test("rejects null inv_derivation", () => {
     const result = jsValidator.validate(lensWithRunInv("sha256:aa", null));
     expect(result.state).toBe("invalid");
   });
 
-  test.skip("rejects numeric inv_derivation", () => {
+  test("rejects numeric inv_derivation", () => {
     const result = jsValidator.validate(lensWithRunInv("sha256:aa", 42));
     expect(result.state).toBe("invalid");
   });
 
-  test.skip("rejects object inv_derivation", () => {
+  test("rejects object inv_derivation", () => {
     const result = jsValidator.validate(lensWithRunInv("sha256:aa", {}));
     expect(result.state).toBe("invalid");
   });
