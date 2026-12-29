@@ -50,6 +50,7 @@ pub const WRITER_KEYWORDS: &[&str] = &[
     "items",
     "minItems",
     "maxItems",
+    "uniqueItems",
     "minLength",
     "maxLength",
     "minimum",
@@ -184,6 +185,9 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
         if map.get(keyword).is_some_and(|v| !v.is_number()) {
             return Some(format!("{keyword} that is not a number"));
         }
+    }
+    if map.get("uniqueItems").is_some_and(|v| !v.is_boolean()) {
+        return Some(String::from("uniqueItems that is not a boolean"));
     }
     if let Some(held) = map.get("format") {
         let Some(name) = held.as_str() else {

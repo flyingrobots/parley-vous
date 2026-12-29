@@ -110,6 +110,8 @@ fn the_writer_asks_the_readers_evaluator_and_gets_its_answer() {
             r#""a""#,
         ),
         (r#"{"oneOf":[true,true]}"#, "1"),
+        (r#"{"uniqueItems":true}"#, "[1,1.0]"),
+        (r#"{"uniqueItems":true}"#, "[1,2]"),
     ];
     for (schema, record) in cases {
         assert_eq!(
@@ -217,7 +219,7 @@ fn the_schema_of_a_declared_pair_may_use_every_keyword_of_the_subset() {
         "properties":{"a":{"allOf":[{"type":"integer"}],"oneOf":[{"minimum":0},{"maximum":-1}],
         "exclusiveMinimum":-5,"exclusiveMaximum":5,"enum":[1,2],"const":1}},
         "additionalProperties":{"type":"string","format":"json-pointer","maxLength":9,"minLength":0},
-        "items":true,"minItems":0,"maxItems":1,"not":false,"anyOf":[true],
+        "items":true,"minItems":0,"maxItems":1,"uniqueItems":true,"not":false,"anyOf":[true],
         "if":true,"then":true,"else":true}"#;
     assert_eq!(subset_gap(&json(schema)), None);
     assert_eq!(declared(schema, r#"{"a":1,"b":"/x"}"#), Declared::Valid);
@@ -229,7 +231,6 @@ fn a_keyword_outside_the_subset_is_named_wherever_it_sits() {
         "$ref",
         "$defs",
         "contains",
-        "uniqueItems",
         "multipleOf",
         "patternProperties",
         "dependentRequired",
@@ -514,7 +515,6 @@ fn an_empty_applicator_is_malformed_and_never_valid() {
 // Oracle: JSON Schema Draft 2020-12 §6.4.3 (uniqueItems) and §4.2.2 (mathematical equality).
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn unique_items_true_accepts_distinct_values_and_ignores_non_arrays() {
     let schema = r#"{"uniqueItems":true}"#;
     assert_eq!(subset_gap(&json(schema)), None);
@@ -541,7 +541,6 @@ fn unique_items_true_accepts_distinct_values_and_ignores_non_arrays() {
 }
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn unique_items_true_rejects_duplicates_under_json_schema_equality() {
     let root_schema = r#"{"uniqueItems":true}"#;
     let nested_schema =
@@ -584,7 +583,6 @@ fn unique_items_true_rejects_duplicates_under_json_schema_equality() {
 }
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn unique_items_false_allows_duplicate_items() {
     let schema = r#"{"uniqueItems":false}"#;
     assert_eq!(subset_gap(&json(schema)), None);
@@ -604,7 +602,6 @@ fn unique_items_false_allows_duplicate_items() {
 }
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn unique_items_non_boolean_is_undecided_without_quoting_schema() {
     let want = "uniqueItems that is not a boolean";
     for bad in [

@@ -872,12 +872,7 @@ fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
             continue;
         }
         let schema: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let want = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| *n == "parley-vous.lens.schema.json")
-            .map(|_| String::from("a keyword outside the subset"));
-        assert_eq!(subset_gap(&schema), want, "{}", path.display());
+        assert_eq!(subset_gap(&schema), None, "{}", path.display());
         if schema.get("$id").and_then(Value::as_str).is_some() {
             // Non-message payload schemas (`@parley_vous_payload`) carry no `$id` and are not
             // registered in `Validator::shipped()`.
@@ -1546,7 +1541,6 @@ fn lens_2_0_0_body(asker_tool: &str, dropped: &[&str]) -> parley_vous_core::writ
 }
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn lens_2_0_0_schema_is_inside_the_writer_subset_without_exemption() {
     let raw = include_str!("../../../schemas/parley-vous.lens.schema.json");
     let schema: Value = serde_json::from_str(raw).unwrap();
@@ -1554,7 +1548,6 @@ fn lens_2_0_0_schema_is_inside_the_writer_subset_without_exemption() {
 }
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn projected_and_redacted_lens_2_0_0_lines_validate_without_unchecked_warnings() {
     let lens_schema: Value = serde_json::from_str(include_str!(
         "../../../schemas/parley-vous.lens.schema.json"

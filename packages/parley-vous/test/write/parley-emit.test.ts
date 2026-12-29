@@ -2597,19 +2597,14 @@ describe("PE-23 the history sink's transform", () => {
     // Every shipped draft is inside the subset the checker implements, or the gate fails here.
     // The walk is over the document, not over one record, so a keyword nested under a property no
     // sample happens to carry cannot slip past it.
-    for (const s of SCHEMAS) {
-      // parley-vous.lens@2.0.0 uses `uniqueItems`, which the writer's declared-schema subset
-      // intentionally keeps out of scope (checked immediately below and in PE-24).
-      const want = s.id === "parley-vous.lens" && s.version === "2.0.0" ? "uniqueItems" : null;
-      expect(schemaSubsetGap(s.schema), `${s.id}@${s.version}`).toBe(want);
-    }
+    for (const s of SCHEMAS) expect(schemaSubsetGap(s.schema), `${s.id}@${s.version}`).toBeNull();
     expect(schemaSubsetGap({ type: "object", properties: { a: { $ref: "#/$defs/x" } } })).toBe("$ref");
     expect(schemaSubsetGap({ type: "string", format: "uri" })).toBe("format uri");
-    const unsupported = checkRecord({ a: 1 }, { properties: { a: { uniqueItems: true } } });
-    expect("unsupported" in unsupported ? unsupported.unsupported : undefined).toBe("uniqueItems");
+    const unsupported = checkRecord({ a: 1 }, { properties: { a: { contains: {} } } });
+    expect("unsupported" in unsupported ? unsupported.unsupported : undefined).toBe("contains");
   });
 
-  test.skip("#817: checkRecord and schemaSubsetGap evaluate uniqueItems and cover parley-vous.lens@2.0.0 without exemption", () => {
+  test("#817: checkRecord and schemaSubsetGap evaluate uniqueItems and cover parley-vous.lens@2.0.0 without exemption", () => {
     const lens = SCHEMAS.find((s) => s.id === "parley-vous.lens" && s.version === "2.0.0")!;
     expect(schemaSubsetGap(lens.schema)).toBeNull();
     expect(schemaSubsetGap({ uniqueItems: true })).toBeNull();
@@ -3222,7 +3217,7 @@ describe("PE-30 a record redaction changed under a schema the writer cannot eval
   const UNEVALUABLE: Record<string, { schema: Record<string, unknown>; words: string[] }> = {
     "format date-time on an unrelated property": { schema: { type: "object", required: ["value"], properties: { value: { type: "integer" }, when: { type: "string", format: "date-time" } } }, words: ["date-time", "format"] },
     "multipleOf on an unrelated property": { schema: { type: "object", required: ["value"], properties: { value: { type: "integer" }, step: { type: "number", multipleOf: 0.5 } } }, words: ["multipleOf"] },
-    "uniqueItems on an unrelated property": { schema: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", uniqueItems: true } } }, words: ["uniqueItems"] },
+    "contains on an unrelated property": { schema: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", contains: { type: "string" } } } }, words: ["contains"] },
     "a $ref into $defs": { schema: { type: "object", required: ["value"], properties: { value: { $ref: "#/$defs/n" } }, $defs: { n: { type: "integer" } } }, words: ["$ref", "$defs"] },
     "an empty $defs": { schema: { type: "object", required: ["value"], properties: { value: { type: "integer" } }, $defs: {} }, words: ["$defs"] },
   };

@@ -221,7 +221,7 @@ describe.skipIf(!RUN_WASM_EXAMPLES)("parley-emit-py: secrets, the counter and st
     const variants: Record<string, unknown> = {
       "format date-time": { type: "object", required: ["value"], properties: { value: { type: "integer" }, when: { type: "string", format: "date-time" } } },
       multipleOf: { type: "object", required: ["value"], properties: { value: { type: "integer" }, step: { type: "number", multipleOf: 0.5 } } },
-      uniqueItems: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", uniqueItems: true } } },
+      contains: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", contains: { type: "string" } } } },
       "$ref into $defs": { type: "object", required: ["value"], properties: { value: { $ref: "#/$defs/n" } }, $defs: { n: { type: "integer" } } },
       "an empty $defs": { type: "object", required: ["value"], properties: { value: { type: "integer" } }, $defs: {} },
     };

@@ -386,7 +386,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
     let variants = [
         format!(r#"{{{rest},"format":"date-time"}}"#),
         format!(r#"{{{rest},"multipleOf":2}}"#),
-        format!(r#"{{{rest},"uniqueItems":true}}"#),
+        format!(r#"{{{rest},"contains":{{}}}}"#),
         format!(r##"{{{rest},"$ref":"#/$defs/x","$defs":{{"x":{{}}}}}}"##),
         format!(r#"{{{rest},"$defs":{{}}}}"#),
         format!(r#"{{{rest},"pattern":"^a"}}"#),
@@ -410,7 +410,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
         for fragment in [
             "8675309",
             "multipleOf",
-            "uniqueItems",
+            "contains",
             "date-time",
             "$ref",
             "$defs",
@@ -429,7 +429,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
 fn a_secret_inside_an_unconstrained_string_is_withheld_under_an_unevaluable_schema() {
     // The redacted record would still be valid; "cannot evaluate" is not a pass.
     let mut w = world(&["zq7kx9secret"]);
-    let schema = doc(r#"{"properties":{"note":{"type":"string"}},"uniqueItems":true}"#);
+    let schema = doc(r#"{"properties":{"note":{"type":"string"}},"contains":{}}"#);
     let held = withheld(write(
         &mut w,
         &result(json!({"note": "zq7kx9secret"})),
@@ -453,7 +453,7 @@ fn an_unchecked_refusal_at_a_name_that_is_the_secret_carries_no_secret() {
                 json!({"properties": {"a": {secret: 1}}}),
                 json!({"a": secret}),
             ),
-            (json!({"uniqueItems": true}), json!({secret: 1})),
+            (json!({"contains": {}}), json!({secret: 1})),
         ] {
             let mut w = world(&[secret]);
             let held = withheld(write(&mut w, &result(body), Some(&schema), &[]));
@@ -717,7 +717,6 @@ fn a_record_built_for_one_writer_cannot_leak_through_another() {
 // flyingrobots/parley-vous#817: redaction under a schema with uniqueItems is evaluated, not unchecked.
 
 #[test]
-#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
 fn redaction_under_unique_items_schema_checks_instead_of_withholding_unchecked() {
     let lens_schema = doc(include_str!(
         "../../../schemas/parley-vous.lens.schema.json"
