@@ -210,3 +210,71 @@ pub(crate) fn flag_of(pointer: &str) -> &'static str {
         _ => "the arguments",
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+mod tests {
+    use super::*;
+    use parley_vous_core::read::{Validation, Validator};
+
+    #[test]
+    #[ignore = "RED: flyingrobots/parley-vous#814"]
+    fn query_record_emits_schema_valid_query_200_fields_including_window_axis_and_authority() {
+        let args: Vec<String> = [
+            "--asker",
+            "agent",
+            "--view",
+            "what-ran",
+            "--from",
+            "10",
+            "--to",
+            "20",
+            "--records",
+            "5",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let mut record = query_record(Read::Query, "query", &args).unwrap();
+        assert_eq!(record["window"]["axis"], json!("writer_t"));
+        assert!(
+            record.contains_key("authority"),
+            "query_record must include authority for parley-vous.query@2.0.0: {record:?}"
+        );
+        record.insert("t".to_owned(), json!(100));
+        record.insert("seq".to_owned(), json!(2));
+        record.insert("run".to_owned(), json!("01M81NYC9E28S33150VJB00001"));
+        record.insert(
+            "producer".to_owned(),
+            json!({"tool": "parley-vous", "v": "0.4.0", "hostname": "localhost"}),
+        );
+        let value = Value::Object(record);
+        let verdict = Validator::shipped().validate(&value);
+        assert!(
+            matches!(verdict, Validation::Validated { .. }),
+            "expected valid parley-vous.query@2.0.0, got {verdict:?}: {value}"
+        );
+
+        let open_args: Vec<String> = [
+            "--asker",
+            "agent",
+            "--view",
+            "what-ran",
+            "01M81NYC9E28S33150VJB00001:2",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let open_record = query_record(Read::Open, "open", &open_args).unwrap();
+        assert_eq!(open_record["window"]["axis"], json!("writer_t"));
+        assert!(
+            open_record.contains_key("authority"),
+            "open query_record must include authority: {open_record:?}"
+        );
+    }
+}
