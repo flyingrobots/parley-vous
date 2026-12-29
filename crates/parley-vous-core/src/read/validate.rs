@@ -181,7 +181,7 @@ fn envelope_bound(record: &Value) -> Vec<String> {
     errors
 }
 
-/// Checks `loss` and `coverage` legal-combinations rules for `parley-vous.lens` 1.0.0.
+/// Checks `loss` and `coverage` legal-combinations rules for `parley-vous.lens` 2.0.0.
 fn check_lens_loss_rules(root: &serde_json::Map<String, Value>, errors: &mut Vec<String>) {
     let coverage = root.get("coverage").and_then(Value::as_object);
     let inventory = coverage
@@ -274,7 +274,7 @@ fn forbid_members(
     }
 }
 
-/// Checks `runs[].reported` legal-combinations rules for `parley-vous.lens` 1.0.0.
+/// Checks `runs[].reported` legal-combinations rules for `parley-vous.lens` 2.0.0.
 fn check_lens_reported_rules(
     i: usize,
     reported: &serde_json::Map<String, Value>,
@@ -353,7 +353,7 @@ fn check_lens_reported_rules(
     }
 }
 
-/// Checks legal-combinations rules for `parley-vous.lens` 1.0.0 that the SDL's JSON Schema
+/// Checks legal-combinations rules for `parley-vous.lens` 2.0.0 that the SDL's JSON Schema
 /// directives cannot state (issue #566, OG-46).
 fn check_lens_rules(record: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -383,8 +383,8 @@ fn check_lens_rules(record: &Value) -> Vec<String> {
 }
 
 fn check_record_rules(schema: &SchemaRef, record: &Value) -> Vec<String> {
-    let mut errors = invocation_pair_errors(&schema.id, record);
-    if schema.id == "parley-vous.lens" && matches!(schema.version.as_str(), "1.0.0" | "2.0.0") {
+    let mut errors = invocation_pair_errors(schema, record);
+    if schema.id == "parley-vous.lens" && schema.version == "2.0.0" {
         errors.extend(check_lens_rules(record));
     }
     errors
@@ -407,14 +407,22 @@ fn check_inv_pair(obj: &Value, pointer_prefix: &str, errors: &mut Vec<String>) {
 }
 
 /// Checks the line-level invocation-pair rule on every carrier whose generated schema does not
-/// already enforce it (`parley-vous.cache.hit` requires both members in its schema).
-fn invocation_pair_errors(id: &str, record: &Value) -> Vec<String> {
+/// already enforce it (`parley-vous.cache.hit@2.0.0` requires both members in its schema).
+///
+/// Frozen `parley-vous.lens@1.0.0` predates `inv_derivation`, so lens run sections are checked
+/// only on `parley-vous.lens@2.0.0`. `parley-vous.run.bootstrap`, `parley-vous.receipt.head`,
+/// and `parley-vous.receipt.inputs` already declare `inv_derivation` and the Table 5 pair rule
+/// at `1.0.0`.
+fn invocation_pair_errors(schema: &SchemaRef, record: &Value) -> Vec<String> {
     let mut errors = Vec::new();
-    match id {
-        "parley-vous.run.bootstrap" | "parley-vous.receipt.head" | "parley-vous.receipt.inputs" => {
+    match (schema.id.as_str(), schema.version.as_str()) {
+        (
+            "parley-vous.run.bootstrap" | "parley-vous.receipt.head" | "parley-vous.receipt.inputs",
+            "1.0.0",
+        ) => {
             check_inv_pair(record, "", &mut errors);
         }
-        "parley-vous.lens" => {
+        ("parley-vous.lens", "2.0.0") => {
             if let Some(runs) = record.get("runs").and_then(Value::as_array) {
                 for (i, run) in runs.iter().enumerate() {
                     check_inv_pair(run, &format!("/runs/{i}"), &mut errors);
@@ -431,6 +439,27 @@ impl Validator {
     pub fn shipped() -> Self {
         let schemas = SHIPPED
             .iter()
+            .filter_map(|(_, text)| {
+                let schema: Value = serde_json::from_str(text).ok()?;
+                let (id, version) = pair_of_id(&schema)?;
+                Some((id, version, schema))
+            })
+            .collect();
+        Self { schemas }
+    }
+
+    /// A validator over only the shipped schemas whose message id is in `ids`, avoiding parsing
+    /// unrelated schema documents while producing identical verdicts for those ids.
+    pub(crate) fn shipped_for_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let wanted: alloc::collections::BTreeSet<&'a str> = ids.into_iter().collect();
+        if wanted.is_empty() {
+            return Self {
+                schemas: Vec::new(),
+            };
+        }
+        let schemas = SHIPPED
+            .iter()
+            .filter(|(name, _)| wanted.contains(*name))
             .filter_map(|(_, text)| {
                 let schema: Value = serde_json::from_str(text).ok()?;
                 let (id, version) = pair_of_id(&schema)?;

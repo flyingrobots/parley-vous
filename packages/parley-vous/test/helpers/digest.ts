@@ -336,6 +336,7 @@ export function runSection(run: string, window: readonly LoadedRecord[], outcome
  */
 export function digestLine(digest: Digest, envelope: LineEnvelope): string {
   const { event, ...rest } = digest;
+  const version = "authority" in digest ? "2.0.0" : LENS_SCHEMA.version;
   return exactText({
     event,
     t: envelope.t,
@@ -343,7 +344,7 @@ export function digestLine(digest: Digest, envelope: LineEnvelope): string {
     run: envelope.run,
     producer: envelope.producer ?? { tool: "unknown", v: "0.0.0", hostname: "unknown" },
     ...rest,
-    _schema: { id: LENS_SCHEMA.id, version: LENS_SCHEMA.version },
+    _schema: { id: LENS_SCHEMA.id, version },
   }) + "\n";
 }
 

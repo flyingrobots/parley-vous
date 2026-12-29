@@ -152,7 +152,6 @@ pub struct Obligations {
 pub(super) struct VerdictContext<'a> {
     pub(super) claim: Claim,
     pub(super) capture: &'a Capture<'a>,
-    pub(super) receipt_only: bool,
     pub(super) partial: usize,
     pub(super) has_end_status: bool,
     pub(super) findings: &'a [Finding],
@@ -176,6 +175,8 @@ fn skip_reason(ctx: &VerdictContext<'_>, id: &str) -> Option<String> {
     if !ctx.claim.requires(id) {
         return Some(String::from("outside claim scope"));
     }
+    let no_stdout = ctx.capture.stdout.is_none();
+    let no_stderr = ctx.capture.stderr.is_none();
     let receipt_absent = ctx.capture.receipt == Receipt::Absent;
     let receipt_present = matches!(ctx.capture.receipt, Receipt::Present(_));
     match id {
@@ -183,20 +184,41 @@ fn skip_reason(ctx: &VerdictContext<'_>, id: &str) -> Option<String> {
             "{} line(s) not validated in full (tool-owned, unknown schema pair, or beyond reader limits)",
             ctx.partial
         )),
-        "R4.bootstrap" | "R9.retention" if ctx.receipt_only => {
+        "R4.bootstrap" | "R9.retention" if no_stdout && no_stderr => {
             Some(String::from("no stdout or stderr given"))
         }
+        "R4.bootstrap" | "R9.retention" | "R10.discovery" if no_stdout => {
+            Some(String::from("no stdout given"))
+        }
+        "R4.bootstrap" | "R9.retention" if no_stderr => Some(String::from("no stderr given")),
         "R5.receipt_head" if ctx.capture.receipt == Receipt::NotNamed => {
             Some(String::from("no receipt named"))
         }
         "R5.receipt_head" if receipt_absent => Some(String::from("named receipt does not exist")),
-        "R7.terminal" if receipt_absent && ctx.receipt_only => {
+        "R7.terminal"
+            if receipt_absent
+                && (ctx.claim == Claim::ReceiptConformance || (no_stdout && no_stderr)) =>
+        {
             Some(String::from("named receipt does not exist"))
+        }
+        "R7.terminal" if ctx.claim == Claim::RunConformance && no_stdout && no_stderr => {
+            Some(String::from("no stdout or stderr given"))
+        }
+        "R7.terminal" if ctx.claim == Claim::RunConformance && no_stdout => {
+            Some(String::from("no stdout given"))
+        }
+        "R7.terminal" if ctx.claim == Claim::RunConformance && no_stderr => {
+            Some(String::from("no stderr given"))
+        }
+        "R7.terminal"
+            if ctx.claim == Claim::ReceiptConformance
+                && ctx.capture.receipt == Receipt::NotNamed =>
+        {
+            Some(String::from("no receipt named"))
         }
         "R8.redacted" | "R9.retention" if !receipt_present => {
             Some(String::from("no receipt bytes given"))
         }
-        "R10.discovery" if ctx.receipt_only => Some(String::from("no stdout given")),
         "exit_status.agrees" if ctx.capture.exit_status.is_none() => {
             Some(String::from("no captured process exit status given"))
         }

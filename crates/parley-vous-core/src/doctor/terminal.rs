@@ -18,19 +18,62 @@ use super::lines::{Findings, Line, count, describe, same};
 use super::start::Named;
 use super::{Captured, Source};
 
-/// The status an `end` gives, when it is an integer.
-pub(super) fn status_of(end: &Line) -> Option<Number> {
-    match end.get("status") {
-        Some(Value::Number(n)) if crate::number::is_integer(&n.to_string()) == Some(true) => {
-            Some(n.clone())
-        }
-        _ => None,
+/// The exact `i64` value of a JSON number when it is a whole number within `i64` range, whatever
+/// its spelling (`-0`, `-0.0`, `0.0`, `1.0`, `1e2`, etc.).
+pub(super) fn exact_i64(number: &Number) -> Option<i64> {
+    let token = number.to_string();
+    let decimal = crate::number::decimal(&token)?;
+    if decimal.digits.is_empty() {
+        return Some(0);
     }
+    if decimal.exponent.negative {
+        return None;
+    }
+    let zeros = decimal
+        .exponent
+        .small()
+        .and_then(|power| usize::try_from(power).ok())?;
+    // `i64::MIN` and `i64::MAX` have 19 decimal digits; anything longer cannot fit `i64`.
+    let total_digits = decimal.digits.len().checked_add(zeros)?;
+    if total_digits > 19 {
+        return None;
+    }
+    let mut canonical = String::with_capacity(total_digits.saturating_add(1));
+    if decimal.negative {
+        canonical.push('-');
+    }
+    canonical.push_str(&decimal.digits);
+    canonical.extend(core::iter::repeat_n('0', zeros));
+    canonical.parse::<i64>().ok()
+}
+
+/// The status an `end` gives, when it is an integer, normalized to a canonical integer `Number`
+/// when it fits `i64` while preserving exact integer statuses outside `i64` range.
+pub(super) fn status_of(end: &Line) -> Option<Number> {
+    let Value::Number(number) = end.get("status")? else {
+        return None;
+    };
+    if let Some(value) = exact_i64(number) {
+        return Some(Number::from(value));
+    }
+    let token = number.to_string();
+    if crate::number::is_integer(&token) != Some(true) {
+        return None;
+    }
+    crate::number::render(&token)
+        .ok()
+        .and_then(|canonical| canonical.parse::<Number>().ok())
+        .or_else(|| Some(number.clone()))
 }
 
 /// Whether `status` is the integer `k`.
 pub(super) fn status_is(status: Option<&Number>, k: u64) -> bool {
-    status.is_some_and(|n| n.as_u64() == Some(k))
+    status.is_some_and(|n| {
+        exact_i64(n)
+            .and_then(|v| u64::try_from(v).ok())
+            .or_else(|| n.as_u64())
+            == Some(k)
+    })
 }
 
 /// The run's final `seq`: the greatest integer `seq` among `lines`, if any has one.
@@ -130,12 +173,28 @@ fn stdout_end(
             );
         }
     }
-    let errors = c
-        .stderr
-        .iter()
-        .filter(|l| l.is("error") && named.owns(l))
-        .count();
-    status_and_errors(status.as_ref(), errors, (Source::Stdout, end.n), out);
+    if c.stderr_present {
+        let errors = c
+            .stderr
+            .iter()
+            .filter(|l| l.is("error") && named.owns(l))
+            .count();
+        status_and_errors(status.as_ref(), errors, (Source::Stdout, end.n), out);
+    } else if let Some(receipt_end) =
+        rec_end.or_else(|| c.receipt.iter().find(|l| l.is("end") && named.owns(l)))
+    {
+        let errors = c
+            .receipt
+            .iter()
+            .filter(|l| l.is("error") && named.owns(l))
+            .count();
+        status_and_errors(
+            status_of(receipt_end).as_ref(),
+            errors,
+            (Source::Receipt, receipt_end.n),
+            out,
+        );
+    }
     if mine.iter().filter(|l| l.is("end")).count() > 2 {
         out.add(
             ("R7.multiple_end", "§3.3"),

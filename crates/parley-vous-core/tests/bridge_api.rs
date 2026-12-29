@@ -299,6 +299,59 @@ fn a_discovery_run_is_written_and_ended_within_start_and_has_no_handle() {
 }
 
 #[test]
+fn discovery_schema_versions_match_emitted_end_record_version() {
+    // Oracle: spec §4.2 — `--schema` discovery must advertise every writer schema at its exact
+    // runtime version, including `end`, `redaction`, and `history.transform` at `2.0.0`.
+    use std::collections::BTreeMap;
+
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let outcome = start(&mut bridge, &mut world, COUNT, r#"{"argv":["--schema"]}"#);
+    assert_eq!(code(&outcome), "run.discovered");
+    assert_eq!(outcome["status"], json!(0));
+
+    let lines: Vec<Value> = world
+        .stdout()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect();
+    let end_line = lines.last().expect("discovery run emits end");
+    assert_eq!(end_line["event"], "end");
+    let runtime_end_version = end_line["_schema"]["version"].as_str().unwrap();
+    assert_eq!(runtime_end_version, "2.0.0");
+
+    let mut writer_schemas: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in lines.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        if id.starts_with("parley-vous.") {
+            writer_schemas
+                .entry(id)
+                .or_default()
+                .push(line["version"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(writer_schemas.len(), 14, "{writer_schemas:?}");
+    assert_eq!(
+        writer_schemas.get("parley-vous.end").map(Vec::as_slice),
+        Some(&[runtime_end_version.to_owned()][..]),
+        "discovered parley-vous.end schema must match emitted end record version"
+    );
+    assert_eq!(
+        writer_schemas
+            .get("parley-vous.redaction")
+            .map(Vec::as_slice),
+        Some(&["2.0.0".to_owned()][..]),
+        "discovered parley-vous.redaction schema must be 2.0.0"
+    );
+    assert_eq!(
+        writer_schemas
+            .get("parley-vous.history.transform")
+            .map(Vec::as_slice),
+        Some(&["2.0.0".to_owned()][..]),
+        "discovered parley-vous.history.transform schema must be 2.0.0"
+    );
+}
+
+#[test]
 fn a_run_that_cannot_start_returns_its_startup_code_status_three_and_its_stderr_line() {
     // Oracle: spec §3.2: no command named of a tool with several is startup.unknown_command, status 3.
     let (mut bridge, mut world) = (Bridge::new(), World::new());
@@ -1497,6 +1550,337 @@ fn direct_bootstrap_without_inv_omits_inv_and_inv_derivation_and_validates() {
             },
         }
     );
+}
+
+#[test]
+fn a_read_accepts_schema_valid_query_200_with_asker_on_behalf_of_and_matching_authority() {
+    use parley_vous_core::read::{Validation, Validator};
+
+    let mut world = World::new();
+    let request = json!({
+        "query": {
+            "event": "query",
+            "asker": {
+                "tool": "agent",
+                "task": "flyingrobots/parley-vous#814",
+                "on_behalf_of": "alice"
+            },
+            "authority": {
+                "source": "named",
+                "policy": { "id": "local-user", "version": "1.0.0" }
+            },
+            "view": "what-ran",
+            "window": {
+                "axis": "writer_t",
+                "from": 0,
+                "to": 9_007_199_254_740_991_i64
+            },
+            "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
+        },
+        "authority": {
+            "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+            "host": { "kind": "established", "allowBuiltinDiscovery": true },
+            "sources": { "builtinDiscovery": true }
+        }
+    });
+    let answer = value(Bridge::read(
+        &mut world.host(),
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&answer), "read.recorded", "{answer}");
+
+    let stdout = world.stdout();
+    let lines: Vec<Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .collect();
+    let query_line = lines.iter().find(|l| l["event"] == "query").unwrap();
+    let lens_line = lines.iter().find(|l| l["event"] == "lens").unwrap();
+
+    assert_eq!(query_line["asker"]["on_behalf_of"], "alice");
+    assert_eq!(
+        query_line["authority"],
+        json!({"source": "named", "policy": {"id": "local-user", "version": "1.0.0"}})
+    );
+    assert_eq!(query_line["window"]["axis"], "writer_t");
+    assert!(
+        matches!(
+            Validator::shipped().validate(query_line),
+            Validation::Validated { .. }
+        ),
+        "emitted query must validate against parley-vous.query@2.0.0: {query_line}"
+    );
+
+    assert_eq!(lens_line["asker"]["on_behalf_of"], "alice");
+    assert_eq!(
+        lens_line["authority"]["policy"],
+        json!({"id": "local-user", "version": "1.0.0"})
+    );
+    assert!(
+        lens_line["authority"].get("on_behalf_of").is_none(),
+        "asker.on_behalf_of must never be copied into authority: {lens_line}"
+    );
+    assert!(
+        matches!(
+            Validator::shipped().validate(lens_line),
+            Validation::Validated { .. }
+        ),
+        "emitted lens must validate against parley-vous.lens@2.0.0: {lens_line}"
+    );
+}
+
+#[test]
+fn a_read_refuses_empty_or_non_string_asker_on_behalf_of() {
+    let mut base: Value = serde_json::from_str(QUERY).unwrap();
+
+    // Empty string violates minLength: 1 on parley-vous.query@2.0.0.
+    let mut empty_req = base.clone();
+    empty_req["query"]["asker"]["on_behalf_of"] = json!("");
+    let mut world = World::new();
+    let empty_ans = value(Bridge::read(
+        &mut world.host(),
+        &serde_json::to_vec(&empty_req).unwrap(),
+    ));
+    assert_eq!(
+        (code(&empty_ans), pointers(&empty_ans)),
+        ("query.asker_invalid", vec!["/query/asker"]),
+        "{empty_ans}"
+    );
+    assert_eq!(world.stdout(), "");
+
+    for bad in [json!(123), json!(null), json!(true), json!([])] {
+        base["query"]["asker"]["on_behalf_of"] = bad.clone();
+        let mut world = World::new();
+        let ans = value(Bridge::read(
+            &mut world.host(),
+            &serde_json::to_vec(&base).unwrap(),
+        ));
+        assert_eq!(
+            (code(&ans), pointers(&ans)),
+            ("bridge.payload_invalid", vec!["/query/asker/on_behalf_of"]),
+            "bad={bad}: {ans}"
+        );
+        assert_eq!(world.stdout(), "");
+    }
+}
+
+#[test]
+fn a_read_refuses_unsupported_or_non_string_window_axis_without_coercing() {
+    let cases = [
+        (
+            "unsupported string with bounds",
+            json!({"axis": "bogus", "from": 0, "to": 10}),
+        ),
+        (
+            "unsupported string without bounds",
+            json!({"axis": "bogus"}),
+        ),
+        (
+            "empty string axis",
+            json!({"axis": "", "from": 0, "to": 10}),
+        ),
+        ("integer axis", json!({"axis": 123, "from": 0, "to": 10})),
+        ("null axis", json!({"axis": null, "from": 0, "to": 10})),
+        ("boolean axis", json!({"axis": true, "from": 0, "to": 10})),
+        (
+            "array axis",
+            json!({"axis": ["writer_t"], "from": 0, "to": 10}),
+        ),
+        ("object axis", json!({"axis": {}, "from": 0, "to": 10})),
+    ];
+
+    for (label, window) in cases {
+        let mut req: Value = serde_json::from_str(QUERY).unwrap();
+        req["query"]["window"] = window.clone();
+        let mut world = World::new();
+        let ans = value(Bridge::read(
+            &mut world.host(),
+            &serde_json::to_vec(&req).unwrap(),
+        ));
+        assert_eq!(
+            (code(&ans), pointers(&ans)),
+            ("query.window_invalid", vec!["/query/window"]),
+            "{label}: {ans}"
+        );
+        let refusals = ans["refusals"].as_array().expect("structured refusals");
+        assert_eq!(refusals.len(), 1, "{label}: {ans}");
+        assert_eq!(refusals[0]["code"], "query.window_invalid", "{label}");
+        assert_eq!(refusals[0]["field"], "window", "{label}");
+        assert_eq!(world.stdout(), "", "{label}: must write nothing");
+
+        let plan_req = json!({
+            "request": {
+                "asker": {"tool": "agent"},
+                "view": "what-ran",
+                "window": window
+            }
+        });
+        let plan_ans = value(Bridge::plan_query(&serde_json::to_vec(&plan_req).unwrap()));
+        assert_eq!(code(&plan_ans), "query.refused", "{label}: {plan_ans}");
+        assert_eq!(
+            plan_ans["refusals"][0]["code"], "query.window_invalid",
+            "{label}: {plan_ans}"
+        );
+    }
+}
+
+fn query_with_authority(query_authority: &Value) -> Value {
+    json!({
+        "event": "query",
+        "asker": { "tool": "agent" },
+        "authority": query_authority,
+        "view": "what-ran",
+        "window": { "axis": "writer_t", "from": 0, "to": 9_007_199_254_740_991_i64 },
+        "_schema": { "id": "parley-vous.query", "version": "2.0.0" }
+    })
+}
+
+fn established_local_authority() -> Value {
+    json!({
+        "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+        "host": { "kind": "established", "allowBuiltinDiscovery": true },
+        "sources": { "builtinDiscovery": true }
+    })
+}
+
+fn read_without_fs(request: &Value) -> Value {
+    let mut world = World::new();
+    let calls = core::cell::Cell::new(0);
+    let mut fs = NoFs(&calls);
+    let mut host = parley_vous_core::bridge::Host {
+        fs: &mut fs,
+        env: &world.env,
+        clock: &mut world.clock,
+        randomness: &mut world.randomness,
+        streams: &mut world.streams,
+    };
+    let ans = value(Bridge::read(
+        &mut host,
+        &serde_json::to_vec(request).unwrap(),
+    ));
+    assert_eq!(calls.get(), 0, "expected zero fs calls: {ans}");
+    assert_eq!(world.stdout(), "", "expected empty stdout: {ans}");
+    assert_eq!(world.stderr(), "", "expected empty stderr: {ans}");
+    ans
+}
+
+#[test]
+fn query_authority_cannot_override_missing_or_unestablished_read_request_authority() {
+    let named_local = json!({
+        "source": "named",
+        "policy": { "id": "local-user", "version": "1.0.0" }
+    });
+    let override_cases = [
+        (
+            "omitted ReadRequest.authority",
+            None,
+            "authority.policy_required",
+        ),
+        (
+            "ReadRequest.authority selection none",
+            Some(json!({
+                "selection": { "kind": "none" },
+                "host": { "kind": "established", "allowBuiltinDiscovery": true },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_required",
+        ),
+        (
+            "ReadRequest.authority host not_established",
+            Some(json!({
+                "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+                "host": { "kind": "not_established", "reason": "config_absent" },
+                "sources": { "builtinDiscovery": true }
+            })),
+            "authority.policy_not_applicable",
+        ),
+    ];
+    for (label, top_auth, expected_code) in override_cases {
+        for is_open in [false, true] {
+            let mut req = json!({ "query": query_with_authority(&named_local) });
+            if is_open {
+                req["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
+            }
+            if let Some(auth) = &top_auth {
+                req["authority"] = auth.clone();
+            }
+            let ans = read_without_fs(&req);
+            assert_eq!(code(&ans), expected_code, "{label} (open={is_open}): {ans}");
+            assert_structured_authority_refusal(&ans, expected_code, label);
+        }
+    }
+}
+
+#[test]
+fn query_authority_contradicting_read_request_authority_is_refused_without_fs() {
+    let mismatch_cases = [
+        ("query.authority source none", json!({"source": "none"})),
+        (
+            "query.authority different policy",
+            json!({"source": "named", "policy": {"id": "other", "version": "1.0.0"}}),
+        ),
+        (
+            "query.authority unknown source",
+            json!({"source": "configured"}),
+        ),
+    ];
+    for (label, query_auth) in mismatch_cases {
+        for is_open in [false, true] {
+            let mut req = json!({
+                "query": query_with_authority(&query_auth),
+                "authority": established_local_authority()
+            });
+            if is_open {
+                req["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
+            }
+            let ans = read_without_fs(&req);
+            assert_eq!(
+                (code(&ans), pointers(&ans)),
+                ("bridge.payload_invalid", vec!["/query/authority"]),
+                "{label} (open={is_open}): {ans}"
+            );
+        }
+    }
+}
+
+#[test]
+fn malformed_query_authority_is_refused_with_payload_invalid_without_fs() {
+    let malformed_cases = [
+        ("non-object", json!("named"), "/query/authority"),
+        ("missing source", json!({}), "/query/authority/source"),
+        (
+            "empty source",
+            json!({"source": ""}),
+            "/query/authority/source",
+        ),
+        (
+            "named without policy",
+            json!({"source": "named"}),
+            "/query/authority/policy",
+        ),
+        (
+            "none with policy",
+            json!({"source": "none", "policy": {"id": "local-user", "version": "1.0.0"}}),
+            "/query/authority/policy",
+        ),
+        (
+            "policy missing version",
+            json!({"source": "named", "policy": {"id": "local-user"}}),
+            "/query/authority/policy/version",
+        ),
+    ];
+    for (label, bad_auth, expected_ptr) in malformed_cases {
+        let req = json!({
+            "query": query_with_authority(&bad_auth),
+            "authority": established_local_authority()
+        });
+        let ans = read_without_fs(&req);
+        assert_eq!(
+            (code(&ans), pointers(&ans)),
+            ("bridge.payload_invalid", vec![expected_ptr]),
+            "{label}: {ans}"
+        );
+    }
 }
 
 #[path = "bridge_api/drilldown.rs"]

@@ -185,6 +185,10 @@ enum RecordState {
 /// `parley-vous.end`, `parley-vous.startup.failed`, or `parley-vous.error`.
 /// A `parley-vous.warning` changes no row; a tool-owned record or a record without `_schema.id`
 /// counts for nothing.
+///
+/// Records carrying one of these ids stay in outcome accounting even when `_schema.version` or
+/// `event` is missing or malformed so Table 3b-i never mistakes a malformed or unvalidated
+/// protocol record for an absent one; [`record_state`] decides whether its contents may be used.
 fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
     record
         .value
@@ -199,6 +203,16 @@ fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
         })
 }
 
+/// The `event` token required for an outcome-bearing protocol schema id.
+fn expected_outcome_event(id: &str) -> Option<&'static str> {
+    match id {
+        "parley-vous.end" => Some("end"),
+        "parley-vous.startup.failed" => Some("startup.failed"),
+        "parley-vous.error" => Some("error"),
+        _ => None,
+    }
+}
+
 /// The `end.status` when it is an integer `0..=255` other than `3` (spec §3.4).
 fn end_status_code(record: &LoadedRecord) -> Option<i64> {
     record
@@ -211,18 +225,36 @@ fn end_status_code(record: &LoadedRecord) -> Option<i64> {
 /// Classifies a record carrying an outcome protocol id per contracts Table 3b-i.
 ///
 /// Order: disagreeing copies make the occurrence `NotInterpreted` first, whatever each copy is;
-/// only then is a record with agreeing copies `Usable`, `Unusable`, or `NotInterpreted` (partial).
+/// partial and unvalidated records are `NotInterpreted` (never `Usable`); invalid records are
+/// `Unusable`; only a `Validation::Validated` record whose `(_schema.id, _schema.version)` is a
+/// shipped pair matching its validation schema and whose `event` matches that protocol id can be
+/// `Usable` (with `end.status` checked against spec §3.4).
 fn record_state(record: &LoadedRecord) -> RecordState {
     if record.copies_disagree {
         return RecordState::NotInterpreted;
     }
     match &record.validation {
-        Validation::Partial { .. } => RecordState::NotInterpreted,
+        Validation::Partial { .. } | Validation::Unvalidated { .. } => RecordState::NotInterpreted,
         Validation::Invalid { .. } => RecordState::Unusable,
-        Validation::Validated { .. } | Validation::Unvalidated { .. } => {
-            if outcome_protocol_id(record) == Some("parley-vous.end")
-                && end_status_code(record).is_none()
+        Validation::Validated { schema } => {
+            let Some(record_id) = outcome_protocol_id(record) else {
+                return RecordState::NotInterpreted;
+            };
+            let record_version = record
+                .value
+                .get("_schema")
+                .and_then(|s| s.get("version"))
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty());
+            let record_event = record.value.get("event").and_then(Value::as_str);
+            if schema.id != record_id
+                || record_version != Some(schema.version.as_str())
+                || record_event != expected_outcome_event(record_id)
+                || super::bounds::shipped(&schema.id, &schema.version).is_none()
             {
+                return RecordState::NotInterpreted;
+            }
+            if record_id == "parley-vous.end" && end_status_code(record).is_none() {
                 RecordState::Unusable
             } else {
                 RecordState::Usable
@@ -435,7 +467,7 @@ fn build_assessment(
 ///
 /// When `assess` is false (no outcome rule applied), `reported` is still transcribed and
 /// `assessment` is `not_assessed` with no `reason` and no `support`.
-fn reported_and_assessment(
+pub(super) fn reported_and_assessment(
     in_seq: &[&LoadedRecord],
     assess: bool,
 ) -> (ReportedOutcome, OutcomeAssessment) {

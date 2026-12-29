@@ -8,7 +8,8 @@
 //! `docs/topics/parley-read/core-fold.md`.
 //!
 //! Two runs fold only when their established `(inv_derivation, inv)` pair is equal and everything
-//! the fold compares is equal too: the outcome, the `reason` of an undetermined one, the `end`
+//! the fold compares is equal too: Table 3b `(reported.terminal, reported.code, reported.codes,
+//! assessment.status, assessment.reason)` (never `source`, `unread`, or `support`), the `end`
 //! statuses, the error, warning and startup-failure codes in `seq` order, the head's `resolved`,
 //! every result record (a tool's own, each `page`, each `sidecar` by the record it restores (by its
 //! `bytes` and `sha256` when that record is not in the window), a read's own `lens` without its
@@ -33,6 +34,10 @@ use alloc::vec::Vec;
 use serde_json::Value;
 
 use super::bundle::{Bundle, LoadedRecord};
+use super::lens::reported_and_assessment;
+use crate::messages::{
+    OutcomeAssessment, OutcomeAssessmentStatus, ReportedOutcome, ReportedOutcomeTerminal,
+};
 use crate::number::value_key;
 
 /// What the ranking establishes about a run's outcome (spec §3.3, §3.4).
@@ -333,9 +338,59 @@ pub(super) fn invocation_pair_state<'a>(
     }
 }
 
+const fn reported_terminal_str(terminal: ReportedOutcomeTerminal) -> &'static str {
+    match terminal {
+        ReportedOutcomeTerminal::Conflicting => "conflicting",
+        ReportedOutcomeTerminal::EndUnusable => "end_unusable",
+        ReportedOutcomeTerminal::End => "end",
+        ReportedOutcomeTerminal::StartupFailed => "startup_failed",
+        ReportedOutcomeTerminal::NotInterpreted => "not_interpreted",
+        ReportedOutcomeTerminal::NoneInWindow => "none_in_window",
+    }
+}
+
+const fn assessment_status_str(status: OutcomeAssessmentStatus) -> &'static str {
+    match status {
+        OutcomeAssessmentStatus::Succeeded => "succeeded",
+        OutcomeAssessmentStatus::Failed => "failed",
+        OutcomeAssessmentStatus::NotEstablished => "not_established",
+        OutcomeAssessmentStatus::NotAssessed => "not_assessed",
+    }
+}
+
+fn push_outcome_key(reported: &ReportedOutcome, assessment: &OutcomeAssessment, key: &mut String) {
+    key.push_str("|reported:");
+    key.push_str(reported_terminal_str(reported.terminal));
+    key.push_str("|code:");
+    if let Some(code) = reported.code {
+        key.push_str(&code.to_string());
+    } else {
+        key.push_str("none");
+    }
+    key.push_str("|rcodes:");
+    if let Some(codes) = &reported.codes {
+        key.push('[');
+        for c in codes {
+            key.push_str(&c.to_string());
+            key.push(',');
+        }
+        key.push(']');
+    } else {
+        key.push_str("none");
+    }
+    key.push_str("|assessment:");
+    key.push_str(assessment_status_str(assessment.status));
+    key.push_str("|reason:");
+    if let Some(reason) = &assessment.reason {
+        key.push_str(&Value::String(reason.clone()).to_string());
+    } else {
+        key.push_str("none");
+    }
+}
+
 /// The key two runs must share to fold, or `None` when the run never folds.
 fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>) -> Option<String> {
-    let outcome = outcome?;
+    let _ = outcome?;
     // Evidence that supplies something is the protocol's: the invocation pair must be established
     // across every protocol carrier (`run`, `receipt.head`, `receipt.inputs`, `cache.hit`), the
     // first protocol head gives `resolved`, and the protocol `end`s give the statuses and, with no
@@ -377,19 +432,15 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
     {
         return None;
     }
-    let reason = match outcome {
-        Outcome::Undetermined if ends.is_empty() => "no_end_in_window",
-        Outcome::Undetermined => "end_status_unusable",
-        _ => "",
-    };
+    // Contracts Table 3b: fold compares (reported.terminal, reported.code, reported.codes,
+    // assessment.status, assessment.reason), never source, unread, or support.
+    let sorted: Vec<&LoadedRecord> = in_seq.iter().map(|(_, r)| **r).collect();
+    let (reported, assessment) = reported_and_assessment(&sorted, true);
     let mut key = String::new();
     key.push_str(&Value::String(inv_derivation.to_owned()).to_string());
     key.push('|');
     key.push_str(&Value::String(inv.to_owned()).to_string());
-    key.push('|');
-    key.push_str(outcome.as_str());
-    key.push('|');
-    key.push_str(reason);
+    push_outcome_key(&reported, &assessment, &mut key);
     key.push_str("|statuses:");
     for e in &ends {
         canonical(e.value.get("status").unwrap_or(&Value::Null), &mut key);

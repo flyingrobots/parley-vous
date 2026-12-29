@@ -25,6 +25,7 @@
 //! `end`, `error` or `receipt.step` makes no run failed or succeeded and is on no protocol surface;
 //! it is the tool's result. The reference is `docs/topics/parley-read/core-query.md`.
 
+use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -34,6 +35,8 @@ use serde_json::Value;
 
 use super::bundle::LoadedRecord;
 use super::fold::{Outcome, PROTOCOL_EVENTS, View};
+use super::lens::reported_and_assessment;
+use crate::messages::OutcomeAssessmentStatus;
 use crate::number::value_key;
 
 /// Where a record ranks, best first.
@@ -227,31 +230,32 @@ pub fn on_view_surface(view: View, record: &LoadedRecord) -> bool {
     }
 }
 
-/// What the records establish about each run's outcome: failed on an `error`, a `startup.failed` or
-/// an `end` whose status is not zero; succeeded on an `end` of exactly zero with nothing against
-/// it; otherwise undetermined: a run with neither that evidence nor an `end` the records hold
-/// (§1.2a), or whose only `end` states no number. A `warning` does not make a run failed (§6.1).
+/// What the records establish about each run's outcome under contracts Table 3b-i to 3b-iii:
+/// respects `record.validation`, `record.copies_disagree`, and validated
+/// `(_schema.id, _schema.version, event)` checks via `reported_and_assessment`.
+///
+/// `assessment.status == Failed` (usable `end(2)`/`end(4)`, usable `startup.failed`, or usable
+/// `error` with no terminal) yields [`Outcome::Failed`]; `assessment.status == Succeeded` (usable
+/// `end(0)` with no error) yields [`Outcome::Succeeded`]; every `NotEstablished` or `NotAssessed`
+/// row (including tool-owned statuses `1`, `5..=255`, `end(0)+error` conflicts, and invalid/partial/
+/// unvalidated/disagreeing records) yields [`Outcome::Undetermined`].
 pub fn run_outcomes(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
+    let mut by_run: BTreeMap<&str, Vec<&LoadedRecord>> = BTreeMap::new();
+    for &record in records {
+        by_run.entry(record.run.as_str()).or_default().push(record);
+    }
     let mut outcomes: BTreeMap<String, Outcome> = BTreeMap::new();
-    for record in records {
-        let found = match protocol_event(record) {
-            Some("error" | "startup.failed") => Outcome::Failed,
-            Some("end") => match end_status(record) {
-                Some(true) => Outcome::Succeeded,
-                Some(false) => Outcome::Failed,
-                None => Outcome::Undetermined,
-            },
-            _ => Outcome::Undetermined,
+    for (run, mut own) in by_run {
+        own.sort_by_key(|r| r.seq);
+        let (_, assessment) = reported_and_assessment(&own, true);
+        let outcome = match assessment.status {
+            OutcomeAssessmentStatus::Failed => Outcome::Failed,
+            OutcomeAssessmentStatus::Succeeded => Outcome::Succeeded,
+            OutcomeAssessmentStatus::NotEstablished | OutcomeAssessmentStatus::NotAssessed => {
+                Outcome::Undetermined
+            }
         };
-        let entry = outcomes
-            .entry(record.run.clone())
-            .or_insert(Outcome::Undetermined);
-        // Failed wins over everything, succeeded over undetermined: `Outcome` orders them so.
-        *entry = match (*entry, found) {
-            (Outcome::Failed, _) | (_, Outcome::Failed) => Outcome::Failed,
-            (Outcome::Succeeded, _) | (_, Outcome::Succeeded) => Outcome::Succeeded,
-            _ => Outcome::Undetermined,
-        };
+        outcomes.insert(run.to_owned(), outcome);
     }
     outcomes
 }
@@ -293,9 +297,9 @@ pub fn rank_records(view: View, records: &[&LoadedRecord]) -> Ranking {
                 .get(&record.run)
                 .copied()
                 .unwrap_or(Outcome::Undetermined);
-            // Every error, startup failure and non-zero end is in a failed run by
-            // `run_outcomes`' own rule, so this holds back exactly the warnings of runs the
-            // records do not establish as failed: a recovered condition, not a failure (§6.1).
+            // Only runs whose Table 3b assessment establishes `Failed` promote their failure
+            // surface to `Tier::Failure`; warnings and non-established runs (e.g., tool-owned exit
+            // status or `end(0)+error` conflict) stay on the view's own surface.
             let failure = promotes && on_failure_surface(record);
             let tier = if failure && outcome == Outcome::Failed {
                 Tier::Failure
@@ -361,7 +365,11 @@ fn why(view: View, key: &Key<'_>) -> Vec<String> {
         tier => {
             if key.demoted {
                 reasons.push(String::from(
-                    "a warning, and its run is not established as failed, so it is placed by the view's surface (§6.1)",
+                    if protocol_event(key.record) == Some("warning") {
+                        "a warning, and its run is not established as failed, so it is placed by the view's surface (§6.1)"
+                    } else {
+                        "on the failure surface, but its run is not established as failed, so it is placed by the view's surface"
+                    },
                 ));
             }
             reasons.push(if tier == Tier::Surface {

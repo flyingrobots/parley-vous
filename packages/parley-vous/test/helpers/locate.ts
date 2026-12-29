@@ -66,6 +66,12 @@ export function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
 }
 
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 function canonicalPath(path: string): string {
-  try { return realpathSync(path); } catch { return path; }
+  try {
+    return strictUtf8.decode(realpathSync.native(path, { encoding: "buffer" }));
+  } catch {
+    return path;
+  }
 }
