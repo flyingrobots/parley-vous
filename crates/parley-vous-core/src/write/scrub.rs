@@ -49,14 +49,11 @@ pub enum Scrub<'a> {
 /// tool's object (`resolved`) can hold a tool's string under any name at all, `id` and `name`
 /// included, and it is scrubbed there. A tool's own diagnostic is not writer-built, and its `code`
 /// is scrubbed like anything else.
-const EXEMPT: [&str; 19] = [
+const EXEMPT: [&str; 16] = [
     "/tool",
     "/v",
     "/inv",
     "/inv_derivation",
-    "/receipt_id/over",
-    "/receipt_id/alg",
-    "/receipt_id/hex",
     "/complete",
     "/inputs_complete",
     "/name",
@@ -70,6 +67,13 @@ const EXEMPT: [&str; 19] = [
     "/emits/*/id",
     "/emits/*/version",
 ];
+
+/// Writer-owned positions that are exempt only on schemas whose exact `(schema_id, schema_version)`
+/// declares that root in [`ProjectionContext`](crate::write::ProjectionContext) (currently
+/// `receipt_id` commitment fields on `parley-vous.cache.hit@2.0.0`). Keeping them separate from
+/// [`EXEMPT`] ensures free `receipt_id` extensions on `cache.hit@1.0.0`, other writer records, or
+/// unknown future major versions are still redacted during ordinary writer scrubbing.
+const SCOPED_EXEMPT: [&str; 3] = ["/receipt_id/over", "/receipt_id/alg", "/receipt_id/hex"];
 
 /// The body with every secret replaced, and the JSON Pointer of each place that changed, in the
 /// order found (a member's contents before its renamed name), each once.
@@ -113,6 +117,30 @@ pub(crate) fn scrub_body_pointers_at(
     how: &Scrub<'_>,
     places: &[String],
 ) -> Result<(Map<String, Value>, Vec<Pointer>), Refusal> {
+    scrub_body_pointers_with_context(
+        body,
+        secrets,
+        how,
+        places,
+        crate::write::ProjectionContext::default(),
+    )
+}
+
+/// As [`scrub_body_pointers_at`], carrying the record's schema-owned
+/// [`ProjectionContext`](crate::write::ProjectionContext) so schema-scoped writer exemptions
+/// (`SCOPED_EXEMPT`, such as `receipt_id` on `parley-vous.cache.hit@2.0.0`) apply only on the
+/// owning `(schema_id, schema_version)` pair.
+///
+/// # Errors
+///
+/// As [`scrub_body`].
+pub(crate) fn scrub_body_pointers_with_context(
+    body: &Map<String, Value>,
+    secrets: &SecretSet,
+    how: &Scrub<'_>,
+    places: &[String],
+    projection: crate::write::ProjectionContext,
+) -> Result<(Map<String, Value>, Vec<Pointer>), Refusal> {
     if secrets.is_empty() {
         return Ok((body.clone(), Vec::new()));
     }
@@ -121,7 +149,7 @@ pub(crate) fn scrub_body_pointers_at(
         places,
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
-        projection: crate::write::ProjectionContext::default(),
+        projection,
         skip_keys: &[],
         path: Vec::new(),
         names: Vec::new(),
@@ -314,8 +342,14 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Whether the string at the current place is the writer's own and is written as it is.
     fn own(&self) -> bool {
-        ((!self.full || self.projection.owns_root(&self.path)) && exempt(&self.path))
-            || (!self.places.is_empty() && self.places.contains(&pointer(&self.path)))
+        let writer_exempt = if self.full {
+            self.projection.owns_root(&self.path)
+                && (exempt(&self.path) || scoped_exempt(&self.path))
+        } else {
+            exempt(&self.path)
+                || (self.projection.owns_root(&self.path) && scoped_exempt(&self.path))
+        };
+        writer_exempt || (!self.places.is_empty() && self.places.contains(&pointer(&self.path)))
     }
 
     fn name(&self, name: &str) -> String {
@@ -355,17 +389,19 @@ impl Walker<'_> {
     ) -> Result<Map<String, Value>, Refusal> {
         let mut out = Map::new();
         for (name, member) in members {
-            let keep = self.projection != crate::write::ProjectionContext::default() && {
-                self.path.push(name.clone());
-                let exempt = self.projection.owns_root(&self.path)
-                    && if member.is_string() {
-                        exempt(&self.path)
-                    } else {
-                        (member.is_object() || member.is_array()) && exempt_container(&self.path)
-                    };
-                self.path.pop();
-                exempt
-            };
+            let keep =
+                self.full && self.projection != crate::write::ProjectionContext::default() && {
+                    self.path.push(name.clone());
+                    let exempt = self.projection.owns_root(&self.path)
+                        && if member.is_string() {
+                            exempt(&self.path) || scoped_exempt(&self.path)
+                        } else {
+                            (member.is_object() || member.is_array())
+                                && exempt_container(&self.path)
+                        };
+                    self.path.pop();
+                    exempt
+                };
             let renamed = if keep { name.clone() } else { self.name(name) };
             self.path.push(renamed.clone());
             self.names.push(true);
@@ -444,11 +480,16 @@ fn exempt(path: &[String]) -> bool {
     EXEMPT.iter().any(|pattern| matches(pattern, path))
 }
 
+/// Whether the string at `path` is a schema-scoped writer commitment position.
+fn scoped_exempt(path: &[String]) -> bool {
+    SCOPED_EXEMPT.iter().any(|pattern| matches(pattern, path))
+}
+
 /// Whether `path` is a strict container prefix of an exempt writer position (such as `/receipt_id`
 /// for `/receipt_id/hex` or `/inputs` for `/inputs/*/sha256`), so projection keeps its key intact
 /// when the writer owns that root.
 fn exempt_container(path: &[String]) -> bool {
-    EXEMPT.iter().any(|pattern| {
+    EXEMPT.iter().chain(SCOPED_EXEMPT.iter()).any(|pattern| {
         let mut tokens = pattern.split('/').skip(1);
         for name in path {
             match tokens.next() {

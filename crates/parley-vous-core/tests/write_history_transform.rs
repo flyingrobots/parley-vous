@@ -1839,3 +1839,153 @@ fn declared_projection_does_not_silently_corrupt_2_0_0_string_identity_roots() {
         .expect("history.transform@2.0.0 in segment");
     assert_eq!(projected_tf["name"], "transform-label");
 }
+
+fn receipt_id_fixture_records(hex_with_secret: &str) -> Vec<parley_vous_core::write::Record> {
+    vec![
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v1-run",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "receipt": "/work/r1.jsonl",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v1-proj",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "receipt": "/work/r2.jsonl",
+                "receipt_id": {"over": "proj-over", "alg": "proj-alg", "hex": "proj-hex"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "receipt.step", "decision": "inspect", "because": "check extension",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.receipt.step", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "inv-over-secret", "inv_derivation": "alg-secret/1",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                "receipt_id": {
+                    "over": "over-secret", "alg": "alg-secret",
+                    "hex": hex_with_secret, "note": "over-secret"
+                },
+                "_schema": {"id": "parley-vous.cache.hit", "version": "2.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v3-future",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "3.0.0"}
+            })
+            .to_string(),
+        ),
+    ]
+}
+
+#[test]
+fn writer_scrub_redacts_receipt_id_extensions_on_non_owning_schemas_and_preserves_cache_hit_2_0_0()
+{
+    // Regression test for PR #841 Codex P1 finding: `/receipt_id/{over,alg,hex}` must only be
+    // exempted on schemas that own `receipt_id` (`parley-vous.cache.hit@2.0.0`), never globally
+    // in `Scrub::Writer` mode on non-owning schemas (`cache.hit@1.0.0`, `receipt.step@1.0.0`,
+    // `cache.hit@3.0.0`).
+    let hex_with_secret = format!("{}deadbeef{}", "a".repeat(28), "b".repeat(28));
+    let mut h = host();
+    let mut p = proc();
+    let mut cfg = how("count");
+    cfg.secrets = &["over-secret", "alg-secret", "deadbeef"];
+    let mut run = start_with(&mut h, &mut p, cfg, |run| {
+        let proj = DeclaredProjection::new(&[
+            "over-secret",
+            "alg-secret",
+            "deadbeef",
+            "proj-over",
+            "proj-alg",
+            "proj-hex",
+            "receipt_id",
+        ])
+        .unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+
+    for rec in &receipt_id_fixture_records(&hex_with_secret) {
+        run.emit(
+            &mut h.fs,
+            &mut h.clock,
+            &mut p.streams,
+            Route::Receipt,
+            rec,
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .unwrap();
+    }
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = parsed(&receipt_text(&h, &run));
+    let stream_lines = segment(&h);
+
+    for (label, found) in [
+        (
+            "cache.hit@1.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "cache.hit" && l["inv"] == "sha256:v1-run")
+                .unwrap(),
+        ),
+        (
+            "receipt.step@1.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "receipt.step" && l["decision"] == "inspect")
+                .unwrap(),
+        ),
+        (
+            "cache.hit@3.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "cache.hit" && l["_schema"]["version"] == "3.0.0")
+                .unwrap(),
+        ),
+    ] {
+        assert_eq!(found["receipt_id"]["over"], "[redacted]", "{label}");
+        assert_eq!(found["receipt_id"]["alg"], "[redacted]", "{label}");
+        assert_eq!(found["receipt_id"]["hex"], "[redacted]", "{label}");
+    }
+
+    // Non-owning `cache.hit@1.0.0`: projection secrets rename `"receipt_id"` key and scrub values.
+    let proj_v1 = stream_lines
+        .iter()
+        .find(|l| l["event"] == "cache.hit" && l["inv"] == "sha256:v1-proj")
+        .expect("v1 proj cache.hit in segment");
+    assert!(proj_v1.get("receipt_id").is_none());
+    assert_eq!(
+        proj_v1["[redacted]"],
+        json!({"over": "[redacted]", "alg": "[redacted]", "hex": "[redacted]"})
+    );
+
+    // Owning `cache.hit@2.0.0`: commitment fields survive both receipt write and projection;
+    // free extension `receipt_id.note` is redacted in both.
+    for (label, lines) in [("receipt", &receipt), ("segment", &stream_lines)] {
+        let hit = lines
+            .iter()
+            .find(|l| l["event"] == "cache.hit" && l["_schema"]["version"] == "2.0.0")
+            .unwrap_or_else(|| panic!("cache.hit@2.0.0 in {label}"));
+        assert_eq!(hit["inv"], "inv-over-secret", "{label}");
+        assert_eq!(hit["inv_derivation"], "alg-secret/1", "{label}");
+        assert_eq!(hit["receipt_id"]["over"], "over-secret", "{label}");
+        assert_eq!(hit["receipt_id"]["alg"], "alg-secret", "{label}");
+        assert_eq!(hit["receipt_id"]["hex"], hex_with_secret, "{label}");
+        assert_eq!(hit["receipt_id"]["note"], "[redacted]", "{label}");
+    }
+}
