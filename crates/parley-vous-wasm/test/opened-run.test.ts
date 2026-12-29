@@ -178,8 +178,7 @@ if (!modulePath) {
     expect(run[ABORT]()).toEqual([]);
     expect(run[ABORT]()).toEqual([]);
   });
-  // RED: DirectBootstrap::record omits inv_derivation (#822)
-  test.skip("direct OpenedRun.bootstrap(inv) emits inv_derivation core/1 in canonical order matching receipt.inputs", () => {
+  test("direct OpenedRun.bootstrap(inv) emits inv_derivation core/1 in canonical order matching receipt.inputs", () => {
     const host = new MemoryHost();
     const inputBytes = Buffer.from("hello direct bootstrap\n", "utf8");
     host.nodes.set("/work/data.txt", { kind: "file", bytes: inputBytes });

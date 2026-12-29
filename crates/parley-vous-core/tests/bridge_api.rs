@@ -1257,7 +1257,6 @@ fn read_preserves_explicit_sources_when_builtin_discovery_enabled() {
 }
 
 #[test]
-#[ignore = "RED: DirectBootstrap::record omits inv_derivation (#822)"]
 fn direct_bootstrap_with_inv_emits_inv_derivation_in_canonical_order_and_matches_receipt_inputs() {
     // Oracle: RFC 0001 Table 5 (`parley-vous.run.bootstrap` carries `inv_derivation: "core/1"`
     // whenever `inv` is present, in canonical key order, passing `Validator::shipped()` and

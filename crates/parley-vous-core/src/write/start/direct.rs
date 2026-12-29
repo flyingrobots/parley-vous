@@ -34,7 +34,7 @@ impl DirectBootstrap {
             tool: self.tool.clone(),
             v: self.version.clone(),
             inv: inv.map(String::from),
-            inv_derivation: None,
+            inv_derivation: inv.map(|_| String::from(crate::write::inv::INV_DERIVATION)),
             triggered_by: None,
             session: self.session.clone(),
             paths: ReceiptPaths {
@@ -51,8 +51,17 @@ impl DirectBootstrap {
             dry_run: self.dry_run.then_some(true),
             extra: Map::new(),
         };
-        Record::from_message(&message)
-            .map(|record| record.ordered(&["tool", "v", "inv", "session", "paths", "dry_run"]))
+        Record::from_message(&message).map(|record| {
+            record.ordered(&[
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "session",
+                "paths",
+                "dry_run",
+            ])
+        })
     }
 }
 
@@ -219,7 +228,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RED: DirectBootstrap::record omits inv_derivation (#822)"]
     fn direct_bootstrap_record_with_inv_emits_inv_derivation_in_canonical_order_and_validates() {
         // Oracle: RFC 0001 Table 5 (`inv` and `inv_derivation` paired) and standard bootstrap order.
         let (metadata, place, history, mut writer, mut clock) = sample_context();
