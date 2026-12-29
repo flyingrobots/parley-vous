@@ -104,11 +104,9 @@ pub(super) fn load_runs_admitted(
     numbers: super::NumberProfile<'_>,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<RunsLoad, LocateError> {
-    let effective_cwd = opts
-        .locate
-        .cwd
-        .as_deref()
-        .or_else(|| admitted.and_then(super::AdmittedSources::builtin_cwd));
+    let effective_cwd = admitted
+        .and_then(super::AdmittedSources::builtin_cwd)
+        .or(opts.locate.cwd.as_deref());
     let cwd = resolve_cwd(env, effective_cwd)?;
     let mut located = match admitted {
         Some(admitted) => locate_named_receipts_admitted(fs, env, Some(&cwd), runs, admitted)?,

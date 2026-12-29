@@ -1309,3 +1309,112 @@ fn fix_sources_rejects_relative_and_invalid_source_paths() {
     .unwrap_err();
     assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
 }
+
+fn seed_effective_cwd_store() -> (RecordingFs, MemoryEnvironment, HostAuthorityState) {
+    let line = seed_receipt_line("01RUNO", 0, 1000, "end");
+    let (mut fs, env) = make_store(&line, &seed_receipt_line("01RUNB", 0, 2000, "end"));
+    for (dir, file) in [
+        ("/other/.parley-vous/receipts", "01RUNO.jsonl"),
+        ("/work/sub/.parley-vous/receipts", "01RUNS.jsonl"),
+    ] {
+        fs.inner.create_dir_all(dir, Access::Default).unwrap();
+        fs.inner
+            .create_new(&format!("{dir}/{file}"), line.as_bytes(), Access::Default)
+            .unwrap();
+    }
+    let host_discovery = HostAuthorityState::Established(HostPolicyConfig {
+        sources: Vec::new(),
+        allow_env_vars: Vec::new(),
+        allow_builtin_discovery: true,
+    });
+    (fs, env, host_discovery)
+}
+
+#[test]
+fn builtin_discovery_derives_repo_root_from_effective_read_cwd() {
+    // Oracle: discovery APIs and read_receipt_file_authorized must agree on the effective read
+    // cwd (ReadOptions.cwd / LocateOptions.cwd) while keeping arbitrary paths refused with zero
+    // filesystem calls.
+    let (fs, env, host_discovery) = seed_effective_cwd_store();
+    let sel = AuthoritySelection::local_user();
+    let src = SourceSelection::builtin_discovery();
+
+    // Discovery with explicit cwd=/other locates /other/.parley-vous/receipts/01RUNO.jsonl.
+    let located = locate_receipt_files_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        &LocateOptions {
+            cwd: Some("/other".to_owned()),
+            history: Vec::new(),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(located.files.len(), 1);
+    assert_eq!(
+        located.files[0].path,
+        "/other/.parley-vous/receipts/01RUNO.jsonl"
+    );
+
+    // Single-file read with ReadOptions.cwd=/other admits .parley-vous/receipts/01RUNO.jsonl.
+    let opts_other = ReadOptions {
+        cwd: Some("/other".to_owned()),
+        ..ReadOptions::default()
+    };
+    let rel_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        ".parley-vous/receipts/01RUNO.jsonl",
+        &opts_other,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(rel_read.path, "/other/.parley-vous/receipts/01RUNO.jsonl");
+    assert_eq!(rel_read.lines, 1);
+
+    // Relative ReadOptions.cwd="sub" resolves against env.current_dir()="/work" to "/work/sub".
+    let opts_sub = ReadOptions {
+        cwd: Some("sub".to_owned()),
+        ..ReadOptions::default()
+    };
+    let sub_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        ".parley-vous/receipts/01RUNS.jsonl",
+        &opts_sub,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        sub_read.path,
+        "/work/sub/.parley-vous/receipts/01RUNS.jsonl"
+    );
+    assert_eq!(sub_read.lines, 1);
+
+    // Unrelated paths (/etc/passwd and /work's repo dir when ReadOptions.cwd=/other) are refused
+    // with zero filesystem calls.
+    fs.clear_calls();
+    for denied in ["/etc/passwd", "/work/.parley-vous/receipts/01RUNC.jsonl"] {
+        let err = read_receipt_file_authorized(
+            &fs,
+            &env,
+            &sel,
+            &host_discovery,
+            &src,
+            denied,
+            &opts_other,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+    }
+    assert_eq!(fs.calls(), []);
+}

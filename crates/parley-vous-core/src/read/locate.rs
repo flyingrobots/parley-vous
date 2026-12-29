@@ -170,7 +170,7 @@ pub(super) fn receipt_locations_admitted(
     cwd: Option<&str>,
     admitted: &super::AdmittedSources,
 ) -> Result<Placed, LocateError> {
-    let cwd = resolve_cwd(env, cwd.or_else(|| admitted.builtin_cwd()))?;
+    let cwd = resolve_cwd(env, admitted.builtin_cwd().or(cwd))?;
     locations_for(fs, env, &cwd, Some(admitted))
 }
 
@@ -354,7 +354,9 @@ fn locate_receipts(
     wanted: Option<&BTreeSet<String>>,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<Located, LocateError> {
-    let effective_cwd = cwd.or_else(|| admitted.and_then(super::AdmittedSources::builtin_cwd));
+    let effective_cwd = admitted
+        .and_then(super::AdmittedSources::builtin_cwd)
+        .or(cwd);
     let cwd = resolve_cwd(env, effective_cwd)?;
     let Placed {
         locations,

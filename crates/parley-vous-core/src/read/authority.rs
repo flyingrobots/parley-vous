@@ -488,6 +488,16 @@ pub fn fix_sources(
     host: &HostAuthorityState,
     sources: &SourceSelection,
 ) -> Result<AdmittedSources, AuthorityRefusal> {
+    fix_sources_with_cwd(env, None, selection, host, sources)
+}
+
+fn fix_sources_with_cwd(
+    env: &impl Environment,
+    cwd: Option<&str>,
+    selection: &AuthoritySelection,
+    host: &HostAuthorityState,
+    sources: &SourceSelection,
+) -> Result<AdmittedSources, AuthorityRefusal> {
     // 1. Policy explicitly selected?
     let (id, version) = match selection {
         AuthoritySelection::None => return Err(AuthorityRefusal::policy_required()),
@@ -560,10 +570,10 @@ pub fn fix_sources(
     let mut builtin_cwd = None;
     if allow_builtin_discovery {
         let mut builtin_seen = BTreeSet::new();
-        if let Ok(cwd) = resolve_cwd(env, None) {
-            let repo = join(&cwd, ".parley-vous/receipts");
+        if let Ok(resolved) = resolve_cwd(env, cwd) {
+            let repo = join(&resolved, ".parley-vous/receipts");
             let _ = push_unique_source(&mut builtin_roots, &mut builtin_seen, &repo);
-            builtin_cwd = Some(cwd);
+            builtin_cwd = Some(resolved);
         }
         if let Ok(Some(base)) = state_base(env) {
             let state_root = join(&base, "parley-vous");
@@ -623,8 +633,9 @@ pub fn read_receipt_file_authorized(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<Result<FileRead, ReadError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
-    let resolved = match resolve_read_path(env, opts.cwd.as_deref(), path) {
+    let admitted = fix_sources_with_cwd(env, opts.cwd.as_deref(), selection, host, sources)?;
+    let effective_cwd = admitted.builtin_cwd().or(opts.cwd.as_deref());
+    let resolved = match resolve_read_path(env, effective_cwd, path) {
         Ok(resolved) => resolved,
         Err(err) => return Ok(Err(err)),
     };
@@ -650,7 +661,7 @@ pub fn receipt_locations_authorized(
     sources: &SourceSelection,
     cwd: Option<&str>,
 ) -> Result<Result<Placed, LocateError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
+    let admitted = fix_sources_with_cwd(env, cwd, selection, host, sources)?;
     Ok(receipt_locations_admitted(fs, env, cwd, &admitted))
 }
 
@@ -668,7 +679,7 @@ pub fn locate_receipt_files_authorized(
     sources: &SourceSelection,
     opts: &LocateOptions,
 ) -> Result<Result<Located, LocateError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
+    let admitted = fix_sources_with_cwd(env, opts.cwd.as_deref(), selection, host, sources)?;
     Ok(locate_receipt_files_admitted(fs, env, opts, &admitted))
 }
 
@@ -686,7 +697,7 @@ pub fn read_located_authorized(
     sources: &SourceSelection,
     opts: &LocateOptions,
 ) -> Result<Result<Loaded, LocateError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
+    let admitted = fix_sources_with_cwd(env, opts.cwd.as_deref(), selection, host, sources)?;
     Ok(read_located_admitted(fs, env, opts, &admitted))
 }
 
@@ -704,7 +715,7 @@ pub fn load_receipts_authorized(
     sources: &SourceSelection,
     opts: &LoadOptions,
 ) -> Result<Result<Load, LocateError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
+    let admitted = fix_sources_with_cwd(env, opts.locate.cwd.as_deref(), selection, host, sources)?;
     Ok(load_for_admitted(
         fs,
         env,
@@ -729,7 +740,7 @@ pub fn load_runs_authorized(
     opts: &LoadOptions,
     runs: &BTreeSet<String>,
 ) -> Result<Result<RunsLoad, LocateError>, AuthorityRefusal> {
-    let admitted = fix_sources(env, selection, host, sources)?;
+    let admitted = fix_sources_with_cwd(env, opts.locate.cwd.as_deref(), selection, host, sources)?;
     Ok(load_runs_admitted(
         fs,
         env,
