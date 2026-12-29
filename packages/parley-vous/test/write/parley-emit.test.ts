@@ -2609,6 +2609,20 @@ describe("PE-23 the history sink's transform", () => {
     expect("unsupported" in unsupported ? unsupported.unsupported : undefined).toBe("uniqueItems");
   });
 
+  test.skip("#817: checkRecord and schemaSubsetGap evaluate uniqueItems and cover parley-vous.lens@2.0.0 without exemption", () => {
+    const lens = SCHEMAS.find((s) => s.id === "parley-vous.lens" && s.version === "2.0.0")!;
+    expect(schemaSubsetGap(lens.schema)).toBeNull();
+    expect(schemaSubsetGap({ uniqueItems: true })).toBeNull();
+    expect(schemaSubsetGap({ uniqueItems: false })).toBeNull();
+    expect(schemaSubsetGap({ uniqueItems: "yes" })).toBe("uniqueItems that is not a boolean");
+    expect(checkRecord([1, "1", true, false, null], { uniqueItems: true })).toEqual({ ok: true });
+    expect(checkRecord([1, 1.0], { uniqueItems: true }).ok).toBe(false);
+    expect(checkRecord([-0, 0], { uniqueItems: true }).ok).toBe(false);
+    expect(checkRecord([{ a: 1, b: 2 }, { b: 2, a: 1 }], { uniqueItems: true }).ok).toBe(false);
+    expect(checkRecord([[1, 2], [1, 2]], { uniqueItems: true }).ok).toBe(false);
+    expect(checkRecord([1, 1], { uniqueItems: false })).toEqual({ ok: true });
+  });
+
   test("the doctor reports a segment's projection and its withheld gaps", async () => {
     const dropSteps: HistoryTransform = (rec) => (rec.decision === "counted the things" ? undefined : rec);
     const r = await projected(dropSteps, (run) => {

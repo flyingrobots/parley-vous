@@ -509,3 +509,130 @@ fn an_empty_applicator_is_malformed_and_never_valid() {
     // A non-empty one is still decided.
     assert_eq!(declared(r#"{"allOf":[true]}"#, "1"), Declared::Valid);
 }
+
+// flyingrobots/parley-vous#817: uniqueItems in the writer declared-schema evaluator subset
+// Oracle: JSON Schema Draft 2020-12 §6.4.3 (uniqueItems) and §4.2.2 (mathematical equality).
+
+#[test]
+#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
+fn unique_items_true_accepts_distinct_values_and_ignores_non_arrays() {
+    let schema = r#"{"uniqueItems":true}"#;
+    assert_eq!(subset_gap(&json(schema)), None);
+    for record in [
+        "[]",
+        "[1]",
+        r#"[1,"1",true,false,null,"null","",0]"#,
+        "[9007199254740992,9007199254740993]",
+        "[[1,2],[2,1]]",
+        r#"[{"a":1},{"a":1,"b":2},{"b":1}]"#,
+        r#"{"not":"an array"}"#,
+        "42",
+        r#""scalar""#,
+        "null",
+        "true",
+    ] {
+        assert_eq!(declared(schema, record), Declared::Valid, "{record}");
+        assert_eq!(
+            declared(schema, record).verdict(),
+            validate_against(&json(schema), &json(record)),
+            "{record}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
+fn unique_items_true_rejects_duplicates_under_json_schema_equality() {
+    let root_schema = r#"{"uniqueItems":true}"#;
+    let nested_schema =
+        r#"{"type":"object","properties":{"tags":{"type":"array","uniqueItems":true}}}"#;
+    let duplicate_arrays = [
+        "[1,1]",
+        "[1,1.0]",
+        "[-0,0]",
+        "[-0.0,0e5]",
+        "[1e2,100]",
+        "[9007199254740993,9007199254740993.0]",
+        r#"[{"a":1,"b":2},{"b":2,"a":1.0}]"#,
+        "[[1,2],[1.0,2]]",
+        r#"["zq7kx9dup","zq7kx9dup"]"#,
+        "[null,null]",
+        "[true,true]",
+    ];
+    for array in duplicate_arrays {
+        let (errors, pointers) = invalid(root_schema, array);
+        assert_eq!(pointers, [""], "{array}");
+        assert_eq!(errors.len(), 1, "{array}: {errors:?}");
+        assert!(
+            errors[0].contains("must NOT have duplicate items"),
+            "{array}: {errors:?}"
+        );
+        assert!(
+            !errors[0].contains("zq7kx9dup"),
+            "duplicate values must not be quoted: {errors:?}"
+        );
+        assert_eq!(
+            declared(root_schema, array).verdict(),
+            validate_against(&json(root_schema), &json(array)),
+            "{array}"
+        );
+
+        let wrapped = format!(r#"{{"tags":{array}}}"#);
+        let (_, nested_pointers) = invalid(nested_schema, &wrapped);
+        assert_eq!(nested_pointers, ["/tags"], "{wrapped}");
+    }
+}
+
+#[test]
+#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
+fn unique_items_false_allows_duplicate_items() {
+    let schema = r#"{"uniqueItems":false}"#;
+    assert_eq!(subset_gap(&json(schema)), None);
+    for record in [
+        "[1,1]",
+        "[1,1.0]",
+        r#"[{"a":1},{"a":1}]"#,
+        r#"["dup","dup"]"#,
+    ] {
+        assert_eq!(declared(schema, record), Declared::Valid, "{record}");
+        assert_eq!(
+            declared(schema, record).verdict(),
+            validate_against(&json(schema), &json(record)),
+            "{record}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "RED: #817 uniqueItems not yet in writer declared-schema subset"]
+fn unique_items_non_boolean_is_undecided_without_quoting_schema() {
+    let want = "uniqueItems that is not a boolean";
+    for bad in [
+        "1",
+        r#""true""#,
+        "null",
+        "[]",
+        "{}",
+        &format!(r#""{SENTINEL}""#),
+    ] {
+        let schema = format!(r#"{{"uniqueItems":{bad}}}"#);
+        assert_eq!(
+            subset_gap(&json(&schema)).as_deref(),
+            Some(want),
+            "{schema}"
+        );
+        let found = gaps(&schema, "[1,2]");
+        assert_eq!(found, [want], "{schema}");
+        assert!(!found[0].contains(SENTINEL), "{schema}: {found:?}");
+
+        let nested = format!(
+            r#"{{"properties":{{"never":{{"anyOf":[{{"not":{{"uniqueItems":{bad}}}}}]}}}}}}"#
+        );
+        assert_eq!(
+            subset_gap(&json(&nested)).as_deref(),
+            Some(want),
+            "{nested}"
+        );
+        assert_eq!(gaps(&nested, "{}"), [want], "{nested}");
+    }
+}
