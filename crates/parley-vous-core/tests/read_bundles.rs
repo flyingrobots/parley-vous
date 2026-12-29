@@ -2340,7 +2340,6 @@ fn an_escaped_lone_surrogate_run_does_not_poison_a_literal_run_in_another_file()
 }
 
 #[test]
-#[ignore = "RED for #823: load.rs wildcard arm leaks escaped-run defects into same-file bundles"]
 fn an_escaped_lone_surrogate_held_back_line_does_not_poison_runs_in_the_same_file() {
     // Regression for flyingrobots/parley-vous#823:
     // Oracle: `FileRead::defects_for_run` attribution parity (#489). A held-back line carrying
@@ -2399,7 +2398,6 @@ fn an_escaped_lone_surrogate_held_back_line_does_not_poison_runs_in_the_same_fil
 }
 
 #[test]
-#[ignore = "RED for #823: load.rs wildcard arm leaks escaped-run defects into same-file bundles"]
 fn an_escaped_lone_surrogate_quarantined_line_does_not_poison_runs_in_the_same_file() {
     // Regression for flyingrobots/parley-vous#823:
     // Oracle: `FileRead::defects_for_run` attribution parity (#489). A §1.5 quarantined line
