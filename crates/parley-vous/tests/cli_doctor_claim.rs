@@ -258,7 +258,6 @@ fn cli_doctor_rejects_unknown_claim_with_status_3() {
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn cli_missing_stderr_yields_partial_and_exit_1_in_json_and_human() {
     // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
     let scene = Scene::new();
@@ -308,7 +307,6 @@ fn cli_missing_stderr_yields_partial_and_exit_1_in_json_and_human() {
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn cli_missing_stdout_skips_discovery_and_yields_partial_and_exit_1() {
     // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
     let scene = Scene::new();

@@ -223,7 +223,6 @@ fn og32_narrow_claim_conforms_where_broad_claim_refuses() {
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn missing_stderr_skips_stderr_obligations_and_refuses_conforms() {
     // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
     let dir = og32_dir("fully-checked");
@@ -288,7 +287,6 @@ fn missing_stderr_skips_stderr_obligations_and_refuses_conforms() {
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn missing_stdout_skips_discovery_and_stdout_obligations_with_partial_verdict() {
     // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
     let dir = og32_dir("fully-checked");
@@ -343,7 +341,6 @@ fn missing_stdout_skips_discovery_and_stdout_obligations_with_partial_verdict() 
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn missing_stderr_with_status_2_does_not_emit_false_status2_no_error() {
     // Oracle: spec §3.4 & RFC 0001 C10 — omitting stderr must skip R7.terminal rather than
     // fabricating R7.status2_no_error from an absent stream.
@@ -393,7 +390,6 @@ fn missing_stderr_with_status_2_does_not_emit_false_status2_no_error() {
 }
 
 #[test]
-#[ignore = "RED: awaiting fix for flyingrobots/parley-vous#816"]
 fn missing_stdout_exit_status_mismatch_attributes_finding_to_receipt() {
     // Oracle: spec §3.3 — when stdout is not given, end.status comes from the receipt's end line.
     let dir = og32_dir("fully-checked");
