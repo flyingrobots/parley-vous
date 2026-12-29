@@ -79,9 +79,6 @@ export type RecordRef = Readonly<RecordId>;
 
 export type LensEntry = Readonly<LensRecordRef>;
 
-export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const;
-export type UndeterminedReason = (typeof UNDETERMINED_REASONS)[number];
-
 export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const satisfies readonly Droppable[];
 export type Droppable = DroppedField;
 
