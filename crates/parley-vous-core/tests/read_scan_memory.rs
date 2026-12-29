@@ -71,11 +71,18 @@ const RUN: &str = "01M81NYC9E28S33150VJB00001";
 /// A 32 MiB ceiling catches the ~1.28 GB amplification while staying generous for bridge JSON.
 const MEMORY_BOUND: usize = 32 * 1024 * 1024;
 
-fn local_user_authority() -> Value {
+fn local_user_authority(file: &str) -> Value {
     json!({
         "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
-        "host": {"kind": "established", "allowBuiltinDiscovery": true},
-        "sources": {"builtinDiscovery": true}
+        "host": {
+            "kind": "established",
+            "allowBuiltinDiscovery": true,
+            "sources": [file]
+        },
+        "sources": {
+            "builtinDiscovery": true,
+            "explicitSources": [file]
+        }
     })
 }
 
@@ -144,7 +151,7 @@ fn load_with_validator(
     let request = json!({
         "file": file,
         "where": "other",
-        "authority": local_user_authority(),
+        "authority": local_user_authority(file),
         "load": {
             "validate": true,
             "validatorSlot": 1,
