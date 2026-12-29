@@ -54,7 +54,7 @@ import type { Digest } from "../core/contracts.ts";
 import type { Load, LoadOptions, LoadedRecord } from "./load.ts";
 import type { Ranking } from "./rank.ts";
 import { SCHEMAS } from "../schemas.ts";
-import type { QueryAsker, QueryBudget, QueryWindow as GeneratedQueryWindow, ReadQuery } from "../messages.generated.ts";
+import type { QueryAsker, QueryBudget, QueryWindow as GeneratedQueryWindow, ReadQuery, RequestedAuthority } from "../messages.generated.ts";
 
 /** The `parley-vous.query` pair this reader emits; a change to the message moves this version. */
 export const QUERY_SCHEMA = { id: "parley-vous.query", version: "2.0.0" } as const;
@@ -101,10 +101,10 @@ export type QueryWindow = Readonly<GeneratedQueryWindow>;
 
 /** What a caller asks for. Every field is optional here so that a missing one can be refused rather than rejected by a type. */
 export interface QueryRequest {
-  readonly asker?: { readonly tool?: string; readonly cwd?: string; readonly task?: string };
+  readonly asker?: { readonly tool?: string; readonly cwd?: string; readonly task?: string; readonly on_behalf_of?: string };
   readonly view?: string;
   readonly budget?: { readonly records?: number; readonly bytes?: number; readonly ms?: number };
-  readonly window?: { readonly from?: number; readonly to?: number };
+  readonly window?: { readonly axis?: string; readonly from?: number; readonly to?: number };
   /** Free text, recorded and never parsed. Nothing in the answer branches on it. */
   readonly note?: string;
   /**
@@ -418,13 +418,20 @@ export function planQuery(request: QueryRequest): QueryPlan {
 }
 
 /** The `parley-vous.query` payload for an accepted read. The writer owns the envelope (§1.3). */
-export function queryRecord(query: AcceptedQuery): Record<string, unknown> {
+export function queryRecord(
+  query: AcceptedQuery,
+  authority: Readonly<RequestedAuthority> = { source: "none" },
+): Record<string, unknown> {
+  const window = query.window.axis === undefined
+    ? { ...query.window, axis: "writer_t" }
+    : query.window;
   return {
     event: "query",
     asker: query.asker,
+    authority,
     view: query.view,
     budget: query.budget,
-    window: query.window,
+    window,
     ...(query.note === undefined ? {} : { note: query.note }),
     ...(query.fold === undefined ? {} : { fold: query.fold }),
   };

@@ -130,12 +130,28 @@ fn stdout_end(
             );
         }
     }
-    let errors = c
-        .stderr
-        .iter()
-        .filter(|l| l.is("error") && named.owns(l))
-        .count();
-    status_and_errors(status.as_ref(), errors, (Source::Stdout, end.n), out);
+    if c.stderr_present {
+        let errors = c
+            .stderr
+            .iter()
+            .filter(|l| l.is("error") && named.owns(l))
+            .count();
+        status_and_errors(status.as_ref(), errors, (Source::Stdout, end.n), out);
+    } else if let Some(receipt_end) =
+        rec_end.or_else(|| c.receipt.iter().find(|l| l.is("end") && named.owns(l)))
+    {
+        let errors = c
+            .receipt
+            .iter()
+            .filter(|l| l.is("error") && named.owns(l))
+            .count();
+        status_and_errors(
+            status_of(receipt_end).as_ref(),
+            errors,
+            (Source::Receipt, receipt_end.n),
+            out,
+        );
+    }
     if mine.iter().filter(|l| l.is("end")).count() > 2 {
         out.add(
             ("R7.multiple_end", "§3.3"),

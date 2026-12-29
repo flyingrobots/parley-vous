@@ -256,3 +256,103 @@ fn cli_doctor_rejects_unknown_claim_with_status_3() {
     let (status, _out, err) = scene.run_raw(&fixture_args(&dir, Some("not.a.claim"), false));
     assert_eq!(status, Some(3), "stderr: {err}");
 }
+
+#[test]
+fn cli_missing_stderr_yields_partial_and_exit_1_in_json_and_human() {
+    // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
+    let scene = Scene::new();
+    let dir = og32_dir("fully-checked");
+    let base_args = [
+        "doctor".to_owned(),
+        "--stdout".to_owned(),
+        dir.join("stdout.jsonl").to_string_lossy().into_owned(),
+        "--receipt".to_owned(),
+        dir.join("receipt.jsonl").to_string_lossy().into_owned(),
+        "--exit-status".to_owned(),
+        "0".to_owned(),
+    ];
+
+    let (status, out, err) = scene.run_raw(&base_args);
+    assert_eq!(status, Some(1), "stdout: {out}\nstderr: {err}");
+    let lines = parse_jsonl(&out);
+    assert_all_validate(&lines);
+    let summary = lines
+        .iter()
+        .find(|l| l["event"] == "doctor.summary")
+        .unwrap();
+    assert_eq!(summary["verdict"], "PARTIAL");
+    assert_eq!(summary["passed"], true);
+    assert_eq!(summary["violations"], 0);
+    assert_eq!(summary["inputs"]["stdout"], true);
+    assert_eq!(summary["inputs"]["stderr"], false);
+    let skipped: Vec<&str> = summary["obligations"]["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["obligation"].as_str().unwrap())
+        .collect();
+    for name in ["R4.bootstrap", "R7.terminal", "R9.retention"] {
+        assert!(
+            skipped.contains(&name),
+            "expected {name} in skipped: {skipped:?}"
+        );
+    }
+    assert_ne!(summary["limitations"].as_array().unwrap().len(), 0);
+
+    let mut human_args = vec!["doctor".to_owned(), "--human".to_owned()];
+    human_args.extend_from_slice(&base_args[1..]);
+    let (h_status, h_out, h_err) = scene.run_raw(&human_args);
+    assert_eq!(h_status, Some(1), "stderr: {h_err}");
+    assert_human_matches_json(summary, &h_out);
+}
+
+#[test]
+fn cli_missing_stdout_skips_discovery_and_yields_partial_and_exit_1() {
+    // Oracle: RFC 0001 C10 Law of Non-Overstatement / OG-32 (#592, #816).
+    let scene = Scene::new();
+    let dir = og32_dir("fully-checked");
+    let base_args = [
+        "doctor".to_owned(),
+        "--stderr".to_owned(),
+        dir.join("stderr.jsonl").to_string_lossy().into_owned(),
+        "--receipt".to_owned(),
+        dir.join("receipt.jsonl").to_string_lossy().into_owned(),
+    ];
+
+    let (status, out, err) = scene.run_raw(&base_args);
+    assert_eq!(status, Some(1), "stdout: {out}\nstderr: {err}");
+    let lines = parse_jsonl(&out);
+    assert_all_validate(&lines);
+    let summary = lines
+        .iter()
+        .find(|l| l["event"] == "doctor.summary")
+        .unwrap();
+    assert_eq!(summary["verdict"], "PARTIAL");
+    assert_eq!(summary["passed"], true);
+    assert_eq!(summary["violations"], 0);
+    assert_eq!(summary["inputs"]["stdout"], false);
+    assert_eq!(summary["inputs"]["stderr"], true);
+    let skipped: Vec<&str> = summary["obligations"]["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["obligation"].as_str().unwrap())
+        .collect();
+    for name in [
+        "R4.bootstrap",
+        "R7.terminal",
+        "R9.retention",
+        "R10.discovery",
+    ] {
+        assert!(
+            skipped.contains(&name),
+            "expected {name} in skipped: {skipped:?}"
+        );
+    }
+
+    let mut human_args = vec!["doctor".to_owned(), "--human".to_owned()];
+    human_args.extend_from_slice(&base_args[1..]);
+    let (h_status, h_out, h_err) = scene.run_raw(&human_args);
+    assert_eq!(h_status, Some(1), "stderr: {h_err}");
+    assert_human_matches_json(summary, &h_out);
+}

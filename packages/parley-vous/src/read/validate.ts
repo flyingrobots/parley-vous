@@ -112,17 +112,23 @@ function checkInvPair(obj: unknown, pointerPrefix: string, errors: string[]): vo
 
 /**
  * Checks the line-level invocation-pair rule on every carrier whose generated schema does not
- * already enforce it (`parley-vous.cache.hit` requires both members in its schema).
+ * already enforce it (`parley-vous.cache.hit@2.0.0` requires both members in its schema).
+ *
+ * Frozen `parley-vous.lens@1.0.0` predates `inv_derivation`, so lens run sections are checked
+ * only on `parley-vous.lens@2.0.0`. `parley-vous.run.bootstrap`, `parley-vous.receipt.head`,
+ * and `parley-vous.receipt.inputs` already declare `inv_derivation` and the Table 5 pair rule
+ * at `1.0.0`.
  */
-export function invocationPairErrors(id: string, record: Record<string, unknown>): string[] {
+export function invocationPairErrors(schema: SchemaRef, record: Record<string, unknown>): string[] {
   const errors: string[] = [];
   if (
-    id === "parley-vous.run.bootstrap" ||
-    id === "parley-vous.receipt.head" ||
-    id === "parley-vous.receipt.inputs"
+    (schema.id === "parley-vous.run.bootstrap" ||
+      schema.id === "parley-vous.receipt.head" ||
+      schema.id === "parley-vous.receipt.inputs") &&
+    schema.version === "1.0.0"
   ) {
     checkInvPair(record, "", errors);
-  } else if (id === "parley-vous.lens" && Array.isArray(record["runs"])) {
+  } else if (schema.id === "parley-vous.lens" && schema.version === "2.0.0" && Array.isArray(record["runs"])) {
     record["runs"].forEach((run, i) => checkInvPair(run, `/runs/${i}`, errors));
   }
   return errors;
@@ -251,7 +257,7 @@ function asNumericBigInt(value: unknown): bigint | null {
 }
 
 /**
- * Checks legal-combinations rules for `parley-vous.lens` 1.0.0 that the SDL's JSON Schema
+ * Checks legal-combinations rules for `parley-vous.lens` 2.0.0 that the SDL's JSON Schema
  * directives cannot state (issue #566, OG-46). Matches `check_lens_rules` in the Rust core.
  */
 function checkLensRules(record: Record<string, unknown>): string[] {
@@ -389,8 +395,8 @@ function checkLensRules(record: Record<string, unknown>): string[] {
 }
 
 function checkRecordRules(schema: SchemaRef, record: Record<string, unknown>): string[] {
-  const errors = invocationPairErrors(schema.id, record);
-  if (schema.id === "parley-vous.lens" && (schema.version === "1.0.0" || schema.version === "2.0.0")) {
+  const errors = invocationPairErrors(schema, record);
+  if (schema.id === "parley-vous.lens" && schema.version === "2.0.0") {
     errors.push(...checkLensRules(record));
   }
   return errors;
