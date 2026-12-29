@@ -191,6 +191,7 @@ pub fn request(view: &str, window: (u64, u64)) -> QueryRequest {
         window: Some(WindowRequest {
             from: Some(json!(window.0)),
             to: Some(json!(window.1)),
+            ..WindowRequest::default()
         }),
         ..QueryRequest::default()
     }

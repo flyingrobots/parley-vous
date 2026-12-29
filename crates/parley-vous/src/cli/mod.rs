@@ -178,7 +178,7 @@ fn command<S: Streams>(
             StartupFailure::unknown_command(&COMMANDS),
         );
     };
-    let query = match query_record(read, name, rest) {
+    let query = match query_record(read, name, rest, &authority.selection) {
         Ok(query) => query,
         Err(message) => {
             return refuse_with_streams(

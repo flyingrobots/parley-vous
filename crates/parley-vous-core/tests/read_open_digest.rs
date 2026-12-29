@@ -35,6 +35,7 @@ fn ask(view: &str, window: (u64, u64), ids: &[(String, u64)], ms: Option<u64>) -
         window: Some(WindowRequest {
             from: Some(json!(window.0)),
             to: Some(json!(window.1)),
+            ..WindowRequest::default()
         }),
         records: Some(
             ids.iter()

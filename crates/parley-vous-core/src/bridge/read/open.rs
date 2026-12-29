@@ -7,7 +7,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
-use super::{DecodedAuthority, answer, failure, field, members, optional_string};
+use super::{
+    DecodedAuthority, admit_read_authority, answer, failure, field, members, optional_string,
+};
 use crate::bridge::generated::{
     OpenedBundle, OpenedId, OpenedKind, OpenedRecord, OpenedReuseEligibility, OpenedSidecar,
     OpenedSidecarState, ReadAnswer,
@@ -16,9 +18,9 @@ use crate::bridge::outcome;
 use crate::bridge::session::Host;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    LoadedRecord, NumberProfile, OVER_BUDGET, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind,
-    OpenRefusalField, OpenRequest, Opened, QueryOptions, QueryRequest, RecordRequest, Ruling,
-    SidecarResolution, SidecarState, fix_sources, open_records_with_profile,
+    AuthoritySelection, LoadedRecord, NumberProfile, OVER_BUDGET, OpenBudgetRequest, OpenOutcome,
+    OpenOutcomeKind, OpenRefusalField, OpenRequest, Opened, QueryOptions, QueryRequest,
+    RecordRequest, Ruling, SidecarResolution, SidecarState, open_records_with_profile,
 };
 
 pub(super) fn request(
@@ -70,6 +72,7 @@ pub(super) fn run<F, E, C, R, S>(
     request: &OpenRequest,
     options: &QueryOptions,
     authority: &DecodedAuthority,
+    query_authority: Option<&AuthoritySelection>,
     complete: bool,
     numbers: NumberProfile<'_>,
 ) -> ReadAnswer
@@ -80,23 +83,9 @@ where
     R: Randomness,
     S: Streams,
 {
-    let admitted = match fix_sources(
-        host.env,
-        &authority.selection,
-        &authority.host,
-        &authority.sources,
-    ) {
+    let admitted = match admit_read_authority(host.env, authority, query_authority) {
         Ok(admitted) => admitted,
-        Err(refusal) => {
-            let code = refusal.code.as_str();
-            return ReadAnswer {
-                refusals: Some(alloc::vec![super::plan::authority_refusal(refusal)]),
-                ..answer(outcome::pointing(
-                    code,
-                    alloc::vec![alloc::string::String::from("/authority")],
-                ))
-            };
-        }
+        Err(refused) => return refused,
     };
     match open_records_with_profile(
         host.fs,
