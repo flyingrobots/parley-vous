@@ -7,7 +7,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readReceiptFile, type Validator } from "../../src/read/index.ts";
+import { type Validator } from "../../src/read/index.ts";
+import { readReceiptFile } from "../helpers/authority.ts";
 import { MAX_DEPTH, inspect } from "../../src/read/strict.ts";
 
 const RUN = "01M81NYC9E28S33150VJB00001";

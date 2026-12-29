@@ -97,25 +97,7 @@ fn command(
         query,
         load: None,
         complete: None,
-        authority: Some(ReadAuthority {
-            selection: AuthoritySelectionInput {
-                kind: AuthoritySelectionKind::Named,
-                id: Some("local-user".to_owned()),
-                version: Some("1.0.0".to_owned()),
-            },
-            host: HostAuthorityInput {
-                kind: HostAuthorityKind::Established,
-                sources: None,
-                allow_env_vars: None,
-                allow_builtin_discovery: Some(true),
-                reason: None,
-            },
-            sources: SourceSelectionInput {
-                explicit_sources: None,
-                env_var: None,
-                builtin_discovery: Some(true),
-            },
-        }),
+        authority: Some(local_read_authority()),
     };
     let Some(answer) = read_with_mode(adapter, &request, human) else {
         return SINK_FAILED;
@@ -131,6 +113,55 @@ fn command(
         }
     }
     status
+}
+
+/// Builds the CLI read authority from the OS-verified local-user host check (RFC 0001 C4, U2, V1, W1).
+/// Never fabricates an established host context when verification fails.
+fn local_read_authority() -> ReadAuthority {
+    let host_ctx = parley_vous::establish_local_user_context();
+    let (host, sources) = match &host_ctx {
+        parley_vous::HostAuthorityContext::Established(ctx) => {
+            let cfg = ctx.config();
+            (
+                HostAuthorityInput {
+                    kind: HostAuthorityKind::Established,
+                    sources: (!cfg.sources().is_empty()).then(|| cfg.sources().to_vec()),
+                    allow_env_vars: (!cfg.allow_env_vars().is_empty())
+                        .then(|| cfg.allow_env_vars().to_vec()),
+                    allow_builtin_discovery: Some(cfg.allow_builtin_discovery()),
+                    reason: None,
+                },
+                SourceSelectionInput {
+                    explicit_sources: (!cfg.sources().is_empty()).then(|| cfg.sources().to_vec()),
+                    env_var: None,
+                    builtin_discovery: Some(cfg.allow_builtin_discovery()),
+                },
+            )
+        }
+        parley_vous::HostAuthorityContext::NotEstablished(reason) => (
+            HostAuthorityInput {
+                kind: HostAuthorityKind::NotEstablished,
+                sources: None,
+                allow_env_vars: None,
+                allow_builtin_discovery: None,
+                reason: Some(reason.code().to_owned()),
+            },
+            SourceSelectionInput {
+                explicit_sources: None,
+                env_var: None,
+                builtin_discovery: Some(false),
+            },
+        ),
+    };
+    ReadAuthority {
+        selection: AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::Named,
+            id: Some("local-user".to_owned()),
+            version: Some("1.0.0".to_owned()),
+        },
+        host,
+        sources,
+    }
 }
 
 /// Runs the bridge's read, wrapping the process streams in [`HumanStreams`] when `--human` /

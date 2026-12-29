@@ -139,10 +139,10 @@ fn locations_for(
             format!("no state directory: {e}; receipts there were not looked for"),
         )),
     }
-    if let Some(admitted) = admitted
-        && !admitted.allow_builtin_discovery()
-    {
-        dirs.retain(|(_, dir)| admitted.admits(dir));
+    if let Some(admitted) = admitted {
+        if !admitted.allow_builtin_discovery() {
+            dirs.retain(|(_, dir)| admitted.admits(dir));
+        }
         for src in admitted.sources() {
             if !dirs.iter().any(|(_, existing)| existing == src) {
                 dirs.push((Where::Repo, src.clone()));

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { appendHistorySegment, nodePorts, pathPorts, type PathEntry, type PathView } from "../src/core/node-host.ts";
 import { declareTool, loadWriterBridge } from "../src/core/writer-plan.ts";
 import { conductCoreWriter } from "../src/core/writer-session.ts";
-import { loadReceipts, readReceiptFile } from "../src/read/index.ts";
+import { loadReceipts, readReceiptFile } from "./helpers/authority.ts";
 import { isHistoryFailure, openHistory, retainHistory } from "./helpers/history.ts";
 import { defineTool, main } from "../src/write/index.ts";
 import { digestTree } from "../../../scripts/lib/inv.ts";

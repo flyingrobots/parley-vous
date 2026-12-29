@@ -1098,15 +1098,106 @@ fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_out
         assert_eq!(world.stdout(), "", "{label}: expected empty stdout");
         assert_eq!(world.stderr(), "", "{label}: expected empty stderr");
 
-        let load_answer = value(Bridge::new().load_receipts(&fs, &world.env, b"{}"));
-        assert_eq!(
-            code(&load_answer),
-            "authority.policy_required",
-            "{label}: {load_answer}"
-        );
+        let mut load_request = json!({});
+        if let Some(auth) = request.get("authority") {
+            load_request["authority"] = auth.clone();
+        }
+        let load_answer = value(Bridge::new().load_receipts(
+            &fs,
+            &world.env,
+            &serde_json::to_vec(&load_request).unwrap(),
+        ));
+        assert_eq!(code(&load_answer), expected_code, "{label}: {load_answer}");
         assert_eq!(load_answer.get("load"), None, "{label}: {load_answer}");
         assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on load");
     }
+}
+
+#[test]
+fn load_receipts_resolves_relative_file_before_admission() {
+    use parley_vous_core::port::Access;
+    let mut world = World::new();
+    world
+        .fs
+        .create_dir_all("/work/receipts", Access::Default)
+        .unwrap();
+    let file_abs = "/work/receipts/run.jsonl";
+    let receipt_line = r#"{"event":"receipt.head","t":1,"seq":1,"run":"01JTEST","tool":"t","v":"1.0.0","argv":[],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"t","v":"1.0.0","hostname":"h"}}"#;
+    world
+        .fs
+        .create_new(
+            file_abs,
+            format!("{receipt_line}\n").as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    let request = json!({
+        "file": "receipts/run.jsonl",
+        "authority": {
+            "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+            "host": {
+                "kind": "established",
+                "sources": ["/work/receipts"],
+                "allowBuiltinDiscovery": false
+            },
+            "sources": {
+                "explicitSources": ["/work/receipts"],
+                "builtinDiscovery": false
+            }
+        }
+    });
+    let answer = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&answer), "read.loaded", "{answer}");
+}
+
+#[test]
+fn read_preserves_explicit_sources_when_builtin_discovery_enabled() {
+    use parley_vous_core::port::Access;
+    let mut world = World::new();
+    let explicit_dir = "/external/receipts";
+    world
+        .fs
+        .create_dir_all(explicit_dir, Access::Default)
+        .unwrap();
+    let file_abs = "/external/receipts/run.jsonl";
+    let receipt_line = r#"{"event":"receipt.head","t":1,"seq":1,"run":"01JEXT","tool":"ext","v":"1.0.0","argv":[],"resolved":{},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"ext","v":"1.0.0","hostname":"h"}}"#;
+    world
+        .fs
+        .create_new(
+            file_abs,
+            format!("{receipt_line}\n").as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    let request = json!({
+        "authority": {
+            "selection": { "kind": "named", "id": "local-user", "version": "1.0.0" },
+            "host": {
+                "kind": "established",
+                "sources": [explicit_dir],
+                "allowBuiltinDiscovery": true
+            },
+            "sources": {
+                "explicitSources": [explicit_dir],
+                "builtinDiscovery": true
+            }
+        }
+    });
+    let answer = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&answer), "read.loaded", "{answer}");
+    let serialized = serde_json::to_string(&answer).unwrap();
+    assert!(
+        serialized.contains("01JEXT"),
+        "expected explicit source receipt in load: {serialized}"
+    );
 }
 
 #[path = "bridge_api/drilldown.rs"]

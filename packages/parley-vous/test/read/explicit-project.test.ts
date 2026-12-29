@@ -11,7 +11,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, main } from "parley-vous/write";
-import { loadReceipts, queryReceipts, readReceiptFile, type QueryAnswer, type QueryOutcome } from "../../src/read/index.ts";
+import { type QueryAnswer, type QueryOutcome } from "../../src/read/index.ts";
+import { loadReceipts, queryReceipts, readReceiptFile } from "../helpers/authority.ts";
 import {
   HISTORY_DAY,
   RUN,

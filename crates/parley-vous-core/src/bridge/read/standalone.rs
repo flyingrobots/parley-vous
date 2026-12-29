@@ -7,7 +7,7 @@ use crate::bridge::{
 };
 use crate::port::{Environment, Filesystem};
 use crate::read::{
-    LoadOptions, ReadValidator, Where, fix_sources, load_for_admitted, load_one_for,
+    LoadOptions, ReadValidator, Where, fix_sources, load_for_admitted, load_one_for, resolve_named,
 };
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use serde_json::{Map, Value};
@@ -79,7 +79,9 @@ impl Bridge {
         )
         .map_err(|refusal| outcome::code(refusal.code.as_str()))?;
         let load = if let Some(file) = request.file {
-            if !admitted.admits(&file) {
+            let resolved = resolve_named(env, opts.locate.cwd.as_deref(), &file)
+                .map_err(|_| outcome::code("read.file_unavailable"))?;
+            if !admitted.admits(&resolved) {
                 return Err(outcome::code("authority.policy_not_applicable").into());
             }
             load_one_for(fs, env, &file, source, &opts, numbers)

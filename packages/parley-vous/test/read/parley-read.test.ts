@@ -10,14 +10,9 @@ import {
   SCHEMA_SOURCE,
   VIEWS,
   foldRuns,
-  loadReceipts,
   onFailureSurface,
-  openRecords,
   planQuery,
-  queryReceipts,
   rankRecords,
-  readHistorySegment,
-  readReceiptFile,
   validator,
   type Bundle,
   type LoadedRecord,
@@ -27,6 +22,7 @@ import {
   type QueryRefusal,
   type Ranking,
 } from "../../src/read/index.ts";
+import { loadReceipts, openRecords, queryReceipts, readHistorySegment, readReceiptFile } from "../helpers/authority.ts";
 import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, sufficientBytes } from "../helpers/digest.ts";
 import { LineBuffer, splitLines } from "../helpers/lines.ts";
 import { receiptLocations } from "../helpers/locate.ts";

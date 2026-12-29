@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readReceiptFile } from "../../src/read/index.ts";
+import { readReceiptFile } from "../helpers/authority.ts";
 import { readerRule } from "../../src/core/reader-rank.ts";
 import { foldRuns } from "../../src/read/fold.ts";
 import type { LoadedRecord } from "../../src/read/load.ts";
