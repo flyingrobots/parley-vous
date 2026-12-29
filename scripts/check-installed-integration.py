@@ -296,6 +296,16 @@ answer = read(
         "view": "what-ran",
         "window": {"from": 0, "to": 9007199254740991},
     },
+    authority={
+        "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+        "host": {
+            "kind": "established",
+            "sources": [],
+            "allowEnvVars": [],
+            "allowBuiltinDiscovery": True,
+        },
+        "sources": {"explicitSources": [], "builtinDiscovery": True},
+    },
 )
 outcome = answer.get("outcome", {})
 assert outcome.get("code") == "read.recorded", f"unexpected read outcome: {answer!r}"
