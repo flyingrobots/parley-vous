@@ -258,11 +258,13 @@ fn sample_query() -> QueryRequest {
             tool: Some("tester".to_owned()),
             cwd: Some("/work".to_owned()),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some("everything".to_owned()),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(9_000_000_000_000u64)),
+            ..WindowRequest::default()
         }),
         budget: None,
         note: None,
@@ -276,11 +278,13 @@ fn sample_open() -> OpenRequest {
             tool: Some("tester".to_owned()),
             cwd: Some("/work".to_owned()),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some("everything".to_owned()),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(9_000_000_000_000u64)),
+            ..WindowRequest::default()
         }),
         note: None,
         records: Some(vec![RecordRequest {

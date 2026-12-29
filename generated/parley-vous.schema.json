@@ -1725,7 +1725,12 @@
               "inv": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The run's inv (spec §2.2): the head's, or else the window's receipt.inputs for the run. Absent when neither carries one; never a placeholder."
+                "description": "The run's inv (spec §2.2): the established invocation identity across the window's carriers for the run (contracts Table 5). Absent when no valid pair is established or carriers conflict; never a placeholder."
+              },
+              "inv_derivation": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5)."
               },
               "reported": {
                 "type": "object",
