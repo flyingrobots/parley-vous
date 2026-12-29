@@ -58,7 +58,7 @@ use super::query::{
     RefusalField, WindowRequest, bounded_integer, plan_query,
 };
 use super::recorded::{
-    Ports, detail, load_failed, query_message, settle, start_run_as, unplaceable,
+    Ports, RunTarget, detail, load_failed, query_message, settle, start_run_as, unplaceable,
 };
 use super::respond::decline_on_run;
 use super::retention::{expiry, retain_reads};
@@ -974,7 +974,11 @@ where
     };
     // The deadline is the whole drill-down's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.query.budget().ms, clock);
-    let Ok(cwd) = resolve_cwd(env, None) else {
+    let resolved_cwd = match admitted.and_then(super::AdmittedSources::builtin_cwd) {
+        Some(cwd) => Ok(String::from(cwd)),
+        None => resolve_cwd(env, None),
+    };
+    let Ok(cwd) = resolved_cwd else {
         // Spec §3.2: the read's run cannot be placed, and says so (flyingrobots/parley-vous#427).
         let mut ports = Ports { fs, clock, streams };
         return Err(unplaceable(&mut ports, env, randomness, opts));
@@ -982,14 +986,18 @@ where
     accepted.query.infer_cwd(&cwd);
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
+    let target = RunTarget {
+        cwd: &cwd,
+        opts,
+        admitted,
+    };
     let mut run = start_run_as(
         &mut ports,
         env,
         randomness,
         "open",
         &question(&accepted),
-        &cwd,
-        opts,
+        &target,
     )?;
     answer(
         &mut ports,

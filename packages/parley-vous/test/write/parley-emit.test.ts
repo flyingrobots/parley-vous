@@ -900,7 +900,14 @@ describe("PE-10 discovery", () => {
     expect(out[0]!.event).toBe("run"); expect(out.at(-1)!.event).toBe("end");
     expect(out.filter((o) => o.event === "command").map((o) => o.name)).toEqual(["count"]);
     const ids = out.filter((o) => o.event === "schema").map((o) => `${o.id}@${o.version}`);
-    expect(ids).toContain("t.count@1.0.0"); expect(ids).toContain("parley-vous.error@1.0.0"); expect(ids).toContain("parley-vous.run.bootstrap@1.0.0");
+    expect(ids).toContain("t.count@1.0.0");
+    expect(ids).toContain("parley-vous.error@1.0.0");
+    expect(ids).toContain("parley-vous.run.bootstrap@1.0.0");
+    expect(ids).toContain("parley-vous.end@2.0.0");
+    expect(ids).toContain("parley-vous.redaction@2.0.0");
+    expect(ids).toContain("parley-vous.history.transform@2.0.0");
+    const schemaNames = out.filter((o) => o.event === "schema").map((o) => o.id as string);
+    expect(new Set(schemaNames).size).toBe(schemaNames.length);
     expect(check(dir, s).violations).toEqual([]);
   });
 
