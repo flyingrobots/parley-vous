@@ -20,10 +20,11 @@
 //! - **Each entry** carries the record's `event`, `t` and, on the protocol's `error` or `warning`,
 //!   its well-formed `code`, read off the loaded record ([`lens_entry`]).
 //! - **Each run** the entries name is stated once, in a section ([`run_section`]) read off the
-//!   window's records for the run: the head's `tool`, `v`, `argv`, `resolved` and `inv` (or the
-//!   `inv` of the run's `receipt.inputs`), the window's outcome and, for an undetermined one, why;
-//!   `head: "not_in_window"` when the window does not hold the head; the run's fold. A section is
-//!   bounded by [`RUN_SECTION_BYTES`] by dropping whole fields, never by cutting a string.
+//!   window's records for the run: the head's `tool`, `v`, `argv`, `resolved` and the run's
+//!   established `(inv, inv_derivation)` pair across its carriers (contracts Table 5), the
+//!   window's outcome and, for an undetermined one, why; `head: "not_in_window"` when the window
+//!   does not hold the head; the run's fold. A section is bounded by [`RUN_SECTION_BYTES`] by
+//!   dropping whole fields, never by cutting a string.
 //!
 //! The reference is `docs/topics/parley-read/core-digest.md`.
 
@@ -37,7 +38,7 @@ use serde_json::{Map, Value};
 use super::accounting::LoadAccounting;
 use super::answer::QueryId;
 use super::bundle::LoadedRecord;
-use super::fold::{Outcome, RunFold, View, fold_runs};
+use super::fold::{InvPair, Outcome, RunFold, View, fold_runs, invocation_pair_state};
 use super::query::AcceptedQuery;
 use super::validate::Validation;
 use crate::format;
@@ -145,12 +146,12 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
 /// window's `outcome` for it and its fold when it stands for others.
 ///
 /// Evidence is the protocol's only (`LoadedRecord::is_protocol`): the head is the first protocol
-/// `receipt.head` by `seq`, the `inv` its own or else that of the first protocol `receipt.inputs`
-/// that carries one, and an undetermined run's `reason` is `end_status_unusable` when the window
-/// holds a protocol `end` for it and `no_end_in_window` otherwise. The section is bounded by
-/// [`RUN_SECTION_BYTES`], `folded.stands_for` left out of the measure: fields are dropped whole,
-/// in the order `resolved`, `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size
-/// and nothing else.
+/// `receipt.head` by `seq`, the `(inv, inv_derivation)` pair is taken from the run's protocol
+/// carriers under contracts Table 5 (and omitted when absent, malformed, or conflicting), and an
+/// undetermined run's `reason` is `end_status_unusable` when the window holds a protocol `end` for
+/// it and `no_end_in_window` otherwise. The section is bounded by [`RUN_SECTION_BYTES`],
+/// `folded.stands_for` left out of the measure: fields are dropped whole, in the order `resolved`,
+/// `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size and nothing else.
 ///
 /// # Errors
 ///
@@ -489,26 +490,6 @@ fn reported_and_assessment(
     (reported, assessment)
 }
 
-/// Reads the invocation pair `(inv, inv_derivation)` from the head, or else from `receipt.inputs`.
-fn invocation_pair<'a>(
-    head: Option<&'a LoadedRecord>,
-    inputs: Option<&'a LoadedRecord>,
-) -> (Option<&'a str>, Option<&'a str>) {
-    match non_empty(head.and_then(|h| h.value.get("inv"))) {
-        Some(inv) => (
-            Some(inv),
-            non_empty(head.and_then(|h| h.value.get("inv_derivation"))),
-        ),
-        None => match inputs {
-            Some(i) => (
-                non_empty(i.value.get("inv")),
-                non_empty(i.value.get("inv_derivation")),
-            ),
-            None => (None, None),
-        },
-    }
-}
-
 /// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
 fn section_of(
     run: &str,
@@ -519,9 +500,6 @@ fn section_of(
     let mut in_seq = own.to_vec();
     in_seq.sort_by_key(|r| r.seq);
     let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
-    let inputs = in_seq
-        .iter()
-        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some());
     let field = |name: &str| head.and_then(|h| h.value.get(name));
     let argv = field("argv").and_then(Value::as_array).and_then(|items| {
         items
@@ -529,24 +507,22 @@ fn section_of(
             .map(|a| a.as_str().map(ToOwned::to_owned))
             .collect::<Option<Vec<String>>>()
     });
-    let (inv, inv_derivation) = invocation_pair(head.copied(), inputs.copied());
+    let (inv, inv_derivation) = match invocation_pair_state(in_seq.iter().copied()) {
+        InvPair::Established {
+            inv_derivation,
+            inv,
+        } => (Some(inv.to_owned()), Some(inv_derivation.to_owned())),
+        InvPair::Absent | InvPair::Invalid | InvPair::Conflict => (None, None),
+    };
     let (reported, assessment) = reported_and_assessment(&in_seq, outcome.is_some());
-    let mut extra = Map::new();
-    if inv.is_some()
-        && let Some(derivation) = inv_derivation
-    {
-        extra.insert(
-            String::from("inv_derivation"),
-            Value::String(derivation.to_owned()),
-        );
-    }
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
         v: non_empty(field("v")).map(ToOwned::to_owned),
         argv,
         resolved: field("resolved").and_then(Value::as_object).cloned(),
-        inv: inv.map(ToOwned::to_owned),
+        inv,
+        inv_derivation,
         reported,
         assessment,
         head: head.is_none().then(|| String::from("not_in_window")),
@@ -557,7 +533,7 @@ fn section_of(
             extra: Map::new(),
         }),
         dropped: None,
-        extra,
+        extra: Map::new(),
     }
 }
 
@@ -574,7 +550,7 @@ fn bound_section(mut section: RunSection) -> RunSection {
             DroppedField::Argv => section.argv.take().is_some(),
             DroppedField::Inv => {
                 let had_inv = section.inv.take().is_some();
-                let had_derivation = section.extra.remove("inv_derivation").is_some();
+                let had_derivation = section.inv_derivation.take().is_some();
                 had_inv || had_derivation
             }
             DroppedField::V => section.v.take().is_some(),

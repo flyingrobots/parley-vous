@@ -2080,13 +2080,20 @@ pub struct RunSection {
     pub resolved: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
-    /// The run's inv (spec §2.2): the head's, or else the window's receipt.inputs for the run. Absent when neither carries one; never a placeholder.
+    /// The run's inv (spec §2.2): the established invocation identity across the window's carriers for the run (contracts Table 5). Absent when no valid pair is established or carriers conflict; never a placeholder.
     #[serde(
         default,
         deserialize_with = "deserialize_run_section_inv",
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+    /// The derivation that produced inv, as \<name\>/\<version\>. Required when inv is present; that presence rule is a reader check (contracts Table 5).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_section_inv_derivation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inv_derivation: ::core::option::Option<::alloc::string::String>,
     /// The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii).
     pub reported: ReportedOutcome,
     /// The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii).
@@ -2998,6 +3005,11 @@ fn deserialize_run_section_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_run_section_inv_derivation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "inv_derivation")
 }
 fn deserialize_run_section_resolved<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
