@@ -11,7 +11,10 @@
 )]
 
 use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::identity::{
@@ -21,7 +24,7 @@ use parley_vous_core::identity::{
     ManifestUnit, UndecidedReason, artifact_identity_hex, build_manifest, domain_sha256_hex,
     frame_receipt,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn corpus_dir() -> &'static Path {
     Path::new(concat!(
@@ -375,5 +378,950 @@ fn sidecar_refusal_reasons_cover_all_variants() {
     ];
     for r in reasons {
         assert_ne!(r.as_reason_str(), "");
+    }
+}
+
+const VALID_RECEIPT_HEX: &str = "c013d5660c9b7a750a9bf2555cddc8f859add026cc51cedbada0bbc8b4362bfb";
+const VALID_ARTIFACT_HEX: &str = "130cc1726975df0a8d105369bbe63dbbe67bee31368f7c1d08921c0dbeb46353";
+
+struct NegativeManifestCase {
+    name: &'static str,
+    input: Value,
+    rust_reason: &'static str,
+    py_reason: &'static str,
+    ts_reason: &'static str,
+}
+
+impl NegativeManifestCase {
+    fn agreed(name: &'static str, input: Value, reason: &'static str) -> Self {
+        Self {
+            name,
+            input,
+            rust_reason: reason,
+            py_reason: reason,
+            ts_reason: reason,
+        }
+    }
+}
+
+fn default_sources() -> Value {
+    json!([{
+        "key": "repository",
+        "kind": "receipts",
+        "location": "repository"
+    }])
+}
+
+fn valid_receipt_entry(source: &str, unit: &str) -> Value {
+    json!({
+        "kind": "receipt",
+        "origin": "inventory",
+        "source": source,
+        "unit": unit,
+        "id": {
+            "over": "receipt-bytes/1",
+            "alg": "sha256",
+            "hex": VALID_RECEIPT_HEX
+        }
+    })
+}
+
+fn valid_artifact_entry(source: &str, unit: &str) -> Value {
+    json!({
+        "kind": "artifact",
+        "origin": "inventory",
+        "source": source,
+        "unit": unit,
+        "copy": "incomplete",
+        "id": {
+            "over": "artifact-bytes/1",
+            "alg": "sha256",
+            "hex": VALID_ARTIFACT_HEX
+        }
+    })
+}
+
+fn manifest_json(sources: Value, inventory_units: Value, entries: Value) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert(String::from("sources"), sources);
+    map.insert(String::from("inventory"), Value::from("established"));
+    map.insert(String::from("stable"), Value::from("unknown"));
+    map.insert(String::from("inventory_units"), inventory_units);
+    map.insert(String::from("entries"), entries);
+    Value::Object(map)
+}
+
+fn sidecar_path_case(name: &'static str, sidecar_path: &str) -> NegativeManifestCase {
+    NegativeManifestCase::agreed(
+        name,
+        manifest_json(
+            default_sources(),
+            json!([{"source": "repository", "unit": "r1.jsonl"}]),
+            json!([
+                valid_receipt_entry("repository", "r1.jsonl"),
+                {
+                    "kind": "defect",
+                    "origin": "sidecar",
+                    "source": "repository",
+                    "receipt_unit": "r1.jsonl",
+                    "unit": sidecar_path,
+                    "code": "invalid"
+                }
+            ]),
+        ),
+        "sidecar_path_escapes",
+    )
+}
+
+fn sidecar_receipt_unit_case(name: &'static str, receipt_unit: &str) -> NegativeManifestCase {
+    NegativeManifestCase::agreed(
+        name,
+        manifest_json(
+            default_sources(),
+            json!([{"source": "repository", "unit": "r1.jsonl"}]),
+            json!([
+                valid_receipt_entry("repository", "r1.jsonl"),
+                {
+                    "kind": "defect",
+                    "origin": "sidecar",
+                    "source": "repository",
+                    "receipt_unit": receipt_unit,
+                    "unit": "sub/payload.json",
+                    "code": "unavailable"
+                }
+            ]),
+        ),
+        "unknown_sidecar_receipt",
+    )
+}
+
+fn inventory_unit_path_case(name: &'static str, unit: &str) -> NegativeManifestCase {
+    NegativeManifestCase::agreed(
+        name,
+        manifest_json(
+            default_sources(),
+            json!([{"source": "repository", "unit": unit}]),
+            json!([{
+                "kind": "defect",
+                "origin": "inventory",
+                "source": "repository",
+                "unit": unit,
+                "code": "unavailable"
+            }]),
+        ),
+        "invalid_inventory_unit",
+    )
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "exhaustive spec §2.5 negative manifest corpus table"
+)]
+fn negative_manifest_corpus() -> Vec<NegativeManifestCase> {
+    vec![
+        // 1. Undeclared source keys on inventory_units and entries.
+        NegativeManifestCase::agreed(
+            "undeclared-source-on-inventory-unit",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "unknown", "unit": "r1.jsonl"}]),
+                json!([valid_receipt_entry("unknown", "r1.jsonl")]),
+            ),
+            "invalid_inventory_unit",
+        ),
+        NegativeManifestCase::agreed(
+            "undeclared-source-on-receipt-entry",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    valid_receipt_entry("unknown", "r2.jsonl")
+                ]),
+            ),
+            "invalid_defect",
+        ),
+        NegativeManifestCase::agreed(
+            "undeclared-source-on-artifact-entry",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    valid_artifact_entry("unknown", "r2.jsonl")
+                ]),
+            ),
+            "invalid_defect",
+        ),
+        NegativeManifestCase::agreed(
+            "undeclared-source-on-inventory-defect",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "inventory",
+                        "source": "unknown",
+                        "unit": "r2.jsonl",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "invalid_defect",
+        ),
+        NegativeManifestCase::agreed(
+            "undeclared-source-on-sidecar-defect",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "unknown",
+                        "receipt_unit": "r1.jsonl",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "invalid_sidecar_defect",
+        ),
+        // 2. Empty source fields (key, kind, location).
+        NegativeManifestCase {
+            name: "source-empty-key",
+            input: manifest_json(
+                json!([{"key": "", "kind": "receipts", "location": "repository"}]),
+                json!([]),
+                json!([]),
+            ),
+            rust_reason: "invalid_source",
+            py_reason: "empty_sources",
+            ts_reason: "invalid_source",
+        },
+        NegativeManifestCase {
+            name: "source-empty-kind",
+            input: manifest_json(
+                json!([{"key": "repository", "kind": "", "location": "repository"}]),
+                json!([]),
+                json!([]),
+            ),
+            rust_reason: "invalid_source",
+            py_reason: "empty_sources",
+            ts_reason: "invalid_source",
+        },
+        NegativeManifestCase {
+            name: "source-empty-location",
+            input: manifest_json(
+                json!([{"key": "repository", "kind": "receipts", "location": ""}]),
+                json!([]),
+                json!([]),
+            ),
+            rust_reason: "invalid_source",
+            py_reason: "empty_sources",
+            ts_reason: "invalid_source",
+        },
+        // 3. Orphan sidecar defects (unknown_sidecar_receipt) and empty receipt_unit.
+        NegativeManifestCase::agreed(
+            "orphan-sidecar-no-matching-receipt",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "repository",
+                        "receipt_unit": "missing.jsonl",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "unknown_sidecar_receipt",
+        ),
+        NegativeManifestCase::agreed(
+            "orphan-sidecar-points-to-artifact",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1-cut.jsonl"}]),
+                json!([
+                    valid_artifact_entry("repository", "r1-cut.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "repository",
+                        "receipt_unit": "r1-cut.jsonl",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "unknown_sidecar_receipt",
+        ),
+        NegativeManifestCase::agreed(
+            "orphan-sidecar-points-to-inventory-defect",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "broken.jsonl"}]),
+                json!([
+                    {
+                        "kind": "defect",
+                        "origin": "inventory",
+                        "source": "repository",
+                        "unit": "broken.jsonl",
+                        "code": "unavailable"
+                    },
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "repository",
+                        "receipt_unit": "broken.jsonl",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "unknown_sidecar_receipt",
+        ),
+        NegativeManifestCase::agreed(
+            "orphan-sidecar-wrong-source-for-receipt",
+            manifest_json(
+                json!([
+                    {"key": "repository", "kind": "receipts", "location": "repository"},
+                    {"key": "state", "kind": "receipts", "location": "state"}
+                ]),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "state",
+                        "receipt_unit": "r1.jsonl",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "unknown_sidecar_receipt",
+        ),
+        NegativeManifestCase::agreed(
+            "sidecar-empty-receipt-unit",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "sidecar",
+                        "source": "repository",
+                        "receipt_unit": "",
+                        "unit": "sub/2.json",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "invalid_sidecar_defect",
+        ),
+        // 4. Malformed ManifestId (over / alg / hex) on receipt and artifact entries.
+        NegativeManifestCase::agreed(
+            "receipt-id-wrong-over",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "artifact-bytes/1", "alg": "sha256", "hex": VALID_RECEIPT_HEX}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "receipt-id-wrong-alg",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha512", "hex": VALID_RECEIPT_HEX}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "receipt-id-uppercase-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": VALID_RECEIPT_HEX.to_ascii_uppercase()}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "receipt-id-short-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": "0".repeat(63)}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "receipt-id-long-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": "0".repeat(65)}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "receipt-id-non-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([{
+                    "kind": "receipt",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "r1.jsonl",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": format!("{}g", "0".repeat(63))}
+                }]),
+            ),
+            "invalid_commitment",
+        ),
+        NegativeManifestCase::agreed(
+            "artifact-id-wrong-over",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "a1.jsonl"}]),
+                json!([{
+                    "kind": "artifact",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "a1.jsonl",
+                    "copy": "incomplete",
+                    "id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": VALID_ARTIFACT_HEX}
+                }]),
+            ),
+            "invalid_artifact",
+        ),
+        NegativeManifestCase::agreed(
+            "artifact-id-wrong-alg",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "a1.jsonl"}]),
+                json!([{
+                    "kind": "artifact",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "a1.jsonl",
+                    "copy": "segment",
+                    "id": {"over": "artifact-bytes/1", "alg": "sha512", "hex": VALID_ARTIFACT_HEX}
+                }]),
+            ),
+            "invalid_artifact",
+        ),
+        NegativeManifestCase::agreed(
+            "artifact-id-uppercase-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "a1.jsonl"}]),
+                json!([{
+                    "kind": "artifact",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "a1.jsonl",
+                    "copy": "projected",
+                    "id": {"over": "artifact-bytes/1", "alg": "sha256", "hex": VALID_ARTIFACT_HEX.to_ascii_uppercase()}
+                }]),
+            ),
+            "invalid_artifact",
+        ),
+        NegativeManifestCase::agreed(
+            "artifact-id-short-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "a1.jsonl"}]),
+                json!([{
+                    "kind": "artifact",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "a1.jsonl",
+                    "copy": "incomplete",
+                    "id": {"over": "artifact-bytes/1", "alg": "sha256", "hex": "a".repeat(63)}
+                }]),
+            ),
+            "invalid_artifact",
+        ),
+        NegativeManifestCase::agreed(
+            "artifact-id-non-hex",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "a1.jsonl"}]),
+                json!([{
+                    "kind": "artifact",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "a1.jsonl",
+                    "copy": "incomplete",
+                    "id": {"over": "artifact-bytes/1", "alg": "sha256", "hex": format!("{}z", "a".repeat(63))}
+                }]),
+            ),
+            "invalid_artifact",
+        ),
+        // 5. Absolute, traversal, or malformed paths on non-sidecar units.
+        inventory_unit_path_case("inventory-unit-absolute-unix", "/etc/passwd"),
+        inventory_unit_path_case(
+            "inventory-unit-windows-drive-backslash",
+            r"C:\secret\r1.jsonl",
+        ),
+        inventory_unit_path_case("inventory-unit-windows-drive-slash", "C:/secret/r1.jsonl"),
+        inventory_unit_path_case("inventory-unit-parent-traversal", "../escape.jsonl"),
+        inventory_unit_path_case("inventory-unit-mid-parent-traversal", "a/../b.jsonl"),
+        inventory_unit_path_case("inventory-unit-bare-dotdot", ".."),
+        inventory_unit_path_case("inventory-unit-bare-dot", "."),
+        inventory_unit_path_case("inventory-unit-leading-dot", "./r1.jsonl"),
+        inventory_unit_path_case("inventory-unit-mid-dot", "a/./b.jsonl"),
+        inventory_unit_path_case("inventory-unit-double-slash", "a//b.jsonl"),
+        inventory_unit_path_case("inventory-unit-trailing-slash", "dir/"),
+        NegativeManifestCase {
+            name: "inventory-unit-empty",
+            input: manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": ""}]),
+                json!([{
+                    "kind": "defect",
+                    "origin": "inventory",
+                    "source": "repository",
+                    "unit": "",
+                    "code": "unavailable"
+                }]),
+            ),
+            rust_reason: "invalid_inventory_unit",
+            py_reason: "invalid_defect",
+            ts_reason: "invalid_inventory_unit",
+        },
+        NegativeManifestCase::agreed(
+            "entry-unit-absolute-unix",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    valid_receipt_entry("repository", "/etc/passwd")
+                ]),
+            ),
+            "invalid_inventory_unit",
+        ),
+        NegativeManifestCase::agreed(
+            "entry-unit-parent-traversal",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    valid_artifact_entry("repository", "../escape.jsonl")
+                ]),
+            ),
+            "invalid_inventory_unit",
+        ),
+        NegativeManifestCase::agreed(
+            "entry-unit-mid-dot",
+            manifest_json(
+                default_sources(),
+                json!([{"source": "repository", "unit": "r1.jsonl"}]),
+                json!([
+                    valid_receipt_entry("repository", "r1.jsonl"),
+                    {
+                        "kind": "defect",
+                        "origin": "inventory",
+                        "source": "repository",
+                        "unit": "a/./b.jsonl",
+                        "code": "unavailable"
+                    }
+                ]),
+            ),
+            "invalid_inventory_unit",
+        ),
+        // 6. Absolute or traversal paths on sidecar receipt_unit.
+        sidecar_receipt_unit_case("sidecar-receipt-unit-absolute-unix", "/etc/passwd"),
+        sidecar_receipt_unit_case("sidecar-receipt-unit-parent-traversal", "../escape.jsonl"),
+        sidecar_receipt_unit_case("sidecar-receipt-unit-windows-drive", r"C:\secret\r1.jsonl"),
+        sidecar_receipt_unit_case("sidecar-receipt-unit-mid-dot", "a/./r1.jsonl"),
+        sidecar_receipt_unit_case("sidecar-receipt-unit-double-slash", "a//r1.jsonl"),
+        sidecar_receipt_unit_case("sidecar-receipt-unit-trailing-slash", "a/"),
+        // 7. Missing sidecar_path_escapes checks (U+0001..U+001F, ., //, trailing /, /, ..).
+        sidecar_path_case("sidecar-path-control-u0001", "sub/\u{0001}.json"),
+        sidecar_path_case("sidecar-path-control-tab", "sub/\t.json"),
+        sidecar_path_case("sidecar-path-control-lf", "sub/\n.json"),
+        sidecar_path_case("sidecar-path-control-cr", "sub/\r.json"),
+        sidecar_path_case("sidecar-path-control-u001f", "sub/\u{001f}.json"),
+        sidecar_path_case("sidecar-path-bare-dot", "."),
+        sidecar_path_case("sidecar-path-leading-dot", "./payload.json"),
+        sidecar_path_case("sidecar-path-mid-dot", "a/./payload.json"),
+        sidecar_path_case("sidecar-path-trailing-dot", "a/."),
+        sidecar_path_case("sidecar-path-double-slash", "a//b.json"),
+        sidecar_path_case("sidecar-path-trailing-slash", "a/b/"),
+        sidecar_path_case("sidecar-path-absolute-unix", "/etc/passwd"),
+        sidecar_path_case("sidecar-path-mid-parent-traversal", "a/../b.json"),
+    ]
+}
+
+struct TempCorpusDir {
+    path: PathBuf,
+}
+
+impl TempCorpusDir {
+    fn new(tag: &str) -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "parley-vous-identity-{tag}-{}-{id}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create temp corpus dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempCorpusDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn run_oracle_manifests(program: &str, args: &[&str], corpus_dir: &Path) -> Option<Vec<Value>> {
+    let output = match Command::new(program)
+        .args(args)
+        .arg("manifests")
+        .arg("--corpus")
+        .arg(corpus_dir)
+        .output()
+    {
+        Ok(out) => out,
+        Err(err) if err.kind() == ErrorKind::NotFound => return None,
+        Err(err) => panic!("failed to spawn {program}: {err}"),
+    };
+    assert!(
+        output.status.success(),
+        "{program} {args:?} failed ({}):\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("oracle stdout utf-8");
+    let rows = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str::<Value>(line).expect("oracle json line"))
+        .collect();
+    Some(rows)
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_undeclared_source_keys() {
+    let cases = negative_manifest_corpus()
+        .into_iter()
+        .filter(|c| c.name.starts_with("undeclared-source-"))
+        .collect::<Vec<_>>();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal = build_manifest(&input).expect_err(&format!(
+            "{}: expected refusal, got built manifest",
+            case.name
+        ));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "{}: refusal reason",
+            case.name
+        );
+    }
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_empty_source_fields() {
+    let cases = negative_manifest_corpus()
+        .into_iter()
+        .filter(|c| c.name.starts_with("source-empty-"))
+        .collect::<Vec<_>>();
+    assert_eq!(cases.len(), 3);
+    for case in cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal = build_manifest(&input).expect_err(&format!(
+            "{}: expected refusal, got built manifest",
+            case.name
+        ));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "{}: refusal reason",
+            case.name
+        );
+    }
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_orphan_sidecar_defects() {
+    let cases = negative_manifest_corpus()
+        .into_iter()
+        .filter(|c| c.name.starts_with("orphan-sidecar-") || c.name == "sidecar-empty-receipt-unit")
+        .collect::<Vec<_>>();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal = build_manifest(&input).expect_err(&format!(
+            "{}: expected refusal, got built manifest",
+            case.name
+        ));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "{}: refusal reason",
+            case.name
+        );
+    }
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_malformed_manifest_ids() {
+    let cases = negative_manifest_corpus()
+        .into_iter()
+        .filter(|c| c.name.starts_with("receipt-id-") || c.name.starts_with("artifact-id-"))
+        .collect::<Vec<_>>();
+    assert_eq!(cases.len(), 11);
+    for case in cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal = build_manifest(&input).expect_err(&format!(
+            "{}: expected refusal, got built manifest",
+            case.name
+        ));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "{}: refusal reason",
+            case.name
+        );
+    }
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_non_relative_inventory_units_and_receipt_units() {
+    let cases = negative_manifest_corpus()
+        .into_iter()
+        .filter(|c| {
+            c.name.starts_with("inventory-unit-")
+                || c.name.starts_with("entry-unit-")
+                || c.name.starts_with("sidecar-receipt-unit-")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(cases.len(), 21);
+    for case in cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal = build_manifest(&input).expect_err(&format!(
+            "{}: expected refusal, got built manifest",
+            case.name
+        ));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "{}: refusal reason",
+            case.name
+        );
+    }
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar_paths() {
+    // Spec §4.7 parley-vous-relative-path forbids every U+0000..=U+001F control char.
+    for byte in 0x00_u8..=0x1f_u8 {
+        let ch = char::from(byte);
+        let path = format!("sub/a{ch}b.json");
+        let input = parse_manifest_input(&sidecar_path_case("ctrl", &path).input);
+        assert_eq!(
+            build_manifest(&input),
+            Err(ManifestRefusal::SidecarPathEscapes),
+            "control char U+{byte:04X} must be refused"
+        );
+    }
+
+    // Spec §4.7 segments plus defensive Windows absolute/traversal forms.
+    for bad_path in [
+        ".",
+        "./payload.json",
+        "a/./payload.json",
+        "a/.",
+        "..",
+        "../payload.json",
+        "a/../payload.json",
+        "a/..",
+        "a//b.json",
+        "a/b/",
+        "/etc/passwd",
+        r"\abs.json",
+        r"C:\abs.json",
+        "C:rel.json",
+        r"..\escape.json",
+        r"a\..\b.json",
+        r"a\.\b.json",
+    ] {
+        let input = parse_manifest_input(&sidecar_path_case("bad", bad_path).input);
+        assert_eq!(
+            build_manifest(&input),
+            Err(ManifestRefusal::SidecarPathEscapes),
+            "sidecar path {bad_path:?} must be refused"
+        );
+    }
+}
+
+#[test]
+fn build_manifest_accepts_dot_prefixed_relative_names_and_valid_sidecars() {
+    let input = parse_manifest_input(&manifest_json(
+        default_sources(),
+        json!([{"source": "repository", "unit": "sub/.hidden-..run.jsonl"}]),
+        json!([
+            valid_receipt_entry("repository", "sub/.hidden-..run.jsonl"),
+            {
+                "kind": "defect",
+                "origin": "sidecar",
+                "source": "repository",
+                "receipt_unit": "sub/.hidden-..run.jsonl",
+                "unit": "sub/.hidden/..payload.json",
+                "code": "unavailable"
+            }
+        ]),
+    ));
+    let built = build_manifest(&input).expect("dot-prefixed non-traversal names must be accepted");
+    assert!(built.bytes.contains("sub/.hidden/..payload.json"));
+}
+
+#[test]
+#[ignore = "red: pending spec §2.5 manifest refusal enforcement (#821)"]
+fn negative_manifest_corpus_agrees_across_rust_python_and_typescript_oracles() {
+    let cases = negative_manifest_corpus();
+    assert_eq!(cases.len(), 58, "expected all 58 negative manifest cases");
+
+    let temp = TempCorpusDir::new("neg-corpus");
+    let mut jsonl = String::new();
+    for case in &cases {
+        let row = json!({
+            "name": case.name,
+            "cases": ["OG-25"],
+            "about": case.name,
+            "because": "spec §2.5 negative manifest refusal parity",
+            "input": case.input,
+            "expected": {
+                "built": false,
+                "reason": case.rust_reason
+            }
+        });
+        jsonl.push_str(&serde_json::to_string(&row).expect("serialize vector row"));
+        jsonl.push('\n');
+    }
+    fs::write(temp.path.join("manifest-vectors.jsonl"), &jsonl)
+        .expect("write temp manifest-vectors.jsonl");
+
+    // 1. Rust reference encoder.
+    for case in &cases {
+        let input = parse_manifest_input(&case.input);
+        let refusal =
+            build_manifest(&input).expect_err(&format!("rust: {}: expected refusal", case.name));
+        assert_eq!(
+            refusal.as_reason_str(),
+            case.rust_reason,
+            "rust: {}: refusal reason",
+            case.name
+        );
+    }
+
+    // 2. Python clean-room oracle (always required; python3 is present locally and in CI).
+    let py_oracle = corpus_dir().join("oracles/oracle.py");
+    let py_oracle_str = py_oracle.to_str().expect("py oracle utf-8 path");
+    let py_rows = run_oracle_manifests("python3", &[py_oracle_str], &temp.path)
+        .expect("python3 must be available to cross-check oracle.py");
+    assert_eq!(py_rows.len(), cases.len(), "oracle.py row count");
+    for (case, row) in cases.iter().zip(&py_rows) {
+        assert_eq!(row["name"].as_str(), Some(case.name), "oracle.py name");
+        assert_eq!(
+            row["built"].as_bool(),
+            Some(false),
+            "oracle.py: {}: expected built=false, got {row}",
+            case.name
+        );
+        assert_eq!(
+            row["reason"].as_str(),
+            Some(case.py_reason),
+            "oracle.py: {}: reason",
+            case.name
+        );
+    }
+
+    // 3. TypeScript oracle (verified whenever bun is available, or required when
+    //    PARLEY_VOUS_REQUIRE_TS_ORACLE=1 is set).
+    let ts_oracle = corpus_dir().join("oracles/oracle.ts");
+    let ts_oracle_str = ts_oracle.to_str().expect("ts oracle utf-8 path");
+    match run_oracle_manifests("bun", &["run", ts_oracle_str], &temp.path) {
+        Some(ts_rows) => {
+            assert_eq!(ts_rows.len(), cases.len(), "oracle.ts row count");
+            for (case, row) in cases.iter().zip(&ts_rows) {
+                assert_eq!(row["name"].as_str(), Some(case.name), "oracle.ts name");
+                assert_eq!(
+                    row["built"].as_bool(),
+                    Some(false),
+                    "oracle.ts: {}: expected built=false, got {row}",
+                    case.name
+                );
+                assert_eq!(
+                    row["reason"].as_str(),
+                    Some(case.ts_reason),
+                    "oracle.ts: {}: reason",
+                    case.name
+                );
+            }
+        }
+        None => {
+            assert!(
+                std::env::var_os("PARLEY_VOUS_REQUIRE_TS_ORACLE").is_none(),
+                "PARLEY_VOUS_REQUIRE_TS_ORACLE is set, but `bun` was not found on PATH"
+            );
+        }
     }
 }
