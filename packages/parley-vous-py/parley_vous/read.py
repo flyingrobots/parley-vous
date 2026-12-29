@@ -118,7 +118,9 @@ def load_receipts(
     parsed = decode_exact(bridge.load_receipts(encode_exact(payload)))
     outcome = _require_outcome(parsed)
     if outcome["code"] != "read.loaded":
-        raise RefusalError(outcome)
+        raw_refusals = parsed.get("refusals")
+        refusals = raw_refusals if isinstance(raw_refusals, list) else None
+        raise RefusalError(outcome, refusals=refusals)
     # Invariant: outcome.code is read.loaded, matching ReadLoadOutcome.
     return cast(ReadLoadOutcome, parsed)
 

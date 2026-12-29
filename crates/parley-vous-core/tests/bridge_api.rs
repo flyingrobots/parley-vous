@@ -1120,6 +1120,7 @@ fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_out
         ));
         assert_eq!(code(&load_answer), expected_code, "{label}: {load_answer}");
         assert_eq!(load_answer.get("load"), None, "{label}: {load_answer}");
+        assert_structured_authority_refusal(&load_answer, expected_code, label);
         assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on load");
     }
 }
@@ -1189,6 +1190,24 @@ fn load_receipts_resolves_relative_file_before_admission() {
         &serde_json::to_vec(&request).unwrap(),
     ));
     assert_eq!(code(&answer), "read.loaded", "{answer}");
+
+    let mut outside_request = request;
+    outside_request["file"] = json!("/elsewhere/run.jsonl");
+    let refused = value(Bridge::new().load_receipts(
+        &world.fs,
+        &world.env,
+        &serde_json::to_vec(&outside_request).unwrap(),
+    ));
+    assert_eq!(
+        code(&refused),
+        "authority.policy_not_applicable",
+        "{refused}"
+    );
+    assert_structured_authority_refusal(
+        &refused,
+        "authority.policy_not_applicable",
+        "outside file",
+    );
 }
 
 #[test]

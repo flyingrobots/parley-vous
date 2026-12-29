@@ -154,6 +154,28 @@ class ReadAdapterTests(unittest.TestCase):
         with self.assertRaises(RefusalError) as ctx:
             load_receipts(stub_fail)  # type: ignore[arg-type]
         self.assertEqual(ctx.exception.code, "read.load_failed")
+        self.assertEqual(ctx.exception.refusals, [])
+
+        auth_fail = {
+            "outcome": {"code": "authority.policy_required", "pointers": ["/authority"]},
+            "refusals": [
+                {
+                    "code": "authority.policy_required",
+                    "field": "authority",
+                    "problem": "no authority policy was selected",
+                    "remedy": "select a policy such as local-user@1.0.0",
+                    "section": "RFC 0001 C4, U2",
+                }
+            ],
+        }
+        stub_auth = StubReadBridge({"load_receipts": encode_exact(auth_fail)})
+        with self.assertRaises(RefusalError) as ctx:
+            load_receipts(stub_auth)  # type: ignore[arg-type]
+        self.assertEqual(ctx.exception.code, "authority.policy_required")
+        self.assertEqual(ctx.exception.outcome.get("pointers"), ["/authority"])
+        self.assertEqual(len(ctx.exception.refusals), 1)
+        self.assertIn("no authority policy was selected", str(ctx.exception))
+        self.assertIn("select a policy such as local-user@1.0.0", str(ctx.exception))
 
     def test_read_query_and_open_inject_defaults_without_overwriting_caller_schema(self) -> None:
         answer = {"outcome": {"code": "read.answered"}, "answer": {"event": "lens", "big": 2**80}}

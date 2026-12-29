@@ -41,8 +41,16 @@ export function standaloneLoad(opts: LoadOptions, file?: string, where?: Where):
   };
   const result = response<ReadLoadOutcome>(bridge.loadReceipts(new TextEncoder().encode(exactText(request))));
   if (failure) throw failure.error;
-  if (!result.load)
-    throw Object.assign(new Error(`the load did not complete: ${result.outcome.code}`), { outcome: result.outcome });
+  if (!result.load) {
+    const first = result.refusals?.[0];
+    const message = first
+      ? `${first.code}: ${first.problem}${first.remedy ? ` (${first.remedy})` : ""}`
+      : `the load did not complete: ${result.outcome.code}`;
+    throw Object.assign(new Error(message), {
+      outcome: result.outcome,
+      ...(result.refusals === undefined ? {} : { refusals: result.refusals }),
+    });
+  }
   const load = result.load as unknown as Load;
   restore(load);
   return load;

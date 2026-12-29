@@ -557,6 +557,8 @@ export interface ReadLoadOutcome {
     outcome: Outcome;
     /** Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested. */
     load?: Record<string, unknown>;
+    /** Every refusal the core returned for the load, in evaluation order, with its code, field, problem, remedy and section; absent unless the load was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields. */
+    refusals?: ReadPlanRefusal[];
 }
 /** Discover and merge receipts, or read one named file, without recording a reader run. */
 export interface ReadLoadRequest {

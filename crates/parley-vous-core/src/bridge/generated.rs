@@ -1652,6 +1652,13 @@ pub struct ReadLoadOutcome {
     pub load: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+    /// Every refusal the core returned for the load, in evaluation order, with its code, field, problem, remedy and section; absent unless the load was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_outcome_refusals",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub refusals: ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
 }
 /// Discover and merge receipts, or read one named file, without recording a reader run.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -3417,6 +3424,14 @@ fn deserialize_read_load_outcome_load<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "load")
+}
+fn deserialize_read_load_outcome_refusals<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "refusals")
 }
 fn deserialize_read_load_request_authority<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

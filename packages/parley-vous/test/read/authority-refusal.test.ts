@@ -59,21 +59,38 @@ describe("omitted authority refusals (RFC 0001 U2)", () => {
     }
   });
 
-  test("standalone loaders throw an error carrying authority.policy_required when authority is omitted", () => {
+  test("standalone loaders throw an error carrying authority.policy_required and structured refusals when authority is omitted", () => {
     const dir = mkdtempSync(join(tmpdir(), "pv-auth-refusal-load-"));
     try {
       const file = join(dir, "empty.jsonl");
       writeFileSync(file, "");
+      const assertStandaloneRefusal = (err: unknown) => {
+        expect(err).toBeInstanceOf(Error);
+        const typed = err as Error & {
+          outcome?: { code?: string; pointers?: string[] };
+          refusals?: Array<{ code: string; field: string; problem: string; remedy: string }>;
+        };
+        expect(typed.outcome?.code).toBe("authority.policy_required");
+        expect(typed.outcome?.pointers).toEqual(["/authority"]);
+        expect(typed.refusals).toHaveLength(1);
+        const refusal = typed.refusals![0]!;
+        expect(refusal).toMatchObject({
+          code: "authority.policy_required",
+          field: "authority",
+        });
+        expect(refusal.problem.length).toBeGreaterThan(0);
+        expect(refusal.remedy.length).toBeGreaterThan(0);
+        expect(typed.message).toContain(refusal.problem);
+        expect(typed.message).toContain(refusal.remedy);
+      };
+
       let loadErr: unknown;
       try {
         loadReceipts({ cwd: dir, env: {} });
       } catch (err) {
         loadErr = err;
       }
-      expect(loadErr).toBeInstanceOf(Error);
-      expect((loadErr as { outcome?: { code?: string } }).outcome?.code).toBe(
-        "authority.policy_required",
-      );
+      assertStandaloneRefusal(loadErr);
 
       let fileErr: unknown;
       try {
@@ -81,10 +98,7 @@ describe("omitted authority refusals (RFC 0001 U2)", () => {
       } catch (err) {
         fileErr = err;
       }
-      expect(fileErr).toBeInstanceOf(Error);
-      expect((fileErr as { outcome?: { code?: string } }).outcome?.code).toBe(
-        "authority.policy_required",
-      );
+      assertStandaloneRefusal(fileErr);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

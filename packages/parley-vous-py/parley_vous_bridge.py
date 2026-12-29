@@ -485,13 +485,14 @@ class ReadLoadOptions(_ReadLoadOptionsOptional):
     validate: Whether to run the core reader's shipped schema validator. Defaults to true.
     """
 _ReadLoadOutcomeRequired = TypedDict('_ReadLoadOutcomeRequired', {'outcome': Outcome})
-_ReadLoadOutcomeOptional = TypedDict('_ReadLoadOutcomeOptional', {'load': Dict[str, Any]}, total=False)
+_ReadLoadOutcomeOptional = TypedDict('_ReadLoadOutcomeOptional', {'load': Dict[str, Any], 'refusals': List['ReadPlanRefusal']}, total=False)
 
 class ReadLoadOutcome(_ReadLoadOutcomeRequired, _ReadLoadOutcomeOptional):
     """The standalone loader's result, with no reader run, receipt or stream output.
 
     outcome: read.loaded on success, or the reason the load could not complete.
     load: Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested.
+    refusals: Every refusal the core returned for the load, in evaluation order, with its code, field, problem, remedy and section; absent unless the load was refused. outcome.pointers carries the sorted, deduplicated JSON Pointers for the refused fields.
     """
 _ReadLoadRequestOptional = TypedDict('_ReadLoadRequestOptional', {'file': str, 'where': str, 'load': ReadLoadOptions, 'authority': ReadAuthority}, total=False)
 

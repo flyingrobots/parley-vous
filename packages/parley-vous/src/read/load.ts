@@ -263,7 +263,8 @@ export interface ReadOptions {
    * (RFC 0001 C4, U2, V1, W1). When omitted, no authority is claimed and the core refuses
    * with `authority.policy_required` before touching the filesystem: `queryReceipts` and
    * `openRecords` return `{ refused: true, refusals }`, while standalone loaders
-   * (`loadReceipts`, `readReceiptFile`, `readHistorySegment`) throw an `Error` carrying `outcome`.
+   * (`loadReceipts`, `readReceiptFile`, `readHistorySegment`) throw an `Error` carrying
+   * `outcome` and structured `refusals` (with `problem` and `remedy` in the message).
    */
   readonly authority?: ReadAuthority;
 }
