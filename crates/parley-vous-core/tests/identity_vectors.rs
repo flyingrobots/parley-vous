@@ -1184,7 +1184,7 @@ fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar
         );
     }
 
-    // Spec §4.7 segments plus defensive Windows absolute/traversal forms.
+    // Spec §4.7 `parley-vous-relative-path` segment and absolute-path refusals.
     for bad_path in [
         ".",
         "./payload.json",
@@ -1197,11 +1197,6 @@ fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar
         "a//b.json",
         "a/b/",
         "/etc/passwd",
-        r"\abs.json",
-        r"C:\abs.json",
-        "C:rel.json",
-        r"..\escape.json",
-        r"a\..\b.json",
     ] {
         let input = parse_manifest_input(&sidecar_path_case("bad", bad_path).input);
         assert_eq!(
@@ -1212,12 +1207,22 @@ fn build_manifest_refuses_all_control_chars_and_dot_or_empty_segments_in_sidecar
     }
 }
 
+const POSITIVE_SIDECAR_PATHS: [(&str, &str); 10] = [
+    ("sidecar-backslash-dot", r"a\.\b.json"),
+    ("sidecar-backslash-plain", r"a\b.json"),
+    ("sidecar-colon-posix", "a:b.json"),
+    ("sidecar-windows-drive-rel", "C:rel.json"),
+    ("sidecar-windows-drive-bs", r"C:\abs.json"),
+    ("sidecar-windows-drive-slash", "C:/abs.json"),
+    ("sidecar-leading-backslash", r"\abs.json"),
+    ("sidecar-backslash-dotdot-lead", r"..\escape.json"),
+    ("sidecar-backslash-dotdot-mid", r"a\..\b.json"),
+    ("sidecar-backslash-dotdot-tail", r"a\.."),
+];
+
 #[test]
 fn positive_backslash_dot_sidecar_agrees_across_rust_python_and_typescript_oracles() {
-    let cases = [
-        ("sidecar-backslash-dot", r"a\.\b.json"),
-        ("sidecar-backslash-plain", r"a\b.json"),
-    ];
+    let cases = POSITIVE_SIDECAR_PATHS;
 
     let temp = TempCorpusDir::new("pos-backslash-sidecar");
     let mut jsonl = String::new();

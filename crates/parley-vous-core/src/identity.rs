@@ -955,7 +955,9 @@ pub enum ManifestRefusal {
     InvalidSource,
     /// Two sources shared the same logical key.
     DuplicateSourceKey,
-    /// An inventory unit or non-sidecar entry carried an undeclared source or non-relative path.
+    /// An inventory unit carried an undeclared source, a non-relative path, or a missing or
+    /// non-string unit, or a non-sidecar entry carried a non-relative path or a missing or
+    /// non-string unit.
     InvalidInventoryUnit,
     /// A non-sidecar entry referenced an undeclared source key.
     InvalidDefect,
@@ -1032,17 +1034,7 @@ fn is_valid_inventory_unit(unit: &str) -> bool {
 }
 
 fn sidecar_path_escapes(path: &str) -> bool {
-    if !crate::format::relative_path(path) || path.starts_with('\\') {
-        return true;
-    }
-    let bytes = path.as_bytes();
-    if bytes.len() >= 2
-        && bytes.first().is_some_and(u8::is_ascii_alphabetic)
-        && bytes.get(1) == Some(&b':')
-    {
-        return true;
-    }
-    path.split(['/', '\\']).any(|seg| seg == "..")
+    !crate::format::relative_path(path)
 }
 
 fn validate_manifest_id(

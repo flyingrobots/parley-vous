@@ -428,3 +428,92 @@ fn og60_unattempted_unit_and_non_utf8_unit_build_no_manifest() {
     assert_eq!(out.evidence.identity, LensEvidenceIdentity::Unidentified);
     assert!(out.evidence.id.is_none());
 }
+
+#[test]
+fn incomplete_receipt_with_missing_sidecar_stays_identified_as_artifact_without_orphan_defect() {
+    // An incomplete receipt (missing `end`) is recorded as `ManifestEntry::Artifact`, not
+    // `ManifestEntry::Receipt`. `collect_sidecar_defects` must not emit a sidecar defect for
+    // that artifact or `build_manifest` would fail with `UnknownSidecarReceipt` and degrade
+    // the entire store to `Unidentified`.
+    let incomplete_receipt = concat!(
+        r#"{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-inc","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}"#,
+        "\n",
+        r#"{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","path":"sub/2.json","run":"run-inc","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}"#,
+        "\n",
+    );
+    let (fs, env) = store_with_receipt(incomplete_receipt.as_bytes());
+    let host = local_user_host(vec![String::from(REPO_RECEIPTS)]);
+    let selection = AuthoritySelection::local_user();
+    let sources = SourceSelection::none();
+    let admitted = fix_sources(&env, &selection, &host, &sources).expect("admitted");
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &selection,
+        &host,
+        &sources,
+        &LoadOptions {
+            locate: LocateOptions {
+                cwd: Some(String::from(CWD)),
+                history: Vec::new(),
+            },
+            sidecars: true,
+            validate: true,
+        },
+    )
+    .expect("authorized")
+    .expect("load succeeds");
+
+    let outcome = build_load_evidence(&load, &admitted, IdentityMode::Disclose, None);
+    assert!(
+        outcome.manifest.is_ok(),
+        "incomplete receipt with missing sidecar must still build a manifest, got {:?}",
+        outcome.manifest
+    );
+    assert_eq!(outcome.evidence.identity, LensEvidenceIdentity::Identified);
+    assert!(outcome.evidence.id.is_some());
+}
+
+#[test]
+fn valid_posix_colon_sidecar_path_stays_identified_end_to_end() {
+    // Spec §4.7 allows colons/backslashes in relative paths; `build_load_evidence` must agree
+    // with `read/bundle.rs` and the conformance oracles instead of refusing with SidecarPathEscapes.
+    let receipt = concat!(
+        r#"{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-c","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}"#,
+        "\n",
+        r#"{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","path":"a:1.json","run":"run-c","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}"#,
+        "\n",
+        r#"{"_schema":{"id":"parley-vous.end","version":"0.3.0"},"event":"end","run":"run-c","seq":2,"status":0,"t":1010}"#,
+        "\n",
+    );
+    let (fs, env) = store_with_receipt(receipt.as_bytes());
+    let host = local_user_host(vec![String::from(REPO_RECEIPTS)]);
+    let selection = AuthoritySelection::local_user();
+    let sources = SourceSelection::none();
+    let admitted = fix_sources(&env, &selection, &host, &sources).expect("admitted");
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &selection,
+        &host,
+        &sources,
+        &LoadOptions {
+            locate: LocateOptions {
+                cwd: Some(String::from(CWD)),
+                history: Vec::new(),
+            },
+            sidecars: true,
+            validate: true,
+        },
+    )
+    .expect("authorized")
+    .expect("load succeeds");
+
+    let outcome = build_load_evidence(&load, &admitted, IdentityMode::Disclose, None);
+    assert!(
+        outcome.manifest.is_ok(),
+        "valid §4.7 sidecar path a:1.json must build a manifest, got {:?}",
+        outcome.manifest
+    );
+    assert_eq!(outcome.evidence.identity, LensEvidenceIdentity::Identified);
+}

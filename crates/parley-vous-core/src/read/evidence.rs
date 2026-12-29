@@ -261,7 +261,6 @@ fn collect_inventory(
             continue;
         };
         let src_key = String::from(src_key);
-        file_coord.insert(file.path.clone(), (src_key.clone(), unit.clone()));
         if seen_inventory.insert((src_key.clone(), unit.clone())) {
             inventory_units.push(ManifestInventoryUnit {
                 source: src_key.clone(),
@@ -280,6 +279,7 @@ fn collect_inventory(
         }
         match load.file_identities.get(&file.path) {
             Some(FileIdentity::Receipt { receipt_bytes_1 }) => {
+                file_coord.insert(file.path.clone(), (src_key.clone(), unit.clone()));
                 entries.push(ManifestEntry::Receipt {
                     source: src_key,
                     receipt_unit: None,
