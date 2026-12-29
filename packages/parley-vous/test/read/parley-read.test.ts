@@ -1850,9 +1850,9 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(excluded).toEqual([5, 86, 896]);
     // Adding real AdmittedSources evidence-set/1 identity and sources grew the fixed header,
     // so 4 records fit at 3, 30, and 300 receipts alike; the line only grows by the digit count
-    // of `excluded` and stays within BYTES.
-    expect(sizes[1]! - sizes[0]!).toBe(String(excluded[1]).length - String(excluded[0]).length);
-    expect(sizes[2]! - sizes[1]!).toBe(String(excluded[2]).length - String(excluded[1]).length);
+    // of `excluded` and its matching `loss.by` budget entry count, and stays within BYTES.
+    expect(sizes[1]! - sizes[0]!).toBe(2 * (String(excluded[1]).length - String(excluded[0]).length));
+    expect(sizes[2]! - sizes[1]!).toBe(2 * (String(excluded[2]).length - String(excluded[1]).length));
     // Every line is inside the stated byte bound: the line does not grow with history.
     expect(sizes.every((b) => b <= BYTES)).toBe(true);
   }, 120_000);
