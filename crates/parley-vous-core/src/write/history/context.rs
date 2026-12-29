@@ -6,39 +6,68 @@ use crate::write::{Record, Scrub};
 /// outside a writer has an empty context. Passing this context through a composed
 /// transform keeps the same provenance without inferring trust from JSON values.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ProjectionContext(u16);
+pub struct ProjectionContext(u32);
 
-const ROOTS: [&str; 11] = [
-    "tool", "v", "inv", "sha256", "name", "id", "version", "code", "inputs", "effects", "emits",
+const ROOTS: [&str; 15] = [
+    "tool",
+    "v",
+    "inv",
+    "inv_derivation",
+    "receipt_id",
+    "sha256",
+    "name",
+    "id",
+    "version",
+    "code",
+    "inputs",
+    "effects",
+    "emits",
+    "complete",
+    "inputs_complete",
 ];
+
+const _: () = assert!(ROOTS.len() <= 32);
 
 impl ProjectionContext {
     pub(crate) fn for_line(record: &Record, how: &Scrub<'_>, receipt_only: &[&str]) -> Self {
-        if !matches!(how, Scrub::Writer { .. }) || record.schema_version() != "1.0.0" {
+        if !matches!(how, Scrub::Writer { .. }) {
             return Self::default();
         }
-        // Only roots that actually declare identity positions in this message.
-        // A caller's extension with the same name on another message is free data.
-        let declared: &[&str] = match record.schema_id() {
-            "parley-vous.run.bootstrap" => &["tool", "v", "inv"],
-            "parley-vous.receipt.head" => &["tool", "v", "inv", "inputs", "effects"],
-            "parley-vous.receipt.inputs" => &["inputs", "inv"],
-            "parley-vous.command" => &["name", "effects", "emits"],
-            "parley-vous.schema" => &["id", "version"],
-            "parley-vous.sidecar" => &["sha256"],
-            "parley-vous.cache.hit" => &["inv"],
-            "parley-vous.warning" | "parley-vous.error" => &["code"],
-            "parley-vous.startup.failed" => &["tool", "v", "code"],
-            "parley-vous.history.transform" => &["name", "sha256"],
+        // Only roots that actually declare identity positions in this exact (id, version).
+        // A caller's extension with the same name on another message or older schema version
+        // is free data, and unknown future major versions fail closed to an empty context.
+        let declared: &[&str] = match (record.schema_id(), record.schema_version()) {
+            ("parley-vous.run.bootstrap", "1.0.0") => &["tool", "v", "inv", "inv_derivation"],
+            ("parley-vous.receipt.head", "1.0.0") => &[
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "inputs",
+                "effects",
+                "inputs_complete",
+            ],
+            ("parley-vous.receipt.inputs", "1.0.0") => {
+                &["inputs", "inv", "inv_derivation", "complete"]
+            }
+            ("parley-vous.receipt.outputs", "1.0.0") => &["complete"],
+            ("parley-vous.command", "1.0.0") => &["name", "effects", "emits"],
+            ("parley-vous.schema", "1.0.0") => &["id", "version"],
+            ("parley-vous.sidecar", "1.0.0") => &["sha256"],
+            ("parley-vous.cache.hit", "1.0.0") => &["inv"],
+            ("parley-vous.cache.hit", "2.0.0") => &["inv", "inv_derivation", "receipt_id"],
+            ("parley-vous.warning" | "parley-vous.error", "1.0.0") => &["code"],
+            ("parley-vous.startup.failed", "1.0.0") => &["tool", "v", "code"],
+            ("parley-vous.history.transform", "1.0.0" | "2.0.0") => &["name", "sha256"],
             _ => return Self::default(),
         };
-        let mut bits = 0;
+        let mut bits = 0_u32;
         for (index, &name) in ROOTS.iter().enumerate() {
             if declared.contains(&name)
                 && !receipt_only.contains(&name)
                 && record.body().contains_key(name)
             {
-                bits |= 1 << index;
+                bits |= 1_u32 << index;
             }
         }
         Self(bits)
@@ -49,7 +78,7 @@ impl ProjectionContext {
             && path
                 .first()
                 .and_then(|root| ROOTS.iter().position(|&s| s == root))
-                .is_some_and(|i| self.0 & (1 << i) != 0)
+                .is_some_and(|i| self.0 & (1_u32 << i) != 0)
     }
 }
 
@@ -69,7 +98,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RED: flyingrobots/parley-vous#809"]
     fn for_line_protects_cache_hit_1_0_0_and_2_0_0_identity_roots() {
         let writer = Scrub::Writer { verbatim: &[] };
 
@@ -125,7 +153,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RED: flyingrobots/parley-vous#809"]
     fn for_line_protects_history_transform_1_0_0_and_2_0_0_identity_roots() {
         let writer = Scrub::Writer { verbatim: &[] };
         for version in ["1.0.0", "2.0.0"] {
@@ -165,7 +192,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RED: flyingrobots/parley-vous#809"]
     fn for_line_protects_1_0_0_writer_identity_roots_including_derivation_and_completeness() {
         let writer = Scrub::Writer { verbatim: &[] };
         let hex = "ee".repeat(32);

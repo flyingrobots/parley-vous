@@ -49,11 +49,14 @@ pub enum Scrub<'a> {
 /// tool's object (`resolved`) can hold a tool's string under any name at all, `id` and `name`
 /// included, and it is scrubbed there. A tool's own diagnostic is not writer-built, and its `code`
 /// is scrubbed like anything else.
-const EXEMPT: [&str; 16] = [
+const EXEMPT: [&str; 19] = [
     "/tool",
     "/v",
     "/inv",
     "/inv_derivation",
+    "/receipt_id/over",
+    "/receipt_id/alg",
+    "/receipt_id/hex",
     "/complete",
     "/inputs_complete",
     "/name",
@@ -352,14 +355,17 @@ impl Walker<'_> {
     ) -> Result<Map<String, Value>, Refusal> {
         let mut out = Map::new();
         for (name, member) in members {
-            let keep = self.projection != crate::write::ProjectionContext::default()
-                && member.is_string()
-                && {
-                    self.path.push(name.clone());
-                    let exempt = self.projection.owns_root(&self.path) && exempt(&self.path);
-                    self.path.pop();
-                    exempt
-                };
+            let keep = self.projection != crate::write::ProjectionContext::default() && {
+                self.path.push(name.clone());
+                let exempt = self.projection.owns_root(&self.path)
+                    && if member.is_string() {
+                        exempt(&self.path)
+                    } else {
+                        (member.is_object() || member.is_array()) && exempt_container(&self.path)
+                    };
+                self.path.pop();
+                exempt
+            };
             let renamed = if keep { name.clone() } else { self.name(name) };
             self.path.push(renamed.clone());
             self.names.push(true);
@@ -436,4 +442,21 @@ impl Walker<'_> {
 /// Whether the string at `path` is one of the writer's own positions.
 fn exempt(path: &[String]) -> bool {
     EXEMPT.iter().any(|pattern| matches(pattern, path))
+}
+
+/// Whether `path` is a strict container prefix of an exempt writer position (such as `/receipt_id`
+/// for `/receipt_id/hex` or `/inputs` for `/inputs/*/sha256`), so projection keeps its key intact
+/// when the writer owns that root.
+fn exempt_container(path: &[String]) -> bool {
+    EXEMPT.iter().any(|pattern| {
+        let mut tokens = pattern.split('/').skip(1);
+        for name in path {
+            match tokens.next() {
+                Some("*") => {}
+                Some(token) if token == escape(name).as_str() => {}
+                _ => return false,
+            }
+        }
+        tokens.next().is_some()
+    })
 }

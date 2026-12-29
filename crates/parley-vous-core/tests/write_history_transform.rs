@@ -1504,7 +1504,6 @@ fn an_opening_line_that_failed_to_append_is_described_as_reserved_not_delivered(
 // (`parley-vous.cache.hit@2.0.0`, `parley-vous.history.transform@2.0.0`) as well as 1.0.0.
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#809"]
 fn declared_projection_protects_cache_hit_2_0_0_identity_roots() {
     let hex = format!("{}deadbeef{}", "a".repeat(28), "b".repeat(28));
     let mut h = host();
@@ -1575,7 +1574,6 @@ fn declared_projection_protects_cache_hit_2_0_0_identity_roots() {
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#809"]
 fn declared_projection_protects_history_transform_2_0_0_identity_roots() {
     let digest = format!("{}cafebabe{}", "1".repeat(28), "2".repeat(28));
     let mut h = host();
@@ -1701,7 +1699,6 @@ fn declared_projection_does_not_protect_tool_cache_hit_2_0_0_or_undeclared_1_0_0
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#809"]
 fn declared_projection_protects_1_0_0_derivation_and_completeness_roots() {
     let mut h = host();
     let mut p = proc();
@@ -1765,7 +1762,6 @@ fn declared_projection_protects_1_0_0_derivation_and_completeness_roots() {
 }
 
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#809"]
 fn declared_projection_does_not_silently_corrupt_2_0_0_string_identity_roots() {
     // Secrets overlap only non-format-constrained identity fields (`inv`, `inv_derivation`,
     // `receipt_id.over`, `receipt_id.alg` on `cache.hit@2.0.0`, and `name` on
