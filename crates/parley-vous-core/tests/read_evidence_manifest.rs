@@ -517,3 +517,194 @@ fn valid_posix_colon_sidecar_path_stays_identified_end_to_end() {
     );
     assert_eq!(outcome.evidence.identity, LensEvidenceIdentity::Identified);
 }
+
+#[test]
+fn earlier_incomplete_receipt_does_not_mask_complete_receipt_escaping_sidecar() {
+    // An earlier-read incomplete receipt (`Artifact`) and a later-read complete framed receipt
+    // (`Receipt`) sharing the same `(run, seq)` sidecar must never mask the framed receipt's
+    // escaping sidecar refusal (spec §2.5).
+    let head = r#"{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-dup","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}"#;
+    let sidecar = r#"{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","path":"../escape.json","run":"run-dup","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}"#;
+    let end = r#"{"_schema":{"id":"parley-vous.end","version":"0.3.0"},"event":"end","run":"run-dup","seq":2,"status":0,"t":1010}"#;
+
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all(REPO_RECEIPTS, Access::Default)
+        .expect("create receipts");
+    fs.create_new(
+        &format!("{REPO_RECEIPTS}/aaa-incomplete.jsonl"),
+        format!("{head}\n{sidecar}\n").as_bytes(),
+        Access::Default,
+    )
+    .expect("write incomplete receipt");
+    fs.create_new(
+        &format!("{REPO_RECEIPTS}/zzz-complete.jsonl"),
+        format!("{head}\n{sidecar}\n{end}\n").as_bytes(),
+        Access::Default,
+    )
+    .expect("write complete receipt");
+    let mut env = MemoryEnvironment::new(CWD);
+    env.set_var("XDG_STATE_HOME", "/state");
+
+    let host = local_user_host(vec![String::from(REPO_RECEIPTS)]);
+    let selection = AuthoritySelection::local_user();
+    let sources = SourceSelection::none();
+    let admitted = fix_sources(&env, &selection, &host, &sources).expect("admitted");
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &selection,
+        &host,
+        &sources,
+        &LoadOptions {
+            locate: LocateOptions {
+                cwd: Some(String::from(CWD)),
+                history: Vec::new(),
+            },
+            sidecars: true,
+            validate: true,
+        },
+    )
+    .expect("authorized")
+    .expect("load succeeds");
+
+    let outcome = build_load_evidence(&load, &admitted, IdentityMode::Disclose, None);
+    assert_eq!(outcome.manifest, Err(ManifestRefusal::SidecarPathEscapes));
+    assert_eq!(
+        outcome.evidence.identity,
+        LensEvidenceIdentity::Unidentified
+    );
+    assert!(outcome.evidence.id.is_none());
+}
+
+#[test]
+fn earlier_incomplete_receipt_does_not_mask_complete_receipt_missing_sidecar_defect() {
+    // When an earlier-read incomplete receipt (`Artifact`) and a later-read complete framed
+    // receipt (`Receipt`) share a missing sidecar, the framed receipt's sidecar defect must still
+    // enter the canonical manifest attributed to `zzz-complete.jsonl`.
+    let head = r#"{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-dup","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}"#;
+    let sidecar = r#"{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","path":"sub/2.json","run":"run-dup","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}"#;
+    let end = r#"{"_schema":{"id":"parley-vous.end","version":"0.3.0"},"event":"end","run":"run-dup","seq":2,"status":0,"t":1010}"#;
+
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all(REPO_RECEIPTS, Access::Default)
+        .expect("create receipts");
+    fs.create_new(
+        &format!("{REPO_RECEIPTS}/aaa-incomplete.jsonl"),
+        format!("{head}\n{sidecar}\n").as_bytes(),
+        Access::Default,
+    )
+    .expect("write incomplete receipt");
+    fs.create_new(
+        &format!("{REPO_RECEIPTS}/zzz-complete.jsonl"),
+        format!("{head}\n{sidecar}\n{end}\n").as_bytes(),
+        Access::Default,
+    )
+    .expect("write complete receipt");
+    let mut env = MemoryEnvironment::new(CWD);
+    env.set_var("XDG_STATE_HOME", "/state");
+
+    let host = local_user_host(vec![String::from(REPO_RECEIPTS)]);
+    let selection = AuthoritySelection::local_user();
+    let sources = SourceSelection::none();
+    let admitted = fix_sources(&env, &selection, &host, &sources).expect("admitted");
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &selection,
+        &host,
+        &sources,
+        &LoadOptions {
+            locate: LocateOptions {
+                cwd: Some(String::from(CWD)),
+                history: Vec::new(),
+            },
+            sidecars: true,
+            validate: true,
+        },
+    )
+    .expect("authorized")
+    .expect("load succeeds");
+
+    let outcome = build_load_evidence(&load, &admitted, IdentityMode::Disclose, None);
+    let built = outcome
+        .manifest
+        .expect("manifest must build with sidecar defect entry");
+    let manifest_str = built.bytes.as_str();
+    assert!(
+        manifest_str.contains(r#""receipt_unit":"zzz-complete.jsonl""#),
+        "manifest must attribute missing sidecar defect to zzz-complete.jsonl: {manifest_str}"
+    );
+    assert!(
+        manifest_str.contains(r#""unit":"sub/2.json""#),
+        "manifest must include missing sidecar path sub/2.json: {manifest_str}"
+    );
+}
+
+#[test]
+fn symlink_sidecar_escaping_receipt_directory_refuses_manifest() {
+    // Spec §2.5: a lexically valid relative sidecar path that resolves via symlink outside the
+    // receipt's directory (`sidecar.escapes_bundle`) must refuse manifest construction.
+    let receipt = concat!(
+        r#"{"_schema":{"id":"parley-vous.receipt.head","version":"0.3.0"},"argv":["demo"],"event":"receipt.head","run":"run-sym","seq":0,"t":1000,"tool":"demo","v":"1.0.0"}"#,
+        "\n",
+        r#"{"_schema":{"id":"parley-vous.sidecar","version":"0.2.0"},"bytes":10,"event":"sidecar","path":"sub/escape-link.json","run":"run-sym","seq":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","source":99,"t":1005}"#,
+        "\n",
+        r#"{"_schema":{"id":"parley-vous.end","version":"0.3.0"},"event":"end","run":"run-sym","seq":2,"status":0,"t":1010}"#,
+        "\n",
+    );
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all("/outside", Access::Default)
+        .expect("create outside");
+    fs.create_new("/outside/secret.json", b"secret-bytes", Access::Default)
+        .expect("write outside secret");
+    fs.create_dir_all(&format!("{REPO_RECEIPTS}/sub"), Access::Default)
+        .expect("create sub");
+    fs.symlink(
+        &format!("{REPO_RECEIPTS}/sub/escape-link.json"),
+        "/outside/secret.json",
+    )
+    .expect("create escaping symlink");
+    fs.create_new(
+        &format!("{REPO_RECEIPTS}/run-sym.jsonl"),
+        receipt.as_bytes(),
+        Access::Default,
+    )
+    .expect("write receipt");
+    let mut env = MemoryEnvironment::new(CWD);
+    env.set_var("XDG_STATE_HOME", "/state");
+
+    let host = local_user_host(vec![String::from(REPO_RECEIPTS)]);
+    let selection = AuthoritySelection::local_user();
+    let sources = SourceSelection::none();
+    let admitted = fix_sources(&env, &selection, &host, &sources).expect("admitted");
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &selection,
+        &host,
+        &sources,
+        &LoadOptions {
+            locate: LocateOptions {
+                cwd: Some(String::from(CWD)),
+                history: Vec::new(),
+            },
+            sidecars: true,
+            validate: true,
+        },
+    )
+    .expect("authorized")
+    .expect("load succeeds");
+
+    let disclosed = build_load_evidence(&load, &admitted, IdentityMode::Disclose, None);
+    assert_eq!(disclosed.manifest, Err(ManifestRefusal::SidecarPathEscapes));
+    assert_eq!(
+        disclosed.evidence.identity,
+        LensEvidenceIdentity::Unidentified
+    );
+    assert!(disclosed.evidence.id.is_none());
+
+    let withheld = build_load_evidence(&load, &admitted, IdentityMode::Withhold, None);
+    assert_eq!(withheld.manifest, Err(ManifestRefusal::SidecarPathEscapes));
+    assert_eq!(withheld.evidence.identity, LensEvidenceIdentity::Withheld);
+    assert!(withheld.evidence.id.is_none());
+}

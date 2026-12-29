@@ -73,6 +73,9 @@ pub struct Load {
     /// Per-file raw byte identities keyed by normalised file path, for building the evidence
     /// manifest (`read::evidence`).
     pub(crate) file_identities: BTreeMap<String, super::file::FileIdentity>,
+    /// Per-framed-receipt sidecar resolutions, independent of cross-file `(run, seq)` fold
+    /// deduplication, for building the evidence manifest (`read::evidence`, spec §2.5).
+    pub(crate) receipt_sidecars: Vec<super::bundle::SidecarResolution>,
     /// Files listed by the locator that failed to open/read during acquisition.
     pub(crate) unreadable: Vec<(Where, String)>,
 }
@@ -244,8 +247,75 @@ pub(super) fn assemble(
             validator.as_ref(),
         ));
     }
+    load.receipt_sidecars = collect_receipt_sidecars(fs, loaded, opts, numbers, &load.bundles);
     load.counts = count(&load);
     load
+}
+
+fn collect_receipt_sidecars(
+    fs: &impl Filesystem,
+    loaded: &Loaded,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+    bundles: &[Bundle],
+) -> Vec<super::bundle::SidecarResolution> {
+    let mut cached: BTreeMap<(&str, &str, u64), &super::bundle::SidecarResolution> =
+        BTreeMap::new();
+    for bundle in bundles {
+        for sidecar in &bundle.sidecars {
+            if let Some(file) = sidecar.receipt_file.as_deref() {
+                cached.insert((file, bundle.run.as_str(), sidecar.seq), sidecar);
+            }
+        }
+    }
+
+    let mut resolved = Vec::new();
+    for (kind, read) in &loaded.reads {
+        if *kind == Where::History
+            || !matches!(
+                read.identity,
+                Some(super::file::FileIdentity::Receipt { .. })
+            )
+        {
+            continue;
+        }
+        let mut counts: BTreeMap<(&str, u64), usize> = BTreeMap::new();
+        for r in &read.records {
+            if r.value
+                .as_object()
+                .is_some_and(|obj| super::identity::is_protocol_record(obj, "sidecar"))
+            {
+                *counts.entry((r.run.as_str(), r.seq)).or_insert(0) += 1;
+            }
+        }
+        for r in &read.records {
+            let Some(obj) = r.value.as_object() else {
+                continue;
+            };
+            if !super::identity::is_protocol_record(obj, "sidecar") {
+                continue;
+            }
+            let unique_in_file = counts.get(&(r.run.as_str(), r.seq)).copied() == Some(1);
+            if unique_in_file
+                && let Some(existing) = cached.get(&(read.path.as_str(), r.run.as_str(), r.seq))
+            {
+                resolved.push((*existing).clone());
+                continue;
+            }
+            resolved.push(super::bundle::resolve_receipt_sidecar(
+                fs,
+                &r.run,
+                *kind,
+                &read.path,
+                r.line,
+                r.seq,
+                obj,
+                (opts.sidecars, numbers),
+                read.quarantine_token.as_deref(),
+            ));
+        }
+    }
+    resolved
 }
 
 /// A receipt the locator listed but could not inspect is not read. When that failure names a
