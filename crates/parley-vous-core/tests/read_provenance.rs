@@ -9,14 +9,21 @@
     reason = "test code fails loudly"
 )]
 
+mod read_common;
+mod read_local_user;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
 use parley_vous_core::read::{
-    Bundle, Load, LoadedRecord, PairStatus, Validator, resolve_provenance,
+    Bundle, DefectCode, FromInvalidReason, FromStatus, Load, LoadOptions, LoadedRecord, PairStatus,
+    TriggeredByStatus, Validator, resolve_provenance,
 };
-use serde_json::Value;
+use read_common::{RECEIPTS, lines, put, transform, world};
+use read_local_user::load_receipts;
+use serde_json::{Value, json};
 
 fn corpus_path(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -245,4 +252,995 @@ fn no_reference_emits_nothing() {
     let report = resolve_provenance(&load);
     assert_eq!(report.from, []);
     assert_eq!(report.triggered_by, []);
+}
+
+// ---- #820 regressions: slot-level copy disagreement, CopiesProjectedDisagree,
+//      cross-event CopiesDisagree, conflicting_runs -> triggered_by, Partial heads,
+//      Table 5a (all 8 negative rules), and O(V+E) edge-level cycle reachability --------
+
+const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const SHA_C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const SHA_D: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
+const HISTORY: &str = "/work/.parley-vous/history";
+
+fn world_with_history() -> (MemoryFilesystem, MemoryEnvironment, LoadOptions) {
+    let (fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    (fs, env, LoadOptions::default())
+}
+
+fn put_history(fs: &mut MemoryFilesystem, opts: &mut LoadOptions, name: &str, bytes: &[u8]) {
+    put(fs, &format!("{HISTORY}/{name}"), bytes);
+    opts.locate.history.push(format!("{HISTORY}/{name}"));
+}
+
+fn head_record(
+    run: &str,
+    seq: u64,
+    t: u64,
+    tool: &str,
+    inputs: &Value,
+    triggered_by: Option<(&str, u64)>,
+    schema_version: &str,
+) -> Value {
+    let mut obj = json!({
+        "event": "receipt.head",
+        "t": t,
+        "seq": seq,
+        "run": run,
+        "tool": tool,
+        "v": "1.0.0",
+        "session": "s",
+        "argv": [tool],
+        "resolved": {},
+        "inputs": inputs,
+        "effects": {"reads": [], "writes": [], "network": false, "idempotent": false},
+        "_schema": {"id": "parley-vous.receipt.head", "version": schema_version},
+        "producer": {"tool": tool, "v": "1.0.0", "hostname": "h"}
+    });
+    if let Some((tb_run, tb_seq)) = triggered_by {
+        obj.as_object_mut().unwrap().insert(
+            "triggered_by".to_owned(),
+            json!({"run": tb_run, "seq": tb_seq}),
+        );
+    }
+    obj
+}
+
+fn outputs_record(run: &str, seq: u64, t: u64, outputs: &Value) -> Value {
+    json!({
+        "event": "receipt.outputs",
+        "t": t,
+        "seq": seq,
+        "run": run,
+        "outputs": outputs,
+        "_schema": {"id": "parley-vous.receipt.outputs", "version": "1.0.0"},
+        "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"}
+    })
+}
+
+fn step_record(run: &str, seq: u64, t: u64) -> Value {
+    json!({
+        "event": "receipt.step",
+        "t": t,
+        "seq": seq,
+        "run": run,
+        "decision": "step",
+        "because": "test",
+        "_schema": {"id": "parley-vous.receipt.step", "version": "1.0.0"},
+        "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"}
+    })
+}
+
+fn inputs_record(run: &str, seq: u64, t: u64, inputs: &Value) -> Value {
+    json!({
+        "event": "receipt.inputs",
+        "t": t,
+        "seq": seq,
+        "run": run,
+        "inputs": inputs,
+        "_schema": {"id": "parley-vous.receipt.inputs", "version": "1.0.0"},
+        "producer": {"tool": "cons", "v": "1.0.0", "hostname": "h"}
+    })
+}
+
+fn from_input(path: &str, sha256: &str, target_run: &str, target_slot: &str) -> Value {
+    json!({
+        "path": path,
+        "role": "data",
+        "sha256": sha256,
+        "from": {"run": target_run, "slot": target_slot}
+    })
+}
+
+fn out_produce(slot: &str, path: &str, sha256: &str) -> Value {
+    json!({
+        "slot": slot,
+        "path": path,
+        "op": "produce",
+        "sha256": sha256,
+        "bytes": 10
+    })
+}
+
+fn jsonl(records: &[Value]) -> Vec<u8> {
+    let encoded: Vec<String> = records.iter().map(Value::to_string).collect();
+    lines(&encoded)
+}
+
+fn find_from<'a>(
+    report: &'a parley_vous_core::read::ProvenanceReport,
+    consumer_run: &str,
+    consumer_seq: u64,
+    input_index: usize,
+) -> &'a parley_vous_core::read::FromResolution {
+    report
+        .from
+        .iter()
+        .find(|f| {
+            f.consumer_run == consumer_run
+                && f.consumer_seq == consumer_seq
+                && f.input_index == input_index
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "missing from ({consumer_run}, {consumer_seq}, {input_index}) in {:?}",
+                report.from
+            )
+        })
+}
+
+fn find_tb<'a>(
+    report: &'a parley_vous_core::read::ProvenanceReport,
+    run: &str,
+) -> &'a parley_vous_core::read::TriggeredByResolution {
+    report
+        .triggered_by
+        .iter()
+        .find(|t| t.run == run)
+        .unwrap_or_else(|| {
+            panic!(
+                "missing triggered_by for {run} in {:?}",
+                report.triggered_by
+            )
+        })
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn agreeing_slot_stays_matched_when_sibling_slot_disagrees_across_copies() {
+    // Oracle: RFC 0001 Table 1b & C7 — slot-level copy comparison marks only disagreeing slots conflicting.
+    let (mut fs, env, mut opts) = world_with_history();
+    let copy1 = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s2", "b.txt", SHA_B)
+        ]),
+    );
+    let copy2 = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s2", "b.txt", SHA_C)
+        ]),
+    );
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("b.txt", SHA_B, "p1", "s2")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[copy1]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy2]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let p1 = load.bundles.iter().find(|b| b.run == "p1").unwrap();
+    assert!(
+        p1.defects
+            .iter()
+            .any(|d| d.code == DefectCode::CopiesDisagree)
+    );
+
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn slot_only_in_discarded_copy_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1b & C7 — a slot bound only in a discarded copy conflicts with the copy omitting it.
+    let (mut fs, env, mut opts) = world_with_history();
+    let copy1 = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let copy2 = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s3", "d.txt", SHA_D)
+        ]),
+    );
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("d.txt", SHA_D, "p1", "s3")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[copy1]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy2]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn slot_only_in_stood_copy_resolves_conflicting() {
+    // Oracle: RFC 0001 C7 — copy order never picks a winner; symmetric to discarded-copy-only.
+    let (mut fs, env, mut opts) = world_with_history();
+    let copy1 = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s3", "d.txt", SHA_D)
+        ]),
+    );
+    let copy2 = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("d.txt", SHA_D, "p1", "s3")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[copy1]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy2]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+fn superseded_projection_does_not_conflict_with_unprojected_outputs() {
+    // Oracle: spec §8 — an unprojected receipt copy supersedes a projected history copy.
+    let (mut fs, env, mut opts) = world_with_history();
+    let receipt = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s2", "b.txt", SHA_B)
+        ]),
+    );
+    let proj_outputs = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("b.txt", SHA_B, "p1", "s2")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[receipt]));
+    put_history(
+        &mut fs,
+        &mut opts,
+        "proj.jsonl",
+        &lines(&[
+            transform("p1", 9, "narrow", SHA_A),
+            proj_outputs.to_string(),
+        ]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(find_from(&report, "c1", 1, 1).status, FromStatus::Matched);
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn copies_projected_disagree_on_outputs_resolves_slot_level_conflicting_and_matched() {
+    // Oracle: RFC 0001 Table 1b & C7 — two sole projections disagreeing on outputs produce
+    // CopiesProjectedDisagree: agreeing slots stay Matched, disagreeing/one-sided slots are Conflicting.
+    let (mut fs, env, mut opts) = world_with_history();
+    let proj_a = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s2", "b.txt", SHA_B)
+        ]),
+    );
+    let proj_b = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s1", "a.txt", SHA_A),
+            out_produce("s2", "b.txt", SHA_C),
+            out_produce("s3", "d.txt", SHA_D)
+        ]),
+    );
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([
+            from_input("a.txt", SHA_A, "p1", "s1"),
+            from_input("b.txt", SHA_B, "p1", "s2"),
+            from_input("d.txt", SHA_D, "p1", "s3")
+        ]),
+        None,
+        "1.0.0",
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "a.jsonl",
+        &lines(&[transform("p1", 9, "proj-a", SHA_A), proj_a.to_string()]),
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "b.jsonl",
+        &lines(&[transform("p1", 9, "proj-b", SHA_B), proj_b.to_string()]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let p1 = load.bundles.iter().find(|b| b.run == "p1").unwrap();
+    assert!(
+        p1.defects
+            .iter()
+            .any(|d| d.code == DefectCode::CopiesProjectedDisagree)
+    );
+
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::Conflicting
+    );
+    assert_eq!(
+        find_from(&report, "c1", 1, 2).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn copies_projected_disagree_on_triggered_by_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1c — two sole projections disagreeing on triggered_by resolve Conflicting.
+    let (mut fs, env, mut opts) = world_with_history();
+    let parent1 = head_record("parent-1", 1, 90, "p", &json!([]), None, "1.0.0");
+    let parent2 = head_record("parent-2", 1, 91, "p", &json!([]), None, "1.0.0");
+    let child_a = head_record(
+        "child",
+        1,
+        100,
+        "c",
+        &json!([]),
+        Some(("parent-1", 1)),
+        "1.0.0",
+    );
+    let child_b = head_record(
+        "child",
+        1,
+        100,
+        "c",
+        &json!([]),
+        Some(("parent-2", 1)),
+        "1.0.0",
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/parents.jsonl"),
+        &jsonl(&[parent1, parent2]),
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "a.jsonl",
+        &lines(&[transform("child", 9, "proj-a", SHA_A), child_a.to_string()]),
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "b.jsonl",
+        &lines(&[transform("child", 9, "proj-b", SHA_B), child_b.to_string()]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_tb(&report, "child").status,
+        TriggeredByStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn copies_projected_disagree_on_head_tool_marks_target_run_conflicting() {
+    // Oracle: RFC 0001 contracts (run-id collision) — two sole projections of a head with different
+    // tool mark the run conflicting for both `from` and `triggered_by`.
+    let (mut fs, env, mut opts) = world_with_history();
+    let head_a = head_record("p1", 1, 100, "tool-a", &json!([]), None, "1.0.0");
+    let head_b = head_record("p1", 1, 100, "tool-b", &json!([]), None, "1.0.0");
+    let out = outputs_record("p1", 2, 101, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        102,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        Some(("p1", 1)),
+        "1.0.0",
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "a.jsonl",
+        &lines(&[
+            transform("p1", 9, "proj-a", SHA_A),
+            head_a.to_string(),
+            out.to_string(),
+        ]),
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "b.jsonl",
+        &lines(&[
+            transform("p1", 9, "proj-b", SHA_B),
+            head_b.to_string(),
+            out.to_string(),
+        ]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+    assert_eq!(
+        find_tb(&report, "c1").status,
+        TriggeredByStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn cross_event_copies_disagree_outputs_stood_step_discarded_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1b & C7 — cross-event CopiesDisagree at the outputs seq conflicts.
+    let (mut fs, env, mut opts) = world_with_history();
+    let out = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let step = step_record("p1", 2, 100);
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[out]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[step]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn cross_event_copies_disagree_step_stood_outputs_discarded_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1b & C7 — reversed order (step stood, outputs discarded) still conflicts.
+    let (mut fs, env, mut opts) = world_with_history();
+    let step = step_record("p1", 2, 100);
+    let out = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[step]));
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[out]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn cross_event_copies_disagree_on_triggered_by_carrier_resolves_conflicting() {
+    // Oracle: RFC 0001 Table 1c — cross-event CopiesDisagree on a triggered_by carrier conflicts in both orders.
+    let parent = head_record("parent", 1, 90, "p", &json!([]), None, "1.0.0");
+    let head = head_record(
+        "child",
+        1,
+        100,
+        "c",
+        &json!([]),
+        Some(("parent", 1)),
+        "1.0.0",
+    );
+    let step = step_record("child", 1, 100);
+
+    // Order 1: head stood, step discarded.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/parent.jsonl"),
+            &jsonl(std::slice::from_ref(&parent)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/child.jsonl"),
+            &jsonl(std::slice::from_ref(&head)),
+        );
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(&step)),
+        );
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_tb(&report, "child").status,
+            TriggeredByStatus::Conflicting
+        );
+    }
+
+    // Order 2: step stood, head discarded.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/parent.jsonl"),
+            &jsonl(&[parent]),
+        );
+        put(&mut fs, &format!("{RECEIPTS}/child.jsonl"), &jsonl(&[step]));
+        put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[head]));
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_tb(&report, "child").status,
+            TriggeredByStatus::Conflicting
+        );
+    }
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn triggered_by_into_run_with_conflicting_heads_resolves_conflicting() {
+    // Oracle: RFC 0001 contracts — two heads with one run and different tool/t make EVERY reference
+    // into that run (both `from` and `triggered_by`) resolve `conflicting`.
+    let records = vec![
+        head_record("parent", 1, 100, "tool-a", &json!([]), None, "1.0.0"),
+        head_record("parent", 2, 100, "tool-b", &json!([]), None, "1.0.0"),
+        head_record(
+            "child",
+            1,
+            101,
+            "c",
+            &json!([]),
+            Some(("parent", 1)),
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    let tb = find_tb(&report, "child");
+    assert_eq!(tb.status, TriggeredByStatus::Conflicting);
+    assert_eq!(tb.target_run.as_deref(), Some("parent"));
+    assert_eq!(tb.target_seq, Some(1));
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn same_seq_head_copies_disagree_on_tool_marks_run_conflicting_for_from_and_triggered_by() {
+    // Oracle: RFC 0001 contracts — two unprojected copies of one head seq with different tool
+    // mark the run conflicting for both `from` and `triggered_by`.
+    let (mut fs, env, mut opts) = world_with_history();
+    let head1 = head_record("p1", 1, 100, "tool-a", &json!([]), None, "1.0.0");
+    let head2 = head_record("p1", 1, 100, "tool-b", &json!([]), None, "1.0.0");
+    let out = outputs_record("p1", 2, 101, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        102,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        Some(("p1", 1)),
+        "1.0.0",
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/p1.jsonl"),
+        &jsonl(&[head1, out]),
+    );
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[head2]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+    assert_eq!(
+        find_tb(&report, "c1").status,
+        TriggeredByStatus::Conflicting
+    );
+}
+
+#[test]
+fn partial_future_version_head_does_not_poison_conflicting_runs() {
+    // Oracle: RFC 0001 Table 1a & spec §4.5 — a Validation::Partial future-version receipt.head
+    // is not interpreted and must not poison conflicting_runs.
+    let records = vec![
+        head_record("p1", 1, 100, "tool-a", &json!([]), None, "1.0.0"),
+        head_record("p1", 2, 200, "tool-b", &json!([]), None, "99.0.0"),
+        outputs_record("p1", 3, 101, &json!([out_produce("s1", "a.txt", SHA_A)])),
+        head_record(
+            "c1",
+            1,
+            102,
+            "cons",
+            &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+            Some(("p1", 1)),
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(find_tb(&report, "c1").status, TriggeredByStatus::Held);
+}
+
+#[test]
+fn partial_future_version_head_copy_at_same_seq_does_not_poison_conflicting_runs() {
+    // Oracle: RFC 0001 Table 1a & spec §4.5 — a Partial future-version copy of a head at the same
+    // seq must not poison conflicting_runs.
+    let (mut fs, env, mut opts) = world_with_history();
+    let head_v1 = head_record("p1", 1, 100, "tool-a", &json!([]), None, "1.0.0");
+    let head_v99 = head_record("p1", 1, 200, "tool-b", &json!([]), None, "99.0.0");
+    let out = outputs_record("p1", 2, 101, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let consumer = head_record(
+        "c1",
+        1,
+        102,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        Some(("p1", 1)),
+        "1.0.0",
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/p1.jsonl"),
+        &jsonl(&[head_v1, out]),
+    );
+    put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[head_v99]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(find_tb(&report, "c1").status, TriggeredByStatus::Held);
+}
+
+#[test]
+fn mixed_cyclic_and_acyclic_from_on_same_consumer_marks_only_cyclic_edge_invalid() {
+    // Oracle: OG-30 — cycle detection is edge-level; an independent acyclic `from` on a consumer
+    // that also has a cyclic `from` resolves Matched, not Invalid(Cycle).
+    let records = vec![
+        outputs_record("p0", 2, 90, &json!([out_produce("s0", "base.txt", SHA_B)])),
+        head_record(
+            "r1",
+            1,
+            100,
+            "tool-a",
+            &json!([
+                from_input("self.txt", SHA_A, "r1", "s1"),
+                from_input("base.txt", SHA_B, "p0", "s0")
+            ]),
+            None,
+            "1.0.0",
+        ),
+        outputs_record("r1", 2, 101, &json!([out_produce("s1", "self.txt", SHA_A)])),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+
+    let cyclic = find_from(&report, "r1", 1, 0);
+    assert_eq!(cyclic.status, FromStatus::Invalid);
+    assert_eq!(cyclic.invalid_reason, Some(FromInvalidReason::Cycle));
+    assert!(cyclic.cycle);
+
+    let acyclic = find_from(&report, "r1", 1, 1);
+    assert_eq!(acyclic.status, FromStatus::Matched);
+    assert_eq!(acyclic.invalid_reason, None);
+    assert!(!acyclic.cycle);
+}
+
+#[test]
+fn later_receipt_inputs_referencing_earlier_same_run_output_resolves_matched() {
+    // Oracle: OG-30 — a later `receipt.inputs` referencing an earlier `receipt.outputs` in the
+    // same run is acyclic and must resolve Matched, not Invalid(Cycle).
+    let records = vec![
+        head_record("r1", 1, 100, "tool-a", &json!([]), None, "1.0.0"),
+        outputs_record("r1", 2, 101, &json!([out_produce("s1", "a.txt", SHA_A)])),
+        inputs_record(
+            "r1",
+            3,
+            102,
+            &json!([from_input("a.txt", SHA_A, "r1", "s1")]),
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    let res = find_from(&report, "r1", 3, 0);
+    assert_eq!(res.status, FromStatus::Matched);
+    assert_eq!(res.invalid_reason, None);
+    assert!(!res.cycle);
+}
+
+#[test]
+fn downstream_consumer_of_cyclic_producer_is_not_marked_cyclic() {
+    // Oracle: OG-30 — edge-level cycle membership marks only edges on a cycle, never downstream edges.
+    let records = vec![
+        head_record(
+            "r1",
+            1,
+            100,
+            "tool-a",
+            &json!([from_input("self.txt", SHA_A, "r1", "s1")]),
+            None,
+            "1.0.0",
+        ),
+        outputs_record("r1", 2, 101, &json!([out_produce("s1", "self.txt", SHA_A)])),
+        head_record(
+            "c2",
+            1,
+            102,
+            "cons",
+            &json!([from_input("self.txt", SHA_A, "r1", "s1")]),
+            None,
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+
+    let cyclic = find_from(&report, "r1", 1, 0);
+    assert_eq!(cyclic.status, FromStatus::Invalid);
+    assert_eq!(cyclic.invalid_reason, Some(FromInvalidReason::Cycle));
+    assert!(cyclic.cycle);
+
+    let downstream = find_from(&report, "c2", 1, 0);
+    assert_eq!(downstream.status, FromStatus::Matched);
+    assert_eq!(downstream.invalid_reason, None);
+    assert!(!downstream.cycle);
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn deep_linear_provenance_chain_stays_linear_time_and_stack_safe() {
+    // Oracle: #820 risk guard — O(V+E) iterative SCC handles deep chains without quadratic blowup or stack overflow.
+    const N: usize = 2_000;
+    let mut records = Vec::with_capacity(N * 2);
+    records.push(head_record("r0", 1, 100, "t", &json!([]), None, "1.0.0"));
+    records.push(outputs_record(
+        "r0",
+        2,
+        101,
+        &json!([out_produce("s", "f.txt", SHA_A)]),
+    ));
+    for i in 1..N {
+        let run = format!("r{i}");
+        let prev = format!("r{}", i - 1);
+        records.push(head_record(
+            &run,
+            1,
+            100 + u64::try_from(i).unwrap(),
+            "t",
+            &json!([from_input("f.txt", SHA_A, &prev, "s")]),
+            None,
+            "1.0.0",
+        ));
+        records.push(outputs_record(
+            &run,
+            2,
+            100 + u64::try_from(i).unwrap(),
+            &json!([out_produce("s", "f.txt", SHA_A)]),
+        ));
+    }
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    assert_eq!(report.from.len(), N - 1);
+    assert!(
+        report
+            .from
+            .iter()
+            .all(|f| f.status == FromStatus::Matched && !f.cycle)
+    );
+}
+
+#[test]
+#[ignore = "RED: #820"]
+fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
+    // Oracle: RFC 0001 Table 5a & conformance/og/OG-47/records.jsonl — all 8 `table5a_negative`
+    // records must be rejected (never bind a slot), while all 7 `golden` records bind normally.
+    let path = corpus_path("OG-47/records.jsonl");
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let mut negative_checked = 0usize;
+    let mut golden_checked = 0usize;
+
+    for (line_no, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let fx: Value = serde_json::from_str(line)
+            .unwrap_or_else(|e| panic!("OG-47:{}: invalid json: {e}", line_no + 1));
+        let name = fx["name"].as_str().unwrap();
+        let group = fx["group"].as_str().unwrap();
+        let run = fx["record"]["run"].as_str().unwrap().to_owned();
+        let first_slot = fx["record"]["outputs"][0]["slot"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let record = fx["record"].clone();
+        let consumer = head_record(
+            "consumer",
+            1,
+            1_766_091_699_999,
+            "cons",
+            &json!([from_input("x.bin", SHA_A, &run, &first_slot)]),
+            None,
+            "1.0.0",
+        );
+
+        match group {
+            "table5a_negative" => {
+                let load = load_from_records(&[record, consumer]);
+                let report = resolve_provenance(&load);
+                let got = find_from(&report, "consumer", 1, 0);
+                assert_eq!(
+                    got.status,
+                    FromStatus::Unresolved,
+                    "OG-47 table5a_negative fixture {name} must not bind slot {first_slot}, got {got:?}"
+                );
+                negative_checked += 1;
+            }
+            "golden" => {
+                let load = load_from_records(&[record, consumer]);
+                let report = resolve_provenance(&load);
+                let got = find_from(&report, "consumer", 1, 0);
+                assert_ne!(
+                    got.status,
+                    FromStatus::Unresolved,
+                    "OG-47 golden fixture {name} must bind slot {first_slot}, got {got:?}"
+                );
+                golden_checked += 1;
+            }
+            _ => {}
+        }
+    }
+
+    assert_eq!(
+        negative_checked, 8,
+        "expected all 8 OG-47 table5a_negative fixtures"
+    );
+    assert_eq!(golden_checked, 7, "expected all 7 OG-47 golden fixtures");
 }
