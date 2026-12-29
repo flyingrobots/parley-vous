@@ -1,199 +1,141 @@
-# parley-emit-py
+# parley-vous (Python adapter)
 
-The Python writer: `packages/parley-vous-py/parley_emit.py`, one file, standard library only,
-Python 3.9 or later. A tool conforms to the [specification](../../../spec/parley-vous-v0.3.md) by
-vendoring the file, defining itself with `define_tool` and running its handler under `main`. This
-page is the reference for what the file does on `main`; the package
-[README](../../../packages/parley-vous-py/README.md) is the front door, with a captured run and the
-vendoring command, and the [test plan](test-plan.md) beside this page is the contract ledger.
+The Python adapter lives in `packages/parley-vous-py` and ships as the PyPI distribution `parley-vous` (import package `parley_vous`, plus generated PEP 561 `TypedDict` modules `parley_vous_messages` and `parley_vous_bridge`). It targets Python 3.9 or later with `wasmtime` as its runtime dependency, delegating all writer and reader protocol rules to the bundled Rust/WebAssembly core (`parley_vous/core/parley-vous.wasm` and `identity.json`).
 
-It is the repository's second conforming writer. The first is the TypeScript
-[parley-emit](../parley-emit/README.md); this one mirrors its shape, its lifecycle and its `inv`
-derivation, and the README's last section names every place it differs.
+This page is the living reference for how the Python adapter works on `main`; the package [README](../../../packages/parley-vous-py/README.md) is the front door with installation steps and captured runs, [examples/hello/python](../../../examples/hello/python/README.md) is the end-to-end SDL example, and the [test plan](test-plan.md) beside this page is the contract ledger.
 
-## Lifecycle, as the writer performs it
+## Architecture and fail-closed loading
 
-1. Split `argv` at the first `--`, which is removed: everything after it is the tool's, untouched
-   (flyingrobots/parley#103). Before it, set aside the writer's flags (`--human`, `--humanize`,
-   `--dry-run`, `--schema`, `--help`, `-h`); the command is the first argument that remains, and
-   only that one argument is removed (flyingrobots/parley#101); a tool with one command may omit it.
-2. Classify the declared secrets of every command into flags, variables and logical sources, and
-   collect the values the flags and variables carry. Choose a run id carrying none of them. A
-   session carrying one is `startup.secret_in_identity`; no command named is
-   `startup.unknown_command`; both are one `startup.failed` line on stderr and exit 3 (§3.2).
-3. Replace `sys.stdout` and `sys.stderr` with capturing objects (§1.2). Resolve the running
-   command's declared credential sources; a resolver that raises means not present.
-4. Reserve the receipt (§3.1, §5, §5.2): `.parley-vous/.gitignore` holding `*`, and no negation that
-   can re-include `receipts/` (flyingrobots/parley#109; a negation the writer cannot evaluate
-   exactly counts as one, by the rule `_negation_reaches_receipts` states and the TypeScript
-   writer shares: an inner `/`, a backslash, a character outside printable ASCII, a bracket
-   expression that is unterminated or holds `[:`, `[=` or `[.`, or a line holding a NUL byte),
-   created whole if absent and never
-   overwritten, then `.parley-vous/receipts/<run>.jsonl` opened exclusively; otherwise the
-   state directory `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, keyed as `parley-vous/read` looks for
-   it. With neither, `startup.receipt_unwritable` or `startup.secret_in_path`, exit 3.
-5. Call the tool's `resolved` and `inputs` callbacks. A raise is `startup.arguments_invalid`,
-   exit 3, and the reserved receipt is removed.
-6. Redact `argv`, `resolved` and the input descriptors (§5.3); compute `inv` when no inputs are
-   declared (§2.2).
-7. Emit the bootstrap line (stdout, `seq: 0`), then the head (receipt, `seq: 1`), then any sink
-   failure the bootstrap write met, then the text captured so far, then a `receipt.relocated`
-   warning if the receipt went to the state directory for a reason worth saying.
-8. Enforce retention for this tool (§5.1), recorded as a step.
-9. For `--schema` or `--help`, emit the `command` and `schema` lines and close (§4.1, §4.2).
-   Otherwise run the handler. An exception from it is an `error` line, with the traceback in the
-   receipt copy only (§6).
-10. Put the original `sys.stdout` and `sys.stderr` back, then close with `end` (§3.3):
-    `receipt.inputs` first when inputs are declared, then the status — 2 after a reported error,
-    4 after any sink failure or a record withheld because redaction made it invalid, else 0 or
-    what the tool passed to `run.end`.
+`parley_vous` holds no protocol rules, JSON Schema validators, secret redactors, or receipt rankers in Python. Every protocol decision crosses `Bridge` into the Rust/WebAssembly core through the 33 WIT port operations implemented by `PosixPorts`.
+
+| Component | Module | Role |
+| --- | --- | --- |
+| Core verification | `parley_vous/core_loader.py` | Verifies `parley-vous.wasm` SHA-256 and matches the core's reported `core`, `schemaSetDigest`, and `bridgeSetDigest` against `identity.json`, raising `CoreIdentityError` on mismatch. |
+| ABI and bridge | `parley_vous/abi.py`, `parley_vous/bridge.py` | Bounds-checks WIT enum/variant tags, guards against re-entrant guest calls, discards poisoned instances on trap/exception, and releases tracked directory handles. |
+| POSIX host ports | `parley_vous/posix_host.py`, `parley_vous/ports.py` | Enforces normalised absolute paths, `O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC`, ownership checks, and symlink refusal. |
+| Writer adapter | `parley_vous/write.py` | Exposes `load_writer_bridge`, `declare_tool`, `invoke_writer_hook`, `conduct_core_writer`, and `OpenedRun`. |
+| Reader adapter | `parley_vous/read.py` | Exposes `load_reader_bridge`, `load_receipts`, `read`, `query_receipts`, `open_records`, `plan_query`, `plan_open`, `apply_reader_rule`, and `invoke_reader_validator`. |
+| Generated types | `parley_vous_messages.py`, `parley_vous_bridge.py` | Wesley-generated `TypedDict` definitions (bundled with `parley_vous/py.typed` and sibling `.pyi` stubs in wheels). |
+
+_Table 1. Modules in `packages/parley-vous-py` and their responsibilities._
+
+Missing `wasmtime` raises `MissingCapabilityError`, and a missing or mismatched core raises `CoreIdentityError`, failing closed with no legacy fallback.
+
+## Writer lifecycle, as `conduct_core_writer` performs it
+
+`conduct_core_writer(bridge, spec, configuration, handler, resolved=None, inputs=None, *, cwd=None)` drives the core writer through its staged startup and completion sequence.
+
+1. Encode the tool declaration with `declare_tool(spec)` and call `bridge.plan_invocation` to parse writer flags (`--human`, `--humanize`, `--dry-run`, `--schema`, `--help`, `-h`) before the first `--` and select the command (spec §4.1, §4.2, §4.3; `flyingrobots/parley#101`, `flyingrobots/parley#103`). Unknown commands delegate to `bridge.start` for a `startup.failed` line and exit `3`.
+2. Call `bridge.identify_start` to classify declared secrets across commands, collect values, choose a secret-free run ID, and validate `session` identity (spec §3.2, §5.3).
+3. Call `bridge.reserve_start` to secure `.parley-vous/.gitignore` and reserve `.parley-vous/receipts/<run>.jsonl`, or relocate to `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/` when required (spec §3.1, §5, §5.2).
+4. Install `_CallbackCapture` over `sys.stdout` and `sys.stderr` (spec §1.2), then invoke the tool's `resolved` and `inputs` callbacks for non-discovery runs. Exceptions raised there are passed as `argumentFailure` to `bridge.complete_start`, producing `startup.arguments_invalid`, removing the reserved receipt, and returning exit `3`.
+5. Call `bridge.complete_start` so the core redacts `argv`, `resolved`, and input descriptors, computes `inv` when no inputs are declared (spec §2.2), emits the bootstrap line (`seq: 0`, stdout) and receipt head (`seq: 1`, receipt), reports relocation warnings, and runs per-tool retention (spec §5.1).
+6. Attach the `OpenedRun` handle to `_CallbackCapture` so captured stray output drains into `bridge.capture`, then invoke `handler(run, args)`.
+7. Translate uncaught handler outcomes: non-zero `SystemExit` reports `exit_v1` (`uncaught.exit`), `RedactionConflictError` / `RedactionUncheckedError` are already reported by the core and pass through to `end`, and any other `BaseException` reports `uncaught_v1` with the formatted traceback kept in the receipt copy only (spec §6).
+8. Flush remaining captured output, call `run.end()` (finalising inputs, enforcing status `2` after errors or `4` after sink/redaction failures), close or abort the handle, and restore `sys.stdout` and `sys.stderr` in `finally`.
+
+Every run that reaches the bootstrap line closes with an `end` line and releases its core handle before `conduct_core_writer` returns.
+
+## Reader surface
+
+`parley_vous` exposes the Rust core's reader operations through `load_reader_bridge(ports, core_dir=None)` so Python programs can load, validate, fold, rank, and query receipts using the same rules as `parley-vous/read`.
+
+| Function | Core operation | Purpose |
+| --- | --- | --- |
+| `load_receipts(bridge, *, file=None, where=None, options=None, authority=None)` | `load-receipts` | Load a named receipt file or discover and merge repository/state/history receipts; raises `RefusalError` (carrying structured `refusals`) on refusal. |
+| `plan_query(bridge, request)` / `plan_open(bridge, request)` | `plan-query` / `plan-open` | Validate a ranked query or drill-down open request without touching host I/O. |
+| `read(bridge, query, *, reader=None, load=None, complete=None, authority=None)` | `read` | Execute a recorded query (`parley-vous.query@2.0.0`, `QUERY_SCHEMA`) and return a `ReadAnswer`; `query_receipts` and `open_records` are convenience aliases. |
+| `apply_reader_rule(bridge, operation, records, ...)` | `rank-standalone` | Invoke one of `READER_OPERATIONS` (`rank`, `outcomes`, `fold`, `tool-owned`, `failure-surface`, `view-surface`, `implies-change`), also wrapped as `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, and `decide_implies_change`. |
+| `invoke_reader_validator(slot, request_bytes, *, validate=None, integer_places=None)` | Host callback slot `1` | Dispatch `validate_v1` and `integer_places_v1` validation callbacks while capturing callback stdout/stderr. |
+
+_Table 2. Python reader adapter functions and the core bridge calls they wrap._
+
+All reader calls enforce exact JSON transport and raise `RefusalError` on bridge-level refusals.
 
 ## Declared file inputs
 
-`run.read_input(path)` is the way a handler reads a declared file input. It reads the file at the
-declared path, resolved against the run's `cwd` when relative, returns the bytes, and records them
-for that input. `receipt.inputs` carries the digest of those bytes, and `inv` is derived from it,
-whatever the file holds when the run ends. The package
-[README](../../../packages/parley-vous-py/README.md#read-a-declared-file-with-runread_input) has a
-captured run of a tool that edits its input in place.
+`run.read_input(path)` is the preferred way for a handler to read a declared file input: the core reads the file through `PosixPorts`, returns the exact `bytes`, and records their SHA-256 for `receipt.inputs` and `inv` regardless of later edits to the file.
 
-A declared file that was not read through the writer, and whose bytes were not supplied with
-`run.input(path, data)`, is read by the writer when the inputs are finalised: at
-`run.finalise_inputs()`, or at `end` once the handler has finished. The digest recorded is of the
-file as it is then. For a tool that read the file by its own means and then rewrote it, or a file
-something else changed during the run, that digest and `inv` describe bytes the tool did not
-read. The run still exits 0, and the writer gives no warning.
-
-| The handler, for a declared file | What `receipt.inputs` records |
+| Handler action for a declared file | What `receipt.inputs` records |
 | --- | --- |
-| calls `run.read_input(path)` | the digest of the bytes returned |
-| calls `run.input(path, data)` | the digest of the bytes supplied |
-| calls `run.input_unreadable(path, code=...)` | `error` with that code, no digest, no `inv` |
-| does none of these | the digest of the file when the inputs are finalised, or `error: input.unreadable` if it cannot be read then |
+| `run.read_input(path)` | Digest of the bytes returned (`OSError` raised and `input.unreadable` recorded if unreadable). |
+| `run.input(path, data)` | Digest of the supplied `bytes` or UTF-8 `str`. |
+| `run.input_unreadable(path, code=...)` | `error` with that code, no digest, no `inv`. |
+| `run.digest_at_end(path)` | Marks the input as intentional digest-at-end acquisition before finalisation. |
+| None of the above | Digest of the file sampled at `run.finalise_inputs()` or `end`, or `error: input.unreadable` if unreadable then. |
 
-The last call for a path is the record. `read_input` on a file that cannot be read records the
-input as `input_unreadable` does and raises the `OSError`. It raises `ValueError` for a path that
-is not a declared input, for a `stdin` or `tree` input, and after the inputs are settled.
+_Table 3. Declared file input methods on `OpenedRun` and their effect on `receipt.inputs`._
 
-### Decided, not yet implemented: a warning for a file left to finalisation
+The last call for a given path determines the recorded descriptor; attempting to update inputs after finalisation or `end` raises `RefusalError` or `RunClosedError`.
 
-The owner decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-vous/issues/141)) that the writer will warn about the last row of the table above; until [#333](https://github.com/flyingrobots/parley-vous/issues/333) lands, it does not, and there is no opt-out. The rule will live in the core writer's inputs module (`crates/parley-vous-core/src/write/inputs.rs`) and this package will only expose it.
+### Decided, not yet implemented: default warning for a file left to finalisation
+
+It was decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-vous/issues/141)) that the core writer will warn by default when a declared file input is left to finalisation without an opt-out (`crates/parley-vous-core/src/write/inputs.rs`, tracked in [#333](https://github.com/flyingrobots/parley-vous/issues/333)).
 
 | Part | What was decided |
 | --- | --- |
-| The warning | The trigger: one warning for each declared file input whose digest the writer took itself at finalisation (an explicit finalise call or `end`), unless an opt-out declares it digest-at-end. A recoverable opt-out (from the tool's declared policy or recorded configuration) suppresses both the console and the receipt warning; a dynamic opt-out that cannot be recovered from existing evidence suppresses only the console warning, and the receipt warning stays (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
-| A fallback read that fails | Only the existing `error: input.unreadable`, and no warning, since no digest stands for unread bytes (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
-| Inputs covered | Declared files only: a `tree` (directory) input is out of scope ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and a `stdin` input has its own rule, `error: input.unread` and no `inv` when nothing was supplied |
-| The opt-out | A per-input declaration of an intentional digest-at-end acquisition policy, recoverable from the tool's declared policy or recorded configuration |
-| A dynamic opt-out existing evidence cannot recover | The console warning is suppressed; the receipt warning is kept |
-| Schemas | No new version of `receipt.inputs` or `receipt.head` |
+| The warning | Emit one warning per declared file input digested by fallback at finalisation unless an opt-out declares digest-at-end acquisition. |
+| Fallback read failure | Emit only `error: input.unreadable` and no warning, because no digest stands for unread bytes. |
+| Inputs covered | Declared files only: `tree` inputs are out of scope ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and an unsupplied `stdin` input records `error: input.unread` with no `inv`. |
+| Schemas | No new version of `receipt.inputs` or `receipt.head`. |
 
-The rule warns by default, and a tool that means to digest at the end says so for each input. Three other options were rejected.
+_Table 4. Summary of the #141/#333 fallback-digest warning ruling._
 
-| Rejected option | Why |
-| --- | --- |
-| Silent, as today | Such a receipt cannot be told apart from one whose digest follows the read |
-| Provenance on the descriptor | It needs new versions of `receipt.inputs` and `receipt.head`, and cannot be undone once released |
-| Refuse the run | It breaks tools that rely on the default path, among them footprint and taskalisk |
-
-What a digest proves stays limited, with or without the warning. An end-of-handler digest describes the bytes sampled at that moment, not necessarily the bytes the tool or a subprocess consumed earlier. `read_input` establishes which bytes the helper returned, not whether the application used them. The absence of a warning is not proof of consumption.
+`OpenedRun.digest_at_end(path)` already forwards the `digest_at_end` action to the core bridge so Python tools stay aligned as the core rule lands.
 
 ## A record redaction made invalid
 
-Spec §5.3 forbids publishing a record that redaction made invalid under its declared schema
-(flyingrobots/parley#131), and does not exempt a program that holds the schema and cannot
-evaluate it (flyingrobots/parley#144). The writer holds every schema document it can check against, by exact
-pair: the ones it ships and the ones the tool declared on its emitted and error types.
+Spec §5.3 forbids publishing a tool-emitted record that redaction made invalid under its declared schema (`flyingrobots/parley#131`), and withholds a redacted record whose declared schema cannot be evaluated (`flyingrobots/parley#144`). The Rust core performs all scrubbing and validation before any byte reaches `stdout`, `stderr`, or the receipt, and `OpenedRun._emit` translates core refusals into typed Python exceptions.
 
-| Step | Behaviour |
-| --- | --- |
-| Trigger | The scrub replaced something in a record the tool emitted. A writer-built record never triggers it: the head, `end`, `redaction`, `sidecar`, `receipt.inputs`, discovery lines, the writer's own warnings and its redaction errors are emitted with the writer flag. That flag narrows the scrub so the record stays valid under its released schema. Left alone: the envelope; field names; numbers and booleans; the strings under `sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` and `error`; the head's `redacted` object, written as built (its lists of names are scrubbed when it is built; its indexes and JSON Pointers are locations); and a `schema` line's document. Scrubbed: every other string. So a declared secret equal to one of the protocol's words (`create`, `paths`, `input.unreadable`) changes nothing in such a record, while the same value in `intent`, a `scope`, an input's `path` or `role`, a `problem` or `argv` is replaced. The records the writer raises on its own account are writer-built too (flyingrobots/parley#161): `uncaught.exception`, `uncaught.exit` and `uncaught.writer_failure` from `main`, the retention steps and the captured-output step. Their field names (`code`, `problem`, `remedy`, `decision`, `because`, `detail`, and `traceback`, `stream`, `text`, `receipts` inside `detail`) and the writer's own `code` stay whatever a declared secret's value is; every string in them is scrubbed, the tool's text included: an exception's name and message, a traceback, a captured line, a file name. A step or an error the tool itself emits is the tool's record: scrubbed in full, keys included, and checked |
-| Check | Before any copy is written and before a `seq` is taken, the stream copy and, with `receipt_extra`, the receipt copy are each validated as scrubbed and as the tool handed them over. A failure the scrubbed copy has and the original did not is a conflict |
-| Schema not evaluable | The pair has a schema document the checker cannot evaluate: one that uses a keyword outside its subset, a keyword whose value has the wrong shape (`enum: 5`), or a `pattern` this writer will not answer for (one the translation for Python's `re` does not cover, such as `\\p{Lu}`, a named group, a back-reference or a lookbehind of any width, or one ECMAScript itself rejects). The two writers can differ on which schemas they can evaluate, and each refuses what it cannot; where both evaluate one, they agree. No such document makes the checker throw: `check_record` answers `unsupported`, in a redaction check, in `validate_line` and when called directly. The writer cannot show the redacted record is valid, so it withholds it exactly as it withholds a conflict: one writer-built `error`, code `redaction.schema_unchecked`, with `detail` `{schema: {id, version}, redacted}`, and the call raises `ParleyRedactionUnchecked`, a `ParleyRedactionConflict` with empty `pointers`, the `redacted` pointers and `construct` (what `schema_subset_gap` reports). The construct is part of the schema, so it is on the exception and never on the line; it is left off the exception too if it would carry a declared secret value. The code means not checked: it does not say the record was invalid, and no secret was exposed, since the value was replaced first. The trigger is any redaction in such a record, even when the secret sat in an unconstrained string and the redacted record would still have been valid: nothing is established about a schema the checker did not evaluate. The remedies are to keep the declared schema within the checker's keywords (the package README lists them) or to keep declared secrets out of emitted records. Removing the `schema` document removes the refusal and the check together, which is the spec's exemption and not a fix |
-| Not checked | A pair with no schema document, which spec §5.3 exempts: the record is written as before. A record the scrub did not change is never checked, whatever its schema. A record already invalid in the same way is written as before |
-| Report | One writer-built `error`, code `redaction.schema_conflict`, on stderr and in the receipt. `problem` and `detail` (`schema: {id, version}`, `at`, `redacted`) name the fields by JSON Pointer and the schema pair. The checker's text is deliberately not used: it can quote the schema, and the value is the secret or sits beside it. Being writer-built, the error is not checked again, so it cannot raise another |
-| Refusal | The call raises `ParleyRedactionConflict`. `main` does not turn it into `uncaught.exception`; a handler may catch it and continue |
-| Status | 4, forced at `end` exactly as a sink failure forces it, whatever status the handler passes, for a conflict and for a schema that could not be evaluated alike. `run.redaction_refused` is true |
+| Core outcome code | Python exception | Fields carried | Exit status |
+| --- | --- | --- | --- |
+| `redaction.schema_conflict` | `RedactionConflictError` | `schema`, `at` (JSON Pointers), scrubbed message | `4` (`run.redaction_refused` is `True`) |
+| `redaction.schema_unchecked` | `RedactionUncheckedError` | `schema`, `redacted` (JSON Pointers), `construct` (optional, exception-only) | `4` (`run.redaction_refused` is `True`) |
+
+_Table 5. Redaction refusal outcomes mapped by `OpenedRun`._
+
+`conduct_core_writer` does not convert `RedactionConflictError` or `RedactionUncheckedError` into `uncaught.exception`, because the core has already emitted the diagnostic error line; handlers may catch either exception and continue, and `end` still closes with status `4`.
 
 ## Exit status
 
+Exit statuses are decided by the core and returned by `conduct_core_writer` (and `run.end`).
+
 | Status | When |
 | --- | --- |
-| 0 | The command completed and reported no error |
-| 2 | The command reported an error, or an exception escaped the handler (`uncaught.exception`), or the handler called `sys.exit` with a non-zero code (`uncaught.exit`), or the writer itself failed after the bootstrap line and said so (`uncaught.writer_failure`) |
-| 3 | The run could not bootstrap: one `startup.failed` line on stderr, no receipt |
-| 4 | stdout, stderr, the receipt or a sidecar could not be written, including a reader closing stdout early; or a record was withheld because redaction made it invalid under its declared schema (`redaction.schema_conflict`) or because the writer could not evaluate that schema (`redaction.schema_unchecked`), whatever the tool passed to `run.end`; or `main` could not build or write its report of a failure (flyingrobots/parley#161). `main` never raises, and a run that reached the bootstrap line always ends with `end` |
-| other | What the tool passed to `run.end(status)`: an integer 0 to 255 other than 3, never 0 after an error |
+| `0` | The command completed and reported no error. |
+| `2` | The command reported an error, an exception escaped the handler (`uncaught.exception`), the handler called `sys.exit` with a non-zero code (`uncaught.exit`), or the writer failed after bootstrap (`uncaught.writer_failure`). |
+| `3` | The run could not bootstrap: one `startup.failed` line on `stderr`, no receipt. |
+| `4` | `stdout`, `stderr`, the receipt, or a sidecar could not be written; a record was withheld under `redaction.schema_conflict` or `redaction.schema_unchecked`; or a failure report could not be written. |
+| Other `u8` | What the tool passed to `run.end(status)` (`0..=255` other than `3`, never `0` after an error). |
 
-## Discovery
+_Table 6. Exit statuses produced by the core writer through `parley_vous`._
 
-`--schema` emits one `command` line per command and one `schema` line for each type the commands
-emit, each error type they can produce and every message type this writer emits, then `end` with
-status 0. `<command> --help` emits that command's `command` line and the schemas of its success
-types and its error types. A command's error types default to `parley-vous.error` and
-`parley-vous.startup.failed`, the reading of §4.2 decided on flyingrobots/parley#92, and the TypeScript
-writer agrees. A type with no schema document is a
-`schema.unavailable` warning, not a missing line.
+Every run that emits a bootstrap line closes with an `end` line carrying its final status.
 
-## Retention
+## Discovery, retention, and stray output
 
-Per tool: only bundles whose receipt head names this tool are counted and deleted, oldest first by
-modification time, with their sidecar directories (flyingrobots/parley#75). A bundle with no `end`
-is deleted only after a day, judged from the receipt as it is at the decision, and a receipt whose
-size or modification time moved between the decision and the unlink is spared
-(flyingrobots/parley#112). That narrows the race with a run that appends but does not close it,
-and by decision no lock does: spec §5.1 treats a run with no write for a day as crashed and accepts
-that such a run, appending while retention deletes its receipt, loses it. A bundle with no `end`
-still counts toward the limit, so a complete one is deleted in its place.
-The sidecars go only once the receipt is gone, so a receipt that cannot be unlinked keeps its
-bundle whole and is not reported deleted (flyingrobots/parley#113). A dry run deletes nothing and
-records what it would have deleted.
+Discovery (`--schema` and `<command> --help`) and per-tool retention (`retention={"count": N}`) are executed inside the Rust core (`flyingrobots/parley#75`, `flyingrobots/parley#92`, `flyingrobots/parley#112`, `flyingrobots/parley#113`), so the Python adapter matches the Rust and TypeScript writers on command discovery, error-type listings (`parley-vous.error` and `parley-vous.startup.failed`), and bundle retention.
 
-## Stray output, and what it cannot hold
+While `conduct_core_writer` runs, `_CallbackCapture` replaces `sys.stdout` and `sys.stderr` with `_StreamCapture` (and binary `_BufferCapture`) objects whose `fileno()` raises `io.UnsupportedOperation`, forwarding stray text into the receipt via `bridge.capture`. Direct writes to descriptors `1` or `2` (C extensions, `os.write`, inherited subprocess streams), handlers holding pre-existing stream references, writes after `end`, and hard crashes or signals remain documented spec §6 boundaries.
 
-Writes through `sys.stdout` and `sys.stderr` while `main` runs become `captured stray output`
-steps in the receipt. Writes to descriptors 1 and 2 themselves (C extensions, `os.write`, child
-processes), handlers holding the original streams, text after `end`, hard crashes and signals are
-outside it; the package README lists them as the documented exceptions of spec §6.
+## Exact JSON transport and numbers
 
-## Numbers
+`parley_vous/write.py` transports payloads across the bridge with `encode_exact` and `decode_exact` rather than lossy floating-point JSON round-trips.
 
-The writer serialises with `json.dumps`, so a number is written as Python holds it: an `int`
-with every digit, whatever its size, and a `float` as `repr` spells it. `TestNumericCorpus` runs
-the repository's [numeric corpus](../../../conformance/numbers/README.md) through it and pins each
-place the output is not the corpus's text (flyingrobots/parley#176):
+| Value kind | `encode_exact` behaviour | `decode_exact` behaviour |
+| --- | --- | --- |
+| `int` (arbitrary precision) | Serialised with every digit via `str(value)`. | Parsed as exact Python `int`. |
+| `Decimal` (finite) | Serialised via `str(value)`. | Non-integer JSON numbers are parsed as `Decimal`. |
+| `float` (finite, safe) | Serialised via `json.dumps(value, allow_nan=False)`. | — |
+| Integral `float` outside `±(2^53 - 1)` | Raises `TypeError` (`bridge.number_unsafe`); pass `int` instead. | — |
+| Non-finite `float` or `Decimal` (`NaN`, `±Infinity`) | Raises `TypeError` (`bridge.number_not_finite`). | Raises `ValueError`. |
 
-- An integral `float` keeps its fraction: `5.0`, where the TypeScript writer writes `5`. A small
-  one has a two-digit exponent: `1e-07` for `1e-7`. Same values, other spellings.
-- The writer sets no digit cap of its own, so the limit is the interpreter's. Where Python has
-  no limit on converting an integer to text (3.9.6, measured), an integer of more than 4,096
-  digits is written in full; the TypeScript parser does not hold such a number, and the
-  TypeScript writer refuses to emit one. Where Python limits that conversion (4,300 digits by
-  default; measured on 3.13), `json.dumps` raises `ValueError` for a longer integer, and the run
-  reports `uncaught.exception` and ends with status 2. `sys.set_int_max_str_digits` and
-  `PYTHONINTMAXSTRDIGITS` change that limit; the writer touches neither.
-- A `float` that is not finite raises: the run reports `uncaught.exception` and ends with status
-  2. The TypeScript writer writes `null` (flyingrobots/parley#177).
-- The writer writes what it is handed. A tool that reads JSON with `json.loads` has already lost
-  an integer spelt with a fraction or an exponent: `9007199254740993.0` loads as a `float` and is
-  written `9007199254740992.0`. Handed the `int`, the writer emits `9007199254740993`.
+_Table 7. Numeric transport rules enforced at the Python-to-core bridge boundary._
 
-## The schemas it ships
+This guarantees that exact integers and decimals survive the Python-to-Wasm bridge without silent double-precision rounding.
 
-`scripts/sync_schemas.py` (`bun run sync-schemas` in the package) embeds `schemas/*.schema.json`
-in the file between `# BEGIN SCHEMAS` and `# END SCHEMAS`, with the commit and each file's SHA-256
-in `SCHEMA_SOURCE`. The suite fails when an embedded schema's text does not digest to its pin, or
-when a pin differs from the file in `schemas/`. `validate_line` and `check_record` check a line
-against the embedded schema for its exact pair with a bounded checker that reports a keyword it
-does not implement rather than ignoring it.
+## Packaging and wheel builds
 
-## Vendoring
+`packages/parley-vous-py/pyproject.toml` defines the `parley-vous` distribution (`packages = ["parley_vous"]`, `py-modules = ["parley_vous_messages", "parley_vous_bridge"]`, `dependencies = ["wasmtime"]`). `scripts/build-py-wheel.ts` stages `parley_vous/core/parley-vous.wasm` and `parley_vous/core/identity.json`, builds the wheel with `uv build --wheel`, injects byte-identical PEP 561 sibling stubs (`parley_vous_messages.pyi` and `parley_vous_bridge.pyi`), updates `RECORD`, and verifies the wheel archive against `packages/parley-vous-py/artifact-inventory.json`.
 
-`python3 parley_emit.py --vendor-info` prints one `parley-vous.tooling.vendor_info` 1.0.0 line
-(`packages/parley-vous-py/vendor-info.schema.json`) carrying the SHA-256 of the file's bytes. It is
-the file's own tooling, like the doctor: parseable JSON Lines, no run identity, no protocol claim.
-
-## Not implemented
-
-The shared history stream of spec §8 and its transforms; asynchronous callbacks; publication to a
-package registry.
+See [Releasing parley-vous-py](../../workflows/release-parley-vous-py/README.md) for the lockstep release pipeline and gating steps.
