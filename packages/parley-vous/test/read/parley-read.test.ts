@@ -1159,12 +1159,16 @@ const placed = (answer: QueryAnswer, run: string, seq: number) =>
 /** A LoadedRecord without a filesystem, for the cases that are about the pure function. */
 function loaded(run: string, seq: number, event: string, t: number, over: Record<string, unknown> = {}): LoadedRecord {
   const hasInv = "inv" in over && over.inv !== undefined && over.inv !== null;
+  const endDefaults = event === "end" ? { receipt: `/nowhere/${run}.jsonl`, redacted: false } : {};
   return {
     run, seq, event, t, file: `/nowhere/${run}.jsonl`, line: seq, copies: 1, fromSidecar: false,
     projected: false, projectedBy: [],
     record: {
-      event, t, seq, run, _schema: { id: `parley-vous.${event}`, version: "1.0.0" },
+      event, t, seq, run,
+      producer: { tool: "t", v: "1", hostname: "localhost" },
+      _schema: { id: `parley-vous.${event}`, version: "1.0.0" },
       ...(hasInv && !("inv_derivation" in over) ? { inv_derivation: "core/1" } : {}),
+      ...endDefaults,
       ...over,
     },
     validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
@@ -3633,10 +3637,13 @@ describe("RD-110 a fold never hides a record that differs", () => {
 
   test("a fold lists its runs by their latest record, then by the greater id, an undated run last", () => {
     // Runs 3 and 7 are the latest and tie; 2 and 4 tie; 6 has no dated record at all.
+    // Omit `end` so all seven runs share `none_in_window` / `no_terminal_in_window` (an undated
+    // `end` is schema-invalid under Table 3b-i and does not fold with a valid `end`).
+    const openStamped = (n: number, at: number | null): LoadedRecord[] => runStamped(n, at).slice(0, 2);
     const stamps: [number, number | null][] = [[1, T0 + 500], [2, T0 + 100], [3, T0 + 900], [4, T0 + 100], [5, T0 + 300], [6, null], [7, T0 + 900]];
-    const { digested } = digestOf(stamps.flatMap(([n, at]) => runStamped(n, at)));
+    const { digested } = digestOf(stamps.flatMap(([n, at]) => openStamped(n, at)));
     expect(digested.digest.runs.map((r) => r.run)).toEqual([runId(7)]);
-    expect(digested.digest.runs[0]!.folded).toEqual({ others: 6, records: 18, stands_for: [3, 1, 5, 4, 2, 6].map(runId) });
+    expect(digested.digest.runs[0]!.folded).toEqual({ others: 6, records: 12, stands_for: [3, 1, 5, 4, 2, 6].map(runId) });
   });
 
   test("a byte budget never shortens the ids a fold names: the section is whole or absent", () => {

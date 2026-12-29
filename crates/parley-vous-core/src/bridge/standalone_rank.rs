@@ -6,8 +6,8 @@ use super::{
     payload,
 };
 use crate::read::{
-    LoadedRecord, Outcome, PairStatus, UnvalidatedWhy, Validation, View, fold_runs,
-    on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
+    LoadedRecord, Outcome, PairStatus, SchemaRef, UnvalidatedWhy, Validation, Validator, View,
+    fold_runs, on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
 };
 use alloc::{
     boxed::Box,
@@ -52,9 +52,57 @@ fn object(value: Value) -> Map<String, Value> {
     }
 }
 
+fn protocol_schema_id(record: &Map<String, Value>) -> Option<&str> {
+    record
+        .get("_schema")
+        .and_then(Value::as_object)
+        .and_then(|s| s.get("id"))
+        .and_then(Value::as_str)
+        .filter(|id| id.starts_with("parley-vous."))
+}
+
+fn standalone_validation(value: &Value, validator: Option<&Validator>) -> Validation {
+    let Some(map) = value.as_object() else {
+        return Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        };
+    };
+    if protocol_schema_id(map).is_some()
+        && let Some(validator) = validator
+    {
+        return validator.validate(value);
+    }
+    let pair = map.get("_schema").and_then(Value::as_object).and_then(|s| {
+        let id = s
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())?;
+        let version = s
+            .get("version")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())?;
+        Some(SchemaRef {
+            id: String::from(id),
+            version: String::from(version),
+        })
+    });
+    match pair {
+        Some(schema) => Validation::Unvalidated {
+            schema: Some(schema),
+            why: UnvalidatedWhy::ToolOwned,
+        },
+        None => Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        },
+    }
+}
+
 fn record_at(
     index: usize,
     input: StandaloneRankRecord,
+    validator: Option<&Validator>,
 ) -> Result<LoadedRecord, Box<BridgeOutcome>> {
     let seq =
         u64::try_from(input.seq).map_err(|_| Box::new(invalid(format!("/records/{index}/seq"))))?;
@@ -72,6 +120,8 @@ fn record_at(
                 .map_err(|_| Box::new(invalid(format!("/records/{index}/restoredBy"))))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let value = Value::Object(input.record);
+    let validation = standalone_validation(&value, validator);
     // No rule in this operation uses physical file metadata. These synthetic source lines
     // retain the input position through ranking's clones without changing record identity.
     Ok(LoadedRecord {
@@ -86,15 +136,12 @@ fn record_at(
         restored_by,
         projected: false,
         projected_by: Vec::new(),
-        value: Value::Object(input.record),
+        value,
         violations: Vec::new(),
         pair: PairStatus::NoSchemaRef,
         run_held_back: input.run_held_back.unwrap_or(false),
         opener_only: false,
-        validation: Validation::Unvalidated {
-            schema: None,
-            why: UnvalidatedWhy::NoSchemaRef,
-        },
+        validation,
         copies_disagree: false,
     })
 }
@@ -130,11 +177,19 @@ fn decide(request: StandaloneRankRequest) -> Result<StandaloneRankOutcome, Box<B
         .map(|token| View::parse(token).ok_or_else(|| Box::new(invalid("/view"))))
         .transpose()?;
     let require_view = || view.ok_or_else(|| Box::new(invalid("/view")));
+    let validator = matches!(request.operation.as_str(), "rank" | "outcomes" | "fold").then(|| {
+        Validator::shipped_for_ids(
+            request
+                .records
+                .iter()
+                .filter_map(|r| protocol_schema_id(&r.record)),
+        )
+    });
     let records = request
         .records
         .into_iter()
         .enumerate()
-        .map(|(index, input)| record_at(index, input))
+        .map(|(index, input)| record_at(index, input, validator.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
     let refs: Vec<_> = records.iter().collect();
     let one = || match records.as_slice() {

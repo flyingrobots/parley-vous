@@ -56,7 +56,7 @@ _Table 2. What each invocation prints._ Each command declares exactly these as i
 
 `open` prints no protocol line carrying the records it opened. The core's drill-down records each id's outcome in its receipt, in a `receipt.step` whose `detail` counts `asked`, `opened` and the other outcomes, and returns the records in the bridge's answer, which is not a protocol line. Under `--human` / `--humanize`, `open` renders each returned outcome and record body as human prose on stdout while keeping the receipt canonical JSON Lines; printing them as JSON Lines needs a line the core builds (see [What is not done](#what-is-not-done)).
 
-Under `--human` / `--humanize`, `query` renders the core's `lens` digest (view, asker, query id, window, budget, loss, runs, and records) as prose on stdout, suppresses `run`, `query`, and a zero-status `end`, formats `error`, `warning`, and `startup.failed` lines as prose on stderr, and prints a non-zero `end` summary on stdout. Every stream write propagates sink failures so status `4` still outranks `2` and `3` (spec §3.4).
+Under `--human` / `--humanize`, `query` renders the core's `lens` digest (view, asker, query id, window, budget, coverage and snapshot coordinates with Table 3a-v fallbacks, non-zero validation count, effective authority, loss, runs with `2.0.0` `reported` and `assessment` outcomes, and records) as prose on stdout, suppresses `run`, `query`, and a zero-status `end`, formats `error`, `warning`, and `startup.failed` lines as prose on stderr, and prints a non-zero `end` summary on stdout. Every stream write propagates sink failures so status `4` still outranks `2` and `3` (spec §3.4).
 
 ## Refusals and exit statuses
 

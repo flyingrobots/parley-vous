@@ -8,7 +8,7 @@
 //! that answer, never to the walk (spec §1.5: a reader MUST NOT crash on any line).
 
 use alloc::borrow::ToOwned;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -78,13 +78,12 @@ pub(super) struct Inspection {
     /// Whether the top-level object repeats the `run` member, regardless of diagnostic truncation
     /// or nested duplicate keys.
     pub(super) top_level_run: TopLevelRun,
-    /// Shipped integer fields and, with a custom validator, every non-integer spelling
-    /// whose path is within [`READER_DEPTH_LIMIT`].
+    /// Shipped integer fields (always within [`TRACKED_DEPTH`]).
     pub(super) hits: Vec<Hit>,
-    /// Custom non-integer spellings past the reader limit. The names are kept once, in a
-    /// prefix tree, so a caller's integer-place callback can still see them without a copy
-    /// of every deeper path.
-    pub(super) deep: DeepPaths,
+    /// Custom non-integer spellings at any depth. Segment names are kept once in a
+    /// prefix tree built incrementally during the walk, so a caller's integer-place
+    /// callback sees every path without cloning ancestor segments per hit.
+    pub(super) custom: CustomPaths,
     /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
     /// with no partner, as the line spelt it (`run_is_escaped`).
     pub(super) run: Option<String>,
@@ -97,87 +96,88 @@ pub(super) struct Inspection {
     pub(super) lone_surrogate: bool,
 }
 
-/// Custom loose numbers past the reader limit, stored as a prefix tree.
+/// Custom non-integer spellings at any depth, stored as a prefix tree built
+/// incrementally during the line walk.
+///
+/// Each container segment along a path to a custom hit is stored once in `nodes`,
+/// bounding memory linearly by the line's size instead of `O(depth * hits)`.
+/// Because `Walk` tracks the materialized node prefix for the active path,
+/// recording each hit appends only the unmaterialized suffix in `O(1)` amortized
+/// time per segment without root-to-leaf re-walks.
 #[derive(Debug, Default)]
-pub(super) struct DeepPaths {
-    nodes: Vec<DeepNode>,
-    roots: BTreeMap<Seg, usize>,
-    /// Lookups performed by [`DeepPaths::child`]. Tests read this to see whether
-    /// a lookup rescans earlier siblings.
+pub(super) struct CustomPaths {
+    nodes: Vec<PathNode>,
+    /// Node ids of recorded hits, in document order.
+    hits: Vec<usize>,
+    /// Segment insertions performed during the walk. Tests read this to verify
+    /// linear construction without root-to-leaf re-walks.
     #[cfg(test)]
-    compares: usize,
+    steps: usize,
 }
 
 #[derive(Debug)]
-struct DeepNode {
+struct PathNode {
     seg: Seg,
     parent: Option<usize>,
-    children: BTreeMap<Seg, usize>,
-    hit: Option<(usize, String)>,
+    depth: usize,
+    path_bytes: usize,
 }
 
-impl DeepPaths {
-    fn insert(&mut self, path: &[Seg], order: usize, token: String) {
-        let mut parent = None;
-        for seg in path {
-            let id = if let Some(id) = self.child(parent, seg) {
-                id
-            } else {
-                let id = self.nodes.len();
-                self.nodes.push(DeepNode {
-                    seg: seg.clone(),
-                    parent,
-                    children: BTreeMap::new(),
-                    hit: None,
-                });
-                match parent {
-                    None => {
-                        self.roots.insert(seg.clone(), id);
-                    }
-                    Some(parent) => {
-                        if let Some(node) = self.nodes.get_mut(parent) {
-                            node.children.insert(seg.clone(), id);
-                        }
-                    }
-                }
-                id
-            };
-            parent = Some(id);
-        }
-        if let Some(id) = parent
-            && let Some(node) = self.nodes.get_mut(id)
-        {
-            node.hit = Some((order, token));
-        }
+fn seg_bytes(seg: &Seg) -> usize {
+    match seg {
+        Seg::Key(k) => k.len().saturating_add(1),
+        Seg::Item(_) => 16,
+        Seg::Deep => 1,
     }
+}
 
-    fn child(&mut self, parent: Option<usize>, seg: &Seg) -> Option<usize> {
+impl CustomPaths {
+    fn push_child(&mut self, parent: Option<usize>, seg: Seg) -> usize {
         #[cfg(test)]
         {
-            self.compares = self.compares.saturating_add(1);
+            self.steps = self.steps.saturating_add(1);
         }
-        match parent {
-            None => self.roots.get(seg).copied(),
-            Some(id) => self.nodes.get(id)?.children.get(seg).copied(),
-        }
+        let weight = seg_bytes(&seg);
+        let (depth, path_bytes) = match parent.and_then(|id| self.nodes.get(id)) {
+            None => (1, weight),
+            Some(node) => (
+                node.depth.saturating_add(1),
+                node.path_bytes.saturating_add(weight),
+            ),
+        };
+        let id = self.nodes.len();
+        self.nodes.push(PathNode {
+            seg,
+            parent,
+            depth,
+            path_bytes,
+        });
+        id
     }
 
-    /// Each deep hit's order and node, in the order the line wrote it. The path is
+    fn record_hit(&mut self, id: usize) {
+        self.hits.push(id);
+    }
+
+    /// Each custom hit's node id, in the order the line wrote it. The path is
     /// not rebuilt here: a caller that needs one path asks for that path alone.
-    pub(super) fn hit_nodes(&self) -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(id, node)| node.hit.as_ref().map(|(order, _)| (*order, id)))
-            .collect();
-        out.sort_by_key(|hit| hit.0);
-        out
+    pub(super) fn hit_nodes(&self) -> &[usize] {
+        &self.hits
     }
 
-    /// The path to one deep node, rebuilt from its parents.
+    /// Number of segments in the path to `id`.
+    pub(super) fn path_len(&self, id: usize) -> usize {
+        self.nodes.get(id).map_or(0, |node| node.depth)
+    }
+
+    /// Estimated byte weight of the path to `id`.
+    pub(super) fn path_bytes(&self, id: usize) -> usize {
+        self.nodes.get(id).map_or(0, |node| node.path_bytes)
+    }
+
+    /// The path to one node, rebuilt from its parents.
     pub(super) fn path_at(&self, mut id: usize) -> Vec<Seg> {
-        let mut rev = Vec::new();
+        let mut rev = Vec::with_capacity(self.path_len(id));
         while let Some(node) = self.nodes.get(id) {
             rev.push(node.seg.clone());
             let Some(parent) = node.parent else {
@@ -195,9 +195,24 @@ impl DeepPaths {
     }
 
     #[cfg(test)]
-    fn compares(&self) -> usize {
-        self.compares
+    fn steps(&self) -> usize {
+        self.steps
     }
+
+    #[cfg(test)]
+    fn key_bytes(&self) -> usize {
+        self.nodes
+            .iter()
+            .map(|node| match &node.seg {
+                Seg::Key(k) => k.len(),
+                Seg::Item(_) | Seg::Deep => 0,
+            })
+            .sum()
+    }
+}
+
+fn is_top_level_envelope(path: &[Seg]) -> bool {
+    matches!(path, [Seg::Key(k)] if k == "t" || k == "seq")
 }
 
 /// The text is not JSON.
@@ -430,6 +445,8 @@ struct Walk<'a> {
     order_bytes: usize,
     path_limit: usize,
     path: Vec<Seg>,
+    /// Node ids in `out.custom` for the already-materialized prefix of `self.path`.
+    path_nodes: Vec<usize>,
     next_hit: usize,
     out: Inspection,
 }
@@ -535,23 +552,40 @@ impl Walk<'_> {
         Ok(())
     }
 
+    fn record_custom_hit(&mut self) {
+        if self.path.is_empty() {
+            return;
+        }
+        let already = self.path_nodes.len();
+        let mut parent = self.path_nodes.last().copied();
+        if let Some(suffix) = self.path.get(already..) {
+            for seg in suffix {
+                let id = self.out.custom.push_child(parent, seg.clone());
+                self.path_nodes.push(id);
+                parent = Some(id);
+            }
+        }
+        if let Some(leaf) = parent {
+            self.out.custom.record_hit(leaf);
+        }
+    }
+
     fn number_value(&mut self) -> Result<(), NotJson> {
         let start = self.s.number()?;
-        if let Some(token) = self.text.get(start..self.s.at)
-            && (bounds::is_place_anywhere(&self.path)
-                || (self.custom && !bounds::is_plain_integer(token)))
-        {
+        let Some(token) = self.text.get(start..self.s.at) else {
+            return Ok(());
+        };
+        if bounds::is_place_anywhere(&self.path) {
             let order = self.next_hit;
             self.next_hit = self.next_hit.saturating_add(1);
-            if self.path.len() <= READER_DEPTH_LIMIT {
-                self.out.hits.push(Hit {
-                    order,
-                    path: self.path.clone(),
-                    token: token.to_owned(),
-                });
-            } else if self.custom && !bounds::is_plain_integer(token) {
-                self.out.deep.insert(&self.path, order, token.to_owned());
-            }
+            self.out.hits.push(Hit {
+                order,
+                path: self.path.clone(),
+                token: token.to_owned(),
+            });
+        }
+        if self.custom && !bounds::is_plain_integer(token) && !is_top_level_envelope(&self.path) {
+            self.record_custom_hit();
         }
         Ok(())
     }
@@ -604,6 +638,7 @@ impl Walk<'_> {
                     if let Some(Seg::Item(n)) = self.path.last_mut() {
                         *n += 1;
                     }
+                    self.path_nodes.truncate(self.path.len().saturating_sub(1));
                     return Ok(false);
                 }
                 (false, b',') => {
@@ -611,11 +646,13 @@ impl Walk<'_> {
                     if let Some(last) = self.path.last_mut() {
                         *last = seg;
                     }
+                    self.path_nodes.truncate(self.path.len().saturating_sub(1));
                     return Ok(false);
                 }
                 (true, b']') | (false, b'}') => {
                     self.frames.pop();
                     self.path.pop();
+                    self.path_nodes.truncate(self.path.len());
                 }
                 _ => return Err(NotJson),
             }
@@ -665,8 +702,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
         order_bytes: 0,
         // The shipped schemas bind only shallow paths. A caller's integer-place callback
         // can name any depth, including on a line the reader will not return, so a custom
-        // walk keeps the names. Past the reader limit those names go into a prefix tree,
-        // not onto a copied path for every deeper number.
+        // walk keeps the names in a shared prefix tree built incrementally during the walk.
         path_limit: if custom || keep_order {
             usize::MAX
         } else {
@@ -674,6 +710,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
         },
         frames: Vec::new(),
         path: Vec::new(),
+        path_nodes: Vec::new(),
         next_hit: 0,
         out: Inspection {
             top: Top::Other,
@@ -683,7 +720,7 @@ fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Insp
             repeated_total: 0,
             top_level_run: TopLevelRun::Unique,
             hits: Vec::new(),
-            deep: DeepPaths::default(),
+            custom: CustomPaths::default(),
             run: None,
             run_is_escaped: false,
             reserved_key: false,
@@ -775,7 +812,7 @@ pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> 
 mod tests {
     #![allow(clippy::expect_used, reason = "test code fails loudly")]
 
-    use super::{DeepPaths, READER_DEPTH_LIMIT, Seg, inspect, lenient_top_level_string};
+    use super::{READER_DEPTH_LIMIT, Seg, inspect, lenient_top_level_string};
     use alloc::string::String;
 
     /// An object nested `levels` deep, with a fractional number at every level.
@@ -799,11 +836,10 @@ mod tests {
 
     #[test]
     fn custom_inspection_keeps_a_bounded_set_of_paths_once_a_line_nests_past_the_reader_limit() {
-        // A caller's validator makes the scan keep every non-integer spelling, and each
-        // kept hit copies the path to it. Nested 2,000 levels, those copies grow with
-        // the square of the depth, before the reader's depth limit is applied. A walk
-        // that stops keeping paths once the line is past that limit stays under the
-        // square of the limit; one that does not cannot.
+        // A caller's validator makes the scan keep every non-integer spelling. Nested 2,000
+        // levels, copying each path per hit would grow with the square of the depth before
+        // the reader's depth limit is applied. Keeping custom hits in a shared prefix tree
+        // keeps retained path entries and segments linear in the line's nesting.
         let text = nested_fractions(2_000);
         let seen = inspect(&text, true).expect("the nested line is JSON");
         assert!(
@@ -812,40 +848,40 @@ mod tests {
             seen.depth
         );
         assert!(
-            !seen.hits.is_empty(),
-            "a fraction within the limit is still a hit"
+            !seen.custom.hit_nodes().is_empty(),
+            "custom inspection must still record fractional hits"
         );
         let retained = retained_path_entries(&text, true);
         assert!(
             retained <= READER_DEPTH_LIMIT * READER_DEPTH_LIMIT,
             "custom inspection retained {retained} path entries, more than the square of the reader limit"
         );
-        let kept = seen.deep.segments();
+        let kept = seen.custom.segments();
         assert!(
             kept <= 2_000 * 4,
-            "custom inspection kept {kept} deep path segments, more than the line's own nesting"
+            "custom inspection kept {kept} path segments, more than the line's own nesting"
         );
     }
 
     #[test]
     fn a_deep_prefix_tree_does_not_rescan_earlier_siblings() {
-        // Each new array index currently searches every earlier sibling. A wide
-        // array of fractions past the reader limit then does work that grows with
-        // the square of the width, before the reader refuses the depth.
+        // A wide array of fractions must not rescan earlier siblings while building the
+        // prefix tree.
         let width = 2_000;
-        let mut tree = DeepPaths::default();
-        for index in 0..width {
-            let path = [Seg::Key(String::from("x")), Seg::Item(index)];
-            tree.insert(&path, index, String::from("0.5"));
+        let mut items = String::from("0.5");
+        for _ in 1..width {
+            items.push_str(",0.5");
         }
-        let compares = tree.compares();
+        let text = alloc::format!("{{\"x\":[{items}]}}");
+        let seen = inspect(&text, true).expect("the wide array line is JSON");
+        let steps = seen.custom.steps();
         assert!(
-            compares <= width * 4,
-            "prefix-tree lookup compared {compares} siblings for {width} inserts, more than a linear bound"
+            steps <= width * 4,
+            "prefix-tree construction took {steps} steps for {width} siblings, more than a linear bound"
         );
-        let hits = tree.hit_nodes();
+        let hits = seen.custom.hit_nodes();
         assert_eq!(hits.len(), width);
-        let last = tree.path_at(hits[width - 1].1);
+        let last = seen.custom.path_at(hits[width - 1]);
         assert_eq!(last, [Seg::Key(String::from("x")), Seg::Item(width - 1)]);
     }
 
@@ -855,11 +891,83 @@ mod tests {
         let seen = inspect(&text, true).expect("the nested line is JSON");
         assert_eq!(seen.depth, READER_DEPTH_LIMIT);
         assert!(
-            seen.hits
+            seen.custom
+                .hit_nodes()
                 .iter()
-                .any(|hit| hit.path.len() == READER_DEPTH_LIMIT && hit.token == "0.5"),
+                .any(|&id| seen.custom.path_len(id) == READER_DEPTH_LIMIT),
             "the fraction at the reader limit was not kept"
         );
+    }
+
+    fn depth_126_large_keys_fractions(leaves: usize) -> String {
+        let mut text = String::new();
+        for i in 0..125 {
+            let prefix = alloc::format!("k{i:03}_");
+            let pad = "a".repeat(1024 - prefix.len());
+            let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{{\"{prefix}{pad}\":"));
+        }
+        text.push('[');
+        for i in 0..leaves {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str("0.5");
+        }
+        text.push(']');
+        for _ in 0..125 {
+            text.push('}');
+        }
+        text
+    }
+
+    #[test]
+    fn depth_126_large_keys_and_many_leaf_fractions_do_not_amplify_retained_path_bytes() {
+        // Issue #819: 125 1-KiB keys x 10,000 leaf fractions is ~168 KiB of JSON at depth 126.
+        // Shared prefix-tree storage keeps retained key bytes linear in the input rather than
+        // amplifying to ~1.28 GB.
+        let text = depth_126_large_keys_fractions(10_000);
+        let seen = inspect(&text, true).expect("the line is JSON");
+        assert_eq!(seen.depth, 126);
+        let retained_hit_bytes: usize = seen
+            .hits
+            .iter()
+            .flat_map(|hit| hit.path.iter())
+            .map(|seg| match seg {
+                Seg::Key(k) => k.len(),
+                Seg::Item(_) | Seg::Deep => 0,
+            })
+            .sum();
+        let total_retained_key_bytes = retained_hit_bytes.saturating_add(seen.custom.key_bytes());
+        assert!(
+            total_retained_key_bytes <= text.len() * 4,
+            "retained key bytes ({total_retained_key_bytes}) amplified past linear bound of input ({})",
+            text.len()
+        );
+        let hits = seen.custom.hit_nodes();
+        assert_eq!(hits.len(), 10_000);
+        assert_eq!(seen.custom.path_at(hits[0]).last(), Some(&Seg::Item(0)));
+        assert_eq!(
+            seen.custom.path_at(hits[9_999]).last(),
+            Some(&Seg::Item(9_999))
+        );
+    }
+
+    #[test]
+    fn deep_nested_fractions_build_prefix_tree_in_linear_steps() {
+        // Issue #819: incremental cursor materialization avoids O(N^2) root-to-leaf re-walks.
+        let levels = 8_000;
+        let text = nested_fractions(levels);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert_eq!(seen.depth, levels);
+        let work = seen.custom.steps();
+        assert!(
+            work <= levels * 4,
+            "prefix-tree construction performed {work} steps for {levels} levels, exceeding a linear bound"
+        );
+        let hits = seen.custom.hit_nodes();
+        assert_eq!(hits.len(), levels + 1);
+        assert_eq!(seen.custom.path_at(hits[0]), [Seg::Key(String::from("a"))]);
+        assert_eq!(seen.custom.path_len(hits[levels]), levels);
     }
 
     #[test]
