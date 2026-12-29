@@ -894,6 +894,22 @@ pub(super) fn read_receipt_file(
     read_file_for(fs, env, path, opts, super::NumberProfile::Exact)
 }
 
+/// Resolves and normalises `path` against `cwd` (or `env.current_dir()`) without touching any
+/// filesystem port. An absolute `path` needs no base, so a stated `cwd` is ignored.
+pub(super) fn resolve_read_path(
+    env: &impl Environment,
+    cwd: Option<&str>,
+    path: &str,
+) -> Result<String, ReadError> {
+    let base = match cwd {
+        _ if path.starts_with('/') => String::from("/"),
+        Some(cwd) if cwd.starts_with('/') => cwd.to_owned(),
+        Some(cwd) => normalise(&current_dir(env)?, cwd).map_err(ReadError::Path)?,
+        None => current_dir(env)?,
+    };
+    normalise(&base, path).map_err(ReadError::Path)
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "single-pass read, identity hashing, line scanning, and quarantine handling for one file"
@@ -905,14 +921,7 @@ pub(super) fn read_file_for(
     opts: &ReadOptions,
     numbers: super::NumberProfile<'_>,
 ) -> Result<FileRead, ReadError> {
-    // An absolute path needs no base, so a stated cwd it ignores is not even resolved.
-    let base = match opts.cwd.as_deref() {
-        _ if path.starts_with('/') => String::from("/"),
-        Some(cwd) if cwd.starts_with('/') => cwd.to_owned(),
-        Some(cwd) => normalise(&current_dir(env)?, cwd).map_err(ReadError::Path)?,
-        None => current_dir(env)?,
-    };
-    let path = normalise(&base, path).map_err(ReadError::Path)?;
+    let path = resolve_read_path(env, opts.cwd.as_deref(), path)?;
     let file_run = match opts.source {
         Source::Receipt => run_of_file_name(&path),
         Source::History => None,
