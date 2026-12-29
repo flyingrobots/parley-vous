@@ -23,7 +23,7 @@ use serde_json::Map;
 
 use super::answer::{QueryError, QueryOptions, QueryOutcome, query_with_profile};
 use super::direct::{RunsLoad, load_runs_admitted};
-use super::file::{FileRead, ReadError, ReadOptions, read_receipt_file};
+use super::file::{FileRead, ReadError, ReadOptions, read_receipt_file, resolve_read_path};
 use super::lines::{Split, read_lines};
 use super::load::{Load, LoadOptions, load_for_admitted};
 use super::locate::{
@@ -32,7 +32,7 @@ use super::locate::{
 };
 use super::open::{OpenOutcome, OpenRequest, open_records_with_profile};
 use super::query::QueryRequest;
-use crate::location::normalise;
+use crate::location::{join, normalise, resolve_cwd, state_base};
 use crate::messages::{Authority, PolicyRef, RequestedAuthority};
 use crate::port::{Clock, Environment, Filesystem, FsError, Randomness, Streams};
 
@@ -275,6 +275,8 @@ enum RunWithholding {
 pub struct AdmittedSources {
     policy: PolicyRef,
     sources: Vec<String>,
+    builtin_roots: Vec<String>,
+    builtin_cwd: Option<String>,
     allow_builtin_discovery: bool,
     withholding: RunWithholding,
 }
@@ -293,6 +295,12 @@ impl AdmittedSources {
     /// Whether built-in discovery was explicitly enabled by trusted config and requested.
     pub fn allow_builtin_discovery(&self) -> bool {
         self.allow_builtin_discovery
+    }
+
+    /// The single `cwd` reading captured when fixing built-in discovery roots, so downstream
+    /// callers reuse it rather than re-reading a potentially moving working directory.
+    pub(super) fn builtin_cwd(&self) -> Option<&str> {
+        self.builtin_cwd.as_deref()
     }
 
     /// Effective disclosure value (`authorized_scope` for `local-user`).
@@ -381,6 +389,8 @@ impl AdmittedSources {
                 extra: Map::new(),
             },
             sources,
+            builtin_roots: Vec::new(),
+            builtin_cwd: None,
             allow_builtin_discovery: false,
             withholding: RunWithholding::Runs(withheld_runs),
         }
@@ -388,15 +398,19 @@ impl AdmittedSources {
 
     /// Whether `path` is within the admitted source set for this read.
     ///
-    /// When `allow_builtin_discovery` is `true`, built-in discovery paths are admitted as well.
-    /// Otherwise `path` must equal one of `sources` or lie beneath one of them as a directory
-    /// boundary prefix (`/store/a` admits `/store/a/run.jsonl` but not `/store/ab/run.jsonl`).
+    /// `path` must be an absolute, valid path that equals one of the admitted roots or lies
+    /// beneath one of them as a directory boundary prefix (`/store/a` admits `/store/a/run.jsonl`
+    /// but not `/store/ab/run.jsonl`). When `allow_builtin_discovery` is `true`, the computed
+    /// builtin repository and state roots are admitted alongside `sources`; arbitrary unrelated
+    /// filesystem paths are never admitted.
     pub fn admits(&self, path: &str) -> bool {
-        if self.allow_builtin_discovery {
-            return true;
+        if !path.starts_with('/') {
+            return false;
         }
-        let target = normalise_if_absolute(path);
-        self.sources.iter().any(|allowed| {
+        let Ok(target) = normalise("/", path) else {
+            return false;
+        };
+        let within = |allowed: &String| {
             let root = allowed.trim_end_matches('/');
             if root.is_empty() {
                 target.starts_with('/')
@@ -406,7 +420,9 @@ impl AdmittedSources {
                         .strip_prefix(root)
                         .is_some_and(|rest| rest.starts_with('/'))
             }
-        })
+        };
+        self.sources.iter().any(within)
+            || (self.allow_builtin_discovery && self.builtin_roots.iter().any(within))
     }
 
     /// Builds the wire `RequestedAuthority` recorded on `parley-vous.query`.
@@ -430,23 +446,27 @@ impl AdmittedSources {
     }
 }
 
-fn normalise_if_absolute(path: &str) -> String {
-    if path.starts_with('/') {
-        normalise("/", path).unwrap_or_else(|_| String::from(path))
-    } else {
-        String::from(path)
-    }
-}
-
-fn push_unique_source(out: &mut Vec<String>, seen: &mut BTreeSet<String>, raw: &str) {
+fn push_unique_source(
+    out: &mut Vec<String>,
+    seen: &mut BTreeSet<String>,
+    raw: &str,
+) -> Result<(), AuthorityRefusal> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return;
+        return Ok(());
     }
-    let normalized = normalise_if_absolute(trimmed);
+    if !trimmed.starts_with('/') {
+        return Err(AuthorityRefusal::policy_not_applicable(
+            "admitted source paths must be absolute",
+        ));
+    }
+    let normalized = normalise("/", trimmed).map_err(|_| {
+        AuthorityRefusal::policy_not_applicable("admitted source path is not valid")
+    })?;
     if seen.insert(normalized.clone()) {
         out.push(normalized);
     }
+    Ok(())
 }
 
 /// Checks policy selection, host context, and source selection in exact contract order (U2, V1,
@@ -495,12 +515,12 @@ pub fn fix_sources(
 
     // Mechanism 1: caller's explicit source argument(s).
     for src in &sources.explicit_sources {
-        push_unique_source(&mut admitted, &mut seen, src);
+        push_unique_source(&mut admitted, &mut seen, src)?;
     }
 
     // Mechanism 2: sources in the trusted host configuration.
     for src in &config.sources {
-        push_unique_source(&mut admitted, &mut seen, src);
+        push_unique_source(&mut admitted, &mut seen, src)?;
     }
 
     // Mechanism 3: environment variable explicitly enabled by trusted host configuration.
@@ -516,7 +536,7 @@ pub fn fix_sources(
         }
         if let Ok(Some(value)) = env.var(var_name) {
             for part in value.split(':') {
-                push_unique_source(&mut admitted, &mut seen, part);
+                push_unique_source(&mut admitted, &mut seen, part)?;
             }
         }
     }
@@ -536,6 +556,21 @@ pub fn fix_sources(
         ));
     }
 
+    let mut builtin_roots = Vec::new();
+    let mut builtin_cwd = None;
+    if allow_builtin_discovery {
+        let mut builtin_seen = BTreeSet::new();
+        if let Ok(cwd) = resolve_cwd(env, None) {
+            let repo = join(&cwd, ".parley-vous/receipts");
+            let _ = push_unique_source(&mut builtin_roots, &mut builtin_seen, &repo);
+            builtin_cwd = Some(cwd);
+        }
+        if let Ok(Some(base)) = state_base(env) {
+            let state_root = join(&base, "parley-vous");
+            let _ = push_unique_source(&mut builtin_roots, &mut builtin_seen, &state_root);
+        }
+    }
+
     Ok(AdmittedSources {
         policy: PolicyRef {
             id: String::from(LOCAL_USER_POLICY_ID),
@@ -543,6 +578,8 @@ pub fn fix_sources(
             extra: Map::new(),
         },
         sources: admitted,
+        builtin_roots,
+        builtin_cwd,
         allow_builtin_discovery,
         withholding: RunWithholding::None,
     })
@@ -587,12 +624,16 @@ pub fn read_receipt_file_authorized(
     opts: &ReadOptions,
 ) -> Result<Result<FileRead, ReadError>, AuthorityRefusal> {
     let admitted = fix_sources(env, selection, host, sources)?;
-    if !admitted.admits(path) {
+    let resolved = match resolve_read_path(env, opts.cwd.as_deref(), path) {
+        Ok(resolved) => resolved,
+        Err(err) => return Ok(Err(err)),
+    };
+    if !admitted.admits(&resolved) {
         return Err(AuthorityRefusal::policy_not_applicable(
             "requested receipt file is outside the admitted sources",
         ));
     }
-    Ok(read_receipt_file(fs, env, path, opts))
+    Ok(read_receipt_file(fs, env, &resolved, opts))
 }
 
 /// Authorized `receipt_locations`: checks policy and host context before

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { ReadAuthority } from "../../src/bridge.generated.ts";
 import {
   loadReceipts as realLoadReceipts,
@@ -25,11 +26,16 @@ export const LOCAL_USER_AUTHORITY: ReadAuthority = {
 export const loadReceipts = (opts: LoadOptions = {}) =>
   realLoadReceipts({ authority: LOCAL_USER_AUTHORITY, ...opts });
 
+const fileAuthority = (file: string): ReadAuthority => ({
+  ...LOCAL_USER_AUTHORITY,
+  sources: { ...LOCAL_USER_AUTHORITY.sources, explicitSources: [resolve(file)] },
+});
+
 export const readReceiptFile = (file: string, opts: ReadOptions = {}) =>
-  realReadReceiptFile(file, { authority: LOCAL_USER_AUTHORITY, ...opts });
+  realReadReceiptFile(file, { authority: fileAuthority(file), ...opts });
 
 export const readHistorySegment = (file: string, opts: ReadOptions = {}) =>
-  realReadHistorySegment(file, { authority: LOCAL_USER_AUTHORITY, ...opts });
+  realReadHistorySegment(file, { authority: fileAuthority(file), ...opts });
 
 export const queryReceipts = (req: QueryRequest, opts: QueryOptions = {}) =>
   realQueryReceipts(req, { authority: LOCAL_USER_AUTHORITY, ...opts });

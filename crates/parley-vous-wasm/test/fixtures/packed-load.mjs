@@ -9,8 +9,8 @@ const cwd = resolve("standalone-reader");
 mkdirSync(cwd);
 const authority = {
   selection: { kind: "named", id: "local-user", version: "1.0.0" },
-  host: { kind: "established", allowBuiltinDiscovery: true },
-  sources: { builtinDiscovery: true },
+  host: { kind: "established", sources: [cwd], allowBuiltinDiscovery: true },
+  sources: { explicitSources: [cwd], builtinDiscovery: true },
 };
 const file = resolve(cwd, "writer.jsonl");
 writeFileSync(file, '{"z":0,"run":"writer","seq":1,"t":2,"event":"thing","n":9007199254740993123}\n');

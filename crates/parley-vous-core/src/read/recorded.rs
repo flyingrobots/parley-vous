@@ -97,6 +97,13 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
     }
 }
 
+/// Target context for starting a recorded read or drill-down run.
+pub(super) struct RunTarget<'a> {
+    pub(super) cwd: &'a str,
+    pub(super) opts: &'a QueryOptions,
+    pub(super) admitted: Option<&'a super::AdmittedSources>,
+}
+
 /// Starts the run a read is recorded as and writes its head: the program `opts.reader` names,
 /// command `read`, its `resolved` and `inv` the question, its bookkeeping the receipt directory
 /// placement chose. A head that cannot be built or written takes the receipt back
@@ -106,8 +113,7 @@ pub(super) fn start_run<F, E, C, R, S>(
     env: &E,
     randomness: &mut R,
     accepted: &AcceptedQuery,
-    cwd: &str,
-    opts: &QueryOptions,
+    target: &RunTarget<'_>,
 ) -> Result<Run, QueryError>
 where
     F: Filesystem,
@@ -116,15 +122,7 @@ where
     R: Randomness,
     S: Streams,
 {
-    start_run_as(
-        ports,
-        env,
-        randomness,
-        "read",
-        &question(accepted),
-        cwd,
-        opts,
-    )
+    start_run_as(ports, env, randomness, "read", &question(accepted), target)
 }
 
 /// A read whose working directory cannot be read cannot be placed, and its run says so as any
@@ -191,8 +189,7 @@ pub(super) fn start_run_as<F, E, C, R, S>(
     randomness: &mut R,
     command: &str,
     resolved: &Map<String, Value>,
-    cwd: &str,
-    opts: &QueryOptions,
+    target: &RunTarget<'_>,
 ) -> Result<Run, QueryError>
 where
     F: Filesystem,
@@ -201,6 +198,7 @@ where
     R: Randomness,
     S: Streams,
 {
+    let opts = target.opts;
     let secrets = SecretSet::new(core::iter::empty::<&str>());
     let reader = &opts.reader;
     let inv = Question {
@@ -246,7 +244,7 @@ where
             argv: &argv,
             resolved,
             inputs: &[],
-            effects: effects(ports.fs, env, cwd, opts, run.started()),
+            effects: effects(ports.fs, env, target, run.started()),
             dry_run: false,
         },
         &declared,
@@ -365,28 +363,41 @@ fn question(accepted: &AcceptedQuery) -> Map<String, Value> {
     )
 }
 
-/// What the read declares it touches: both receipt locations with everything beneath them (`**`:
-/// a sidecar is under its run's directory inside the receipt directory, spec §5) and every
-/// history segment named,
-/// each resolved as the loader resolves it (a segment that cannot be resolved is not read), read;
-/// no subject-matter write; and its bookkeeping.
+/// What the read declares it touches: every admitted receipt location with everything beneath it
+/// (`**`: a sidecar is under its run's directory inside the receipt directory, spec §5) and every
+/// admitted history segment named, each resolved as the loader resolves it (a segment that cannot
+/// be resolved is not read), read; no subject-matter write; and its bookkeeping.
 fn effects<F: Filesystem, E: Environment>(
     fs: &F,
     env: &E,
-    cwd: &str,
-    opts: &QueryOptions,
+    target: &RunTarget<'_>,
     started: &Started,
 ) -> HeadEffects {
+    let cwd = target.cwd;
+    let opts = target.opts;
+    let admitted = target.admitted;
     let history = &opts.history;
     let mut reads = Vec::new();
-    if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
-        reads.push(format!("{repo}/**"));
+    let discover_builtin = admitted.is_none_or(super::AdmittedSources::allow_builtin_discovery);
+    if discover_builtin {
+        if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
+            reads.push(format!("{repo}/**"));
+        }
+        if let Ok(Some(state)) = state_receipt_dir(fs, env, Some(cwd)) {
+            reads.push(format!("{state}/**"));
+        }
     }
-    if let Ok(Some(state)) = state_receipt_dir(fs, env, Some(cwd)) {
-        reads.push(format!("{state}/**"));
+    if let Some(admitted) = admitted {
+        for src in admitted.sources() {
+            let glob = format!("{}/**", src.trim_end_matches('/'));
+            if !reads.contains(&glob) {
+                reads.push(glob);
+            }
+        }
     }
     for named in history {
         if let Ok(path) = resolve_named(env, Some(cwd), named)
+            && admitted.is_none_or(|a| a.allow_builtin_discovery() || a.admits(&path))
             && !reads.contains(&path)
         {
             reads.push(path);

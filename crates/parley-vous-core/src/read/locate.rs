@@ -4,7 +4,6 @@ use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::defect::{Defect, DefectCode};
@@ -118,31 +117,32 @@ fn locations_for(
     cwd: &str,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<Placed, LocateError> {
-    let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, Some(cwd))?)];
+    let discover_builtin = admitted.is_none_or(super::AdmittedSources::allow_builtin_discovery);
+    let mut dirs = Vec::new();
     let mut problems = Vec::new();
-    // The state location is worked out on its own: a state base the environment cannot give is a
-    // problem, never a reason to lose the repo location, and never silent.
-    match state_receipt_dir(fs, env, Some(cwd)) {
-        Ok(Some(state)) => dirs.push((Where::State, state)),
-        Ok(None) => problems.push(problem(
-            DefectCode::StateBaseUnavailable,
-            "§5",
-            cwd,
-            None,
-            String::from("no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for"),
-        )),
-        Err(e) => problems.push(problem(
-            DefectCode::StateBaseUnavailable,
-            "§5",
-            cwd,
-            None,
-            format!("no state directory: {e}; receipts there were not looked for"),
-        )),
+    if discover_builtin {
+        dirs.push((Where::Repo, repo_receipt_dir(env, Some(cwd))?));
+        // The state location is worked out on its own: a state base the environment cannot give is
+        // a problem, never a reason to lose the repo location, and never silent.
+        match state_receipt_dir(fs, env, Some(cwd)) {
+            Ok(Some(state)) => dirs.push((Where::State, state)),
+            Ok(None) => problems.push(problem(
+                DefectCode::StateBaseUnavailable,
+                "§5",
+                cwd,
+                None,
+                String::from("no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for"),
+            )),
+            Err(e) => problems.push(problem(
+                DefectCode::StateBaseUnavailable,
+                "§5",
+                cwd,
+                None,
+                format!("no state directory: {e}; receipts there were not looked for"),
+            )),
+        }
     }
     if let Some(admitted) = admitted {
-        if !admitted.allow_builtin_discovery() {
-            dirs.retain(|(_, dir)| admitted.admits(dir));
-        }
         for src in admitted.sources() {
             if !dirs.iter().any(|(_, existing)| existing == src) {
                 dirs.push((Where::Repo, src.clone()));
@@ -170,7 +170,7 @@ pub(super) fn receipt_locations_admitted(
     cwd: Option<&str>,
     admitted: &super::AdmittedSources,
 ) -> Result<Placed, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
+    let cwd = resolve_cwd(env, cwd.or_else(|| admitted.builtin_cwd()))?;
     locations_for(fs, env, &cwd, Some(admitted))
 }
 
@@ -354,7 +354,8 @@ fn locate_receipts(
     wanted: Option<&BTreeSet<String>>,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<Located, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
+    let effective_cwd = cwd.or_else(|| admitted.and_then(super::AdmittedSources::builtin_cwd));
+    let cwd = resolve_cwd(env, effective_cwd)?;
     let Placed {
         locations,
         problems: mut placed_problems,
