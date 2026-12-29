@@ -191,30 +191,41 @@ Running `python3 count.py files --human` prints `2 file(s)` on `stdout` and exit
 
 ## Reading receipts
 
-`parley_vous` exposes the full core reader surface over the same `PosixPorts` host adapter, so Python consumers can load, rank, fold, and query receipts without invoking an external CLI.
+`parley_vous` exposes the full core reader surface over the same `PosixPorts` host adapter, so Python consumers can load, rank, fold, and query receipts without invoking an external CLI. Both `load_receipts` and `query_receipts` require an explicit `ReadAuthority` selection; omitting `authority` refuses the read with `authority.policy_required` before touching the filesystem.
 
 ```python
 import os
+import time
+
 from parley_vous import PosixPorts, load_reader_bridge, load_receipts, query_receipts
+from parley_vous_bridge import ReadAuthority
 
 cwd = os.getcwd()
 ports = PosixPorts(cwd=cwd, env=dict(os.environ), home=os.environ.get("HOME"))
 bridge = load_reader_bridge(ports)
 
-loaded = load_receipts(bridge)
+authority: ReadAuthority = {
+    "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+    "host": {"kind": "established", "allowBuiltinDiscovery": True},
+    "sources": {"builtinDiscovery": True},
+}
+
+loaded = load_receipts(bridge, authority=authority)
 answer = query_receipts(
     bridge,
     {
-        "asker": {"tool": "inspector", "v": "0.1.0"},
-        "view": "recent",
-        "budget": {"maxRecords": 20},
+        "asker": {"tool": "inspector"},
+        "view": "what-ran",
+        "budget": {"records": 20},
+        "window": {"axis": "writer_t", "from": 0, "to": int(time.time() * 1000)},
     },
+    authority=authority,
 )
 ```
 
-_Listing 7. Illustrative reader usage loading receipts and running a recorded ranked query through `parley_vous`._
+_Listing 7. Illustrative reader usage loading receipts and running a recorded ranked query through `parley_vous` with explicit `local-user@1.0.0` authority._
 
-For standalone rule evaluation without recording a query receipt, use `plan_query`, `plan_open`, `open_records`, `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, `decide_implies_change`, or `apply_reader_rule`.
+Valid `view` tokens are `"what-ran"`, `"what-failed"`, `"what-changed"`, `"how-it-decided"`, and `"everything"`. For standalone rule evaluation without recording a query receipt, use `plan_query`, `plan_open`, `open_records`, `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, `decide_implies_change`, or `apply_reader_rule`.
 
 ## Exported Python API
 
