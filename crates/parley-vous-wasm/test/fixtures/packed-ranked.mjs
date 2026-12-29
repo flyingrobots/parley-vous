@@ -37,8 +37,8 @@ WebAssembly.Instance = class extends Instance {
 };
 const authority = {
   selection: { kind: "named", id: "local-user", version: "1.0.0" },
-  host: { kind: "established", sources: [cwd], allowBuiltinDiscovery: true },
-  sources: { explicitSources: [cwd], builtinDiscovery: true },
+  host: { kind: "established", allowBuiltinDiscovery: true },
+  sources: { builtinDiscovery: true },
 };
 const stderr = [];
 const output = await queryReceipts(input, {
