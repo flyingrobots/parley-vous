@@ -191,7 +191,7 @@ Running `python3 count.py files --human` prints `2 file(s)` on `stdout` and exit
 
 ## Reading receipts
 
-`parley_vous` exposes the full core reader surface over the same `PosixPorts` host adapter, so Python consumers can load, rank, fold, and query receipts without invoking an external CLI. Both `load_receipts` and `query_receipts` require an explicit `ReadAuthority` selection; omitting `authority` refuses the read with `authority.policy_required` before touching the filesystem.
+`parley_vous` exposes the full core reader surface over the same `PosixPorts` host adapter, so Python consumers can load, rank, fold, and query receipts without invoking an external CLI. Both `load_receipts` and `query_receipts` require an explicit `ReadAuthority` selection; omitting `authority` refuses the read with `authority.policy_required` before touching the filesystem (`load_receipts` raises `RefusalError`, while `read`, `query_receipts`, and `open_records` return refusals in `answer["outcome"]`).
 
 ```python
 import os

@@ -42,15 +42,15 @@ Every run that reaches the bootstrap line closes with an `end` line and releases
 
 | Function | Core operation | Purpose |
 | --- | --- | --- |
-| `load_receipts(bridge, *, file=None, where=None, options=None, authority=None)` | `load-receipts` | Load a named receipt file or discover and merge repository/state/history receipts; raises `RefusalError` (carrying structured `refusals`) on refusal. |
-| `plan_query(bridge, request)` / `plan_open(bridge, request)` | `plan-query` / `plan-open` | Validate a ranked query or drill-down open request without touching host I/O. |
-| `read(bridge, query, *, reader=None, load=None, complete=None, authority=None)` | `read` | Execute a recorded query (`parley-vous.query@2.0.0`, `QUERY_SCHEMA`) and return a `ReadAnswer`; `query_receipts` and `open_records` are convenience aliases. |
-| `apply_reader_rule(bridge, operation, records, ...)` | `rank-standalone` | Invoke one of `READER_OPERATIONS` (`rank`, `outcomes`, `fold`, `tool-owned`, `failure-surface`, `view-surface`, `implies-change`), also wrapped as `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, and `decide_implies_change`. |
+| `load_receipts(bridge, *, file=None, where=None, options=None, authority=None)` | `load-receipts` | Load a named receipt file or discover and merge repository/state/history receipts; raises `RefusalError` (carrying structured `refusals`) on any outcome other than `read.loaded`. |
+| `plan_query(bridge, request)` / `plan_open(bridge, request)` | `plan-query` / `plan-open` | Validate a ranked query or drill-down open request without touching host I/O; returns `query.planned`/`query.refused` (or `open.planned`/`open.refused`) directly and raises `RefusalError` on other bridge refusals. |
+| `read(bridge, query, *, reader=None, load=None, complete=None, authority=None)` | `read` | Execute a recorded query (`parley-vous.query@2.0.0`, `QUERY_SCHEMA`) and return a `ReadAnswer` (with any query, authority, or bridge refusal in `ReadAnswer["outcome"]`, never raising `RefusalError`); `query_receipts` and `open_records` are convenience aliases. |
+| `apply_reader_rule(bridge, operation, records, ...)` | `rank-standalone` | Invoke one of `READER_OPERATIONS` (`rank`, `outcomes`, `fold`, `tool-owned`, `failure-surface`, `view-surface`, `implies-change`), also wrapped as `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, and `decide_implies_change`; raises `RefusalError` on any outcome other than `read.rule_applied`. |
 | `invoke_reader_validator(slot, request_bytes, *, validate=None, integer_places=None)` | Host callback slot `1` | Dispatch `validate_v1` and `integer_places_v1` validation callbacks while capturing callback stdout/stderr. |
 
 _Table 2. Python reader adapter functions and the core bridge calls they wrap._
 
-All reader calls enforce exact JSON transport and raise `RefusalError` on bridge-level refusals.
+All reader calls enforce exact JSON transport. Refusal handling differs by entry point: `load_receipts` and `apply_reader_rule` (plus its seven wrappers) raise `RefusalError` on any non-success outcome; `plan_query` and `plan_open` return `query.refused` and `open.refused` directly while raising `RefusalError` on other bridge refusals; and `read`, `query_receipts`, and `open_records` return every core outcome — including query, authority, and bridge refusals — in `ReadAnswer["outcome"]` (and optional `ReadAnswer["refusals"]`) rather than raising `RefusalError` (raising `TypeError` only if the core response lacks a valid outcome object).
 
 ## Declared file inputs
 
