@@ -34,8 +34,9 @@ use parley_vous_core::port::{Filesystem as _, FsErrorKind, StreamName};
 use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator};
 use parley_vous_core::schema::subset_gap;
 use parley_vous_core::write::{
-    DeclaredSecrets, HistoryTransform, MAX_DEPTH, NUMBER_UNREPRESENTABLE_CODE, Refusal, Route, Run,
-    Scrub, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    CompletenessClaim, DeclaredProjection, DeclaredSecrets, HistoryTransform, MAX_DEPTH,
+    NUMBER_UNREPRESENTABLE_CODE, ObservedOutput, OutputEffect, Refusal, Route, Run, Scrub,
+    TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, check_line,
     collect_secret_values,
 };
@@ -1496,4 +1497,495 @@ fn an_opening_line_that_failed_to_append_is_described_as_reserved_not_delivered(
     let because = step["because"].as_str().unwrap();
     assert!(because.contains("seq 1 is reserved for"), "{because}");
     assert!(!because.contains("reaches the stream"), "{because}");
+}
+
+// Regression tests for flyingrobots/parley-vous#809:
+// ProjectionContext::for_line must protect writer-owned identity roots on 2.0.0 records
+// (`parley-vous.cache.hit@2.0.0`, `parley-vous.history.transform@2.0.0`) as well as 1.0.0.
+
+#[test]
+fn declared_projection_protects_cache_hit_2_0_0_identity_roots() {
+    let hex = format!("{}deadbeef{}", "a".repeat(28), "b".repeat(28));
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj = DeclaredProjection::new(&[
+            "inv-secret-200",
+            "core/1",
+            "receipt-bytes/1",
+            "sha256",
+            "deadbeef",
+            "receipt_id",
+            "private-host",
+            "extra-secret",
+        ])
+        .unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let cache_hit = record(
+        &json!({
+            "event": "cache.hit",
+            "inv": "sha256:inv-secret-200",
+            "inv_derivation": "core/1",
+            "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "receipt_id": {
+                "over": "receipt-bytes/1",
+                "alg": "sha256",
+                "hex": hex,
+                "note": "extra-secret"
+            },
+            "receipt": "/home/private-host/receipt.jsonl",
+            "_schema": {"id": "parley-vous.cache.hit", "version": "2.0.0"}
+        })
+        .to_string(),
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &cache_hit,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(
+        withheld_warnings(&receipt),
+        Vec::<Value>::new(),
+        "cache.hit@2.0.0 must not be withheld when secrets overlap writer identity roots"
+    );
+    let projected = segment(&h)
+        .into_iter()
+        .find(|l| l["event"] == "cache.hit")
+        .expect("cache.hit@2.0.0 must reach the projected history segment");
+    assert_eq!(projected["inv"], "sha256:inv-secret-200");
+    assert_eq!(projected["inv_derivation"], "core/1");
+    assert_eq!(projected["receipt_id"]["over"], "receipt-bytes/1");
+    assert_eq!(projected["receipt_id"]["alg"], "sha256");
+    assert_eq!(projected["receipt_id"]["hex"], hex);
+    // Free / non-identity fields remain scrubbed on the projected copy.
+    assert_eq!(projected["receipt"], "/home/[redacted]/receipt.jsonl");
+    assert_eq!(projected["receipt_id"]["note"], "[redacted]");
+    assert!(all_valid(&text(&h, SEGMENT)) > 0);
+    assert!(all_valid(&receipt) > 0);
+}
+
+#[test]
+fn declared_projection_protects_history_transform_2_0_0_identity_roots() {
+    let digest = format!("{}cafebabe{}", "1".repeat(28), "2".repeat(28));
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj = DeclaredProjection::new(&["narrow-secret", "cafebabe", "ext-secret"]).unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let transform_record = record(
+        &json!({
+            "event": "history.transform",
+            "name": "narrow-secret",
+            "sha256": digest,
+            "losses": {"known": "unknown"},
+            "note": "ext-secret",
+            "_schema": {"id": "parley-vous.history.transform", "version": "2.0.0"}
+        })
+        .to_string(),
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &transform_record,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(
+        withheld_warnings(&receipt),
+        Vec::<Value>::new(),
+        "history.transform@2.0.0 must not be withheld when secrets overlap name or sha256"
+    );
+    // Skip seq 1 (the stream's own opening line) and inspect the emitted record.
+    let projected = segment(&h)
+        .into_iter()
+        .find(|l| l["event"] == "history.transform" && l["seq"].as_u64().unwrap() > 1)
+        .expect("emitted history.transform@2.0.0 must reach the projected history segment");
+    assert_eq!(projected["name"], "narrow-secret");
+    assert_eq!(projected["sha256"], digest);
+    assert_eq!(projected["note"], "[redacted]");
+    assert!(all_valid(&text(&h, SEGMENT)) > 0);
+    assert!(all_valid(&receipt) > 0);
+}
+
+#[test]
+fn declared_projection_does_not_protect_tool_cache_hit_2_0_0_or_undeclared_1_0_0_extensions() {
+    let hex = format!("{}deadbeef{}", "c".repeat(28), "d".repeat(28));
+
+    // A tool-emitted `cache.hit@2.0.0` (`Scrub::Tool`) gets no writer identity protection:
+    // `DeclaredProjection` scrubs `receipt_id.hex`, breaking `parley-vous-hex`, so the line is
+    // withheld as `history.transform_invalid`.
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj = DeclaredProjection::new(&["deadbeef"]).unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let tool_cache_hit = record(
+        &json!({
+            "event": "cache.hit",
+            "inv": "sha256:tool-inv",
+            "inv_derivation": "core/1",
+            "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "receipt_id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": hex},
+            "_schema": {"id": "parley-vous.cache.hit", "version": "2.0.0"}
+        })
+        .to_string(),
+    );
+    emit(&mut h, &mut p, &mut run, Route::Receipt, &tool_cache_hit);
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    assert!(
+        segment(&h).iter().all(|l| l["event"] != "cache.hit"),
+        "tool-emitted cache.hit@2.0.0 must be withheld when hex is scrubbed"
+    );
+    let found = withheld_warnings(&receipt_text(&h, &run));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], TRANSFORM_INVALID_CODE);
+
+    // On a writer-built `cache.hit@1.0.0`, `inv` is protected, while undeclared 2.0.0-only
+    // extension fields (`inv_derivation`, `receipt_id`) are scrubbed as free data.
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj = DeclaredProjection::new(&["inv-v1", "deriv-v1", "hex-v1"]).unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let v1_cache_hit = record(
+        &json!({
+            "event": "cache.hit",
+            "inv": "sha256:inv-v1",
+            "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "receipt": "/work/r.jsonl",
+            "inv_derivation": "deriv-v1",
+            "receipt_id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": "hex-v1"},
+            "_schema": {"id": "parley-vous.cache.hit", "version": "1.0.0"}
+        })
+        .to_string(),
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &v1_cache_hit,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    let projected = segment(&h)
+        .into_iter()
+        .find(|l| l["event"] == "cache.hit")
+        .expect("cache.hit@1.0.0 must reach the projected history segment");
+    assert_eq!(projected["inv"], "sha256:inv-v1");
+    assert_eq!(projected["inv_derivation"], "[redacted]");
+    assert_eq!(projected["receipt_id"]["hex"], "[redacted]");
+}
+
+#[test]
+fn declared_projection_protects_1_0_0_derivation_and_completeness_roots() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj =
+            DeclaredProjection::new(&["core/1", "claimed_complete", "known_partial"]).unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let inputs_record = record(
+        &json!({
+            "event": "receipt.inputs",
+            "inputs": [],
+            "inv": "sha256:1234",
+            "inv_derivation": "core/1",
+            "complete": "known_partial",
+            "_schema": {"id": "parley-vous.receipt.inputs", "version": "1.0.0"}
+        })
+        .to_string(),
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &inputs_record,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    run.record_output(ObservedOutput {
+        path: String::from("/work/out.txt"),
+        effect: OutputEffect::Produce {
+            bytes: b"hello".to_vec(),
+        },
+    })
+    .unwrap();
+    run.emit_outputs(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Some(CompletenessClaim::ClaimedComplete),
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(withheld_warnings(&receipt), Vec::<Value>::new());
+    let lines = segment(&h);
+    let projected_inputs = lines
+        .iter()
+        .find(|l| l["event"] == "receipt.inputs")
+        .expect("receipt.inputs@1.0.0 must reach segment");
+    assert_eq!(projected_inputs["inv_derivation"], "core/1");
+    assert_eq!(projected_inputs["complete"], "known_partial");
+    let projected_outputs = lines
+        .iter()
+        .find(|l| l["event"] == "receipt.outputs")
+        .expect("receipt.outputs@1.0.0 must reach segment");
+    assert_eq!(projected_outputs["complete"], "claimed_complete");
+    assert!(all_valid(&text(&h, SEGMENT)) > 0);
+}
+
+#[test]
+fn declared_projection_does_not_silently_corrupt_2_0_0_string_identity_roots() {
+    // Secrets overlap only non-format-constrained identity fields (`inv`, `inv_derivation`,
+    // `receipt_id.over`, `receipt_id.alg` on `cache.hit@2.0.0`, and `name` on
+    // `history.transform@2.0.0`), which without protection would be silently scrubbed to
+    // `[redacted]` and still pass schema validation.
+    let hex = "0".repeat(64);
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        let proj = DeclaredProjection::new(&[
+            "inv-only-200",
+            "core/1",
+            "receipt-bytes/1",
+            "sha256",
+            "transform-label",
+        ])
+        .unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+    let cache_hit = record(
+        &json!({
+            "event": "cache.hit",
+            "inv": "inv-only-200",
+            "inv_derivation": "core/1",
+            "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "receipt_id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": hex},
+            "_schema": {"id": "parley-vous.cache.hit", "version": "2.0.0"}
+        })
+        .to_string(),
+    );
+    let transform_record = record(
+        &json!({
+            "event": "history.transform",
+            "name": "transform-label",
+            "sha256": hex,
+            "losses": {"known": "unknown"},
+            "_schema": {"id": "parley-vous.history.transform", "version": "2.0.0"}
+        })
+        .to_string(),
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &cache_hit,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &transform_record,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let lines = segment(&h);
+    let projected_hit = lines
+        .iter()
+        .find(|l| l["event"] == "cache.hit")
+        .expect("cache.hit@2.0.0 in segment");
+    assert_eq!(projected_hit["inv"], "inv-only-200");
+    assert_eq!(projected_hit["inv_derivation"], "core/1");
+    assert_eq!(projected_hit["receipt_id"]["over"], "receipt-bytes/1");
+    assert_eq!(projected_hit["receipt_id"]["alg"], "sha256");
+
+    let projected_tf = lines
+        .iter()
+        .find(|l| l["event"] == "history.transform" && l["seq"].as_u64().unwrap() > 1)
+        .expect("history.transform@2.0.0 in segment");
+    assert_eq!(projected_tf["name"], "transform-label");
+}
+
+fn receipt_id_fixture_records(hex_with_secret: &str) -> Vec<parley_vous_core::write::Record> {
+    vec![
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v1-run",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "receipt": "/work/r1.jsonl",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v1-proj",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "receipt": "/work/r2.jsonl",
+                "receipt_id": {"over": "proj-over", "alg": "proj-alg", "hex": "proj-hex"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "receipt.step", "decision": "inspect", "because": "check extension",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.receipt.step", "version": "1.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "inv-over-secret", "inv_derivation": "alg-secret/1",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                "receipt_id": {
+                    "over": "over-secret", "alg": "alg-secret",
+                    "hex": hex_with_secret, "note": "over-secret"
+                },
+                "_schema": {"id": "parley-vous.cache.hit", "version": "2.0.0"}
+            })
+            .to_string(),
+        ),
+        record(
+            &json!({
+                "event": "cache.hit", "inv": "sha256:v3-future",
+                "served_run": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                "receipt_id": {"over": "over-secret", "alg": "alg-secret", "hex": "deadbeef"},
+                "_schema": {"id": "parley-vous.cache.hit", "version": "3.0.0"}
+            })
+            .to_string(),
+        ),
+    ]
+}
+
+#[test]
+fn writer_scrub_redacts_receipt_id_extensions_on_non_owning_schemas_and_preserves_cache_hit_2_0_0()
+{
+    // Regression test for PR #841 Codex P1 finding: `/receipt_id/{over,alg,hex}` must only be
+    // exempted on schemas that own `receipt_id` (`parley-vous.cache.hit@2.0.0`), never globally
+    // in `Scrub::Writer` mode on non-owning schemas (`cache.hit@1.0.0`, `receipt.step@1.0.0`,
+    // `cache.hit@3.0.0`).
+    let hex_with_secret = format!("{}deadbeef{}", "a".repeat(28), "b".repeat(28));
+    let mut h = host();
+    let mut p = proc();
+    let mut cfg = how("count");
+    cfg.secrets = &["over-secret", "alg-secret", "deadbeef"];
+    let mut run = start_with(&mut h, &mut p, cfg, |run| {
+        let proj = DeclaredProjection::new(&[
+            "over-secret",
+            "alg-secret",
+            "deadbeef",
+            "proj-over",
+            "proj-alg",
+            "proj-hex",
+            "receipt_id",
+        ])
+        .unwrap();
+        run.project_history(DeclaredProjection::identity(), Box::new(proj))
+            .unwrap();
+    });
+
+    for rec in &receipt_id_fixture_records(&hex_with_secret) {
+        run.emit(
+            &mut h.fs,
+            &mut h.clock,
+            &mut p.streams,
+            Route::Receipt,
+            rec,
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .unwrap();
+    }
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = parsed(&receipt_text(&h, &run));
+    let stream_lines = segment(&h);
+
+    for (label, found) in [
+        (
+            "cache.hit@1.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "cache.hit" && l["inv"] == "sha256:v1-run")
+                .unwrap(),
+        ),
+        (
+            "receipt.step@1.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "receipt.step" && l["decision"] == "inspect")
+                .unwrap(),
+        ),
+        (
+            "cache.hit@3.0.0",
+            receipt
+                .iter()
+                .find(|l| l["event"] == "cache.hit" && l["_schema"]["version"] == "3.0.0")
+                .unwrap(),
+        ),
+    ] {
+        assert_eq!(found["receipt_id"]["over"], "[redacted]", "{label}");
+        assert_eq!(found["receipt_id"]["alg"], "[redacted]", "{label}");
+        assert_eq!(found["receipt_id"]["hex"], "[redacted]", "{label}");
+    }
+
+    // Non-owning `cache.hit@1.0.0`: projection secrets rename `"receipt_id"` key and scrub values.
+    let proj_v1 = stream_lines
+        .iter()
+        .find(|l| l["event"] == "cache.hit" && l["inv"] == "sha256:v1-proj")
+        .expect("v1 proj cache.hit in segment");
+    assert!(proj_v1.get("receipt_id").is_none());
+    assert_eq!(
+        proj_v1["[redacted]"],
+        json!({"over": "[redacted]", "alg": "[redacted]", "hex": "[redacted]"})
+    );
+
+    // Owning `cache.hit@2.0.0`: commitment fields survive both receipt write and projection;
+    // free extension `receipt_id.note` is redacted in both.
+    for (label, lines) in [("receipt", &receipt), ("segment", &stream_lines)] {
+        let hit = lines
+            .iter()
+            .find(|l| l["event"] == "cache.hit" && l["_schema"]["version"] == "2.0.0")
+            .unwrap_or_else(|| panic!("cache.hit@2.0.0 in {label}"));
+        assert_eq!(hit["inv"], "inv-over-secret", "{label}");
+        assert_eq!(hit["inv_derivation"], "alg-secret/1", "{label}");
+        assert_eq!(hit["receipt_id"]["over"], "over-secret", "{label}");
+        assert_eq!(hit["receipt_id"]["alg"], "alg-secret", "{label}");
+        assert_eq!(hit["receipt_id"]["hex"], hex_with_secret, "{label}");
+        assert_eq!(hit["receipt_id"]["note"], "[redacted]", "{label}");
+    }
 }
