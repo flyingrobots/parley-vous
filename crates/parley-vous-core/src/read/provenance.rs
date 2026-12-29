@@ -1135,6 +1135,61 @@ fn extract_triggered_by(obj: &Map<String, Value>) -> Option<(String, u64)> {
     Some((run.to_owned(), seq))
 }
 
+fn collect_competing_triggered_by(
+    copies: &[CompetingCopy],
+    seq: u64,
+    copy_defects: &CopyDefectsIndex,
+    values: &mut BTreeSet<(String, u64)>,
+) -> bool {
+    let mut saw_tb_in_seq = false;
+    let mut has_invalid_carrier_copy = false;
+    let mut first_tb_in_seq: Option<&Value> = None;
+    let mut tb_values_disagree_in_seq = false;
+    let mut events_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
+    let mut schemas_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
+
+    for copy in copies {
+        if matches!(copy.validation, Validation::Partial { .. }) {
+            continue;
+        }
+        let Some(obj) = copy.value.as_object() else {
+            continue;
+        };
+        events_in_seq.insert(obj.get("event").and_then(Value::as_str));
+        schemas_in_seq.insert(schema_id_of(obj));
+        if let Some(carried_tb) = obj.get("triggered_by") {
+            match first_tb_in_seq {
+                None => first_tb_in_seq = Some(carried_tb),
+                Some(prev) => {
+                    if !crate::schema::values_equal(prev, carried_tb) {
+                        tb_values_disagree_in_seq = true;
+                    }
+                }
+            }
+        }
+        if is_triggered_by_carrier(obj) {
+            match &copy.validation {
+                Validation::Validated { .. } => {
+                    if let Some(pair) = extract_triggered_by(obj) {
+                        saw_tb_in_seq = true;
+                        values.insert(pair);
+                    }
+                }
+                Validation::Partial { .. } => {}
+                Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
+                    has_invalid_carrier_copy = true;
+                }
+            }
+        }
+    }
+
+    saw_tb_in_seq
+        && (tb_values_disagree_in_seq
+            || events_in_seq.len() > 1
+            || schemas_in_seq.len() > 1
+            || (has_invalid_carrier_copy && copy_defects.triggered_by.contains(&seq)))
+}
+
 fn resolve_triggered_by(
     bundle: &Bundle,
     copy_defects: &CopyDefectsIndex,
@@ -1167,42 +1222,7 @@ fn resolve_triggered_by(
                 }
             }
             RecordCopies::Competing(copies) => {
-                let mut saw_tb_in_seq = false;
-                let mut has_invalid_carrier_copy = false;
-                let mut events_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
-                let mut schemas_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
-
-                for copy in copies {
-                    if matches!(copy.validation, Validation::Partial { .. }) {
-                        continue;
-                    }
-                    let Some(obj) = copy.value.as_object() else {
-                        continue;
-                    };
-                    events_in_seq.insert(obj.get("event").and_then(Value::as_str));
-                    schemas_in_seq.insert(schema_id_of(obj));
-                    if is_triggered_by_carrier(obj) {
-                        match &copy.validation {
-                            Validation::Validated { .. } => {
-                                if let Some(pair) = extract_triggered_by(obj) {
-                                    saw_tb_in_seq = true;
-                                    values.insert(pair);
-                                }
-                            }
-                            Validation::Partial { .. } => {}
-                            Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
-                                has_invalid_carrier_copy = true;
-                            }
-                        }
-                    }
-                }
-
-                if saw_tb_in_seq
-                    && (events_in_seq.len() > 1
-                        || schemas_in_seq.len() > 1
-                        || (has_invalid_carrier_copy
-                            && copy_defects.triggered_by.contains(&record.seq)))
-                {
+                if collect_competing_triggered_by(copies, record.seq, copy_defects, &mut values) {
                     copy_disagreed = true;
                 }
             }

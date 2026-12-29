@@ -1710,3 +1710,59 @@ fn competing_table5a_rejected_copy_marks_its_unique_slot_binding_not_interpreted
         );
     }
 }
+
+#[test]
+fn validated_triggered_by_copies_disagreeing_on_extension_members_or_absence_are_conflicting() {
+    // Case 1: Two schema-valid competing copies share triggered_by.(run, seq) but differ in
+    // open RecordId extension members -> Conflicting (spec §1.3, contracts Table 1c).
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let parent = head_record("p1", 1, 90, "prod", &json!([]), None, "1.0.0");
+        let mut copy_a = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+        copy_a["triggered_by"]["note"] = json!("a");
+        let mut copy_b = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+        copy_b["triggered_by"]["note"] = json!("b");
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[parent]));
+        put(&mut fs, &format!("{RECEIPTS}/c1.jsonl"), &jsonl(&[copy_a]));
+        put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy_b]));
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        let tb = report
+            .triggered_by
+            .iter()
+            .find(|r| r.run == "c1")
+            .expect("triggered_by entry for c1");
+        assert_eq!(tb.status, TriggeredByStatus::Conflicting);
+        assert_eq!(tb.target_run, None);
+        assert_eq!(tb.target_seq, None);
+    }
+
+    // Case 2: Under spec §1.3, omitting an optional field in one copy is not a shared-field
+    // disagreement: one valid copy carrying triggered_by alongside a valid copy omitting it
+    // preserves the carried edge (Held).
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let parent = head_record("p1", 1, 90, "prod", &json!([]), None, "1.0.0");
+        let copy_with = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+        let copy_without = head_record("c1", 1, 100, "cons", &json!([]), None, "1.0.0");
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[parent]));
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(&[copy_with]),
+        );
+        put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy_without]));
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        let tb = report
+            .triggered_by
+            .iter()
+            .find(|r| r.run == "c1")
+            .expect("triggered_by entry for c1");
+        assert_eq!(tb.status, TriggeredByStatus::Held);
+        assert_eq!(tb.target_run.as_deref(), Some("p1"));
+        assert_eq!(tb.target_seq, Some(1));
+    }
+}
