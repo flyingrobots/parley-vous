@@ -17,8 +17,10 @@ Follow these steps in order so every released wheel is bound to a verified core 
 
    _Listing 1. Run the release gate for `parley-vous-py` before pushing a release tag._
 
-5. Commit the reviewed release evidence report at `release-evidence/vX.Y.Z.json` on the release commit, bound to that commit SHA and the built artifact SHA-256 digests across all four lockstep cells (`npm`, `pypi`, `crates-core`, and `crates-main`). For a tag-triggered release, the `evidence` job fails closed if `release-evidence/vX.Y.Z.json` is absent or does not match the commit and built digests (manual `workflow_dispatch` runs can override the path with `evidence_report_path`).
-6. Tag the release commit on `main` as `vX.Y.Z` and push the tag, but only after `release-evidence/vX.Y.Z.json` is committed and the gate passes — push the tag only after it exits `0`. A pushed tag cannot be taken back, which is why the gate and evidence report come first. Exit `1` means refused: its last line, `gate.result`, names the schema identities that block the release.
+5. Tag the merge commit on `main` as `vX.Y.Z` and push the tag, but only after it exits `0`. A pushed tag cannot be taken back, which is why the gate comes first. Exit `1` means refused: its last line, `gate.result`, names the schema identities that block the release.
+
+> [!WARNING]
+> **Live evidence-report limitation on `main`:** On non-dry-run runs (`dry_run != true` and `publish_pypi_only != true`), the `evidence` job in `.github/workflows/release-lockstep.yml` currently reads a reviewed report from the checked-out tree (`release-evidence/vX.Y.Z.json` on tag pushes, or `inputs.evidence_report_path` on `workflow_dispatch`) and validates `report.commit == github.sha` plus all four built artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`) via `bun run release-gate -- check-evidence`. Because committing that report into the repository changes `github.sha`, a self-referential committed report cannot satisfy `--commit "${{ github.sha }}"` (`evidence.commit_mismatch`). Supplying reviewed evidence out-of-band against an already-fixed release commit requires updating `.github/workflows/release-lockstep.yml` (tracked under `flyingrobots/parley-vous#224`) before cutting the first live `vX.Y.Z` publish; dry runs (`dry_run=true`) skip the `evidence` job.
 
 The `vX.Y.Z` tag starts `.github/workflows/release-lockstep.yml`, which builds, gates, publishes, and verifies all public surfaces together.
 
@@ -27,7 +29,7 @@ The `vX.Y.Z` tag starts `.github/workflows/release-lockstep.yml`, which builds, 
 | `gate` | Checks lockstep version alignment and runs `bun run generate:check` on full history. |
 | `build-core` | Compiles `parley-vous-wasm` once and records its pinned SHA-256 identity. |
 | `build-python` | Runs `scripts/build-py-wheel.ts` to stage `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 `.pyi` stubs, builds the wheel, and runs `bun run release-gate -- parley-vous-py` on that wheel. |
-| `evidence` | Collects all built artifacts, computes `artifacts.json` SHA-256 digests, stages `release-evidence/vX.Y.Z.json` (failing closed if absent), and validates it against the release commit and all four artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`) via `bun run release-gate -- check-evidence`. |
+| `evidence` | Runs when `dry_run != true` and `publish_pypi_only != true`: collects built artifacts, computes `artifacts.json`, stages `release-evidence/vX.Y.Z.json` (or `inputs.evidence_report_path`, failing closed if absent), and validates it against `github.sha` and all four artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`) via `bun run release-gate -- check-evidence`. |
 | `publish` | Runs on `ubuntu-latest` behind the protected `release` environment approval gate and publishes the verified wheel to PyPI via OIDC trusted publishing. |
 | `verify` / `github-release` | Confirms PyPI serves the exact recorded digest and attaches the wheel, `artifacts.json`, `receipts/*.json`, and `verdict.json` to the GitHub release. |
 

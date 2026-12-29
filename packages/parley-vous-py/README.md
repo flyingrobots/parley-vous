@@ -225,7 +225,7 @@ answer = query_receipts(
 
 _Listing 7. Illustrative reader usage loading receipts and running a recorded ranked query through `parley_vous` with explicit `local-user@1.0.0` authority._
 
-Valid `view` tokens are `"what-ran"`, `"what-failed"`, `"what-changed"`, `"how-it-decided"`, and `"everything"`. For standalone rule evaluation without recording a query receipt, use `plan_query`, `plan_open`, `open_records`, `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, `decide_implies_change`, or `apply_reader_rule`.
+Valid `view` tokens are `"what-ran"`, `"what-failed"`, `"what-changed"`, `"how-it-decided"`, and `"everything"`. Use `open_records` (a convenience alias for `read` with a `records` list) for a recorded drill-down that opens specific `(run, seq)` records in full and writes a reader receipt. For non-recording planning or standalone rule evaluation without writing a reader receipt, use `plan_query`, `plan_open`, `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, `decide_implies_change`, or `apply_reader_rule`.
 
 ## Exported Python API
 
@@ -239,7 +239,7 @@ Import runtime helpers from `parley_vous` and generated `TypedDict` definitions 
 | `conduct_core_writer(bridge, spec, configuration, handler, resolved=None, inputs=None, *, cwd=None)` | Drive the full writer lifecycle (plan, identify, reserve, resolve, bootstrap, capture, handler, `end`) and return the exit status. |
 | `declare_tool(spec)` / `invoke_writer_hook(slot, request_bytes, human=..., history_transform=..., history_append=..., history_close=...)` | Encode tool declarations and dispatch core writer callbacks (`human_v1`, `history_v1`, `history_append_v1`, `history_close_v1`). |
 | `OpenedRun` | Active run handle: `result`, `error`, `warning`, `step`, `progress`, `read_input`, `input`, `input_unreadable`, `digest_at_end`, `finalise_inputs`, `capture`, `report`, `end`, `abort`, `close`; properties `id`, `cwd`, `receipt_path`, `receipt_dir`, `dry_run`, `ended`, `status`, `sink_failed`, `redaction_refused`, `withheld_from_history`. |
-| `load_receipts`, `read`, `query_receipts`, `open_records`, `plan_query`, `plan_open` | Core reader loading, query/open planning, and recorded reads (`QUERY_SCHEMA`). |
+| `load_receipts`, `read`, `query_receipts`, `open_records`, `plan_query`, `plan_open` | Standalone receipt loading (`load_receipts`), non-recording planning (`plan_query`, `plan_open`), and recorded reads or drill-downs (`read`, `query_receipts`, `open_records`, `QUERY_SCHEMA`). |
 | `apply_reader_rule`, `rank_records`, `observe_outcomes`, `fold_records`, `decide_tool_owned`, `decide_failure_surface`, `decide_view_surface`, `decide_implies_change`, `invoke_reader_validator` | Standalone reader rules (`READER_OPERATIONS`) and reader validation callback dispatch (`validate_v1`, `integer_places_v1`). |
 | `CoreIdentityError`, `MissingCapabilityError`, `BridgeError`, `RefusalError`, `RunClosedError`, `RedactionConflictError`, `RedactionUncheckedError` | Adapter exceptions for identity failures, missing `wasmtime`, discarded bridges, refusals, post-`end` writes, and withheld redactions. |
 | `parley_vous_messages` / `parley_vous_bridge` | Generated `TypedDict` modules for protocol messages (`Line`, `RunBootstrap`, `End`, `SchemaRef`, ...) and bridge payloads (`StartConfiguration`, `DeclaredEffects`, `ReadAnswer`, ...). |
