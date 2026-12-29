@@ -446,3 +446,105 @@ fn receipt_conformance_claim_conforms_without_streams() {
         ]
     );
 }
+
+#[test]
+fn receipt_conformance_with_stdout_and_no_stderr_rejects_status_2_without_receipt_error() {
+    // Oracle: spec §3.4 & RFC 0001 C10 — omitting stderr must not suppress receipt-level
+    // R7.status2_no_error validation on a bootstrapped run under receipt.conformance.
+    let stdout = concat!(
+        r#"{"event":"run","t":1795326412345,"seq":0,"tool":"demo-tool","v":"0.1.0","inv":"inv_01234567","inv_derivation":"parley-vous/1","run":"01OG32STAT2000000000000002","session":"ses_og32","paths":{"receipt":"/work/site/.parley-vous/receipts/01OG32STAT2000000000000002.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"end","t":1795326412401,"seq":2,"run":"01OG32STAT2000000000000002","status":2,"receipt":"/work/site/.parley-vous/receipts/01OG32STAT2000000000000002.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+    );
+    let receipt = concat!(
+        r#"{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01OG32STAT2000000000000002","tool":"demo-tool","v":"0.1.0","inv":"inv_01234567","inv_derivation":"parley-vous/1","session":"ses_og32","argv":["demo-tool","run"],"resolved":{"command":"run","cwd":"/work/site"},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"end","t":1795326412401,"seq":2,"run":"01OG32STAT2000000000000002","status":2,"receipt":"/work/site/.parley-vous/receipts/01OG32STAT2000000000000002.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+    );
+    let capture = Capture {
+        stdout: Some(stdout.as_bytes()),
+        stderr: None,
+        receipt: Receipt::Present(receipt.as_bytes()),
+        exit_status: Some(2),
+    };
+    let report = check_claim(&capture, Claim::ReceiptConformance);
+
+    assert_eq!(report.summary.verdict, Verdict::NonConforming);
+    assert_eq!(report.findings.len(), 1, "findings: {:?}", report.findings);
+    assert_eq!(report.findings[0].rule, "R7.status2_no_error");
+    assert_eq!(
+        report.findings[0].source,
+        parley_vous_core::doctor::Source::Receipt
+    );
+    assert_eq!(report.findings[0].line, 2);
+}
+
+#[test]
+fn receipt_conformance_with_stdout_and_no_stderr_rejects_status_0_with_receipt_error() {
+    // Oracle: spec §3.4 & RFC 0001 C10 — omitting stderr must still catch R7.status0_with_error
+    // against recorded errors in the receipt.
+    let stdout = concat!(
+        r#"{"event":"run","t":1795326412345,"seq":0,"tool":"demo-tool","v":"0.1.0","inv":"inv_01234567","inv_derivation":"parley-vous/1","run":"01OG32STAT0000000000000003","session":"ses_og32","paths":{"receipt":"/work/site/.parley-vous/receipts/01OG32STAT0000000000000003.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"end","t":1795326412401,"seq":3,"run":"01OG32STAT0000000000000003","status":0,"receipt":"/work/site/.parley-vous/receipts/01OG32STAT0000000000000003.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+    );
+    let receipt = concat!(
+        r#"{"event":"receipt.head","t":1795326412346,"seq":1,"run":"01OG32STAT0000000000000003","tool":"demo-tool","v":"0.1.0","inv":"inv_01234567","inv_derivation":"parley-vous/1","session":"ses_og32","argv":["demo-tool","run"],"resolved":{"command":"run","cwd":"/work/site"},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"error","t":1795326412370,"seq":2,"run":"01OG32STAT0000000000000003","code":"input.invalid","problem":"bad input","remedy":"fix input","remedy_target":"input.txt","_schema":{"id":"parley-vous.error","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"end","t":1795326412401,"seq":3,"run":"01OG32STAT0000000000000003","status":0,"receipt":"/work/site/.parley-vous/receipts/01OG32STAT0000000000000003.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+    );
+    let capture = Capture {
+        stdout: Some(stdout.as_bytes()),
+        stderr: None,
+        receipt: Receipt::Present(receipt.as_bytes()),
+        exit_status: Some(0),
+    };
+    let report = check_claim(&capture, Claim::ReceiptConformance);
+
+    assert_eq!(report.summary.verdict, Verdict::NonConforming);
+    assert_eq!(report.findings.len(), 1, "findings: {:?}", report.findings);
+    assert_eq!(report.findings[0].rule, "R7.status0_with_error");
+    assert_eq!(
+        report.findings[0].source,
+        parley_vous_core::doctor::Source::Receipt
+    );
+    assert_eq!(report.findings[0].line, 3);
+}
+
+#[test]
+fn stdout_only_status_2_without_stderr_or_receipt_stays_partial_without_false_status2_no_error() {
+    // Oracle: spec §3.4 & RFC 0001 C10 — when neither stderr nor receipt is supplied,
+    // doctor cannot observe error events and must skip R7.terminal rather than fabricating
+    // R7.status2_no_error.
+    let stdout = concat!(
+        r#"{"event":"run","t":1795326412345,"seq":0,"tool":"demo-tool","v":"0.1.0","inv":"inv_01234567","inv_derivation":"parley-vous/1","run":"01OG32STAT2000000000000004","session":"ses_og32","paths":{"receipt":"/work/site/.parley-vous/receipts/01OG32STAT2000000000000004.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+        r#"{"event":"end","t":1795326412401,"seq":3,"run":"01OG32STAT2000000000000004","status":2,"receipt":"/work/site/.parley-vous/receipts/01OG32STAT2000000000000004.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},"producer":{"tool":"demo-tool","v":"0.1.0","hostname":"localhost"}}"#,
+        "\n",
+    );
+    let capture = Capture {
+        stdout: Some(stdout.as_bytes()),
+        stderr: None,
+        receipt: Receipt::NotNamed,
+        exit_status: Some(2),
+    };
+    let report = check_claim(&capture, Claim::RunConformance);
+
+    assert_eq!(
+        report.summary.verdict,
+        Verdict::Partial,
+        "findings: {:?}",
+        report.findings
+    );
+    assert!(
+        report.findings.is_empty(),
+        "findings: {:?}",
+        report.findings
+    );
+}
