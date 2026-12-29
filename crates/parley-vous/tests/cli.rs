@@ -1127,6 +1127,69 @@ fn doctor_routes_output_and_refusals_through_supplied_streams() {
 }
 
 #[test]
+fn cli_schema_discovery_publishes_exact_writer_versions_without_duplicate_end() {
+    // Oracle: spec §4.2 — `parley-vous --schema` must publish each writer schema once at its
+    // shipped version (`2.0.0` for `end`, `redaction`, `history.transform`; `1.0.0` for unchanged
+    // writer schemas), with zero duplicate `parley-vous.end` 1.0.0/2.0.0 conflicts.
+    use std::collections::BTreeMap;
+
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let end_line = schema.stdout.last().expect("discovery emits end");
+    assert_eq!(end_line["event"], "end");
+    let runtime_end_version = end_line["_schema"]["version"].as_str().unwrap();
+    assert_eq!(runtime_end_version, "2.0.0");
+
+    let mut versions_by_id: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in schema.stdout.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        let version = line["version"].as_str().unwrap().to_owned();
+        let embedded = line["schema"]["properties"]["_schema"]["properties"]["version"]["const"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            embedded, version,
+            "schema line {id}@{version} must match embedded schema version"
+        );
+        versions_by_id.entry(id).or_default().push(version);
+    }
+    assert!(
+        versions_by_id.len() >= 14,
+        "expected all writer schemas plus CLI schemas: {versions_by_id:?}"
+    );
+    for (id, versions) in &versions_by_id {
+        assert_eq!(
+            versions.len(),
+            1,
+            "schema {id} must be published exactly once, got {versions:?}"
+        );
+    }
+    for (id, want) in [
+        ("parley-vous.end", "2.0.0"),
+        ("parley-vous.redaction", "2.0.0"),
+        ("parley-vous.history.transform", "2.0.0"),
+        ("parley-vous.run.bootstrap", "1.0.0"),
+        ("parley-vous.receipt.head", "1.0.0"),
+        ("parley-vous.receipt.step", "1.0.0"),
+        ("parley-vous.receipt.inputs", "1.0.0"),
+        ("parley-vous.error", "1.0.0"),
+        ("parley-vous.warning", "1.0.0"),
+        ("parley-vous.startup.failed", "1.0.0"),
+        ("parley-vous.sidecar", "1.0.0"),
+        ("parley-vous.command", "1.0.0"),
+        ("parley-vous.schema", "1.0.0"),
+        ("parley-vous.page", "1.0.0"),
+    ] {
+        assert_eq!(
+            versions_by_id.get(id).map(Vec::as_slice),
+            Some(&[want.to_owned()][..]),
+            "schema {id} must be published at {want}"
+        );
+    }
+}
+
+#[test]
 fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0_schema() {
     // Oracle: spec §4.1–§4.5, declaration.rs, and schemas/parley-vous.doctor.summary.schema.json
     // (2.0.0) (#810).
