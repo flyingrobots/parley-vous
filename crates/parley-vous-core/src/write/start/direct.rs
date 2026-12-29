@@ -181,7 +181,6 @@ mod tests {
     use crate::port::{Access, UnixNanos};
     use crate::read::{SchemaRef as ReadSchemaRef, Validation, Validator};
     use crate::write::INV_DERIVATION;
-    use alloc::format;
     use alloc::vec::Vec;
 
     fn sample_context() -> (DirectBootstrap, Place, History, LineWriter, MemoryClock) {
@@ -242,30 +241,30 @@ mod tests {
         assert_eq!(parsed["inv"].as_str(), Some(inv.as_str()));
         assert_eq!(parsed["inv_derivation"].as_str(), Some(INV_DERIVATION));
 
-        let positions: Vec<usize> = [
-            "event",
-            "t",
-            "seq",
-            "run",
-            "producer",
-            "tool",
-            "v",
-            "inv",
-            "inv_derivation",
-            "session",
-            "paths",
-            "dry_run",
-            "_schema",
-        ]
-        .iter()
-        .map(|key| {
-            raw.find(&format!("\"{key}\":"))
-                .unwrap_or_else(|| panic!("missing key {key:?} in {raw}"))
-        })
-        .collect();
-        assert!(
-            positions.windows(2).all(|pair| pair[0] < pair[1]),
-            "bootstrap keys out of canonical order: {raw}"
+        let top_level_keys: Vec<&str> = parsed
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            top_level_keys,
+            [
+                "event",
+                "t",
+                "seq",
+                "run",
+                "producer",
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "session",
+                "paths",
+                "dry_run",
+                "_schema",
+            ],
+            "bootstrap top-level keys out of canonical order: {raw}"
         );
 
         assert_eq!(

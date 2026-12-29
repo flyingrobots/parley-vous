@@ -1383,31 +1383,30 @@ fn direct_bootstrap_with_inv_emits_inv_derivation_in_canonical_order_and_matches
     assert_eq!(bootstrap["inv"].as_str(), Some(expected_inv.as_str()));
     assert_eq!(bootstrap["inv_derivation"].as_str(), Some(INV_DERIVATION));
 
-    let positions: Vec<usize> = [
-        "event",
-        "t",
-        "seq",
-        "run",
-        "producer",
-        "tool",
-        "v",
-        "inv",
-        "inv_derivation",
-        "session",
-        "paths",
-        "dry_run",
-        "_schema",
-    ]
-    .iter()
-    .map(|key| {
-        bootstrap_raw
-            .find(&format!("\"{key}\":"))
-            .unwrap_or_else(|| panic!("missing key {key:?} in {bootstrap_raw}"))
-    })
-    .collect();
-    assert!(
-        positions.windows(2).all(|pair| pair[0] < pair[1]),
-        "bootstrap keys out of canonical order: {bootstrap_raw}"
+    let top_level_keys: Vec<&str> = bootstrap
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        top_level_keys,
+        [
+            "event",
+            "t",
+            "seq",
+            "run",
+            "producer",
+            "tool",
+            "v",
+            "inv",
+            "inv_derivation",
+            "session",
+            "paths",
+            "dry_run",
+            "_schema",
+        ],
+        "bootstrap top-level keys out of canonical order: {bootstrap_raw}"
     );
 
     let validator = Validator::shipped();

@@ -238,12 +238,21 @@ if (!modulePath) {
     expect(bootstrap["inv"]).toBe(expectedInv);
     expect(bootstrap["inv_derivation"]).toBe("core/1");
 
-    const orderedKeys = ["event", "t", "seq", "run", "producer", "tool", "v", "inv", "inv_derivation", "session", "paths", "dry_run", "_schema"];
-    const offsets = orderedKeys.map(key => bootstrapRaw.indexOf(`"${key}":`));
-    for (let i = 0; i < offsets.length; i++) {
-      expect(offsets[i], `missing ${orderedKeys[i]} in ${bootstrapRaw}`).toBeGreaterThanOrEqual(0);
-      if (i > 0) expect(offsets[i - 1]!, `${orderedKeys[i - 1]} before ${orderedKeys[i]}`).toBeLessThan(offsets[i]!);
-    }
+    expect(Object.keys(bootstrap)).toEqual([
+      "event",
+      "t",
+      "seq",
+      "run",
+      "producer",
+      "tool",
+      "v",
+      "inv",
+      "inv_derivation",
+      "session",
+      "paths",
+      "dry_run",
+      "_schema",
+    ]);
 
     const receiptText = host.files().find(([path]) => path === receiptPath)?.[1] ?? "";
     const receiptInputs = receiptText
