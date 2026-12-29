@@ -73,7 +73,7 @@ test("state key matches the spelling returned by the host canonicalizer (spec §
   }
 });
 
-test.skip("bookkeepingFor and stateReceiptDir call fs.realpathSync.native rather than fs.realpathSync (spec §5 step 3)", () => {
+test("bookkeepingFor and stateReceiptDir call fs.realpathSync.native rather than fs.realpathSync (spec §5 step 3)", () => {
   const locationPath = resolve(import.meta.dir, "../../../../scripts/lib/location.ts");
   const locateHelperPath = resolve(import.meta.dir, "../helpers/locate.ts");
   const probe = spawnSync(
@@ -122,7 +122,7 @@ test.skip("bookkeepingFor and stateReceiptDir call fs.realpathSync.native rather
   ]);
 });
 
-test.skip("under Node, pathPorts.canonicalize and location helpers return stored APFS directory case (spec §5 step 3)", async () => {
+test("under Node, pathPorts.canonicalize and location helpers return stored APFS directory case (spec §5 step 3)", async () => {
   const nodeCheck = spawnSync("node", ["--version"], { encoding: "utf8" });
   expect(nodeCheck.status, nodeCheck.stderr).toBe(0);
 

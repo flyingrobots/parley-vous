@@ -630,14 +630,22 @@ test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8
         `
           import { mock } from "bun:test";
           import * as realFs from "node:fs";
+          const fakeRealpath = Object.assign(
+            () => {
+              throw new Error("expected fs.realpathSync.native, not fs.realpathSync");
+            },
+            {
+              native: (_path, options) => {
+                const bytes = Buffer.from([0x2f, 0x62, 0x61, 0x64, 0x2f, 0xff]);
+                return options === "buffer" || (options && options.encoding === "buffer")
+                  ? bytes
+                  : bytes.toString("utf8");
+              },
+            },
+          );
           mock.module("node:fs", () => ({
             ...realFs,
-            realpathSync: (_path, options) => {
-              const bytes = Buffer.from([0x2f, 0x62, 0x61, 0x64, 0x2f, 0xff]);
-              return options === "buffer" || (options && options.encoding === "buffer")
-                ? bytes
-                : bytes.toString("utf8");
-            },
+            realpathSync: fakeRealpath,
           }));
           const { pathPorts } = await import(${JSON.stringify(nodeHostPath)});
           const res = pathPorts({ cwd: "/tmp" }).canonicalize("/good/link");
@@ -655,7 +663,7 @@ test("pathPorts.canonicalize round-trips valid UTF-8 paths and refuses non-UTF-8
   }
 });
 
-test.skip("pathPorts.canonicalize calls fs.realpathSync.native rather than fs.realpathSync (spec §5 step 3)", () => {
+test("pathPorts.canonicalize calls fs.realpathSync.native rather than fs.realpathSync (spec §5 step 3)", () => {
   const nodeHostPath = new URL("../src/core/node-host.ts", import.meta.url).pathname;
   const probe = spawnSync(
     process.execPath,

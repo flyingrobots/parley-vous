@@ -255,5 +255,5 @@ function unwritable(cwd: string): LocationFailure {
 
 export function isLocationFailure(l: Location | LocationFailure): l is LocationFailure { return "code" in l; }
 
-function realpathSafe(p: string): string { try { return realpathSync(p); } catch { return p; } }
+function realpathSafe(p: string): string { try { return realpathSync.native(p); } catch { return p; } }
 function unlinkSafe(p: string): void { try { unlinkSync(p); } catch { /* already gone */ } }

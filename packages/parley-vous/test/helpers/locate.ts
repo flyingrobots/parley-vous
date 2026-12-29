@@ -67,5 +67,5 @@ export function isFile(path: string): boolean {
 }
 
 function canonicalPath(path: string): string {
-  try { return realpathSync(path); } catch { return path; }
+  try { return realpathSync.native(path); } catch { return path; }
 }
