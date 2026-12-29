@@ -395,3 +395,121 @@ fn write_records(out: &mut String, records: Option<&Vec<Value>>) {
         out.push('\n');
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::render_lens;
+    use serde_json::json;
+
+    #[test]
+    #[ignore = "red before #826 fix"]
+    fn render_lens_applies_table_3a_v_fallbacks_for_unknown_coordinates_and_loss_entries() {
+        // Unknown coverage.scope must degrade inventory, examined, and loss.bound to unknown.
+        let unknown_scope = json!({
+            "event": "lens",
+            "t": 100,
+            "seq": 3,
+            "run": "01M82600000000000000000001",
+            "producer": {"tool": "parley-vous", "v": "0.4.0", "hostname": "localhost"},
+            "query": {"run": "01M82600000000000000000001", "seq": 1},
+            "asker": {"tool": "cli-test"},
+            "authority": {
+                "policy": {"id": "local-user", "version": "1.0.0"},
+                "disclosure": "authorized_scope",
+                "narrowing": "none"
+            },
+            "evidence": {"identity": "unidentified", "stable": "unknown", "sources": []},
+            "coverage": {
+                "scope": "future_scope",
+                "basis": "listing",
+                "inventory": "established",
+                "examined": "whole"
+            },
+            "validation": {"unvalidated": 0},
+            "view": "everything",
+            "budget": {"records": 20},
+            "window": {"axis": "writer_t", "from": 0, "to": 1000},
+            "loss": {"bound": "none_in_scope", "by": [], "excluded": 0, "folded": 0},
+            "runs": [],
+            "records": [],
+            "_schema": {"id": "parley-vous.lens", "version": "2.0.0"}
+        });
+        let rendered = render_lens(&unknown_scope);
+        assert!(
+            rendered.contains(
+                "coverage: unknown (scope=future_scope, basis=listing, inventory=unknown,"
+            ),
+            "{rendered}"
+        );
+        assert!(
+            !rendered.contains("every enumerated record was examined"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("loss: unknown (scope=future_scope, basis=listing)"),
+            "{rendered}"
+        );
+
+        // Unknown window.axis keeps inventory=established but degrades examined and loss.bound to unknown.
+        let mut unknown_axis = unknown_scope.clone();
+        unknown_axis["coverage"]["scope"] = json!("window");
+        unknown_axis["window"] = json!({"axis": "seq_axis"});
+        let rendered_axis = render_lens(&unknown_axis);
+        assert!(
+            rendered_axis.contains("window: seq_axis\n"),
+            "{rendered_axis}"
+        );
+        assert!(
+            rendered_axis
+                .contains("coverage: unknown (scope=window, basis=listing, inventory=established,"),
+            "{rendered_axis}"
+        );
+        assert!(
+            rendered_axis.contains("loss: unknown (scope=window, basis=listing)"),
+            "{rendered_axis}"
+        );
+    }
+
+    #[test]
+    #[ignore = "red before #826 fix"]
+    fn render_lens_renders_200_conflicting_and_preserves_100_legacy_run_outcomes() {
+        let lens_200 = json!({
+            "view": "everything",
+            "runs": [
+                {
+                    "run": "r1",
+                    "tool": "t",
+                    "v": "1.0.0",
+                    "reported": {
+                        "terminal": "conflicting",
+                        "codes": [0, 2],
+                        "unread": [{"run": "r1", "seq": 9}]
+                    },
+                    "assessment": {
+                        "status": "not_established",
+                        "reason": "records_conflict"
+                    }
+                },
+                {
+                    "run": "r2",
+                    "tool": "t",
+                    "v": "1.0.0",
+                    "outcome": "undetermined",
+                    "reason": "no_end_in_window"
+                }
+            ],
+            "records": []
+        });
+        let rendered = render_lens(&lens_200);
+        assert!(
+            rendered.contains(
+                "reported=conflicting(0,2) +1 unread; assessment=not_established (records_conflict)"
+            ),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("  r2 t 1.0.0 [undetermined (no_end_in_window)]"),
+            "{rendered}"
+        );
+    }
+}
