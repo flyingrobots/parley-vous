@@ -371,67 +371,80 @@ fn has_conflicting_heads(bundle: &Bundle, competing: &CompetingMap) -> bool {
     false
 }
 
-/// Enforces all 8 RFC 0001 Table 5a legal-combination and slot-uniqueness rules on a
-/// `parley-vous.receipt.outputs` record's `outputs` array.
-fn satisfies_table5a(outputs: &[Value]) -> bool {
-    let mut seen_slots: BTreeSet<&str> = BTreeSet::new();
-    for entry in outputs {
-        let Some(obj) = entry.as_object() else {
-            return false;
-        };
-        let Some(slot) = obj
-            .get("slot")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        else {
-            return false;
-        };
-        if !seen_slots.insert(slot) {
-            return false;
-        }
-        let Some(op) = obj
-            .get("op")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        else {
-            return false;
-        };
-        let has_sha = obj.contains_key("sha256");
-        let has_bytes = obj.contains_key("bytes");
-        let has_state = obj.contains_key("state");
-        let state = obj.get("state").and_then(Value::as_str);
+struct Table5aAssessment<'a> {
+    valid: bool,
+    duplicate_slots: BTreeSet<&'a str>,
+}
 
-        match op {
-            "produce" | "modify" => {
-                if has_sha && has_state {
-                    return false;
-                }
-                if has_sha {
-                    // Table 5a row 1: sha256 present, state absent, bytes optional.
-                } else if matches!(state, Some("withheld" | "unknown")) {
-                    // Table 5a rows 2-3: withheld/unknown must omit bytes.
-                    if has_bytes {
-                        return false;
-                    }
-                } else {
-                    return false;
-                }
+fn valid_table5a_slot(entry: &Value) -> Option<&str> {
+    let obj = entry.as_object()?;
+    let slot = obj
+        .get("slot")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let op = obj
+        .get("op")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let has_sha = obj.contains_key("sha256");
+    let has_bytes = obj.contains_key("bytes");
+    let has_state = obj.contains_key("state");
+    let state = obj.get("state").and_then(Value::as_str);
+
+    match op {
+        "produce" | "modify" => {
+            if has_sha && has_state {
+                return None;
             }
-            "delete" => {
-                // Table 5a rows 4-5: delete forbids sha256, bytes, and any state other than unknown.
-                if has_sha || has_bytes {
-                    return false;
+            if has_sha {
+                // Table 5a row 1: sha256 present, state absent, bytes optional.
+            } else if matches!(state, Some("withheld" | "unknown")) {
+                // Table 5a rows 2-3: withheld/unknown must omit bytes.
+                if has_bytes {
+                    return None;
                 }
-                if has_state && state != Some("unknown") {
-                    return false;
-                }
+            } else {
+                return None;
             }
-            _ => {
-                // Table 5a row 6: reserved-open op permits any combination of sha256, bytes, state.
+        }
+        "delete" => {
+            // Table 5a rows 4-5: delete forbids sha256, bytes, and any state other than unknown.
+            if has_sha || has_bytes {
+                return None;
             }
+            if has_state && state != Some("unknown") {
+                return None;
+            }
+        }
+        _ => {
+            // Table 5a row 6: reserved-open op permits any combination of sha256, bytes, state.
         }
     }
-    true
+    Some(slot)
+}
+
+/// Evaluates all 8 RFC 0001 Table 5a legal-combination and per-record slot-uniqueness rules on a
+/// `parley-vous.receipt.outputs` record's `outputs` array, returning any duplicated valid slots
+/// so callers preserve `Conflicting` bindings per RFC 0001 "A binding" and OG-50.
+fn assess_table5a(outputs: &[Value]) -> Table5aAssessment<'_> {
+    let mut seen_slots: BTreeSet<&str> = BTreeSet::new();
+    let mut duplicate_slots: BTreeSet<&str> = BTreeSet::new();
+    let mut has_invalid_entry = false;
+
+    for entry in outputs {
+        if let Some(slot) = valid_table5a_slot(entry) {
+            if !seen_slots.insert(slot) {
+                duplicate_slots.insert(slot);
+            }
+        } else {
+            has_invalid_entry = true;
+        }
+    }
+
+    Table5aAssessment {
+        valid: !has_invalid_entry && duplicate_slots.is_empty(),
+        duplicate_slots,
+    }
 }
 
 #[allow(
@@ -531,7 +544,14 @@ fn index_outputs(
                     let Some(outputs) = obj.get("outputs").and_then(Value::as_array) else {
                         return;
                     };
-                    if !satisfies_table5a(outputs) {
+                    let assessment = assess_table5a(outputs);
+                    if !assessment.valid {
+                        for slot in assessment.duplicate_slots {
+                            bindings.insert(
+                                (rec.run.clone(), slot.to_owned()),
+                                SlotBinding::Conflicting,
+                            );
+                        }
                         return;
                     }
                     let fallback_disagreed =
@@ -599,7 +619,14 @@ fn index_outputs_competing(
                     has_conflicting_copy = true;
                     continue;
                 };
-                if !satisfies_table5a(outputs) {
+                let assessment = assess_table5a(outputs);
+                if !assessment.valid {
+                    for slot in assessment.duplicate_slots {
+                        bindings.insert(
+                            (record.run.clone(), slot.to_owned()),
+                            SlotBinding::Conflicting,
+                        );
+                    }
                     has_conflicting_copy = true;
                     continue;
                 }

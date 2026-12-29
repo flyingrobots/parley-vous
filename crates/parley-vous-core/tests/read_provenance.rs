@@ -1263,14 +1263,18 @@ fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
 
         match group {
             "table5a_negative" => {
+                let expected = if name == "neg-table5a-duplicate-slot-in-record" {
+                    FromStatus::Conflicting
+                } else {
+                    FromStatus::Unresolved
+                };
                 let load = load_from_records(&[record, consumer]);
                 let report = resolve_provenance(&load);
                 for (idx, slot) in slots.iter().enumerate() {
                     let got = find_from(&report, "consumer", 1, idx);
                     assert_eq!(
-                        got.status,
-                        FromStatus::Unresolved,
-                        "OG-47 table5a_negative fixture {name} must not bind slot {slot}, got {got:?}"
+                        got.status, expected,
+                        "OG-47 table5a_negative fixture {name} slot {slot} mismatch, got {got:?}"
                     );
                 }
                 negative_checked += 1;
@@ -1464,5 +1468,79 @@ fn reserved_open_op_with_sha256_and_state_does_not_reject_record_or_sibling_bind
     assert_eq!(
         find_from(&report, "c1", 1, 1).status,
         FromStatus::MatchedUnchecked
+    );
+}
+
+#[test]
+fn later_duplicate_slot_record_marks_earlier_bound_slot_conflicting() {
+    // Oracle: RFC 0001 "A binding" + OG-50 + Table 5a — a later duplicate-slot record is rejected
+    // for non-duplicated siblings, while preserving `Conflicting` on the duplicated slot even when
+    // an earlier valid record already bound it.
+    let records = vec![
+        outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)])),
+        outputs_record(
+            "p1",
+            3,
+            101,
+            &json!([
+                out_produce("s1", "a.txt", SHA_A),
+                out_produce("s1", "a.txt", SHA_B),
+                out_produce("s2", "b.txt", SHA_C)
+            ]),
+        ),
+        head_record(
+            "c1",
+            1,
+            102,
+            "cons",
+            &json!([
+                from_input("a.txt", SHA_A, "p1", "s1"),
+                from_input("b.txt", SHA_C, "p1", "s2")
+            ]),
+            None,
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
+    );
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::Unresolved
+    );
+}
+
+#[test]
+fn same_record_identical_duplicate_slot_resolves_conflicting_not_matched() {
+    // Oracle: RFC 0001 "A binding" + Table 5a — restatement applies only to a *later* record;
+    // duplicating a slot within the same record is a Table 5a violation and marks the slot Conflicting.
+    let records = vec![
+        outputs_record(
+            "p1",
+            2,
+            100,
+            &json!([
+                out_produce("s1", "a.txt", SHA_A),
+                out_produce("s1", "a.txt", SHA_A)
+            ]),
+        ),
+        head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+            None,
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Conflicting
     );
 }
