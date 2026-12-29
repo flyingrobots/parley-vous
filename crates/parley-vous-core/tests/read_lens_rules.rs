@@ -121,7 +121,6 @@ fn lens_2_0_0_with_runs(runs: &Value) -> Value {
 }
 
 #[test]
-#[ignore = "RED: #812 frozen lens@1.0.0 bare inv must validate"]
 fn frozen_lens_1_0_0_with_bare_inv_validates() {
     let validator = Validator::shipped();
     let verdict = validator.validate(&frozen_lens_1_0_0());
@@ -136,7 +135,6 @@ fn frozen_lens_1_0_0_with_bare_inv_validates() {
 }
 
 #[test]
-#[ignore = "RED: #812 frozen lens@1.0.0 must skip 2.0.0 check_lens_rules"]
 fn frozen_lens_1_0_0_does_not_apply_2_0_0_lens_rules() {
     let validator = Validator::shipped();
     let mut record = frozen_lens_1_0_0();

@@ -107,7 +107,7 @@ const LENS_2_0_0_BASE: Record<string, unknown> = {
 };
 
 describe("version-scoped invocationPairErrors and checkLensRules (#812)", () => {
-  test.skip("frozen parley-vous.lens@1.0.0 with runs[].inv and no inv_derivation validates (TS/Ajv path)", () => {
+  test("frozen parley-vous.lens@1.0.0 with runs[].inv and no inv_derivation validates (TS/Ajv path)", () => {
     const result = jsValidator.validate(FROZEN_LENS_1_0_0);
     expect(result).toEqual({
       state: "validated",
@@ -115,7 +115,7 @@ describe("version-scoped invocationPairErrors and checkLensRules (#812)", () => 
     });
   });
 
-  test.skip("frozen parley-vous.lens@1.0.0 with runs[].inv and bigint extension validates (TS/exact path)", () => {
+  test("frozen parley-vous.lens@1.0.0 with runs[].inv and bigint extension validates (TS/exact path)", () => {
     const result = jsValidator.validate({
       ...FROZEN_LENS_1_0_0,
       extra_id: 9007199254740993n,
@@ -126,7 +126,7 @@ describe("version-scoped invocationPairErrors and checkLensRules (#812)", () => 
     });
   });
 
-  test.skip("frozen parley-vous.lens@1.0.0 does not apply 2.0.0 checkLensRules to open extension fields", () => {
+  test("frozen parley-vous.lens@1.0.0 does not apply 2.0.0 checkLensRules to open extension fields", () => {
     const result = jsValidator.validate({
       ...FROZEN_LENS_1_0_0,
       loss: { bound: "count-only", excluded: 1, folded: 0 },
@@ -266,7 +266,7 @@ describe("version-scoped invocationPairErrors and checkLensRules (#812)", () => 
     }
   });
 
-  test.skip(
+  test.skipIf(!HAS_CORE_WASM)(
     "validator(SCHEMAS) core path accepts frozen lens@1.0.0 with bare inv and rejects lens@2.0.0 with bare inv",
     () => {
       const coreValidator = validator(SCHEMAS);
