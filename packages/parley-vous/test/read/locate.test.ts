@@ -85,14 +85,20 @@ test("bookkeepingFor and stateReceiptDir call fs.realpathSync.native rather than
         import * as realFs from "node:fs";
         const calls = [];
         const fakeRealpath = Object.assign(
-          (path) => {
+          (path, options) => {
             calls.push(["js", path]);
-            return "/work/casedir";
+            const bytes = Buffer.from("/work/casedir", "utf8");
+            return options === "buffer" || (options && options.encoding === "buffer")
+              ? bytes
+              : bytes.toString("utf8");
           },
           {
-            native: (path) => {
+            native: (path, options) => {
               calls.push(["native", path]);
-              return "/work/CaseDir";
+              const bytes = Buffer.from("/work/CaseDir", "utf8");
+              return options === "buffer" || (options && options.encoding === "buffer")
+                ? bytes
+                : bytes.toString("utf8");
             },
           },
         );
@@ -120,6 +126,53 @@ test("bookkeepingFor and stateReceiptDir call fs.realpathSync.native rather than
     ["native", "/work/casedir"],
     ["native", "/work/casedir"],
   ]);
+});
+
+test("bookkeepingFor and stateReceiptDir retain the original root when realpathSync.native resolves non-UTF-8 bytes", () => {
+  const locationPath = resolve(import.meta.dir, "../../../../scripts/lib/location.ts");
+  const locateHelperPath = resolve(import.meta.dir, "../helpers/locate.ts");
+  const probe = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+        import { mock } from "bun:test";
+        import * as realFs from "node:fs";
+        const raw = Buffer.from([0x2f, 0xff]);
+        const fakeRealpath = Object.assign(
+          () => {
+            throw new Error("expected fs.realpathSync.native, not fs.realpathSync");
+          },
+          {
+            native: (_path, options) => (
+              options === "buffer" || (options && options.encoding === "buffer")
+                ? raw
+                : raw.toString("utf8")
+            ),
+          },
+        );
+        mock.module("node:fs", () => ({
+          ...realFs,
+          realpathSync: fakeRealpath,
+        }));
+        const { bookkeepingFor } = await import(${JSON.stringify(locationPath)});
+        const { stateReceiptDir } = await import(${JSON.stringify(locateHelperPath)});
+        const env = { XDG_STATE_HOME: "/state" };
+        const scopes = bookkeepingFor("/work/link", env, "/home/u").map((b) => b.scope);
+        const readerDir = stateReceiptDir({ cwd: "/work/link", env, home: "/home/u" });
+        console.log(JSON.stringify({ scopes, readerDir }));
+      `,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(probe.status, probe.stderr).toBe(0);
+  const wantKey = createHash("sha256").update("/work/link", "utf8").digest("hex").slice(0, 16);
+  const wantDir = `/state/parley-vous/${wantKey}/receipts`;
+  const replacementKey = createHash("sha256").update("/\uFFFD", "utf8").digest("hex").slice(0, 16);
+  const parsed = JSON.parse(probe.stdout.trim()) as { scopes: string[]; readerDir: string };
+  expect(parsed.scopes).toContain(`${wantDir}/`);
+  expect(parsed.readerDir).toBe(wantDir);
+  expect(parsed.readerDir).not.toContain(replacementKey);
 });
 
 test("under Node, pathPorts.canonicalize and location helpers return stored APFS directory case (spec §5 step 3)", async () => {

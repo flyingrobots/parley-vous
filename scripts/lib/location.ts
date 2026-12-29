@@ -255,5 +255,13 @@ function unwritable(cwd: string): LocationFailure {
 
 export function isLocationFailure(l: Location | LocationFailure): l is LocationFailure { return "code" in l; }
 
-function realpathSafe(p: string): string { try { return realpathSync.native(p); } catch { return p; } }
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function realpathSafe(p: string): string {
+  try {
+    return strictUtf8.decode(realpathSync.native(p, { encoding: "buffer" }));
+  } catch {
+    return p;
+  }
+}
 function unlinkSafe(p: string): void { try { unlinkSync(p); } catch { /* already gone */ } }
