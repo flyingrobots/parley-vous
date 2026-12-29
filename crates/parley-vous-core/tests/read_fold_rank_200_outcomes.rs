@@ -889,4 +889,33 @@ fn standalone_rank_bridge_validates_protocol_records_instead_of_trusting_schema_
     }));
     assert_eq!(fold_out.outcome.code, "read.rule_applied");
     assert_eq!(fold_out.folding.unwrap()["folded"], json!(0));
+
+    // Non-outcome protocol records (receipt.head, receipt.step, warning) are NOT schema-validated
+    // by rank_standalone, while outcome records (end, startup.failed, error) still are (#849).
+    let minimal_head = json!({
+        "event": "receipt.head",
+        "run": "r_non_outcome",
+        "seq": 1,
+        "t": 100,
+        "_schema": {"id": "parley-vous.receipt.head", "version": "2.0.0"}
+    });
+    let rank_out = call(json!({
+        "operation": "rank",
+        "view": "what-changed",
+        "records": [
+            {"run": "r_non_outcome", "seq": 1, "event": "receipt.head", "t": 100, "record": minimal_head},
+            {"run": "r_non_outcome", "seq": 2, "event": "end", "t": 101, "record": end("r_non_outcome", 2, 101, 0)},
+            {"run": "r_bad_startup", "seq": 1, "event": "startup.failed", "t": 102, "record": {
+                "event": "startup.failed",
+                "run": "r_bad_startup",
+                "seq": 1,
+                "t": 102,
+                "_schema": {"id": "parley-vous.startup.failed", "version": "2.0.0"}
+            }}
+        ]
+    }));
+    assert_eq!(rank_out.outcome.code, "read.rule_applied");
+    let ranking = rank_out.ranking.unwrap();
+    assert_eq!(ranking["outcomes"]["r_non_outcome"], json!("succeeded"));
+    assert_eq!(ranking["outcomes"]["r_bad_startup"], json!("undetermined"));
 }
