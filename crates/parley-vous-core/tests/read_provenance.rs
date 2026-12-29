@@ -1953,6 +1953,81 @@ fn competing_consumer_inputs_and_retention_are_copy_order_independent() {
 }
 
 #[test]
+fn competing_retention_merges_complementary_optional_fields_order_independently() {
+    // Competing validated `receipt.retention` copies carrying complementary optional fields
+    // (e.g. one carries `custody` and `subjects`, the other omits `custody`) merge under spec
+    // §1.3 in both copy orders so `observed_absent` marks the producer NotRetained rather than
+    // Unresolved.
+    let head_v1 = head_record(
+        "c1",
+        1,
+        100,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    let intended_with_custody = json!({
+        "event": "receipt.retention",
+        "t": 100,
+        "seq": 1,
+        "run": "ret1",
+        "phase": "intended",
+        "pass": "pass-1",
+        "custody": "repository-receipts",
+        "policy": {"policy": {"id": "test-policy", "version": "1.0.0"}, "parameters": {}},
+        "subjects": [{"slot": "sub-1", "kind": "receipt", "run": "p1", "tool": "prod"}],
+        "persisted": "written",
+        "_schema": {"id": "parley-vous.receipt.retention", "version": "1.0.0"},
+        "producer": {"tool": "ret", "v": "1.0.0", "hostname": "h"}
+    });
+    let mut intended_without_custody = intended_with_custody.clone();
+    intended_without_custody
+        .as_object_mut()
+        .unwrap()
+        .remove("custody");
+    let observed_ret = json!({
+        "event": "receipt.retention",
+        "t": 101,
+        "seq": 2,
+        "run": "ret1",
+        "phase": "observed",
+        "of": {"run": "ret1", "seq": 1},
+        "outcomes": [{"slot": "sub-1", "outcome": "observed_absent", "parts": [{"part": "receipt", "outcome": "observed_absent"}]}],
+        "_schema": {"id": "parley-vous.receipt.retention", "version": "1.0.0"},
+        "producer": {"tool": "ret", "v": "1.0.0", "hostname": "h"}
+    });
+    for (receipt_copy, history_copy) in [
+        (&intended_with_custody, &intended_without_custody),
+        (&intended_without_custody, &intended_with_custody),
+    ] {
+        let (mut fs, env, mut opts) = world_with_history();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/ret1.jsonl"),
+            &jsonl(&[receipt_copy.clone(), observed_ret.clone()]),
+        );
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(history_copy)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(std::slice::from_ref(&head_v1)),
+        );
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_from(&report, "c1", 1, 0).status,
+            FromStatus::NotRetained
+        );
+    }
+}
+
+#[test]
 fn multi_head_single_run_causal_graph_uses_linear_suffix_chain() {
     // 50 identical-(tool, t) heads + 50 outputs in one run:
     // - head at seq 25 references output at seq 40 -> cyclic (head 25 -> OutChain -> out 40 -> head 25)

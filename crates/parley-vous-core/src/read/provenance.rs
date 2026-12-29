@@ -202,7 +202,7 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
     let mut pending_from: Vec<PendingFrom> = Vec::new();
     let mut intended_receipt_slots: BTreeMap<(String, u64), BTreeMap<String, String>> =
         BTreeMap::new();
-    let mut observed_retentions: Vec<&Map<String, Value>> = Vec::new();
+    let mut observed_retentions: Vec<Map<String, Value>> = Vec::new();
 
     let copy_defects_by_bundle: Vec<CopyDefectsIndex> = load
         .bundles
@@ -323,22 +323,14 @@ fn is_triggered_by_carrier(obj: &Map<String, Value>) -> bool {
     )
 }
 
-fn opt_values_equal(a: Option<&Value>, b: Option<&Value>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => values_equal(x, y),
-        _ => false,
-    }
-}
-
-fn agreed_competing_obj<'a>(
-    copies: &'a [CompetingCopy],
+fn merged_competing_obj(
+    copies: &[CompetingCopy],
     matches_kind: fn(&Map<String, Value>) -> bool,
-    fields_agree: fn(&Map<String, Value>, &Map<String, Value>) -> bool,
-) -> Option<&'a Map<String, Value>> {
+    keys: &[&str],
+) -> Option<Map<String, Value>> {
     let mut events: BTreeSet<Option<&str>> = BTreeSet::new();
     let mut schemas: BTreeSet<Option<&str>> = BTreeSet::new();
-    let mut first: Option<&'a Map<String, Value>> = None;
+    let mut merged: Option<Map<String, Value>> = None;
 
     for copy in copies {
         if matches!(copy.validation, Validation::Partial { .. }) {
@@ -350,28 +342,34 @@ fn agreed_competing_obj<'a>(
         if !matches_kind(obj) || !matches!(copy.validation, Validation::Validated { .. }) {
             return None;
         }
-        match first {
-            None => first = Some(obj),
-            Some(prev) if fields_agree(prev, obj) => {}
-            Some(_) => return None,
+        let acc = merged.get_or_insert_with(|| {
+            let mut m = Map::new();
+            if let Some(ev) = obj.get("event") {
+                m.insert(String::from("event"), ev.clone());
+            }
+            m
+        });
+        for &k in keys {
+            if let Some(v) = obj.get(k) {
+                if let Some(prev) = acc.get(k) {
+                    if !values_equal(prev, v) {
+                        return None;
+                    }
+                } else {
+                    acc.insert(String::from(k), v.clone());
+                }
+            }
         }
     }
 
     if events.len() > 1 || schemas.len() > 1 {
         return None;
     }
-    first
+    merged
 }
 
-fn inputs_fields_agree(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
-    opt_values_equal(a.get("inputs"), b.get("inputs"))
-}
-
-fn retention_fields_agree(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
-    ["phase", "custody", "subjects", "of", "outcomes"]
-        .into_iter()
-        .all(|k| opt_values_equal(a.get(k), b.get(k)))
-}
+const INPUTS_KEYS: [&str; 1] = ["inputs"];
+const RETENTION_KEYS: [&str; 5] = ["phase", "custody", "subjects", "of", "outcomes"];
 
 #[derive(Default)]
 struct CopyDefectsIndex {
@@ -584,7 +582,7 @@ fn index_record<'a>(
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
     pending_from: &mut Vec<PendingFrom>,
     intended_receipt_slots: &mut BTreeMap<(String, u64), BTreeMap<String, String>>,
-    observed_retentions: &mut Vec<&'a Map<String, Value>>,
+    observed_retentions: &mut Vec<Map<String, Value>>,
 ) {
     let any_outputs = match copies {
         RecordCopies::Single(rec) => rec.value.as_object().is_some_and(is_outputs_obj),
@@ -603,29 +601,29 @@ fn index_record<'a>(
         );
     }
 
-    let inputs_obj = match copies {
-        RecordCopies::Single(rec) => rec.value.as_object().filter(|obj| {
-            is_inputs_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
-        }),
-        RecordCopies::Competing(list) => {
-            agreed_competing_obj(list, is_inputs_obj, inputs_fields_agree)
+    match copies {
+        RecordCopies::Single(rec) => {
+            if let Some(obj) = rec.value.as_object().filter(|obj| {
+                is_inputs_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
+            }) {
+                index_inputs(record, obj, pending_from);
+                return;
+            }
+            if let Some(obj) = rec.value.as_object().filter(|obj| {
+                is_retention_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
+            }) {
+                index_retention(record, obj, intended_receipt_slots, observed_retentions);
+            }
         }
-    };
-    if let Some(obj) = inputs_obj {
-        index_inputs(record, obj, pending_from);
-        return;
-    }
-
-    let retention_obj = match copies {
-        RecordCopies::Single(rec) => rec.value.as_object().filter(|obj| {
-            is_retention_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
-        }),
         RecordCopies::Competing(list) => {
-            agreed_competing_obj(list, is_retention_obj, retention_fields_agree)
+            if let Some(obj) = merged_competing_obj(list, is_inputs_obj, &INPUTS_KEYS) {
+                index_inputs(record, &obj, pending_from);
+                return;
+            }
+            if let Some(obj) = merged_competing_obj(list, is_retention_obj, &RETENTION_KEYS) {
+                index_retention(record, &obj, intended_receipt_slots, observed_retentions);
+            }
         }
-    };
-    if let Some(obj) = retention_obj {
-        index_retention(record, obj, intended_receipt_slots, observed_retentions);
     }
 }
 
@@ -866,11 +864,11 @@ fn index_inputs(
     }
 }
 
-fn index_retention<'a>(
+fn index_retention(
     record: &LoadedRecord,
-    obj: &'a Map<String, Value>,
+    obj: &Map<String, Value>,
     intended_receipt_slots: &mut BTreeMap<(String, u64), BTreeMap<String, String>>,
-    observed_retentions: &mut Vec<&'a Map<String, Value>>,
+    observed_retentions: &mut Vec<Map<String, Value>>,
 ) {
     match obj.get("phase").and_then(Value::as_str) {
         Some("intended") => {
@@ -900,14 +898,14 @@ fn index_retention<'a>(
                 intended_receipt_slots.insert((record.run.clone(), record.seq), slots);
             }
         }
-        Some("observed") => observed_retentions.push(obj),
+        Some("observed") => observed_retentions.push(obj.clone()),
         _ => {}
     }
 }
 
 fn collect_not_retained(
     intended_receipt_slots: &BTreeMap<(String, u64), BTreeMap<String, String>>,
-    observed_retentions: &[&Map<String, Value>],
+    observed_retentions: &[Map<String, Value>],
 ) -> BTreeSet<String> {
     let mut absent = BTreeSet::new();
     for obs in observed_retentions {
