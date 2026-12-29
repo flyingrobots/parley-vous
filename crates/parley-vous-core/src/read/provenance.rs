@@ -198,17 +198,23 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
         BTreeMap::new();
     let mut observed_retentions: Vec<&Map<String, Value>> = Vec::new();
 
-    for bundle in &load.bundles {
-        if has_conflicting_heads(bundle, &load.competing_copies) {
+    let copy_defects_by_bundle: Vec<CopyDefectsIndex> = load
+        .bundles
+        .iter()
+        .map(CopyDefectsIndex::from_bundle)
+        .collect();
+
+    for (bundle, copy_defects) in load.bundles.iter().zip(&copy_defects_by_bundle) {
+        if has_conflicting_heads(bundle, copy_defects, &load.competing_copies) {
             conflicting_runs.insert(bundle.run.clone());
         }
         for record in &bundle.records {
             held_records.insert((record.run.clone(), record.seq));
             let copies = copies_of(bundle, record, &load.competing_copies);
             index_record(
-                bundle,
                 record,
                 copies,
+                copy_defects,
                 &mut bindings,
                 &mut uninterpreted_outputs_runs,
                 &mut output_seqs_by_run,
@@ -246,9 +252,11 @@ pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
     let triggered_by = load
         .bundles
         .iter()
-        .filter_map(|bundle| {
+        .zip(&copy_defects_by_bundle)
+        .filter_map(|(bundle, copy_defects)| {
             resolve_triggered_by(
                 bundle,
+                copy_defects,
                 &held_records,
                 &conflicting_runs,
                 &load.competing_copies,
@@ -298,22 +306,67 @@ fn is_triggered_by_carrier(obj: &Map<String, Value>) -> bool {
     )
 }
 
-fn has_copy_defect_on(bundle: &Bundle, seq: u64, fields: &[&str]) -> bool {
-    bundle.defects.iter().any(|d| {
-        matches!(
-            d.code,
-            DefectCode::CopiesDisagree | DefectCode::CopiesProjectedDisagree
-        ) && d.seq == Some(seq)
-            && fields.iter().any(|field| {
-                d.problem.starts_with(&alloc::format!(
-                    "seq {seq}: copies of one event disagree on {field}:"
-                )) || d.problem.starts_with(&alloc::format!(
-                    "seq {seq}: two projections of one event disagree on {field},"
-                )) || d.problem.starts_with(&alloc::format!(
-                    "seq {seq}: a projected copy disagrees with the record on {field},"
-                ))
-            })
-    })
+#[derive(Default)]
+struct CopyDefectsIndex {
+    tool_or_t: BTreeSet<u64>,
+    outputs_event_or_schema: BTreeSet<u64>,
+    triggered_by: BTreeSet<u64>,
+    event_or_schema: BTreeSet<u64>,
+}
+
+fn copy_defect_field(seq: u64, problem: &str) -> Option<&str> {
+    let rest = problem.strip_prefix("seq ")?;
+    let (digits, after_seq) = rest.split_once(": ")?;
+    if digits.parse::<u64>().ok()? != seq {
+        return None;
+    }
+    if let Some(after) = after_seq.strip_prefix("copies of one event disagree on ") {
+        return after.split(':').next();
+    }
+    if let Some(after) = after_seq.strip_prefix("two projections of one event disagree on ") {
+        return after.split(',').next();
+    }
+    if let Some(after) = after_seq.strip_prefix("a projected copy disagrees with the record on ") {
+        return after.split(',').next();
+    }
+    None
+}
+
+impl CopyDefectsIndex {
+    fn from_bundle(bundle: &Bundle) -> Self {
+        let mut index = Self::default();
+        for d in &bundle.defects {
+            if !matches!(
+                d.code,
+                DefectCode::CopiesDisagree | DefectCode::CopiesProjectedDisagree
+            ) {
+                continue;
+            }
+            let Some(seq) = d.seq else {
+                continue;
+            };
+            let Some(field) = copy_defect_field(seq, &d.problem) else {
+                continue;
+            };
+            match field {
+                "tool" | "t" => {
+                    index.tool_or_t.insert(seq);
+                }
+                "outputs" => {
+                    index.outputs_event_or_schema.insert(seq);
+                }
+                "triggered_by" => {
+                    index.triggered_by.insert(seq);
+                }
+                "event" | "_schema" => {
+                    index.outputs_event_or_schema.insert(seq);
+                    index.event_or_schema.insert(seq);
+                }
+                _ => {}
+            }
+        }
+        index
+    }
 }
 
 fn observe_head_identity<'a>(
@@ -330,7 +383,11 @@ fn observe_head_identity<'a>(
     }
 }
 
-fn has_conflicting_heads(bundle: &Bundle, competing: &CompetingMap) -> bool {
+fn has_conflicting_heads(
+    bundle: &Bundle,
+    copy_defects: &CopyDefectsIndex,
+    competing: &CompetingMap,
+) -> bool {
     let mut first: Option<(Option<&str>, Option<u64>)> = None;
 
     for record in &bundle.records {
@@ -342,7 +399,7 @@ fn has_conflicting_heads(bundle: &Bundle, competing: &CompetingMap) -> bool {
                 if !is_head_obj(obj) || !matches!(rec.validation, Validation::Validated { .. }) {
                     continue;
                 }
-                if has_copy_defect_on(bundle, rec.seq, &["tool", "t"]) {
+                if copy_defects.tool_or_t.contains(&rec.seq) {
                     return true;
                 }
                 let tool = obj.get("tool").and_then(Value::as_str);
@@ -452,9 +509,9 @@ fn assess_table5a(outputs: &[Value]) -> Table5aAssessment<'_> {
     reason = "single pass over loaded records populating the provenance indexes"
 )]
 fn index_record<'a>(
-    bundle: &'a Bundle,
     record: &'a LoadedRecord,
     copies: RecordCopies<'a>,
+    copy_defects: &CopyDefectsIndex,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -470,9 +527,9 @@ fn index_record<'a>(
     };
     if any_outputs {
         index_outputs(
-            bundle,
             record,
             copies,
+            copy_defects,
             bindings,
             uninterpreted_outputs_runs,
             output_seqs_by_run,
@@ -527,9 +584,9 @@ fn merge_slot_binding(
 }
 
 fn index_outputs(
-    bundle: &Bundle,
     record: &LoadedRecord,
     copies: RecordCopies<'_>,
+    copy_defects: &CopyDefectsIndex,
     bindings: &mut BTreeMap<(String, String), SlotBinding>,
     uninterpreted_outputs_runs: &mut BTreeSet<String>,
     output_seqs_by_run: &mut BTreeMap<String, Vec<u64>>,
@@ -555,7 +612,7 @@ fn index_outputs(
                         return;
                     }
                     let fallback_disagreed =
-                        has_copy_defect_on(bundle, rec.seq, &["outputs", "event", "_schema"]);
+                        copy_defects.outputs_event_or_schema.contains(&rec.seq);
                     if !fallback_disagreed {
                         output_seqs_by_run
                             .entry(rec.run.clone())
@@ -609,6 +666,14 @@ fn index_outputs_competing(
             has_conflicting_copy = true;
             continue;
         };
+        if matches!(copy.validation, Validation::Partial { .. }) {
+            // Table 1a & 1b: an unsupported future-version copy is uninterpreted, not
+            // affirmative evidence of a conflicting binding (even when its event differs).
+            if is_outputs_obj(obj) {
+                uninterpreted_outputs_runs.insert(record.run.clone());
+            }
+            continue;
+        }
         if !is_outputs_obj(obj) {
             has_conflicting_copy = true;
             continue;
@@ -621,6 +686,7 @@ fn index_outputs_competing(
                 };
                 let assessment = assess_table5a(outputs);
                 if !assessment.valid {
+                    uninterpreted_outputs_runs.insert(record.run.clone());
                     for slot in assessment.duplicate_slots {
                         bindings.insert(
                             (record.run.clone(), slot.to_owned()),
@@ -638,11 +704,7 @@ fn index_outputs_competing(
                 }
                 valid_copy_slots.push(slot_map);
             }
-            Validation::Partial { .. } => {
-                // Table 1a & 1b: an unsupported future-version copy is uninterpreted, not
-                // affirmative evidence of a conflicting binding.
-                uninterpreted_outputs_runs.insert(record.run.clone());
-            }
+            Validation::Partial { .. } => {}
             Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
                 has_conflicting_copy = true;
             }
@@ -1075,6 +1137,7 @@ fn extract_triggered_by(obj: &Map<String, Value>) -> Option<(String, u64)> {
 
 fn resolve_triggered_by(
     bundle: &Bundle,
+    copy_defects: &CopyDefectsIndex,
     held_records: &BTreeSet<(String, u64)>,
     conflicting_runs: &BTreeSet<String>,
     competing: &CompetingMap,
@@ -1093,11 +1156,11 @@ fn resolve_triggered_by(
                 {
                     continue;
                 }
-                if has_copy_defect_on(bundle, rec.seq, &["triggered_by"]) {
+                if copy_defects.triggered_by.contains(&rec.seq) {
                     copy_disagreed = true;
                 }
                 if let Some(pair) = extract_triggered_by(obj) {
-                    if has_copy_defect_on(bundle, rec.seq, &["event", "_schema"]) {
+                    if copy_defects.event_or_schema.contains(&rec.seq) {
                         copy_disagreed = true;
                     }
                     values.insert(pair);
@@ -1110,6 +1173,9 @@ fn resolve_triggered_by(
                 let mut schemas_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
 
                 for copy in copies {
+                    if matches!(copy.validation, Validation::Partial { .. }) {
+                        continue;
+                    }
                     let Some(obj) = copy.value.as_object() else {
                         continue;
                     };
@@ -1135,7 +1201,7 @@ fn resolve_triggered_by(
                     && (events_in_seq.len() > 1
                         || schemas_in_seq.len() > 1
                         || (has_invalid_carrier_copy
-                            && has_copy_defect_on(bundle, record.seq, &["triggered_by"])))
+                            && copy_defects.triggered_by.contains(&record.seq)))
                 {
                     copy_disagreed = true;
                 }
@@ -1173,4 +1239,180 @@ fn resolve_triggered_by(
         target_seq: Some(target_seq),
         status,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::format;
+    use alloc::vec;
+    use core::cell::RefCell;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::digest::sha256_hex;
+    use crate::memory::{MemoryEnvironment, MemoryFilesystem};
+    use crate::port::{Access, Filesystem, UnixNanos};
+    use crate::read::{
+        LoadOptions, NumberProfile, ReadValidator, Seg, Validator, load_for_admitted,
+    };
+
+    struct ShippedCustomValidator {
+        inner: Validator,
+        seen_sidecar_shas: RefCell<Vec<Option<String>>>,
+    }
+
+    impl ReadValidator for ShippedCustomValidator {
+        fn failed(&self) -> bool {
+            false
+        }
+
+        fn integer_places(&self, _source: &str, _paths: &[&[Seg]]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+
+        fn validate(&self, record: &LoadedRecord, sidecar_sha: Option<&str>) -> Option<Validation> {
+            if record.seq == 2 && record.run == "p1" {
+                self.seen_sidecar_shas
+                    .borrow_mut()
+                    .push(sidecar_sha.map(str::to_owned));
+            }
+            Some(self.inner.validate(&record.value))
+        }
+
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    fn seed_sidecar_and_history_world() -> (MemoryFilesystem, MemoryEnvironment, String) {
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work/.parley-vous/receipts/p1", Access::Default)
+            .expect("mkdir");
+        fs.create_dir_all("/work/.parley-vous/history", Access::Default)
+            .expect("mkdir");
+        let mut env = MemoryEnvironment::new("/work");
+        env.set_home_dir(Some("/home/u"));
+
+        let sha_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let sha_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let sha_c = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        let prod = json!({"tool": "prod", "v": "1.0.0", "hostname": "h"});
+        let sidecar_record = json!({
+            "event": "receipt.outputs", "t": 100, "seq": 2, "run": "p1", "producer": prod,
+            "_schema": {"id": "parley-vous.receipt.outputs", "version": "1.0.0"},
+            "outputs": [
+                {"slot": "s1", "path": "a.txt", "op": "produce", "sha256": sha_a, "bytes": 10},
+                {"slot": "s2", "path": "b.txt", "op": "produce", "sha256": sha_b, "bytes": 10}
+            ]
+        });
+        let sidecar_bytes = format!("{sidecar_record}\n").into_bytes();
+        let sidecar_sha = sha256_hex(&sidecar_bytes);
+        let sidecar_event = json!({
+            "event": "sidecar", "t": 100, "seq": 3, "run": "p1", "source": 2,
+            "path": "p1/2.json", "bytes": sidecar_bytes.len(), "sha256": sidecar_sha,
+            "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"},
+            "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"}
+        });
+        let history_copy = json!({
+            "event": "receipt.outputs", "t": 100, "seq": 2, "run": "p1",
+            "_schema": {"id": "parley-vous.receipt.outputs", "version": "1.0.0"},
+            "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"},
+            "outputs": [
+                {"slot": "s1", "path": "a.txt", "op": "produce", "sha256": sha_a, "bytes": 10},
+                {"slot": "s2", "path": "b.txt", "op": "produce", "sha256": sha_c, "bytes": 10}
+            ]
+        });
+        let consumer = json!({
+            "event": "receipt.head", "t": 101, "seq": 1, "run": "c1",
+            "tool": "cons", "v": "1.0.0", "session": "s", "argv": ["cons"], "resolved": {},
+            "effects": {"reads": [], "writes": [], "network": false, "idempotent": false},
+            "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"},
+            "producer": {"tool": "cons", "v": "1.0.0", "hostname": "h"},
+            "inputs": [
+                {"path": "a.txt", "role": "data", "sha256": sha_a, "from": {"run": "p1", "slot": "s1"}},
+                {"path": "b.txt", "role": "data", "sha256": sha_b, "from": {"run": "p1", "slot": "s2"}}
+            ]
+        });
+
+        fs.create_new(
+            "/work/.parley-vous/receipts/p1/2.json",
+            &sidecar_bytes,
+            Access::Default,
+        )
+        .expect("write sidecar");
+        fs.create_new(
+            "/work/.parley-vous/receipts/p1.jsonl",
+            format!("{sidecar_event}\n").as_bytes(),
+            Access::Default,
+        )
+        .expect("write p1");
+        fs.create_new(
+            "/work/.parley-vous/history/seg.jsonl",
+            format!("{history_copy}\n").as_bytes(),
+            Access::Default,
+        )
+        .expect("write history");
+        fs.create_new(
+            "/work/.parley-vous/receipts/c1.jsonl",
+            format!("{consumer}\n").as_bytes(),
+            Access::Default,
+        )
+        .expect("write c1");
+        (fs, env, sidecar_sha)
+    }
+
+    #[test]
+    fn custom_read_validator_validates_retained_competing_copies_with_sidecar_digest() {
+        let (fs, env, sidecar_sha) = seed_sidecar_and_history_world();
+        let custom = ShippedCustomValidator {
+            inner: Validator::shipped(),
+            seen_sidecar_shas: RefCell::new(Vec::new()),
+        };
+        let mut opts = LoadOptions::default();
+        opts.locate.history = vec!["/work/.parley-vous/history/seg.jsonl".to_owned()];
+        let load = load_for_admitted(
+            &fs,
+            &env,
+            &opts,
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &custom,
+            },
+            None,
+        )
+        .expect("load with custom validator");
+
+        let report = resolve_provenance(&load);
+        let s1 = report
+            .from
+            .iter()
+            .find(|f| f.consumer_run == "c1" && f.input_index == 0)
+            .expect("s1");
+        let s2 = report
+            .from
+            .iter()
+            .find(|f| f.consumer_run == "c1" && f.input_index == 1)
+            .expect("s2");
+        assert_eq!(s1.status, FromStatus::Matched);
+        assert_eq!(s2.status, FromStatus::Conflicting);
+
+        // Merged record + sidecar copy receive `Some(sidecar_sha)`; plain history copy receives `None`.
+        let seen = custom.seen_sidecar_shas.borrow();
+        assert!(
+            seen.iter()
+                .filter(|sha| sha.as_deref() == Some(sidecar_sha.as_str()))
+                .count()
+                >= 2,
+            "expected merged record and restored competing copy to receive sidecar sha: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(Option::is_none),
+            "expected non-sidecar competing copy to receive None: {seen:?}"
+        );
+    }
 }

@@ -287,6 +287,14 @@ pub(crate) struct CompetingCopy {
     pub(crate) validation: Validation,
 }
 
+struct RawCompetingCopy {
+    obj: Map<String, Value>,
+    file: String,
+    line: usize,
+    from_sidecar: bool,
+    restored_by: Option<u64>,
+}
+
 struct Held {
     base: Map<String, Value>,
     kind: Where,
@@ -301,15 +309,34 @@ struct Held {
     /// The file and line of the copy that supplied each retained field.
     field_at: BTreeMap<String, (String, usize)>,
     /// Unmerged competing copies of this `(run, seq)` when any competing copy differed.
-    competing_copies: Vec<Map<String, Value>>,
+    competing_copies: Vec<RawCompetingCopy>,
 }
 
-fn record_competing_copy(seen: &mut Held, obj: &Map<String, Value>) {
+fn record_competing_copy(
+    seen: &mut Held,
+    obj: &Map<String, Value>,
+    file: &str,
+    line: usize,
+    from_sidecar: bool,
+    restored_by: Option<u64>,
+) {
     if !seen.competing_copies.is_empty() || !objects_equal(&seen.base, obj) {
         if seen.competing_copies.is_empty() {
-            seen.competing_copies.push(seen.base.clone());
+            seen.competing_copies.push(RawCompetingCopy {
+                obj: seen.base.clone(),
+                file: seen.file.clone(),
+                line: seen.line,
+                from_sidecar: seen.from_sidecar,
+                restored_by: seen.restored_by.first().copied(),
+            });
         }
-        seen.competing_copies.push(obj.clone());
+        seen.competing_copies.push(RawCompetingCopy {
+            obj: obj.clone(),
+            file: file.to_owned(),
+            line,
+            from_sidecar,
+            restored_by,
+        });
     }
 }
 
@@ -431,12 +458,19 @@ fn fold(
         );
         return;
     };
+    record_competing_copy(
+        seen,
+        copy.obj,
+        copy.file,
+        copy.line,
+        copy.from_sidecar,
+        copy.restored_by,
+    );
     seen.copies += 1;
     seen.only_openers &= copy.opener;
     seen.from_sidecar |= copy.from_sidecar;
     seen.restored_by.extend(copy.restored_by);
     add_violations(&mut seen.violations, copy.violations);
-    record_competing_copy(seen, copy.obj);
     for (key, value) in copy.obj {
         match seen.base.get(key) {
             None => {
@@ -600,7 +634,7 @@ fn fold_projections(
                 }
             }
             if envelope_disagreed {
-                record_competing_copy(seen, r.obj);
+                record_competing_copy(seen, r.obj, r.file, r.line, false, None);
             }
             if !objects_equal(&seen.base, r.obj)
                 && let Some(note) = notes.get_mut(at)
@@ -614,7 +648,7 @@ fn fold_projections(
         if !seen.projected_by.contains(&t.name) {
             seen.projected_by.push(t.name.clone());
         }
-        record_competing_copy(seen, r.obj);
+        record_competing_copy(seen, r.obj, r.file, r.line, false, None);
         for (key, value) in r.obj {
             match seen.base.get(key) {
                 None => {
@@ -1374,23 +1408,79 @@ fn fold_raw(held: &mut BTreeMap<u64, Held>, run: &str, defects: &mut Vec<Defect>
 }
 
 fn validate_competing_copies(
-    raw_copies: Vec<Map<String, Value>>,
+    run: &str,
+    raw_by_seq: Vec<(u64, Vec<RawCompetingCopy>)>,
+    custom: Option<&dyn super::ReadValidator>,
     validator: Option<&Validator>,
-) -> Vec<CompetingCopy> {
-    raw_copies
-        .into_iter()
-        .map(|map| {
-            let value = Value::Object(map);
-            let validation = validator.map_or_else(
-                || Validation::Unvalidated {
+    sidecars: &[SidecarResolution],
+) -> BTreeMap<u64, Vec<CompetingCopy>> {
+    let mut validated: BTreeMap<u64, Vec<CompetingCopy>> = BTreeMap::new();
+    let digests: BTreeMap<u64, &str> = sidecars
+        .iter()
+        .filter_map(|s| Some((s.seq, s.actual.as_ref()?.1.as_str())))
+        .collect();
+
+    for (seq, raw_copies) in raw_by_seq {
+        if custom.is_some_and(super::ReadValidator::failed) {
+            break;
+        }
+        let mut out = Vec::with_capacity(raw_copies.len());
+        let mut aborted = false;
+        for raw in raw_copies {
+            let pair = pair_of_value(&raw.obj);
+            let event = str_of(&raw.obj, "event").map(str::to_owned);
+            let t = plain_u64(raw.obj.get("t"));
+            let value = Value::Object(raw.obj);
+            let validation = if let Some(custom) = custom {
+                let sidecar_sha = raw
+                    .restored_by
+                    .filter(|_| raw.from_sidecar)
+                    .and_then(|s| digests.get(&s))
+                    .copied();
+                let temp = LoadedRecord {
+                    run: run.to_owned(),
+                    seq,
+                    event,
+                    t,
+                    file: raw.file,
+                    line: raw.line,
+                    copies: 1,
+                    from_sidecar: raw.from_sidecar,
+                    restored_by: raw.restored_by.into_iter().collect(),
+                    projected: false,
+                    projected_by: Vec::new(),
+                    value: value.clone(),
+                    violations: Vec::new(),
+                    pair,
+                    run_held_back: false,
+                    opener_only: false,
+                    validation: Validation::Unvalidated {
+                        schema: None,
+                        why: UnvalidatedWhy::NoSchemaRef,
+                    },
+                    copies_disagree: true,
+                };
+                let Some(v) = custom.validate(&temp, sidecar_sha) else {
+                    aborted = true;
+                    break;
+                };
+                v
+            } else if let Some(validator) = validator {
+                validator.validate(&value)
+            } else {
+                Validation::Unvalidated {
                     schema: None,
                     why: UnvalidatedWhy::NoSchemaRef,
-                },
-                |v| v.validate(&value),
-            );
-            CompetingCopy { value, validation }
-        })
-        .collect()
+                }
+            };
+            out.push(CompetingCopy { value, validation });
+        }
+        if aborted {
+            break;
+        }
+        validated.insert(seq, out);
+    }
+    validated
 }
 
 fn loaded_record_from_held(
@@ -1479,13 +1569,12 @@ pub(super) fn build_bundle(
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
     let disagreed_seqs = disagreed_seqs_of(&defects);
-    let mut competing_copies: BTreeMap<u64, Vec<CompetingCopy>> = BTreeMap::new();
+    let mut raw_competing: Vec<(u64, Vec<RawCompetingCopy>)> = Vec::new();
     let mut records: Vec<LoadedRecord> = Vec::with_capacity(held.len());
     for (seq, mut e) in held {
         let copies_disagree = disagreed_seqs.contains(&seq);
         if copies_disagree && e.competing_copies.len() >= 2 {
-            let raw_copies = core::mem::take(&mut e.competing_copies);
-            competing_copies.insert(seq, validate_competing_copies(raw_copies, validator));
+            raw_competing.push((seq, core::mem::take(&mut e.competing_copies)));
         }
         records.push(loaded_record_from_held(
             run,
@@ -1502,6 +1591,13 @@ pub(super) fn build_bundle(
         run,
         &mut records,
         &mut defects,
+    );
+    let competing_copies = validate_competing_copies(
+        run,
+        raw_competing,
+        read_sidecars.1.validator(),
+        validator,
+        &sidecars,
     );
     let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.is_protocol("end"));

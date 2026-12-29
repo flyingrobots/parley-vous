@@ -1218,6 +1218,22 @@ fn deep_linear_provenance_chain_stays_linear_time_and_stack_safe() {
     );
 }
 
+fn expected_og47_golden_status(name: &str, slot: &str) -> FromStatus {
+    match (name, slot) {
+        ("og47-produce-digested-with-bytes", "out-1")
+        | ("og47-modify-digested-without-bytes", "out-2")
+        | ("og47-unknown-op-validates-as-reserved-open", "ext-2")
+        | ("og47-open-world-extra-fields", "out-open") => FromStatus::Matched,
+        ("og47-produce-withheld-and-unknown-distinct", "secret-out")
+        | ("og47-unknown-op-validates-as-reserved-open", "ext-3") => FromStatus::Withheld,
+        ("og47-produce-withheld-and-unknown-distinct", "uncertain-out")
+        | ("og47-delete-observed-absent", "del-1")
+        | ("og47-delete-attempted-unknown", "del-2")
+        | ("og47-unknown-op-validates-as-reserved-open", "ext-1") => FromStatus::MatchedUnchecked,
+        other => panic!("unexpected OG-47 golden slot {other:?}"),
+    }
+}
+
 #[test]
 fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
     // Oracle: RFC 0001 Table 5a & conformance/og/OG-47/records.jsonl — all 8 `table5a_negative`
@@ -1240,15 +1256,19 @@ fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
             continue;
         }
         let run = fx["record"]["run"].as_str().unwrap().to_owned();
-        let slots: Vec<String> = fx["record"]["outputs"]
-            .as_array()
-            .unwrap()
+        let expected_seq = fx["record"]["seq"].as_u64().unwrap();
+        let outputs = fx["record"]["outputs"].as_array().unwrap();
+        let slots: Vec<String> = outputs
             .iter()
             .map(|e| e["slot"].as_str().unwrap().to_owned())
             .collect();
-        let inputs: Vec<Value> = slots
+        let inputs: Vec<Value> = outputs
             .iter()
-            .map(|slot| from_input("x.bin", SHA_A, &run, slot))
+            .map(|e| {
+                let slot = e["slot"].as_str().unwrap();
+                let sha = e.get("sha256").and_then(Value::as_str).unwrap_or(SHA_A);
+                from_input("x.bin", sha, &run, slot)
+            })
             .collect();
         let record = fx["record"].clone();
         let consumer = head_record(
@@ -1284,10 +1304,15 @@ fn all_eight_og47_table5a_negative_fixtures_do_not_bind_slots() {
                 let report = resolve_provenance(&load);
                 for (idx, slot) in slots.iter().enumerate() {
                     let got = find_from(&report, "consumer", 1, idx);
-                    assert_ne!(
-                        got.status,
-                        FromStatus::Unresolved,
-                        "OG-47 golden fixture {name} must bind slot {slot}, got {got:?}"
+                    let expected_status = expected_og47_golden_status(name, slot);
+                    assert_eq!(
+                        got.binding_seq,
+                        Some(expected_seq),
+                        "OG-47 golden fixture {name} slot {slot} must record binding_seq, got {got:?}"
+                    );
+                    assert_eq!(
+                        got.status, expected_status,
+                        "OG-47 golden fixture {name} slot {slot} status mismatch, got {got:?}"
                     );
                 }
                 golden_checked += 1;
@@ -1543,4 +1568,145 @@ fn same_record_identical_duplicate_slot_resolves_conflicting_not_matched() {
         find_from(&report, "c1", 1, 0).status,
         FromStatus::Conflicting
     );
+}
+
+#[test]
+fn partial_future_version_step_at_same_seq_does_not_conflict_with_outputs_or_triggered_by() {
+    // Oracle: RFC 0001 Table 1a & 1b/1c — a Validation::Partial future-version record of another
+    // event (`receipt.step@99.0.0`) is uninterpreted and must not turn validated outputs or
+    // `triggered_by` carriers at the same seq into `Conflicting`.
+    let (mut fs, env, mut opts) = world_with_history();
+    let parent = head_record("parent", 1, 90, "p", &json!([]), None, "1.0.0");
+    let out = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let mut future_step_p1 = step_record("p1", 2, 100);
+    future_step_p1["_schema"]["version"] = json!("99.0.0");
+
+    let child_head = head_record(
+        "child",
+        1,
+        101,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        Some(("parent", 1)),
+        "1.0.0",
+    );
+    let mut future_step_child = step_record("child", 1, 101);
+    future_step_child["_schema"]["version"] = json!("99.0.0");
+
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/parent.jsonl"),
+        &jsonl(&[parent]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[out]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/child.jsonl"),
+        &jsonl(&[child_head]),
+    );
+    put_history(
+        &mut fs,
+        &mut opts,
+        "seg.jsonl",
+        &jsonl(&[future_step_p1, future_step_child]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "child", 1, 0).status,
+        FromStatus::Matched
+    );
+    assert_eq!(find_tb(&report, "child").status, TriggeredByStatus::Held);
+}
+
+#[test]
+fn competing_table5a_rejected_copy_marks_its_unique_slot_binding_not_interpreted() {
+    // Oracle: RFC 0001 Table 1b & Table 3b-i — when competing copies disagree and one fails Table
+    // 5a, a slot named only by the rejected copy resolves `BindingNotInterpreted` (both when the
+    // valid copy has other slots and when it has no slots).
+    let bad_copy = outputs_record(
+        "p1",
+        2,
+        100,
+        &json!([
+            out_produce("s2", "b.txt", SHA_B),
+            {
+                "slot": "bad",
+                "path": "gone.txt",
+                "op": "delete",
+                "sha256": SHA_C
+            }
+        ]),
+    );
+
+    // Case 1: valid copy A binds s1 (lacks s2); competing copy B names s2 and fails Table 5a.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let copy_a = outputs_record("p1", 2, 100, &json!([out_produce("s1", "a.txt", SHA_A)]));
+        let consumer = head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([
+                from_input("a.txt", SHA_A, "p1", "s1"),
+                from_input("b.txt", SHA_B, "p1", "s2")
+            ]),
+            None,
+            "1.0.0",
+        );
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[copy_a]));
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(&bad_copy)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(&[consumer]),
+        );
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_from(&report, "c1", 1, 0).status,
+            FromStatus::Conflicting
+        );
+        assert_eq!(
+            find_from(&report, "c1", 1, 1).status,
+            FromStatus::BindingNotInterpreted
+        );
+    }
+
+    // Case 2: valid copy A has no slots; competing copy B names s2 and fails Table 5a.
+    {
+        let (mut fs, env, mut opts) = world_with_history();
+        let empty_a = outputs_record("p1", 2, 100, &json!([]));
+        let consumer = head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([from_input("b.txt", SHA_B, "p1", "s2")]),
+            None,
+            "1.0.0",
+        );
+        put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[empty_a]));
+        put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[bad_copy]));
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(&[consumer]),
+        );
+
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(
+            find_from(&report, "c1", 1, 0).status,
+            FromStatus::BindingNotInterpreted
+        );
+    }
 }
