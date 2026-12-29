@@ -10,7 +10,9 @@
 )]
 
 use parley_vous_core::doctor::{Capture, Claim, Receipt, Verdict, check_claim, records};
-use serde_json::Value;
+use parley_vous_core::messages::{DoctorSummary, DoctorViolation};
+use parley_vous_core::read::{Validation, Validator};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 fn og32_dir(name: &str) -> PathBuf {
@@ -547,4 +549,123 @@ fn stdout_only_status_2_without_stderr_or_receipt_stays_partial_without_false_st
         "findings: {:?}",
         report.findings
     );
+}
+
+fn complete_doctor_envelope(mut record: serde_json::Map<String, Value>, seq: i64) -> Value {
+    record.insert("t".to_owned(), json!(1_797_662_466_546_i64));
+    record.insert("seq".to_owned(), json!(seq));
+    record.insert("run".to_owned(), json!("01MA6GGRFFMRVN1CX8ZJXCKFCY"));
+    record.insert(
+        "producer".to_owned(),
+        json!({"tool": "parley-vous", "v": "0.1.0", "hostname": "localhost"}),
+    );
+    Value::Object(record)
+}
+
+#[test]
+fn doctor_records_emit_summary_schema_2_0_0_and_validate_under_shipped_schema() {
+    // Oracle: spec §4.5, schemas/parley-vous.doctor.summary.schema.json (2.0.0), and generated
+    // DoctorSummary::SCHEMA_VERSION / DoctorViolation::SCHEMA_VERSION (#810).
+    let validator = Validator::shipped();
+    let mut summary_count = 0usize;
+    let mut violation_count = 0usize;
+
+    for fixture in ["fully-checked", "receipt-only", "exit-status-mismatch"] {
+        let (_report, emitted) = run_fixture(fixture, Claim::RunConformance, None);
+        for (idx, record) in emitted.into_iter().enumerate() {
+            let seq = i64::try_from(idx + 1).unwrap();
+            let event = record["event"].as_str().unwrap().to_owned();
+            let line = complete_doctor_envelope(record, seq);
+
+            match event.as_str() {
+                "doctor.summary" => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": DoctorSummary::SCHEMA_ID,
+                            "version": DoctorSummary::SCHEMA_VERSION,
+                        }),
+                        "{fixture}: unexpected doctor.summary _schema: {line}"
+                    );
+                    assert_eq!(line["_schema"]["version"], "2.0.0", "{fixture}: {line}");
+                    match validator.validate(&line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.summary");
+                            assert_eq!(schema.version, "2.0.0");
+                        }
+                        other => panic!("{fixture}: doctor.summary failed validation: {other:?}"),
+                    }
+                    summary_count += 1;
+                }
+                "doctor.violation" => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": DoctorViolation::SCHEMA_ID,
+                            "version": DoctorViolation::SCHEMA_VERSION,
+                        }),
+                        "{fixture}: unexpected doctor.violation _schema: {line}"
+                    );
+                    assert_eq!(line["_schema"]["version"], "1.0.0", "{fixture}: {line}");
+                    match validator.validate(&line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.violation");
+                            assert_eq!(schema.version, "1.0.0");
+                        }
+                        other => {
+                            panic!("{fixture}: doctor.violation failed validation: {other:?}")
+                        }
+                    }
+                    violation_count += 1;
+                }
+                other => panic!("{fixture}: unexpected doctor record event {other:?}: {line}"),
+            }
+        }
+    }
+
+    assert_eq!(summary_count, 3);
+    assert_eq!(violation_count, 1);
+}
+
+#[test]
+fn doctor_summary_2_0_0_validation_enforces_required_2_0_0_fields() {
+    // Oracle: schemas/parley-vous.doctor.summary.schema.json (2.0.0) requires verdict, claim,
+    // inputs, obligations, and limitations (#810).
+    let validator = Validator::shipped();
+    let (_report, emitted) = run_fixture("fully-checked", Claim::RunConformance, None);
+    let summary = emitted
+        .into_iter()
+        .find(|record| record["event"] == "doctor.summary")
+        .expect("doctor.summary emitted");
+    let valid_line = complete_doctor_envelope(summary.clone(), 1);
+
+    match validator.validate(&valid_line) {
+        Validation::Validated { schema } => {
+            assert_eq!(schema.id, "parley-vous.doctor.summary");
+            assert_eq!(schema.version, "2.0.0");
+        }
+        other => panic!("expected 2.0.0 validation pass, got {other:?}"),
+    }
+
+    for required_field in ["verdict", "claim", "inputs", "obligations", "limitations"] {
+        let mut mutated = summary.clone();
+        assert!(
+            mutated.remove(required_field).is_some(),
+            "expected field {required_field} on doctor.summary"
+        );
+        let invalid_line = complete_doctor_envelope(mutated, 1);
+        match validator.validate(&invalid_line) {
+            Validation::Invalid { schema, errors } => {
+                assert_eq!(schema.id, "parley-vous.doctor.summary");
+                assert_eq!(schema.version, "2.0.0");
+                assert!(
+                    !errors.is_empty(),
+                    "missing {required_field} should report schema errors"
+                );
+            }
+            other => panic!(
+                "removing {required_field} must fail 2.0.0 validation, got {other:?}: {invalid_line}"
+            ),
+        }
+    }
 }

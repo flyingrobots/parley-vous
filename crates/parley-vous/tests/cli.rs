@@ -1125,3 +1125,86 @@ fn doctor_routes_output_and_refusals_through_supplied_streams() {
         "doctor startup refusal must return 4 when the caller stderr sink fails"
     );
 }
+
+#[test]
+fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0_schema() {
+    // Oracle: spec §4.1–§4.5, declaration.rs, and schemas/parley-vous.doctor.summary.schema.json
+    // (2.0.0) (#810).
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let doctor_cmd = schema
+        .stdout
+        .iter()
+        .find(|line| line["event"] == "command" && line["name"] == "doctor")
+        .unwrap_or_else(|| panic!("discovery has no doctor command: {schema:?}"));
+    let declared_summary_version = doctor_cmd["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pair| pair["id"] == "parley-vous.doctor.summary")
+        .expect("discovery emits parley-vous.doctor.summary")["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(declared_summary_version, "2.0.0");
+
+    let validator = Validator::shipped();
+    let mut summary_count = 0usize;
+    let mut violation_count = 0usize;
+
+    for case_name in ["conforming", "envelope-missing"] {
+        let printed = doctor_cli(&scene, &doctor_case(case_name));
+        for line in &printed.stdout {
+            match line["event"].as_str() {
+                Some("doctor.summary") => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": "parley-vous.doctor.summary",
+                            "version": declared_summary_version,
+                        }),
+                        "{case_name}: unexpected doctor.summary _schema: {line}"
+                    );
+                    match validator.validate(line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.summary");
+                            assert_eq!(schema.version, "2.0.0");
+                        }
+                        other => {
+                            panic!("{case_name}: doctor.summary failed 2.0.0 validation: {other:?}")
+                        }
+                    }
+                    summary_count += 1;
+                }
+                Some("doctor.violation") => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": "parley-vous.doctor.violation",
+                            "version": "1.0.0",
+                        }),
+                        "{case_name}: unexpected doctor.violation _schema: {line}"
+                    );
+                    match validator.validate(line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.violation");
+                            assert_eq!(schema.version, "1.0.0");
+                        }
+                        other => panic!(
+                            "{case_name}: doctor.violation failed 1.0.0 validation: {other:?}"
+                        ),
+                    }
+                    violation_count += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    assert_eq!(summary_count, 2);
+    assert!(
+        violation_count > 0,
+        "envelope-missing must emit at least one doctor.violation"
+    );
+}
