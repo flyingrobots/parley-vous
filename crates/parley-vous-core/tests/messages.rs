@@ -75,7 +75,7 @@ const DOCTOR_FILES: [(&str, &str); 5] = [
         include_str!("../../../scripts/fixtures/doctor/startup-failed/stderr.jsonl"),
     ),
 ];
-const DOCUMENTS: [(&str, &str); 5] = [
+const DOCUMENTS: [(&str, &str); 6] = [
     ("spec", include_str!("../../../spec/parley-vous-v0.3.md")),
     (
         "reader page",
@@ -92,6 +92,10 @@ const DOCUMENTS: [(&str, &str); 5] = [
     (
         "package README",
         include_str!("../../../packages/parley-vous/README.md"),
+    ),
+    (
+        "package reference",
+        include_str!("../../../docs/topics/parley-vous/reference.md"),
     ),
 ];
 const GENERATED: &str = include_str!("../src/messages/generated.rs");
@@ -461,7 +465,7 @@ fn every_complete_example_of_the_spec_and_the_pages_round_trips_with_no_field_in
     read_all(&lines, true, &mut tally);
     assert_eq!(tally.0.values().sum::<usize>(), DOCUMENT_TYPED);
 }
-const DOCUMENT_TYPED: usize = 32;
+const DOCUMENT_TYPED: usize = 62;
 
 /// Adds an unknown field to every object of `value` but the `_schema` references, which a schema
 /// closes (`additionalProperties: false`).

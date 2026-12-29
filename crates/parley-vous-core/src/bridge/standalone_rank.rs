@@ -6,8 +6,8 @@ use super::{
     payload,
 };
 use crate::read::{
-    LoadedRecord, Outcome, PairStatus, SchemaRef, UnvalidatedWhy, Validation, Validator, View,
-    fold_runs, on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
+    LoadedRecord, Outcome, PairStatus, UnvalidatedWhy, Validation, Validator, View, fold_runs,
+    on_failure_surface, on_view_surface, rank_records, run_outcomes, tool_owned,
 };
 use alloc::{
     boxed::Box,
@@ -52,13 +52,18 @@ fn object(value: Value) -> Map<String, Value> {
     }
 }
 
-fn protocol_schema_id(record: &Map<String, Value>) -> Option<&str> {
+fn outcome_schema_id(record: &Map<String, Value>) -> Option<&str> {
     record
         .get("_schema")
         .and_then(Value::as_object)
         .and_then(|s| s.get("id"))
         .and_then(Value::as_str)
-        .filter(|id| id.starts_with("parley-vous."))
+        .filter(|id| {
+            matches!(
+                *id,
+                "parley-vous.end" | "parley-vous.startup.failed" | "parley-vous.error"
+            )
+        })
 }
 
 fn standalone_validation(value: &Value, validator: Option<&Validator>) -> Validation {
@@ -68,34 +73,14 @@ fn standalone_validation(value: &Value, validator: Option<&Validator>) -> Valida
             why: UnvalidatedWhy::NoSchemaRef,
         };
     };
-    if protocol_schema_id(map).is_some()
+    if outcome_schema_id(map).is_some()
         && let Some(validator) = validator
     {
         return validator.validate(value);
     }
-    let pair = map.get("_schema").and_then(Value::as_object).and_then(|s| {
-        let id = s
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())?;
-        let version = s
-            .get("version")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())?;
-        Some(SchemaRef {
-            id: String::from(id),
-            version: String::from(version),
-        })
-    });
-    match pair {
-        Some(schema) => Validation::Unvalidated {
-            schema: Some(schema),
-            why: UnvalidatedWhy::ToolOwned,
-        },
-        None => Validation::Unvalidated {
-            schema: None,
-            why: UnvalidatedWhy::NoSchemaRef,
-        },
+    Validation::Unvalidated {
+        schema: None,
+        why: UnvalidatedWhy::NoSchemaRef,
     }
 }
 
@@ -182,7 +167,7 @@ fn decide(request: StandaloneRankRequest) -> Result<StandaloneRankOutcome, Box<B
             request
                 .records
                 .iter()
-                .filter_map(|r| protocol_schema_id(&r.record)),
+                .filter_map(|r| outcome_schema_id(&r.record)),
         )
     });
     let records = request

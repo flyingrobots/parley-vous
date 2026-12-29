@@ -1671,7 +1671,7 @@ describe("RD-20 the first response is a digest", () => {
     // And the reconstruction the byte bound is measured against is that line, byte for byte: the
     // digest's own serialisation, given the envelope the writer really used, is what went out.
     const lens = lensRecord(dir, env, answer.run);
-    expect(digestLine(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! }).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written);
+    expect(digestLine(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! })).toBe(written);
     expect(digestBytes(answer.digest, { run: answer.run, seq: lens.seq, t: lens.t! })).toBe(answer.digestBytes);
   });
 
@@ -1881,9 +1881,15 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(answer.records.length).toBe(2);
     // The first run is folded into the third, one invocation with one result (flyingrobots/parley#79):
     // all of its records are part of the excluded count, and the loss says so.
-    expect(answer.digest.loss.bound).toBe("count_only");
-    expect(answer.digest.loss.excluded).toBe(total - 2);
-    expect(answer.digest.loss.folded).toBe(firstRecords.length);
+    expect(answer.digest.loss).toEqual({
+      bound: "count_only",
+      by: [
+        { kind: "budget", unit: "record", quantity: "exact", count: total - 2 - firstRecords.length },
+        { kind: "folded", unit: "record", quantity: "exact", count: firstRecords.length },
+      ],
+      excluded: total - 2,
+      folded: firstRecords.length,
+    });
     // The failing run's error is what a change purpose puts first, and the digest keeps it.
     expect(answer.digest.records[0]).toEqual({
       run: broke.run, seq: answer.records[0]!.seq, event: "error", t: answer.records[0]!.t!, code: answer.records[0]!.record.code as string,
@@ -3654,13 +3660,24 @@ describe("RD-110 a fold never hides a record that differs", () => {
       loaded(runId(50), 3, "end", T0 - 9_950, { status: 0, redacted: false }),
     ];
     const records = [...other, ...Array.from({ length: 41 }, (_, i) => runStamped(i, T0 + i * 100)).flat()];
-    const whole = digestOf(records, { records: 1000 }).digested;
+    const plan = planQuery({ asker: { tool: "t", cwd: "/w" }, view: "everything", window: WIDE, budget: { records: 1000 } });
+    if (plan.refused) throw new Error("the plan was refused");
+    const ranking = rankRecords(plan.query, records);
+    const envelope = { run: runId(99), seq: 30, t: T0 + 10 };
+    const whole = digestFor(plan.query, { run: runId(99), seq: 1 }, ranking.records, envelope, ranking.outcomes);
     expect(whole.digest.loss.bound).toBe("count-only");
+    expect(whole.digest.loss.excluded).toBe(120);
     expect(whole.digest.loss.folded).toBe(120);
     let withSection = 0;
     let countOnly = 0;
     for (let bytes = 1; bytes <= whole.bytes + 20; bytes++) {
-      const { digest, fits } = digestOf(records, { records: 1000, bytes }).digested;
+      const { digest, fits } = digestFor(
+        { ...plan.query, budget: { records: 1000, bytes } },
+        { run: runId(99), seq: 1 },
+        ranking.records,
+        envelope,
+        ranking.outcomes,
+      );
       if (!fits) continue;
       // The fold does not depend on the budget, so its count is in every line that is written.
       expect(digest.loss.folded).toBe(120);
@@ -3706,7 +3723,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
   // records in the window agree fold, even when their receipts differ outside it, and the
   // section of the run that stands for the other says the window did not hold that run whole.
   const HOUR = 3_600_000;
-  const inputsLine = (run: string, seq: number, t: number, inv: string) => ({ event: "receipt.inputs", t, seq, run, inputs: [{ path: "a.txt", sha256: "a".repeat(64) }], inv, inv_derivation: "core/1", _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } });
+  const inputsLine = (run: string, seq: number, t: number, inv: string) => ({ event: "receipt.inputs", t, seq, run, producer: PRODUCER, inputs: [{ path: "a.txt", sha256: "a".repeat(64) }], inv, inv_derivation: "core/1", _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } });
   const read = async (dir: string, env: Record<string, string>, window: { from: number; to: number }, fold?: boolean) => {
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window, budget: { records: 100 }, ...(fold === undefined ? {} : { fold }) }, { cwd: dir, env }));
     const lens = lensRecord(dir, env, answer.run);
@@ -3752,7 +3769,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
     const cut = await read(dir, env, { from: T0 + HOUR, to: T0 + DAY });
     expect(cut.runs.length).toBe(1);
     expect(cut.runs[0]).toMatchObject({ run: runId(2), head: "not_in_window", inv: "inv_edge", assessment: { status: "succeeded" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
-    expect("reason" in cut.runs[0]!).toBe(false);
+    expect("reason" in (cut.runs[0]!.assessment as Record<string, unknown>)).toBe(false);
     expect(cut.loss.bound).toBe("count_only");
     expect(cut.loss.excluded).toBe(3);
     expect(cut.loss.folded).toBe(3);
@@ -3765,7 +3782,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
   test("two runs the window shows to have failed fold across its closing edge, and the section does not say the end is outside", async () => {
     const { dir, env } = scratch();
     const receipts = repoReceipts(dir);
-    const errorLine = (run: string, seq: number, t: number) => ({ event: "error", t, seq, run, code: "count.unreadable", problem: "it failed", _schema: { id: "parley-vous.error", version: "1.0.0" } });
+    const errorLine = (run: string, seq: number, t: number) => ({ event: "error", t, seq, run, producer: PRODUCER, code: "count.unreadable", problem: "it failed", _schema: { id: "parley-vous.error", version: "1.0.0" } });
     // Both fail at once and answer 1; A goes on to answer 2 before it ends, outside the window.
     const a = join(receipts, `${runId(1)}.jsonl`), b = join(receipts, `${runId(2)}.jsonl`);
     writeReceipt(receipts, runId(1), [{ ...head(runId(1), { inv: "inv_edge" }), t: T0 }, errorLine(runId(1), 2, T0 + 1), { ...toolResult(runId(1), 3, { value: 1 }), t: T0 + 2 }, { ...toolResult(runId(1), 4, { value: 2 }), t: T0 + 5 * HOUR }, { ...end(runId(1), 5, a, { status: 2 }), t: T0 + 5 * HOUR + 1 }]);
@@ -3773,9 +3790,9 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
 
     const cut = await read(dir, env, { from: 0, to: T0 + HOUR });
     expect(cut.runs.length).toBe(1);
-    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "not_established", reason: "records_not_interpreted" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
+    expect(cut.runs[0]).toMatchObject({ run: runId(2), assessment: { status: "failed" }, folded: { others: 1, records: 3, stands_for: [runId(1)] } });
     // A failure is established by the error alone, so nothing in the section marks the missing end.
-    expect("reason" in cut.runs[0]!).toBe(false);
+    expect("reason" in (cut.runs[0]!.assessment as Record<string, unknown>)).toBe(false);
     expect("head" in cut.runs[0]!).toBe(false);
 
     const whole = await read(dir, env, { from: 0, to: T0 + DAY });
@@ -3784,7 +3801,7 @@ describe("RD-112 a fold compares what the window holds, and a run only partly in
   test("a run redacted only after the window closes folds: the window shows nothing redacted", async () => {
     const { dir, env } = scratch();
     const receipts = repoReceipts(dir);
-    const redaction = (run: string, seq: number, t: number, inSeq: number) => ({ event: "redaction", t, seq, run, in: inSeq, at: "/note", _schema: { id: "parley-vous.redaction", version: "1.0.0" } });
+    const redaction = (run: string, seq: number, t: number, inSeq: number) => ({ event: "redaction", t, seq, run, producer: PRODUCER, in: inSeq, at: "/note", _schema: { id: "parley-vous.redaction", version: "1.0.0" } });
     // A's head carries no `redacted`; five hours on a secret surfaces, and its end says redacted.
     const a = join(receipts, `${runId(1)}.jsonl`), b = join(receipts, `${runId(2)}.jsonl`);
     writeReceipt(receipts, runId(1), [{ ...head(runId(1), { inv: "inv_edge" }), t: T0 }, { ...toolResult(runId(1), 2, { value: 1 }), t: T0 + 1 }, { ...toolResult(runId(1), 3, { value: 1, note: "[redacted]" }), t: T0 + 5 * HOUR }, redaction(runId(1), 4, T0 + 5 * HOUR, 3), { ...end(runId(1), 5, a, { redacted: true }), t: T0 + 5 * HOUR + 1 }]);
