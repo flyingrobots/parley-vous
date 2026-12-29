@@ -821,3 +821,72 @@ fn query_ranking_outcomes_agree_with_lens_assessment_across_table_3b_cases() {
     assert_eq!(placed(&answer, &r_failed, 3).tier, Tier::Failure);
     assert_eq!(placed(&answer, &r_err_only, 2).tier, Tier::Failure);
 }
+
+#[test]
+fn standalone_rank_bridge_validates_protocol_records_instead_of_trusting_schema_id() {
+    use parley_vous_core::bridge::{Bridge, StandaloneRankOutcome};
+
+    let bridge = Bridge::new();
+    let call = |payload: Value| -> StandaloneRankOutcome {
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        let raw = bridge.rank_standalone(&bytes);
+        serde_json::from_slice(&raw).unwrap()
+    };
+
+    let valid_end = end("r_ok", 2, 102, 0);
+    // Missing required `redacted` on parley-vous.end -> Validation::Invalid -> Undetermined.
+    let mut missing_redacted = end("r_invalid", 2, 102, 0);
+    missing_redacted.as_object_mut().unwrap().remove("redacted");
+    // Unknown schema version -> Validation::Partial -> Undetermined.
+    let mut partial_end = end("r_partial", 2, 102, 0);
+    partial_end["_schema"]["version"] = json!("9.9.9");
+    // Invalid error missing `problem` -> Validation::Invalid -> Undetermined.
+    let mut invalid_err = error("r_bad_err", 2, 102);
+    invalid_err.as_object_mut().unwrap().remove("problem");
+    let valid_err = error("r_err", 2, 102);
+
+    let out = call(json!({
+        "operation": "outcomes",
+        "records": [
+            {"run": "r_ok", "seq": 2, "event": "end", "t": 102, "record": valid_end},
+            {"run": "r_invalid", "seq": 2, "event": "end", "t": 102, "record": missing_redacted},
+            {"run": "r_partial", "seq": 2, "event": "end", "t": 102, "record": partial_end},
+            {"run": "r_bad_err", "seq": 2, "event": "error", "t": 102, "record": invalid_err},
+            {"run": "r_err", "seq": 2, "event": "error", "t": 102, "record": valid_err}
+        ]
+    }));
+    assert_eq!(out.outcome.code, "read.rule_applied");
+    let outcomes = out.outcomes.unwrap();
+    assert_eq!(outcomes["r_ok"], json!("succeeded"));
+    assert_eq!(outcomes["r_invalid"], json!("undetermined"));
+    assert_eq!(outcomes["r_partial"], json!("undetermined"));
+    assert_eq!(outcomes["r_bad_err"], json!("undetermined"));
+    assert_eq!(outcomes["r_err"], json!("failed"));
+
+    // Valid end(0) must NOT fold with invalid end(0) (missing `redacted`) across standalone fold.
+    let mut invalid_end_same_inv = end("r_b", 2, 202, 0);
+    invalid_end_same_inv
+        .as_object_mut()
+        .unwrap()
+        .remove("redacted");
+    let mut head_a = head("r_a", 1, 100);
+    head_a["inv"] = json!("sha256:same");
+    head_a["inv_derivation"] = json!("core/1");
+    let mut head_b = head("r_b", 1, 200);
+    head_b["inv"] = json!("sha256:same");
+    head_b["inv_derivation"] = json!("core/1");
+
+    let fold_out = call(json!({
+        "operation": "fold",
+        "view": "everything",
+        "outcomes": {"r_a": "succeeded", "r_b": "undetermined"},
+        "records": [
+            {"run": "r_a", "seq": 1, "event": "receipt.head", "t": 100, "record": head_a},
+            {"run": "r_a", "seq": 2, "event": "end", "t": 101, "record": end("r_a", 2, 101, 0)},
+            {"run": "r_b", "seq": 1, "event": "receipt.head", "t": 200, "record": head_b},
+            {"run": "r_b", "seq": 2, "event": "end", "t": 201, "record": invalid_end_same_inv}
+        ]
+    }));
+    assert_eq!(fold_out.outcome.code, "read.rule_applied");
+    assert_eq!(fold_out.folding.unwrap()["folded"], json!(0));
+}

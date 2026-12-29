@@ -107,9 +107,6 @@ pub use authority::{
 };
 pub use bounds::{MAX_INTEGER, integer_places};
 pub(crate) use bounds::{binds, keeps_integer_rules};
-pub(crate) fn is_shipped_pair(id: &str, version: &str) -> bool {
-    bounds::shipped(id, version).is_some()
-}
 pub use budget::{BudgetBound, BudgetDecline, BudgetFigures, BudgetPhase, OVER_BUDGET};
 pub(crate) use bundle::SidecarPathState;
 pub use bundle::{
