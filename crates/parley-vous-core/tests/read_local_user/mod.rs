@@ -19,7 +19,7 @@ use parley_vous_core::read::{
     LocateError, LocateOptions, Located, OpenOutcome, OpenRequest, Placed, QueryError,
     QueryOptions, QueryOutcome, QueryRequest, ReadError, ReadOptions, RunsLoad, SourceSelection,
     Split, load_receipts_authorized, load_runs_authorized, locate_receipt_files_authorized,
-    open_records_authorized, query_receipts_authorized, read_lines_authorized,
+    normalise, open_records_authorized, query_receipts_authorized, read_lines_authorized,
     read_located_authorized, read_receipt_file_authorized, receipt_locations_authorized,
 };
 
@@ -30,17 +30,39 @@ pub fn local_user_host() -> HostAuthorityState {
     })
 }
 
+fn explicit_source_for_file(
+    env: &impl Environment,
+    cwd: Option<&str>,
+    path: &str,
+) -> SourceSelection {
+    let resolved = if path.starts_with('/') {
+        normalise("/", path).ok()
+    } else {
+        let base = match cwd {
+            Some(c) if c.starts_with('/') => Some(c.to_owned()),
+            Some(c) => env
+                .current_dir()
+                .ok()
+                .and_then(|cur| normalise(&cur, c).ok()),
+            None => env.current_dir().ok(),
+        };
+        base.and_then(|b| normalise(&b, path).ok())
+    };
+    SourceSelection::explicit(vec![resolved.unwrap_or_else(|| String::from("/"))])
+}
+
 pub fn read_lines(
     fs: &impl Filesystem,
     env: &impl Environment,
     path: &str,
 ) -> Result<Split, FsError> {
+    let sources = explicit_source_for_file(env, None, path);
     read_lines_authorized(
         fs,
         env,
         &AuthoritySelection::local_user(),
         &local_user_host(),
-        &SourceSelection::builtin_discovery(),
+        &sources,
         path,
     )
     .expect("local-user admission")
@@ -52,12 +74,13 @@ pub fn read_receipt_file(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<FileRead, ReadError> {
+    let sources = explicit_source_for_file(env, opts.cwd.as_deref(), path);
     read_receipt_file_authorized(
         fs,
         env,
         &AuthoritySelection::local_user(),
         &local_user_host(),
-        &SourceSelection::builtin_discovery(),
+        &sources,
         path,
         opts,
     )

@@ -12,6 +12,10 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
+use crate::messages::{
+    Command, End, Error, HistoryTransform, MessageSchema, Page, ReceiptHead, ReceiptInputs,
+    ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning,
+};
 use crate::read::{Validation, Validator};
 use crate::write::place::{StartupCode, StartupFailure};
 use crate::write::record::{Record, value_nests_beyond};
@@ -293,28 +297,32 @@ pub fn parse_invocation(args: &[String], commands: &[&str]) -> Result<Invocation
 }
 
 /// The messages the writer itself can emit, described by `--schema` after the tool's own types.
-const WRITER_SCHEMAS: [&str; 14] = [
-    "parley-vous.run.bootstrap",
-    "parley-vous.receipt.head",
-    "parley-vous.receipt.step",
-    "parley-vous.receipt.inputs",
-    "parley-vous.error",
-    "parley-vous.warning",
-    "parley-vous.end",
-    "parley-vous.startup.failed",
-    "parley-vous.sidecar",
-    "parley-vous.redaction",
-    "parley-vous.command",
-    "parley-vous.schema",
-    "parley-vous.page",
-    "parley-vous.history.transform",
+const WRITER_SCHEMAS: [(&str, &str); 14] = [
+    (RunBootstrap::SCHEMA_ID, RunBootstrap::SCHEMA_VERSION),
+    (ReceiptHead::SCHEMA_ID, ReceiptHead::SCHEMA_VERSION),
+    (ReceiptStep::SCHEMA_ID, ReceiptStep::SCHEMA_VERSION),
+    (ReceiptInputs::SCHEMA_ID, ReceiptInputs::SCHEMA_VERSION),
+    (Error::SCHEMA_ID, Error::SCHEMA_VERSION),
+    (Warning::SCHEMA_ID, Warning::SCHEMA_VERSION),
+    (End::SCHEMA_ID, End::SCHEMA_VERSION),
+    (StartupFailed::SCHEMA_ID, StartupFailed::SCHEMA_VERSION),
+    (Sidecar::SCHEMA_ID, Sidecar::SCHEMA_VERSION),
+    (Redaction::SCHEMA_ID, Redaction::SCHEMA_VERSION),
+    (Command::SCHEMA_ID, Command::SCHEMA_VERSION),
+    (MessageSchema::SCHEMA_ID, MessageSchema::SCHEMA_VERSION),
+    (Page::SCHEMA_ID, Page::SCHEMA_VERSION),
+    (
+        HistoryTransform::SCHEMA_ID,
+        HistoryTransform::SCHEMA_VERSION,
+    ),
 ];
 
 /// The error types of a command that declares none: what the writer itself can put on stderr for
 /// it, since every command can produce a startup failure (spec §3.2, §4.2).
-const REQUIRED_ERRORS: [&str; 2] = ["parley-vous.error", "parley-vous.startup.failed"];
-
-const SCHEMA_VERSION: &str = "1.0.0";
+const REQUIRED_ERRORS: [(&str, &str); 2] = [
+    (Error::SCHEMA_ID, Error::SCHEMA_VERSION),
+    (StartupFailed::SCHEMA_ID, StartupFailed::SCHEMA_VERSION),
+];
 
 fn pair(id: &str, version: &str) -> Value {
     let mut m = Map::new();
@@ -323,8 +331,8 @@ fn pair(id: &str, version: &str) -> Value {
     Value::Object(m)
 }
 
-fn stamp(map: &mut Map<String, Value>, id: &str) {
-    map.insert("_schema".to_owned(), pair(id, SCHEMA_VERSION));
+fn stamp(map: &mut Map<String, Value>, id: &str, version: &str) {
+    map.insert("_schema".to_owned(), pair(id, version));
 }
 
 fn strings_of(items: &[String]) -> Value {
@@ -368,7 +376,7 @@ fn command_record(
         .map(|t| (t.id.clone(), t.version.clone()));
     let required = REQUIRED_ERRORS
         .iter()
-        .map(|id| ((*id).to_owned(), SCHEMA_VERSION.to_owned()));
+        .map(|(id, version)| ((*id).to_owned(), (*version).to_owned()));
     for entry in declared.chain(required) {
         if !named.contains(&entry) {
             named.push(entry);
@@ -385,7 +393,7 @@ fn command_record(
     m.insert("effects".to_owned(), Value::Object(effects));
     m.insert("secrets".to_owned(), strings_of(&spec.secrets));
     m.insert("emits".to_owned(), Value::Array(emits));
-    stamp(&mut m, "parley-vous.command");
+    stamp(&mut m, Command::SCHEMA_ID, Command::SCHEMA_VERSION);
     Ok(Record::from_map(m)?.ordered(&["name", "intent", "effects", "secrets", "emits"]))
 }
 
@@ -395,7 +403,11 @@ fn schema_record(id: &str, version: &str, document: Value) -> Result<Record, Ref
     m.insert("id".to_owned(), Value::String(id.to_owned()));
     m.insert("version".to_owned(), Value::String(version.to_owned()));
     m.insert("schema".to_owned(), document);
-    stamp(&mut m, "parley-vous.schema");
+    stamp(
+        &mut m,
+        MessageSchema::SCHEMA_ID,
+        MessageSchema::SCHEMA_VERSION,
+    );
     Ok(Record::from_map(m)?.ordered(&["id", "version", "schema"]))
 }
 
@@ -405,7 +417,7 @@ fn warning_record(code: &str, problem: &str, remedy: &str) -> Result<Record, Ref
     m.insert("code".to_owned(), Value::String(code.to_owned()));
     m.insert("problem".to_owned(), Value::String(problem.to_owned()));
     m.insert("remedy".to_owned(), Value::String(remedy.to_owned()));
-    stamp(&mut m, "parley-vous.warning");
+    stamp(&mut m, Warning::SCHEMA_ID, Warning::SCHEMA_VERSION);
     Ok(Record::from_map(m)?.ordered(&["code", "problem", "remedy"]))
 }
 
@@ -467,13 +479,13 @@ pub(crate) fn discovery_preflight(
         }
         // Every command can produce an error and a startup failure (spec §3.2, §4.2): the writer's
         // two follow the command's own, whatever it declares.
-        for id in REQUIRED_ERRORS {
-            add_type(&mut types, id, SCHEMA_VERSION, None);
+        for (id, version) in REQUIRED_ERRORS {
+            add_type(&mut types, id, version, None);
         }
     }
     if discovery == Discovery::Schema {
-        for id in WRITER_SCHEMAS {
-            add_type(&mut types, id, SCHEMA_VERSION, None);
+        for (id, version) in WRITER_SCHEMAS {
+            add_type(&mut types, id, version, None);
         }
     }
     for known in &mut types {

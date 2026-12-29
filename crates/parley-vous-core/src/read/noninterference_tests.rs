@@ -154,11 +154,13 @@ fn query_request(records: i64) -> QueryRequest {
             tool: Some(String::from("test-asker")),
             cwd: Some(String::from(CWD)),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some(String::from("what-ran")),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(10_000)),
+            ..WindowRequest::default()
         }),
         budget: Some(BudgetRequest {
             records: Some(json!(records)),
@@ -355,11 +357,13 @@ fn table_3d_row_3_drilldown_held_vs_missing_withheld_run() {
             tool: Some(String::from("test-asker")),
             cwd: Some(String::from(CWD)),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some(String::from("what-ran")),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(10_000)),
+            ..WindowRequest::default()
         }),
         budget: Some(OpenBudgetRequest {
             bytes: None,

@@ -35,6 +35,7 @@ fn window(from: Value, to: Value) -> WindowRequest {
     WindowRequest {
         from: Some(from),
         to: Some(to),
+        ..WindowRequest::default()
     }
 }
 
@@ -117,6 +118,7 @@ fn rd_14d_a_missing_half_stated_malformed_or_inverted_window_is_refused() {
     let half = Some(WindowRequest {
         from: Some(json!(0)),
         to: None,
+        ..WindowRequest::default()
     });
     assert_eq!(codes(w.ask(&with(half))), ["query.window_missing"]);
     for (from, to) in [
@@ -239,6 +241,7 @@ fn rd_14h_an_asker_that_parley_vous_query_could_not_carry_is_refused() {
             tool: Some("t".to_owned()),
             cwd: cwd.map(str::to_owned),
             task: task.map(str::to_owned),
+            ..AskerRequest::default()
         }),
         ..request("everything", WIDE)
     };
@@ -282,6 +285,7 @@ fn rd_15a_an_accepted_query_leaves_exactly_one_query_record_carried_by_the_reads
             tool: Some("t".to_owned()),
             cwd: Some("/work".to_owned()),
             task: Some("flyingrobots/parley#48".to_owned()),
+            ..AskerRequest::default()
         }),
         note: Some("the golden case".to_owned()),
         ..request("everything", WIDE)

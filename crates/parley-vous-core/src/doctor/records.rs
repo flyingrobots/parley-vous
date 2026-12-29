@@ -8,9 +8,11 @@ use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Number, Value, json};
 
+use super::terminal::exact_i64;
 use super::{Finding, Report, Summary};
+use crate::messages::{DoctorSummary, DoctorViolation};
 
 /// The records for `report`, violations first and the summary last.
 ///
@@ -34,7 +36,7 @@ fn violation(finding: &Finding) -> Option<Map<String, Value>> {
     record.insert("event".to_owned(), json!("doctor.violation"));
     record.insert(
         "_schema".to_owned(),
-        json!({"id": "parley-vous.doctor.violation", "version": "1.0.0"}),
+        json!({"id": DoctorViolation::SCHEMA_ID, "version": DoctorViolation::SCHEMA_VERSION}),
     );
     record.insert("rule".to_owned(), json!(finding.rule));
     record.insert("section".to_owned(), json!(finding.section));
@@ -49,7 +51,7 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
     record.insert("event".to_owned(), json!("doctor.summary"));
     record.insert(
         "_schema".to_owned(),
-        json!({"id": "parley-vous.doctor.summary", "version": "1.0.0"}),
+        json!({"id": DoctorSummary::SCHEMA_ID, "version": DoctorSummary::SCHEMA_VERSION}),
     );
     record.insert("passed".to_owned(), json!(summary.passed));
     record.insert("verdict".to_owned(), json!(summary.verdict.as_str()));
@@ -92,12 +94,10 @@ fn summary(summary: &Summary) -> Option<Map<String, Value>> {
     {
         record.insert("capture".to_owned(), json!(capture));
     }
-    if let Some(status) = &summary.status
-        && status
-            .as_i64()
-            .is_some_and(|v| (-2_147_483_648..=crate::read::MAX_INTEGER).contains(&v))
+    if let Some(status) = summary.status.as_ref().and_then(exact_i64)
+        && (-2_147_483_648..=crate::read::MAX_INTEGER).contains(&status)
     {
-        record.insert("status".to_owned(), Value::Number(status.clone()));
+        record.insert("status".to_owned(), Value::Number(Number::from(status)));
     }
     record.insert("partial".to_owned(), json!(count(summary.partial)?));
     Some(record)

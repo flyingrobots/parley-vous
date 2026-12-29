@@ -12,10 +12,10 @@ The Rust core plans a read, records it as a run of its own through the core's wr
 | `query.view_missing` | No `view`: there is no privileged view to fall back on |
 | `query.view_unknown` | A token outside the five (`View::ALL`); the remedy names all five |
 | `query.window_missing` | No window, or one bound only |
-| `query.window_invalid` | A bound that is not an integer from 0 to 2^53-1, by its exact value (`1.0` is 1) |
+| `query.window_invalid` | An unsupported or non-string `window.axis` (only `"writer_t"` is supported), or a bound that is not an integer from 0 to 2^53-1, by its exact value (`1.0` is 1) |
 | `query.window_inverted` | `to` below `from` |
 | `query.budget_invalid` | A stated budget with no `records`, or a bound that is not an integer from 1 to 2^53-1 |
-| `query.asker_invalid` | An `asker.cwd` that is not an absolute path of two characters or more (the `parley-vous-absolute-path` format), or an empty `asker.task` |
+| `query.asker_invalid` | An `asker.cwd` that is not an absolute path (the `parley-vous-absolute-path` format), an empty `asker.task`, or an empty `asker.on_behalf_of` |
 | `query.note_empty` | An empty `note` |
 | `query.fold_invalid` | A `fold` that is not a boolean |
 
