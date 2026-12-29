@@ -20,7 +20,7 @@ use parley_vous_core::messages::{OutcomeAssessmentStatus, ReportedOutcomeTermina
 use parley_vous_core::port::StreamName;
 use parley_vous_core::read::{
     AuthoritySelection, HostAuthorityState, HostPolicyConfig, LoadedRecord, Outcome, PairStatus,
-    QueryOptions, QueryOutcome, SchemaRef, SourceSelection, UnvalidatedWhy, Validation,
+    QueryError, QueryOptions, SchemaRef, SourceSelection, UnvalidatedWhy, Validation,
     query_receipts_authorized, run_section,
 };
 use read_query_common::{DAY, T0, World, dated, head, request, run_id};
@@ -76,7 +76,6 @@ fn local_user_host() -> HostAuthorityState {
 /// `_schema` omits `version` is not a `parley-vous.end` protocol record and must never establish
 /// `assessment.status == "succeeded"`.
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() {
     let malformed = json!({
         "event": "result",
@@ -153,7 +152,6 @@ fn malformed_end_missing_version_and_wrong_event_does_not_establish_succeeded() 
 /// `(_schema.id, _schema.version, event)` identity; shipped versions (including 2.0.0) succeed
 /// when validated, while missing/empty versions or mismatched events do not.
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn malformed_outcome_identity_boundaries_do_not_establish_succeeded() {
     let cases = [
         (
@@ -275,7 +273,6 @@ fn end_payload(seq: u64, version: &str) -> Value {
 /// `startup.failed`) are never classified as `RecordState::Usable` (distinct from
 /// `Validation::Validated`).
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn unvalidated_terminals_are_never_classified_as_usable() {
     for unvalidated in unvalidated_variants() {
         let end_rec = synthetic(2, "end", end_payload(2, "1.0.0"), unvalidated.clone());
@@ -330,7 +327,6 @@ fn unvalidated_terminals_are_never_classified_as_usable() {
 /// beside a validated `end(0)` is treated as an unread error (`records_not_interpreted`), never
 /// as a usable error (`records_conflict`).
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn unvalidated_error_beside_validated_end_is_unread_error() {
     for unvalidated in unvalidated_variants() {
         let err_rec = synthetic(
@@ -373,7 +369,6 @@ fn unvalidated_error_beside_validated_end_is_unread_error() {
 /// `NotInterpreted` (`unread`), never silently dropped as `NoneInWindow` and never promoted to
 /// `Usable` even under a synthetic `Validation::Validated` wrapper.
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn unshipped_outcome_version_remains_not_interpreted_and_cannot_become_usable() {
     let future_end = json!({
         "event": "end",
@@ -433,7 +428,6 @@ fn unshipped_outcome_version_remains_not_interpreted_and_cannot_become_usable() 
 /// `QueryOptions::validate == false` must not emit a `parley-vous.lens` (and must never emit one
 /// claiming `validation.unvalidated: 0`).
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn recorded_read_with_validate_false_emits_no_lens() {
     let mut w = World::new();
     let run = run_id(1);
@@ -458,8 +452,8 @@ fn recorded_read_with_validate_false_emits_no_lens() {
     .unwrap();
 
     assert!(
-        !matches!(result, Ok(QueryOutcome::Answered(_))),
-        "validate: false read must not return an Answered lens: {result:?}"
+        matches!(result, Err(QueryError::ValidationRequired)),
+        "validate: false read must refuse with QueryError::ValidationRequired: {result:?}"
     );
     let stdout_lines = w.stream_lines(StreamName::Stdout);
     assert!(
@@ -483,7 +477,6 @@ fn recorded_read_with_validate_false_emits_no_lens() {
 /// Oracle: RFC 0001 Table 2 — `Bridge::read` with `load.validate: false` must refuse to emit a
 /// `parley-vous.lens` and return outcome `read.validation_required` with no `answer`.
 #[test]
-#[ignore = "RED: pending #815 fix"]
 fn bridge_read_with_validate_false_emits_no_lens() {
     let mut w = World::new();
     let run = run_id(1);

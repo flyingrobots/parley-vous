@@ -63,6 +63,7 @@ impl Bridge {
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `bridge.callback_unavailable` | a validator slot was requested without a dispatcher. No run has started |
     /// | `read.validator_failed` | validation of a merged record threw or returned an invalid reply. The read reported the diagnostic and settled its run |
+    /// | `read.validation_required` | validation was switched off (`load.validate: false`): RFC 0001 Table 2 forbids emitting a `parley-vous.lens` from an unvalidated read, so no run was started and no lens was written |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.environment_unreadable` | a declared secret's variable could not be read; nothing is written. A working directory that cannot be read is a startup failure, `startup.receipt_unwritable`, with its one line (spec §3.2) |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
@@ -383,6 +384,7 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
         QueryError::Validator { .. } => outcome::code("read.validator_failed"),
+        QueryError::ValidationRequired => outcome::code("read.validation_required"),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
         QueryError::Unfinished { error, .. } => failed(error),
     }

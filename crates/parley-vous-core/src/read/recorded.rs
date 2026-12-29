@@ -97,6 +97,15 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
     }
 }
 
+/// Enforces RFC 0001 Table 2: a `parley-vous.lens` is written only by a read that validates;
+/// a read with validation switched off (`QueryOptions::validate == false`) writes no lens.
+pub(super) fn require_validation(opts: &QueryOptions) -> Result<(), QueryError> {
+    if !opts.validate {
+        return Err(QueryError::ValidationRequired);
+    }
+    Ok(())
+}
+
 /// Starts the run a read is recorded as and writes its head: the program `opts.reader` names,
 /// command `read`, its `resolved` and `inv` the question, its bookkeeping the receipt directory
 /// placement chose. A head that cannot be built or written takes the receipt back
@@ -116,6 +125,7 @@ where
     R: Randomness,
     S: Streams,
 {
+    require_validation(opts)?;
     start_run_as(
         ports,
         env,
