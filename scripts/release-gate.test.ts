@@ -393,8 +393,8 @@ describe("the release gate (flyingrobots/parley#147)", () => {
 });
 
 describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
-  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string }
-  interface Job { needs?: string | string[]; steps: Step[] }
+  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string; with?: Record<string, string> }
+  interface Job { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] }
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
   test("GATE-9: release-lockstep.yml is the sole release workflow and gates publish behind check-lockstep and build-npm/build-python", () => {
@@ -416,6 +416,21 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(verifyIdx).toBeGreaterThanOrEqual(0);
     expect(manifestIdx).toBeGreaterThan(verifyIdx);
     expect(publishIdx).toBeGreaterThan(manifestIdx);
+  });
+
+  test("GATE-10b: release-lockstep.yml authenticates cross-run evidence downloads with actions:read and github-token", () => {
+    const all = jobs("release-lockstep.yml");
+    for (const jobName of ["evidence", "publish-pypi-only"] as const) {
+      const job = all[jobName]!;
+      expect(job.permissions?.actions, `${jobName} job must grant actions: read`).toBe("read");
+      const downloadSteps = job.steps.filter(
+        (s) => (s.uses ?? "").startsWith("actions/download-artifact@") && Boolean(s.with?.["run-id"]),
+      );
+      expect(downloadSteps.length, `${jobName} job missing cross-run download-artifact step`).toBe(1);
+      expect(downloadSteps[0]!.with?.["github-token"], `${jobName} cross-run download must pass github-token`).toBe(
+        "${{ secrets.GITHUB_TOKEN }}",
+      );
+    }
   });
 });
 

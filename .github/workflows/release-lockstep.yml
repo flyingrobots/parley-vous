@@ -331,6 +331,9 @@ jobs:
     needs: [gate, build-npm, build-python, build-crates]
     if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -377,6 +380,7 @@ jobs:
           name: release-evidence
           path: release-assets/independent-evidence
           run-id: ${{ inputs.evidence_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Stage reviewed release evidence report (fail closed if absent)
         env:
@@ -667,6 +671,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -688,6 +693,7 @@ jobs:
           name: release-evidence
           path: release-assets/independent-evidence
           run-id: ${{ inputs.evidence_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Validate reviewed release evidence for Python wheel before publishing
         env:
