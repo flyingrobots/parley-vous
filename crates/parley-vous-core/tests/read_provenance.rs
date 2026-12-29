@@ -1712,7 +1712,7 @@ fn competing_table5a_rejected_copy_marks_its_unique_slot_binding_not_interpreted
 }
 
 #[test]
-fn validated_triggered_by_copies_disagreeing_on_extension_members_or_absence_are_conflicting() {
+fn validated_triggered_by_copies_conflict_on_extension_members_and_allow_omission() {
     // Case 1: Two schema-valid competing copies share triggered_by.(run, seq) but differ in
     // open RecordId extension members -> Conflicting (spec §1.3, contracts Table 1c).
     {
@@ -1728,24 +1728,22 @@ fn validated_triggered_by_copies_disagreeing_on_extension_members_or_absence_are
 
         let load = load_receipts(&fs, &env, &opts).unwrap();
         let report = resolve_provenance(&load);
-        let tb = report
-            .triggered_by
-            .iter()
-            .find(|r| r.run == "c1")
-            .expect("triggered_by entry for c1");
+        let tb = find_tb(&report, "c1");
         assert_eq!(tb.status, TriggeredByStatus::Conflicting);
         assert_eq!(tb.target_run, None);
         assert_eq!(tb.target_seq, None);
     }
 
     // Case 2: Under spec §1.3, omitting an optional field in one copy is not a shared-field
-    // disagreement: one valid copy carrying triggered_by alongside a valid copy omitting it
-    // preserves the carried edge (Held).
+    // disagreement. Trigger a real CopiesDisagree on an unrelated field (`resolved`) so
+    // `collect_competing_triggered_by` actually executes, and verify the carried edge stays Held.
     {
         let (mut fs, env, mut opts) = world_with_history();
         let parent = head_record("p1", 1, 90, "prod", &json!([]), None, "1.0.0");
-        let copy_with = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
-        let copy_without = head_record("c1", 1, 100, "cons", &json!([]), None, "1.0.0");
+        let mut copy_with = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+        copy_with["resolved"] = json!({"k": "a"});
+        let mut copy_without = head_record("c1", 1, 100, "cons", &json!([]), None, "1.0.0");
+        copy_without["resolved"] = json!({"k": "b"});
         put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[parent]));
         put(
             &mut fs,
@@ -1755,16 +1753,257 @@ fn validated_triggered_by_copies_disagreeing_on_extension_members_or_absence_are
         put_history(&mut fs, &mut opts, "seg.jsonl", &jsonl(&[copy_without]));
 
         let load = load_receipts(&fs, &env, &opts).unwrap();
+        let c1_bundle = load.bundles.iter().find(|b| b.run == "c1").unwrap();
+        assert!(
+            c1_bundle
+                .defects
+                .iter()
+                .any(|d| d.code == DefectCode::CopiesDisagree && d.seq == Some(1)),
+            "expected CopiesDisagree defect on seq 1 to exercise collect_competing_triggered_by"
+        );
         let report = resolve_provenance(&load);
-        let tb = report
-            .triggered_by
-            .iter()
-            .find(|r| r.run == "c1")
-            .expect("triggered_by entry for c1");
+        let tb = find_tb(&report, "c1");
         assert_eq!(tb.status, TriggeredByStatus::Held);
         assert_eq!(tb.target_run.as_deref(), Some("p1"));
         assert_eq!(tb.target_seq, Some(1));
     }
+}
+
+#[test]
+fn foreign_protocol_records_cannot_spoof_provenance_predicates() {
+    // Foreign unshipped protocol schema carrying event: "receipt.outputs" must NOT mark
+    // uninterpreted_outputs_runs or turn Unresolved into BindingNotInterpreted.
+    let (mut fs, env, opts) = world_with_history();
+    let foreign = json!({
+        "event": "receipt.outputs",
+        "t": 100,
+        "seq": 2,
+        "run": "p1",
+        "_schema": {"id": "parley-vous.other_future", "version": "99.0.0"},
+        "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"}
+    });
+    let consumer = head_record(
+        "c1",
+        1,
+        101,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[foreign]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[consumer]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    assert_eq!(
+        find_from(&report, "c1", 1, 0).status,
+        FromStatus::Unresolved
+    );
+}
+
+#[test]
+fn three_copy_partial_triggered_by_does_not_leak_conflict_alongside_invalid_carrier() {
+    let (mut fs, env, mut opts) = world_with_history();
+    let parent = head_record("p1", 1, 90, "prod", &json!([]), None, "1.0.0");
+    let valid_copy = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+    let partial_copy = head_record("c1", 1, 100, "cons", &json!([]), Some(("p2", 1)), "99.0.0");
+    let mut invalid_copy = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+    invalid_copy.as_object_mut().unwrap().remove("producer");
+
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[parent]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[valid_copy]),
+    );
+    put_history(&mut fs, &mut opts, "seg1.jsonl", &jsonl(&[partial_copy]));
+    put_history(&mut fs, &mut opts, "seg2.jsonl", &jsonl(&[invalid_copy]));
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+    let tb = find_tb(&report, "c1");
+    assert_eq!(tb.status, TriggeredByStatus::Held);
+    assert_eq!(tb.target_run.as_deref(), Some("p1"));
+    assert_eq!(tb.target_seq, Some(1));
+}
+
+#[test]
+fn cross_seq_triggered_by_carriers_conflict_on_differing_extension_members() {
+    let (mut fs, env, opts) = world_with_history();
+    let parent = head_record("p1", 1, 90, "prod", &json!([]), None, "1.0.0");
+    let bootstrap = json!({
+        "event": "run",
+        "t": 99,
+        "seq": 0,
+        "run": "c1",
+        "tool": "cons",
+        "v": "1.0.0",
+        "session": "s",
+        "paths": {"receipt": "/tmp/receipts/c1.jsonl"},
+        "triggered_by": {"run": "p1", "seq": 1, "note": "a"},
+        "_schema": {"id": "parley-vous.run.bootstrap", "version": "1.0.0"},
+        "producer": {"tool": "cons", "v": "1.0.0", "hostname": "h"}
+    });
+    let mut head = head_record("c1", 1, 100, "cons", &json!([]), Some(("p1", 1)), "1.0.0");
+    head["triggered_by"]["note"] = json!("b");
+
+    put(&mut fs, &format!("{RECEIPTS}/p1.jsonl"), &jsonl(&[parent]));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/c1.jsonl"),
+        &jsonl(&[bootstrap, head]),
+    );
+
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let c1_bundle = load.bundles.iter().find(|b| b.run == "c1").unwrap();
+    assert!(
+        c1_bundle.records.iter().all(|r| matches!(
+            r.validation,
+            parley_vous_core::read::Validation::Validated { .. }
+        )),
+        "both bootstrap and head carriers must validate cleanly"
+    );
+    let report = resolve_provenance(&load);
+    let tb = find_tb(&report, "c1");
+    assert_eq!(tb.status, TriggeredByStatus::Conflicting);
+    assert_eq!(tb.target_run, None);
+    assert_eq!(tb.target_seq, None);
+}
+
+#[test]
+fn competing_consumer_inputs_and_retention_are_copy_order_independent() {
+    // Subcase 1: Validated receipt.head@1.0.0 vs Partial receipt.head@99.0.0 must resolve
+    // identically (1 Matched from) regardless of which copy arrives in receipts vs history.
+    let producer_out = outputs_record("p1", 2, 90, &json!([out_produce("s1", "a.txt", SHA_A)]));
+    let head_v1 = head_record(
+        "c1",
+        1,
+        100,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "1.0.0",
+    );
+    let head_v99 = head_record(
+        "c1",
+        1,
+        100,
+        "cons",
+        &json!([from_input("a.txt", SHA_A, "p1", "s1")]),
+        None,
+        "99.0.0",
+    );
+    for (receipt_copy, history_copy) in [(&head_v1, &head_v99), (&head_v99, &head_v1)] {
+        let (mut fs, env, mut opts) = world_with_history();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/p1.jsonl"),
+            &jsonl(std::slice::from_ref(&producer_out)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(std::slice::from_ref(receipt_copy)),
+        );
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(history_copy)),
+        );
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert_eq!(report.from.len(), 1);
+        assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    }
+
+    // Subcase 2: Cross-event competing copies (receipt.head vs receipt.step) at seq 1 must
+    // yield identical results (0 from) in both receipt/history orders.
+    let step_c1 = step_record("c1", 1, 100);
+    for (receipt_copy, history_copy) in [(&head_v1, &step_c1), (&step_c1, &head_v1)] {
+        let (mut fs, env, mut opts) = world_with_history();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/p1.jsonl"),
+            &jsonl(std::slice::from_ref(&producer_out)),
+        );
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/c1.jsonl"),
+            &jsonl(std::slice::from_ref(receipt_copy)),
+        );
+        put_history(
+            &mut fs,
+            &mut opts,
+            "seg.jsonl",
+            &jsonl(std::slice::from_ref(history_copy)),
+        );
+        let load = load_receipts(&fs, &env, &opts).unwrap();
+        let report = resolve_provenance(&load);
+        assert!(
+            report.from.is_empty(),
+            "cross-event competing consumer copies must not depend on copy order"
+        );
+    }
+}
+
+#[test]
+fn multi_head_single_run_causal_graph_uses_linear_suffix_chain() {
+    // 50 identical-(tool, t) heads + 50 outputs in one run:
+    // - head at seq 25 references output at seq 40 -> cyclic (head 25 -> OutChain -> out 40 -> head 25)
+    // - head at seq 30 references output at seq 10 -> acyclic (streaming earlier output)
+    let (mut fs, env, opts) = world_with_history();
+    let mut recs = Vec::new();
+    for i in 1..=50_u64 {
+        let inputs = if i == 25 {
+            json!([from_input("f40.txt", SHA_A, "r1", "s40")])
+        } else if i == 30 {
+            json!([from_input("f10.txt", SHA_B, "r1", "s10")])
+        } else {
+            json!([])
+        };
+        recs.push(head_record("r1", i, 100, "t", &inputs, None, "1.0.0"));
+    }
+    for j in 1..=50_u64 {
+        let slot = if j == 10 {
+            String::from("s110")
+        } else {
+            format!("s{j}")
+        };
+        let sha = if j == 40 { SHA_A } else { SHA_B };
+        recs.push(outputs_record(
+            "r1",
+            100 + j,
+            101,
+            &json!([out_produce(&slot, "f.txt", sha)]),
+        ));
+    }
+    // Place s10 at seq 10 (before head 30) by replacing head 10 with output s10.
+    recs[9] = outputs_record(
+        "r1",
+        10,
+        100,
+        &json!([out_produce("s10", "f10.txt", SHA_B)]),
+    );
+    // And place s40 at seq 140 (after head 25) — already at index 50 + 39 with seq 140.
+
+    put(&mut fs, &format!("{RECEIPTS}/r1.jsonl"), &jsonl(&recs));
+    let load = load_receipts(&fs, &env, &opts).unwrap();
+    let report = resolve_provenance(&load);
+
+    let cyclic = find_from(&report, "r1", 25, 0);
+    assert_eq!(cyclic.status, FromStatus::Invalid);
+    assert_eq!(cyclic.invalid_reason, Some(FromInvalidReason::Cycle));
+    assert!(cyclic.cycle);
+
+    let acyclic = find_from(&report, "r1", 30, 0);
+    assert_eq!(acyclic.status, FromStatus::Matched);
+    assert!(!acyclic.cycle);
 }
 
 #[test]

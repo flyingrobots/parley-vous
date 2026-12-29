@@ -33,8 +33,9 @@ pub enum FromStatus {
     Matched,
     /// One binding is held and its coordinates agree, and either side omits a digest.
     MatchedUnchecked,
-    /// No interpreted binding is held, and a held `parley-vous.receipt.outputs` record of the run
-    /// was not interpreted (`Validation::Partial`).
+    /// No interpreted binding is held, and a held `parley-vous.receipt.outputs` occurrence of the
+    /// run was not interpreted (`Validation::Partial`, or a competing `Validation::Invalid` or
+    /// Table-5a-invalid copy).
     BindingNotInterpreted,
     /// No binding is held, and a held `observed` retention record marks the producer's `receipt`
     /// part as `observed_absent`.
@@ -186,6 +187,11 @@ type CompetingMap = BTreeMap<(String, u64), Vec<CompetingCopy>>;
 ///
 /// Creates no relation from equal digests, and emits nothing for inputs without `from` or runs
 /// whose held carriers omit `triggered_by`.
+///
+/// `load` should come directly from [`super::authority::load_receipts_authorized`] or
+/// [`super::authority::load_runs_authorized`] so its crate-internal competing-copy records remain
+/// in sync with [`Load::bundles`]; manually assembled or filtered `Load` values without those
+/// records fall back to coarse defect-based heuristics.
 #[must_use]
 pub fn resolve_provenance(load: &Load) -> ProvenanceReport {
     let mut held_records: BTreeSet<(String, u64)> = BTreeSet::new();
@@ -288,22 +294,83 @@ fn schema_id_of(obj: &Map<String, Value>) -> Option<&str> {
 
 fn is_head_obj(obj: &Map<String, Value>) -> bool {
     obj.get("event").and_then(Value::as_str) == Some("receipt.head")
-        || schema_id_of(obj) == Some("parley-vous.receipt.head")
+        && schema_id_of(obj) == Some("parley-vous.receipt.head")
 }
 
 fn is_outputs_obj(obj: &Map<String, Value>) -> bool {
     obj.get("event").and_then(Value::as_str) == Some("receipt.outputs")
-        || schema_id_of(obj) == Some("parley-vous.receipt.outputs")
+        && schema_id_of(obj) == Some("parley-vous.receipt.outputs")
+}
+
+fn is_inputs_obj(obj: &Map<String, Value>) -> bool {
+    matches!(
+        (obj.get("event").and_then(Value::as_str), schema_id_of(obj)),
+        (Some("receipt.head"), Some("parley-vous.receipt.head"))
+            | (Some("receipt.inputs"), Some("parley-vous.receipt.inputs"))
+    )
+}
+
+fn is_retention_obj(obj: &Map<String, Value>) -> bool {
+    obj.get("event").and_then(Value::as_str) == Some("receipt.retention")
+        && schema_id_of(obj) == Some("parley-vous.receipt.retention")
 }
 
 fn is_triggered_by_carrier(obj: &Map<String, Value>) -> bool {
     matches!(
-        obj.get("event").and_then(Value::as_str),
-        Some("run" | "receipt.head")
-    ) || matches!(
-        schema_id_of(obj),
-        Some("parley-vous.run.bootstrap" | "parley-vous.receipt.head")
+        (obj.get("event").and_then(Value::as_str), schema_id_of(obj)),
+        (Some("run"), Some("parley-vous.run.bootstrap"))
+            | (Some("receipt.head"), Some("parley-vous.receipt.head"))
     )
+}
+
+fn opt_values_equal(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => values_equal(x, y),
+        _ => false,
+    }
+}
+
+fn agreed_competing_obj<'a>(
+    copies: &'a [CompetingCopy],
+    matches_kind: fn(&Map<String, Value>) -> bool,
+    fields_agree: fn(&Map<String, Value>, &Map<String, Value>) -> bool,
+) -> Option<&'a Map<String, Value>> {
+    let mut events: BTreeSet<Option<&str>> = BTreeSet::new();
+    let mut schemas: BTreeSet<Option<&str>> = BTreeSet::new();
+    let mut first: Option<&'a Map<String, Value>> = None;
+
+    for copy in copies {
+        if matches!(copy.validation, Validation::Partial { .. }) {
+            continue;
+        }
+        let obj = copy.value.as_object()?;
+        events.insert(obj.get("event").and_then(Value::as_str));
+        schemas.insert(schema_id_of(obj));
+        if !matches_kind(obj) || !matches!(copy.validation, Validation::Validated { .. }) {
+            return None;
+        }
+        match first {
+            None => first = Some(obj),
+            Some(prev) if fields_agree(prev, obj) => {}
+            Some(_) => return None,
+        }
+    }
+
+    if events.len() > 1 || schemas.len() > 1 {
+        return None;
+    }
+    first
+}
+
+fn inputs_fields_agree(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    opt_values_equal(a.get("inputs"), b.get("inputs"))
+}
+
+fn retention_fields_agree(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    ["phase", "custody", "subjects", "of", "outcomes"]
+        .into_iter()
+        .all(|k| opt_values_equal(a.get(k), b.get(k)))
 }
 
 #[derive(Default)]
@@ -536,22 +603,28 @@ fn index_record<'a>(
         );
     }
 
-    let Some(obj) = record.value.as_object() else {
-        return;
+    let inputs_obj = match copies {
+        RecordCopies::Single(rec) => rec.value.as_object().filter(|obj| {
+            is_inputs_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
+        }),
+        RecordCopies::Competing(list) => {
+            agreed_competing_obj(list, is_inputs_obj, inputs_fields_agree)
+        }
     };
-
-    let is_inputs = matches!(
-        record.event.as_deref(),
-        Some("receipt.head" | "receipt.inputs")
-    );
-    if is_inputs && matches!(record.validation, Validation::Validated { .. }) {
+    if let Some(obj) = inputs_obj {
         index_inputs(record, obj, pending_from);
         return;
     }
 
-    let is_retention = record.event.as_deref() == Some("receipt.retention")
-        || schema_id_of(obj) == Some("parley-vous.receipt.retention");
-    if is_retention && matches!(record.validation, Validation::Validated { .. }) {
+    let retention_obj = match copies {
+        RecordCopies::Single(rec) => rec.value.as_object().filter(|obj| {
+            is_retention_obj(obj) && matches!(rec.validation, Validation::Validated { .. })
+        }),
+        RecordCopies::Competing(list) => {
+            agreed_competing_obj(list, is_retention_obj, retention_fields_agree)
+        }
+    };
+    if let Some(obj) = retention_obj {
         index_retention(record, obj, intended_receipt_slots, observed_retentions);
     }
 }
@@ -779,7 +852,7 @@ fn index_inputs(
         pending_from.push(PendingFrom {
             consumer_run: record.run.clone(),
             consumer_seq: record.seq,
-            consumer_is_head: record.event.as_deref() == Some("receipt.head"),
+            consumer_is_head: obj.get("event").and_then(Value::as_str) == Some("receipt.head"),
             input_index,
             target_run: target_run.to_owned(),
             target_slot: target_slot.to_owned(),
@@ -879,7 +952,11 @@ fn collect_not_retained(
     absent
 }
 
-type Node = (String, u64);
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    Record(String, u64),
+    OutChain(String, usize),
+}
 
 /// Dense directed causal graph with iterative O(V + E) Tarjan SCC decomposition.
 ///
@@ -1008,21 +1085,43 @@ fn build_causal_graph(
     output_seqs_by_run: &BTreeMap<String, Vec<u64>>,
 ) -> CausalGraph {
     let mut graph = CausalGraph::default();
-    let mut linked_heads: BTreeSet<Node> = BTreeSet::new();
+    let mut linked_heads: BTreeSet<(String, u64)> = BTreeSet::new();
+    let mut chains: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
 
     for req in pending_from {
         // Intra-run causal ordering applies to `receipt.head` inputs (declared before outputs),
         // not to `receipt.inputs` reports whose `seq` need not order effects (spec §1.3).
-        if req.consumer_is_head {
-            let head = (req.consumer_run.clone(), req.consumer_seq);
-            if linked_heads.insert(head.clone())
-                && let Some(out_seqs) = output_seqs_by_run.get(&req.consumer_run)
-            {
-                for &out_seq in out_seqs {
-                    if req.consumer_seq < out_seq {
-                        graph.add_edge(head.clone(), (req.consumer_run.clone(), out_seq));
+        // Use a per-run suffix chain (`OutChain(run, i) -> Record(run, s_i)` and
+        // `OutChain(run, i) -> OutChain(run, i + 1)`) so `K` heads and `M` outputs contribute
+        // O(K + M) edges instead of O(K * M).
+        if req.consumer_is_head
+            && linked_heads.insert((req.consumer_run.clone(), req.consumer_seq))
+            && let Some(raw_seqs) = output_seqs_by_run.get(&req.consumer_run)
+        {
+            let sorted = chains.entry(req.consumer_run.as_str()).or_insert_with(|| {
+                let mut seqs = raw_seqs.clone();
+                seqs.sort_unstable();
+                seqs.dedup();
+                for (i, &out_seq) in seqs.iter().enumerate() {
+                    graph.add_edge(
+                        Node::OutChain(req.consumer_run.clone(), i),
+                        Node::Record(req.consumer_run.clone(), out_seq),
+                    );
+                    if i + 1 < seqs.len() {
+                        graph.add_edge(
+                            Node::OutChain(req.consumer_run.clone(), i),
+                            Node::OutChain(req.consumer_run.clone(), i + 1),
+                        );
                     }
                 }
+                seqs
+            });
+            let idx = sorted.partition_point(|&s| s <= req.consumer_seq);
+            if idx < sorted.len() {
+                graph.add_edge(
+                    Node::Record(req.consumer_run.clone(), req.consumer_seq),
+                    Node::OutChain(req.consumer_run.clone(), idx),
+                );
             }
         }
 
@@ -1035,8 +1134,8 @@ fn build_causal_graph(
             bindings.get(&(req.target_run.clone(), req.target_slot.clone()))
             && req.corroborating_seq.is_none_or(|s| s == *seq)
         {
-            let producer = (req.target_run.clone(), *seq);
-            let consumer = (req.consumer_run.clone(), req.consumer_seq);
+            let producer = Node::Record(req.target_run.clone(), *seq);
+            let consumer = Node::Record(req.consumer_run.clone(), req.consumer_seq);
             graph.add_edge(producer, consumer);
         }
     }
@@ -1070,8 +1169,8 @@ fn resolve_one_from(
                     FromStatus::Invalid
                 } else if graph.edge_in_cycle(
                     sccs,
-                    &(req.target_run.clone(), *seq),
-                    &(req.consumer_run.clone(), req.consumer_seq),
+                    &Node::Record(req.target_run.clone(), *seq),
+                    &Node::Record(req.consumer_run.clone(), req.consumer_seq),
                 ) {
                     cycle = true;
                     invalid_reason = Some(FromInvalidReason::Cycle);
@@ -1139,16 +1238,40 @@ fn extract_triggered_by(obj: &Map<String, Value>) -> Option<(String, u64)> {
     Some((run.to_owned(), seq))
 }
 
-fn collect_competing_triggered_by(
-    copies: &[CompetingCopy],
-    seq: u64,
-    copy_defects: &CopyDefectsIndex,
-    values: &mut BTreeSet<(String, u64)>,
+fn observe_run_triggered_by<'a>(
+    first_tb: &mut Option<&'a Value>,
+    resolved_pair: &mut Option<(String, u64)>,
+    tb_value: &'a Value,
+    pair: (String, u64),
+) -> bool {
+    let mut disagreed = false;
+    match *first_tb {
+        None => *first_tb = Some(tb_value),
+        Some(prev) => {
+            if !values_equal(prev, tb_value) {
+                disagreed = true;
+            }
+        }
+    }
+    if let Some(prev_pair) = resolved_pair.as_ref() {
+        if *prev_pair != pair {
+            disagreed = true;
+        }
+    } else {
+        *resolved_pair = Some(pair);
+    }
+    disagreed
+}
+
+fn collect_competing_triggered_by<'a>(
+    copies: &'a [CompetingCopy],
+    first_tb_in_run: &mut Option<&'a Value>,
+    resolved_pair: &mut Option<(String, u64)>,
 ) -> bool {
     let mut saw_tb_in_seq = false;
-    let mut has_invalid_carrier_copy = false;
     let mut first_tb_in_seq: Option<&Value> = None;
     let mut tb_values_disagree_in_seq = false;
+    let mut run_disagreed = false;
     let mut events_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
     let mut schemas_in_seq: BTreeSet<Option<&str>> = BTreeSet::new();
 
@@ -1165,33 +1288,27 @@ fn collect_competing_triggered_by(
             match first_tb_in_seq {
                 None => first_tb_in_seq = Some(carried_tb),
                 Some(prev) => {
-                    if !crate::schema::values_equal(prev, carried_tb) {
+                    if !values_equal(prev, carried_tb) {
                         tb_values_disagree_in_seq = true;
                     }
                 }
             }
         }
-        if is_triggered_by_carrier(obj) {
-            match &copy.validation {
-                Validation::Validated { .. } => {
-                    if let Some(pair) = extract_triggered_by(obj) {
-                        saw_tb_in_seq = true;
-                        values.insert(pair);
-                    }
-                }
-                Validation::Partial { .. } => {}
-                Validation::Invalid { .. } | Validation::Unvalidated { .. } => {
-                    has_invalid_carrier_copy = true;
-                }
+        if is_triggered_by_carrier(obj)
+            && matches!(copy.validation, Validation::Validated { .. })
+            && let Some(tb_val) = obj.get("triggered_by")
+            && let Some(pair) = extract_triggered_by(obj)
+        {
+            saw_tb_in_seq = true;
+            if observe_run_triggered_by(first_tb_in_run, resolved_pair, tb_val, pair) {
+                run_disagreed = true;
             }
         }
     }
 
-    saw_tb_in_seq
-        && (tb_values_disagree_in_seq
-            || events_in_seq.len() > 1
-            || schemas_in_seq.len() > 1
-            || (has_invalid_carrier_copy && copy_defects.triggered_by.contains(&seq)))
+    run_disagreed
+        || (saw_tb_in_seq
+            && (tb_values_disagree_in_seq || events_in_seq.len() > 1 || schemas_in_seq.len() > 1))
 }
 
 fn resolve_triggered_by(
@@ -1201,7 +1318,8 @@ fn resolve_triggered_by(
     conflicting_runs: &BTreeSet<String>,
     competing: &CompetingMap,
 ) -> Option<TriggeredByResolution> {
-    let mut values: BTreeSet<(String, u64)> = BTreeSet::new();
+    let mut first_tb_in_run: Option<&Value> = None;
+    let mut resolved_pair: Option<(String, u64)> = None;
     let mut copy_disagreed = false;
 
     for record in &bundle.records {
@@ -1218,22 +1336,32 @@ fn resolve_triggered_by(
                 if copy_defects.triggered_by.contains(&rec.seq) {
                     copy_disagreed = true;
                 }
-                if let Some(pair) = extract_triggered_by(obj) {
+                if let Some(tb_val) = obj.get("triggered_by")
+                    && let Some(pair) = extract_triggered_by(obj)
+                {
                     if copy_defects.event_or_schema.contains(&rec.seq) {
                         copy_disagreed = true;
                     }
-                    values.insert(pair);
+                    if observe_run_triggered_by(
+                        &mut first_tb_in_run,
+                        &mut resolved_pair,
+                        tb_val,
+                        pair,
+                    ) {
+                        copy_disagreed = true;
+                    }
                 }
             }
             RecordCopies::Competing(copies) => {
-                if collect_competing_triggered_by(copies, record.seq, copy_defects, &mut values) {
+                if collect_competing_triggered_by(copies, &mut first_tb_in_run, &mut resolved_pair)
+                {
                     copy_disagreed = true;
                 }
             }
         }
     }
 
-    if copy_disagreed || values.len() > 1 {
+    if copy_disagreed {
         return Some(TriggeredByResolution {
             run: bundle.run.clone(),
             target_run: None,
@@ -1242,11 +1370,7 @@ fn resolve_triggered_by(
         });
     }
 
-    if values.is_empty() {
-        return None;
-    }
-
-    let (target_run, target_seq) = values.into_iter().next()?;
+    let (target_run, target_seq) = resolved_pair?;
     let status = if conflicting_runs.contains(&target_run) {
         TriggeredByStatus::Conflicting
     } else if target_run == bundle.run {
@@ -1437,6 +1561,145 @@ mod tests {
         assert!(
             seen.iter().any(Option::is_none),
             "expected non-sidecar competing copy to receive None: {seen:?}"
+        );
+    }
+
+    struct ToolAcceptingValidator(Validator);
+
+    impl ReadValidator for ToolAcceptingValidator {
+        fn failed(&self) -> bool {
+            false
+        }
+
+        fn integer_places(&self, _source: &str, _paths: &[&[Seg]]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+
+        fn validate(
+            &self,
+            record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            if let Some(id) = record
+                .value
+                .get("_schema")
+                .and_then(|s| s.get("id"))
+                .and_then(Value::as_str)
+                && id.starts_with("tool.")
+            {
+                return Some(Validation::Validated {
+                    schema: crate::read::SchemaRef {
+                        id: id.to_owned(),
+                        version: String::from("1.0.0"),
+                    },
+                });
+            }
+            Some(self.0.validate(&record.value))
+        }
+
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    #[test]
+    fn tool_owned_records_validated_by_custom_validator_cannot_spoof_provenance() {
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+            .expect("mkdir");
+        let mut env = MemoryEnvironment::new("/work");
+        env.set_home_dir(Some("/home/u"));
+
+        let sha_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let parent_head = json!({
+            "event": "receipt.head",
+            "t": 90,
+            "seq": 1,
+            "run": "p1",
+            "tool": "prod",
+            "v": "1.0.0",
+            "session": "s",
+            "argv": ["prod"],
+            "resolved": {},
+            "inputs": [],
+            "effects": {"reads": [], "writes": [], "network": false, "idempotent": false},
+            "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"},
+            "producer": {"tool": "prod", "v": "1.0.0", "hostname": "h"}
+        });
+        let spoof_head = json!({
+            "event": "receipt.head",
+            "t": 999,
+            "seq": 2,
+            "run": "p1",
+            "tool": "spoof",
+            "triggered_by": {"run": "p1", "seq": 1},
+            "_schema": {"id": "tool.custom", "version": "1.0.0"},
+            "producer": {"tool": "spoof", "v": "1.0.0", "hostname": "h"}
+        });
+        let spoof_outputs = json!({
+            "event": "receipt.outputs",
+            "t": 95,
+            "seq": 3,
+            "run": "p1",
+            "outputs": [{"slot": "s1", "path": "a.txt", "op": "produce", "sha256": sha_a}],
+            "_schema": {"id": "tool.custom", "version": "1.0.0"},
+            "producer": {"tool": "spoof", "v": "1.0.0", "hostname": "h"}
+        });
+        let consumer = json!({
+            "event": "receipt.head",
+            "t": 101,
+            "seq": 1,
+            "run": "c1",
+            "tool": "cons",
+            "v": "1.0.0",
+            "session": "s",
+            "argv": ["cons"],
+            "resolved": {},
+            "inputs": [{"path": "a.txt", "sha256": sha_a, "from": {"run": "p1", "slot": "s1"}}],
+            "effects": {"reads": [], "writes": [], "network": false, "idempotent": false},
+            "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"},
+            "producer": {"tool": "cons", "v": "1.0.0", "hostname": "h"}
+        });
+
+        let p1_bytes = format!("{parent_head}\n{spoof_head}\n{spoof_outputs}\n");
+        let c1_bytes = format!("{consumer}\n");
+        fs.create_new(
+            "/work/.parley-vous/receipts/p1.jsonl",
+            p1_bytes.as_bytes(),
+            Access::Default,
+        )
+        .expect("write p1");
+        fs.create_new(
+            "/work/.parley-vous/receipts/c1.jsonl",
+            c1_bytes.as_bytes(),
+            Access::Default,
+        )
+        .expect("write c1");
+
+        let opts = LoadOptions::default();
+        let custom = ToolAcceptingValidator(Validator::shipped());
+        let load = load_for_admitted(
+            &fs,
+            &env,
+            &opts,
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &custom,
+            },
+            None,
+        )
+        .expect("load with tool validator");
+        let report = resolve_provenance(&load);
+
+        assert_eq!(report.from.len(), 1);
+        assert_eq!(report.from[0].status, FromStatus::Unresolved);
+        assert!(
+            report.triggered_by.iter().all(|r| r.run != "p1"),
+            "tool-owned record must not fabricate triggered_by"
         );
     }
 }

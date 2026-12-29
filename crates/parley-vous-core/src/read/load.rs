@@ -49,6 +49,12 @@ pub struct FileSummary {
 }
 
 /// What a load found.
+///
+/// [`super::provenance::resolve_provenance`] relies on the crate-internal competing-copy table
+/// populated by [`super::authority::load_receipts_authorized`] /
+/// [`super::authority::load_runs_authorized`]. Construct `Load` through those entry points rather
+/// than manually assembling or filtering [`Load::bundles`], or competing-copy provenance resolution
+/// will fall back to coarse defect heuristics.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Load {
     /// What was located.
