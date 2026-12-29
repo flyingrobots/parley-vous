@@ -7,7 +7,7 @@ name: Release lockstep
 # A tag `vX.Y.Z` on main releases every public surface at one version:
 #   - npm:       parley-vous
 #   - PyPI:      parley-vous
-#   - crates.io: parley-vous-core, parley-vous
+#   - crates.io: parley-vous-core, parley-vous, wesley-parley-vous
 #
 # Runner isolation (D3):
 #   ALL privileged publication jobs run strictly on GitHub-hosted `ubuntu-latest` runners.
@@ -62,9 +62,13 @@ on:
         type: boolean
         default: true
       evidence_report_path:
-        description: "Path to the verified release evidence report JSON (default: release-evidence.json)"
+        description: "Path to the verified release evidence report JSON (default: release-evidence/vX.Y.Z.json)"
         type: string
-        default: "release-evidence.json"
+        default: ""
+      evidence_run_id:
+        description: "Optional workflow run ID holding an independently uploaded release-evidence artifact"
+        type: string
+        default: ""
       publish_pypi_only:
         description: "Publish only the verified Python wheel to PyPI via OIDC (for completing an already-bootstrapped lockstep release)"
         type: boolean
@@ -290,19 +294,20 @@ jobs:
           DRY_RUN: ${{ needs.gate.outputs.dry_run }}
         run: |
           mkdir -p "$RUNNER_TEMP/release-crates"
-          if grep -q '^publish = false' crates/parley-vous-core/Cargo.toml crates/parley-vous/Cargo.toml; then
+          if grep -q '^publish = false' crates/parley-vous-core/Cargo.toml crates/parley-vous/Cargo.toml crates/wesley-parley-vous/Cargo.toml; then
             if [ "$DRY_RUN" != "true" ]; then
               echo "::error::publish = false is still set in crates/; cannot package for live release"
               exit 1
             fi
-            cargo check -p parley-vous-core -p parley-vous --locked
+            cargo check -p parley-vous-core -p parley-vous -p wesley-parley-vous --locked
             echo "publish=false; dry-run ran cargo check only" > "$RUNNER_TEMP/release-crates/crates-dry-run.txt"
             echo "packaged=false" >> "$GITHUB_OUTPUT"
           else
-            # Package both crates together so Cargo resolves the local unpublished parley-vous-core.
-            cargo package -p parley-vous-core -p parley-vous --locked --no-verify
+            # Package all three crates together so Cargo resolves the local unpublished parley-vous-core.
+            cargo package -p parley-vous-core -p parley-vous -p wesley-parley-vous --locked --no-verify
             cp target/package/parley-vous-core-*.crate "$RUNNER_TEMP/release-crates/"
             cp target/package/parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
+            cp target/package/wesley-parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
             (cd "$RUNNER_TEMP/release-crates" && sha256sum *.crate > SHA256SUMS)
             echo "packaged=true" >> "$GITHUB_OUTPUT"
           fi
@@ -362,16 +367,30 @@ jobs:
             --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
             --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
             --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --crates-wesley "release-assets/crates/wesley-parley-vous-${VERSION}.crate" \
             --out release-meta/artifacts.json
+
+      - name: Download independently supplied release evidence artifact (if provided)
+        if: inputs.evidence_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: release-assets/independent-evidence
+          run-id: ${{ inputs.evidence_run_id }}
 
       - name: Stage reviewed release evidence report (fail closed if absent)
         env:
           VERSION: ${{ needs.gate.outputs.version }}
           INPUT_REPORT: ${{ inputs.evidence_report_path }}
+          INPUT_RUN_ID: ${{ inputs.evidence_run_id }}
         run: |
-          REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          if [ -n "$INPUT_RUN_ID" ]; then
+            REPORT="release-assets/independent-evidence/release-evidence.json"
+          else
+            REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          fi
           if [ ! -f "$REPORT" ]; then
-            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to fabricate passing cells or findings)." >&2
+            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to fabricate passing cells or findings). Supply an independently reviewed report via workflow_dispatch input evidence_run_id (artifact name: release-evidence) or evidence_report_path." >&2
             exit 1
           fi
           cp "$REPORT" release-meta/release-evidence.json
@@ -385,10 +404,12 @@ jobs:
             --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-wesley-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-wesley-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
             --cell pypi \
             --cell crates-core \
             --cell crates-main \
+            --cell crates-wesley \
             --human
 
       - uses: actions/upload-artifact@v4
@@ -449,6 +470,7 @@ jobs:
             --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
             --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
             --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --crates-wesley "release-assets/crates/wesley-parley-vous-${VERSION}.crate" \
             --out release-meta/artifacts.json
 
       - name: Verify local artifacts match artifacts.json
@@ -483,10 +505,12 @@ jobs:
             --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-wesley-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-wesley-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
             --cell pypi \
             --cell crates-core \
-            --cell crates-main
+            --cell crates-main \
+            --cell crates-wesley
 
       - name: Publish all 4 surfaces in order with receipts and digest-verified resume
         env:
@@ -644,6 +668,11 @@ jobs:
       id-token: write
       contents: read
     steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           name: lockstep-python
@@ -651,6 +680,37 @@ jobs:
 
       - name: Verify Python wheel SHA-256
         run: (cd release-assets/python && sha256sum -c SHA256SUMS)
+
+      - name: Download independently supplied release evidence artifact (if provided)
+        if: inputs.evidence_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: release-assets/independent-evidence
+          run-id: ${{ inputs.evidence_run_id }}
+
+      - name: Validate reviewed release evidence for Python wheel before publishing
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          INPUT_REPORT: ${{ inputs.evidence_report_path }}
+          INPUT_RUN_ID: ${{ inputs.evidence_run_id }}
+          PY_SHA256: ${{ needs.build-python.outputs.sha256 }}
+        run: |
+          if [ -n "$INPUT_RUN_ID" ]; then
+            REPORT="release-assets/independent-evidence/release-evidence.json"
+          else
+            REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          fi
+          if [ ! -f "$REPORT" ]; then
+            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to publish Python wheel without validated evidence)." >&2
+            exit 1
+          fi
+          bun run release-gate -- check-evidence \
+            --report "$REPORT" \
+            --commit "${{ github.sha }}" \
+            --artifact "pypi-parley-vous=${PY_SHA256}" \
+            --cell pypi \
+            --human
 
       - uses: astral-sh/setup-uv@v5
 

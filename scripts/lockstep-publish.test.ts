@@ -39,11 +39,13 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
   const pyFile = join(artifactsDir, "python", `parley_vous-${version}-py3-none-any.whl`);
   const coreFile = join(artifactsDir, "crates", `parley-vous-core-${version}.crate`);
   const mainFile = join(artifactsDir, "crates", `parley-vous-${version}.crate`);
+  const wesleyFile = join(artifactsDir, "crates", `wesley-parley-vous-${version}.crate`);
 
   writeFileSync(npmFile, `npm-artifact-${version}\n`);
   writeFileSync(pyFile, `py-artifact-${version}\n`);
   writeFileSync(coreFile, `crates-core-artifact-${version}\n`);
   writeFileSync(mainFile, `crates-main-artifact-${version}\n`);
+  writeFileSync(wesleyFile, `crates-wesley-artifact-${version}\n`);
 
   const manifestPath = join(dir, "artifacts.json");
   const manifest = buildArtifactManifest({
@@ -53,6 +55,7 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
       "pypi-parley-vous": pyFile,
       "crates-parley-vous-core": coreFile,
       "crates-parley-vous": mainFile,
+      "crates-wesley-parley-vous": wesleyFile,
     },
     outPath: manifestPath,
     now: () => "2026-12-26T20:00:00.000Z",
@@ -101,7 +104,7 @@ const readReceipt = (receiptsDir: string, id: string) =>
   JSON.parse(readFileSync(join(receiptsDir, `${id}.json`), "utf8")) as PublicationReceipt;
 
 describe("lockstep-publish manifest and local verification", () => {
-  test("records SHA-256 digests for all 4 surfaces and detects local tampering", () => {
+  test("records SHA-256 digests for all 5 surfaces and detects local tampering", () => {
     const dir = makeTmp("lockstep-manifest-");
     const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
     expect(manifest.artifacts.map((a) => a.id)).toEqual(LOCKSTEP_SURFACES.map((s) => s.id));
@@ -222,7 +225,7 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     expect(fake.state.get("npm-parley-vous")?.sha256).toBe(badDigest);
   });
 
-  test("verify-only declares complete only when all 4 surfaces match recorded digests", async () => {
+  test("verify-only declares complete only when all 5 surfaces match recorded digests", async () => {
     const dir = makeTmp("lockstep-verify-only-");
     const { manifest } = stageArtifacts(dir, "0.4.0");
     const allPublished = Object.fromEntries(

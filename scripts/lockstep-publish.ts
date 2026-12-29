@@ -33,6 +33,7 @@ export const LOCKSTEP_SURFACES: readonly SurfaceId[] = [
   { id: "pypi-parley-vous", package: "parley-vous", registry: "pypi" },
   { id: "crates-parley-vous-core", package: "parley-vous-core", registry: "crates.io" },
   { id: "crates-parley-vous", package: "parley-vous", registry: "crates.io" },
+  { id: "crates-wesley-parley-vous", package: "wesley-parley-vous", registry: "crates.io" },
 ] as const;
 
 export interface ArtifactEntry extends SurfaceId {
@@ -708,9 +709,10 @@ async function main(argv: string[]): Promise<void> {
     const python = getFlag(rest, "--python");
     const cratesCore = getFlag(rest, "--crates-core");
     const cratesMain = getFlag(rest, "--crates-main");
+    const cratesWesley = getFlag(rest, "--crates-wesley");
     const outPath = getFlag(rest, "--out");
-    if (!version || !npm || !python || !cratesCore || !cratesMain || !outPath) {
-      console.error("usage: lockstep-publish.ts manifest --version V --npm F --python F --crates-core F --crates-main F --out artifacts.json");
+    if (!version || !npm || !python || !cratesCore || !cratesMain || !cratesWesley || !outPath) {
+      console.error("usage: lockstep-publish.ts manifest --version V --npm F --python F --crates-core F --crates-main F --crates-wesley F --out artifacts.json");
       process.exit(2);
     }
     const manifest = buildArtifactManifest({
@@ -720,6 +722,7 @@ async function main(argv: string[]): Promise<void> {
         "pypi-parley-vous": resolve(python),
         "crates-parley-vous-core": resolve(cratesCore),
         "crates-parley-vous": resolve(cratesMain),
+        "crates-wesley-parley-vous": resolve(cratesWesley),
       },
       outPath: resolve(outPath),
     });
