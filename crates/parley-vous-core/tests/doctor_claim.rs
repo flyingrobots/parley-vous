@@ -563,7 +563,6 @@ fn complete_doctor_envelope(mut record: serde_json::Map<String, Value>, seq: i64
 }
 
 #[test]
-#[ignore = "RED: doctor::records still stamps 1.0.0 on parley-vous.doctor.summary (#810)"]
 fn doctor_records_emit_summary_schema_2_0_0_and_validate_under_shipped_schema() {
     // Oracle: spec §4.5, schemas/parley-vous.doctor.summary.schema.json (2.0.0), and generated
     // DoctorSummary::SCHEMA_VERSION / DoctorViolation::SCHEMA_VERSION (#810).
@@ -629,7 +628,6 @@ fn doctor_records_emit_summary_schema_2_0_0_and_validate_under_shipped_schema() 
 }
 
 #[test]
-#[ignore = "RED: doctor::records still stamps 1.0.0 on parley-vous.doctor.summary (#810)"]
 fn doctor_summary_2_0_0_validation_enforces_required_2_0_0_fields() {
     // Oracle: schemas/parley-vous.doctor.summary.schema.json (2.0.0) requires verdict, claim,
     // inputs, obligations, and limitations (#810).

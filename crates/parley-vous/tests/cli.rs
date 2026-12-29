@@ -1127,7 +1127,6 @@ fn doctor_routes_output_and_refusals_through_supplied_streams() {
 }
 
 #[test]
-#[ignore = "RED: doctor::records still stamps 1.0.0 on parley-vous.doctor.summary (#810)"]
 fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0_schema() {
     // Oracle: spec §4.1–§4.5, declaration.rs, and schemas/parley-vous.doctor.summary.schema.json
     // (2.0.0) (#810).
