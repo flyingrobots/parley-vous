@@ -204,7 +204,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     _schema: { id: "parley-vous.end", version: "2.0.0" },
   };
 
-  test.skip("rejects negative number t on a supplied custom schema", () => {
+  test("rejects negative number t on a supplied custom schema", () => {
     const v = validator([toolSchema]);
     expect(v.validate({ ...baseEnvelope, ...validToolPayload, t: -1, seq: 0 })).toEqual({
       state: "invalid",
@@ -213,7 +213,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     });
   });
 
-  test.skip("rejects negative number seq on a supplied custom schema", () => {
+  test("rejects negative number seq on a supplied custom schema", () => {
     const v = validator([toolSchema]);
     expect(v.validate({ ...baseEnvelope, ...validToolPayload, t: 0, seq: -1 })).toEqual({
       state: "invalid",
@@ -222,7 +222,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     });
   });
 
-  test.skip("rejects negative bigint t and seq on a supplied custom schema", () => {
+  test("rejects negative bigint t and seq on a supplied custom schema", () => {
     const v = validator([toolSchema]);
     expect(v.validate({ ...baseEnvelope, ...validToolPayload, t: -1n, seq: 0n })).toEqual({
       state: "invalid",
@@ -236,7 +236,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     });
   });
 
-  test.skip("reports both envelope bound and matched custom schema errors together for numbers", () => {
+  test("reports both envelope bound and matched custom schema errors together for numbers", () => {
     const v = validator([toolSchema]);
     const result = v.validate({
       ...baseEnvelope,
@@ -254,7 +254,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     expect(result.errors.some((e) => e.includes("/count"))).toBe(true);
   });
 
-  test.skip("reports both envelope bound and matched custom schema errors together for bigints", () => {
+  test("reports both envelope bound and matched custom schema errors together for bigints", () => {
     const v = validator([toolSchema]);
     const result = v.validate({
       ...baseEnvelope,
@@ -272,7 +272,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     expect(result.errors.some((e) => e.includes("/count"))).toBe(true);
   });
 
-  test.skip("reports both envelope bound and payload schema errors on shipped schemas (TS path)", () => {
+  test("reports both envelope bound and payload schema errors on shipped schemas (TS path)", () => {
     const jsValidator = validator([...SCHEMAS]);
     const { status: _omit, ...missingStatus } = validShippedEnd;
 
@@ -297,7 +297,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     }
   });
 
-  test.skip("returns invalid (not partial) when an unknown protocol schema has out-of-range t or seq", () => {
+  test("returns invalid (not partial) when an unknown protocol schema has out-of-range t or seq", () => {
     const v = validator([toolSchema]);
     for (const bad of [
       { ...baseEnvelope, t: -1, seq: 0, _schema: { id: "parley-vous.future.event", version: "9.0.0" } },
@@ -312,7 +312,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     }
   });
 
-  test.skip("returns invalid (not unvalidated) when an unknown tool schema or missing _schema has negative t or seq", () => {
+  test("returns invalid (not unvalidated) when an unknown tool schema or missing _schema has negative t or seq", () => {
     const v = validator([toolSchema]);
     expect(
       v.validate({ ...baseEnvelope, t: -1, seq: 0, _schema: { id: "other-tool.result", version: "1.0.0" } }),
@@ -328,7 +328,7 @@ describe("envelopeBound negative bounds and merged schema errors (#825)", () => 
     });
   });
 
-  test.skip("returns invalid (not partial) when bigint schema verdict is undecided alongside an envelope bound error", () => {
+  test("returns invalid (not partial) when bigint schema verdict is undecided alongside an envelope bound error", () => {
     const undecidedSchema = {
       id: "gh-profile.undecided",
       version: "1.0.0",

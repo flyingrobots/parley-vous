@@ -129,14 +129,18 @@ export function invocationPairErrors(id: string, record: Record<string, unknown>
 }
 
 /**
- * What 1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an integer
- * above 2^53-1 is invalid. A reader lacking the schema still holds these two fields (1.3).
+ * What spec §1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an
+ * integer from 0 to 2^53-1. A reader lacking the schema still holds these two fields (§1.3).
  */
 export function envelopeBound(record: Record<string, unknown>): string[] {
   const errors: string[] = [];
   for (const key of ["t", "seq"]) {
     const v = record[key];
-    if ((typeof v === "bigint" && v > MAX_INTEGER) || (typeof v === "number" && v > Number(MAX_INTEGER))) errors.push(`/${key} must be <= ${MAX_INTEGER}`);
+    if ((typeof v === "bigint" && v > MAX_INTEGER) || (typeof v === "number" && v > Number(MAX_INTEGER))) {
+      errors.push(`/${key} must be <= ${MAX_INTEGER}`);
+    } else if ((typeof v === "bigint" && v < 0n) || (typeof v === "number" && v < 0)) {
+      errors.push(`/${key} must be >= 0`);
+    }
   }
   return errors;
 }
@@ -540,27 +544,30 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
       const schema = schemaRef(record);
       const outside = envelopeBound(record);
       if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
-      if (outside.length) return { state: "invalid", schema, errors: outside };
       const pair = `${schema.id}@${schema.version}`;
       if (!byPair.has(pair)) {
+        if (outside.length) return { state: "invalid", schema, errors: outside };
         if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
         return { state: "partial", schema, missing: envelopeGaps(record) };
       }
+      const merge = (errors: readonly string[]): string[] =>
+        outside.length === 0 ? [...errors] : [...new Set([...outside, ...errors])];
       // A record holding an integer beyond the safe range is decided by `decide.ts`: its ordinary
       // parts by this same validator, the integer exactly, and what cannot be decided not at all.
       // Never on a rounded stand-in (flyingrobots/parley#159, flyingrobots/parley#172).
       if (holdsExact(record)) {
         const { verdict, errors } = decideExact(byPair.get(pair), record);
-        if (verdict === "invalid") return { state: "invalid", schema, errors };
+        if (verdict === "invalid") return { state: "invalid", schema, errors: merge(errors) };
         if (verdict === "valid") {
-          const ruleErrors = checkRecordRules(schema, record);
+          const ruleErrors = merge(checkRecordRules(schema, record));
           return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
         }
+        if (outside.length) return { state: "invalid", schema, errors: outside };
         return { state: "partial", schema, missing: envelopeGaps(record), why: "number_undecided" };
       }
       const fn = compile(pair);
-      if (!fn(record)) return { state: "invalid", schema, errors: describe(fn.errors) };
-      const ruleErrors = checkRecordRules(schema, record);
+      if (!fn(record)) return { state: "invalid", schema, errors: merge(describe(fn.errors)) };
+      const ruleErrors = merge(checkRecordRules(schema, record));
       return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
     },
   };
