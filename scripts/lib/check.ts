@@ -336,15 +336,22 @@ function validate(schema: unknown, value: unknown, path: string, errors: Issue[]
     if (typeof s.maxItems === "number" && value.length > s.maxItems) fail(`has more than ${s.maxItems} items`);
     if (s.uniqueItems === true) {
       let duplicate = false;
+      let undecided: Unsupported | null = null;
       for (let j = 1; j < value.length && !duplicate; j++) {
         for (let i = 0; i < j; i++) {
-          if (same(value[i], value[j], "uniqueItems")) {
-            fail(`must NOT have duplicate items (items ## ${j} and ${i} are identical)`);
-            duplicate = true;
-            break;
+          try {
+            if (same(value[i], value[j], "uniqueItems")) {
+              fail(`must NOT have duplicate items (items ## ${j} and ${i} are identical)`);
+              duplicate = true;
+              break;
+            }
+          } catch (e) {
+            if (!(e instanceof Unsupported)) throw e;
+            undecided ??= e;
           }
         }
       }
+      if (!duplicate && undecided !== null) throw undecided;
     }
     if (s.items !== undefined) {
       if (Array.isArray(s.items)) throw new Unsupported("items as a tuple");

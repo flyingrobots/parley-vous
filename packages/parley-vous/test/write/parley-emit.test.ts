@@ -2618,10 +2618,21 @@ describe("PE-23 the history sink's transform", () => {
     expect(schemaSubsetGap({ uniqueItems: false })).toBeNull();
     expect(schemaSubsetGap({ uniqueItems: "yes" })).toBe("uniqueItems that is not a boolean");
     expect(checkRecord([1, "1", true, false, null], { uniqueItems: true })).toEqual({ ok: true });
-    expect(checkRecord([1, 1.0], { uniqueItems: true }).ok).toBe(false);
-    expect(checkRecord([-0, 0], { uniqueItems: true }).ok).toBe(false);
-    expect(checkRecord([{ a: 1, b: 2 }, { b: 2, a: 1 }], { uniqueItems: true }).ok).toBe(false);
-    expect(checkRecord([[1, 2], [1, 2]], { uniqueItems: true }).ok).toBe(false);
+    for (const dup of [
+      [1, 1.0],
+      [-0, 0],
+      [{ a: 1, b: 2 }, { b: 2, a: 1 }],
+      [[1, 2], [1, 2]],
+      [9007199254740992n, 9007199254740994, 1, 1],
+      [1, 1, 9007199254740992n, 9007199254740994],
+    ]) {
+      const verdict = checkRecord(dup, { uniqueItems: true });
+      expect(verdict.ok).toBe(false);
+      expect("unsupported" in verdict ? verdict.unsupported : undefined).toBeUndefined();
+      expect("pointers" in verdict ? verdict.pointers : undefined).toEqual(["/"]);
+    }
+    const undecidable = checkRecord([9007199254740992n, 9007199254740994], { uniqueItems: true });
+    expect("unsupported" in undecidable ? undecidable.unsupported : undefined).toBeDefined();
     expect(checkRecord([1, 1], { uniqueItems: false })).toEqual({ ok: true });
   });
 
