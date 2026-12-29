@@ -178,4 +178,123 @@ if (!modulePath) {
     expect(run[ABORT]()).toEqual([]);
     expect(run[ABORT]()).toEqual([]);
   });
+  test("direct OpenedRun.bootstrap(inv) emits inv_derivation core/1 in canonical order matching receipt.inputs", () => {
+    const host = new MemoryHost();
+    const inputBytes = Buffer.from("hello direct bootstrap\n", "utf8");
+    host.nodes.set("/work/data.txt", { kind: "file", bytes: inputBytes });
+    const receiptPath = "/work/receipt.jsonl";
+    host.nodes.set(receiptPath, { kind: "file", bytes: Buffer.alloc(0) });
+    const inputSha = createHash("sha256").update(inputBytes).digest("hex");
+    const preimage = JSON.stringify({
+      command: "count",
+      inputs: [{ path: "data.txt", role: "file", sha256: inputSha }],
+      resolved: { command: "count", file: "data.txt" },
+      tool: "count",
+      v: "0.1.0",
+    });
+    const expectedInv = createHash("sha256").update(preimage, "utf8").digest("hex");
+
+    const bridge = instantiateBridge(module, host.ports());
+    const directReq = {
+      tool: "count",
+      version: "0.1.0",
+      runId: "01M81NYC9E28S33150VJB8ZP7E",
+      session: "ses-direct",
+      dryRun: true,
+      cwd: "/work",
+      receiptPath,
+      receiptDir: "/work",
+      command: "count",
+      resolvedJson: '{"command":"count","file":"data.txt"}',
+      inputs: [{ path: "data.txt", role: "file" }],
+      secretValues: [],
+      headRedacted: false,
+      schemas: [],
+    };
+    const started = JSON.parse(Buffer.from(bridge.directRun(Buffer.from(JSON.stringify(directReq)))).toString("utf8"));
+    expect(started.outcome.code).toBe("run.started");
+    const run = new OpenedRun(bridge, started);
+    run.bootstrap(expectedInv);
+    run.head({
+      tool: "count",
+      v: "0.1.0",
+      inv: expectedInv,
+      inv_derivation: "core/1",
+      session: "ses-direct",
+      argv: ["count", "data.txt"],
+      resolved: { command: "count", file: "data.txt" },
+      inputs: [{ path: "data.txt", role: "file" }],
+      effects: { reads: ["<cwd>/**"], writes: [], network: false, idempotent: true },
+      dry_run: true,
+    });
+    expect(run.readInput("data.txt")).toEqual(inputBytes);
+    run.finaliseInputs();
+    expect(run.end(0)).toBe(0);
+    run[CLOSE]();
+
+    const bootstrapRaw = Buffer.from(host.written("stdout")).toString("utf8").trim().split("\n")[0]!;
+    const bootstrap = JSON.parse(bootstrapRaw) as Record<string, unknown>;
+    expect(bootstrap["event"]).toBe("run");
+    expect(bootstrap["inv"]).toBe(expectedInv);
+    expect(bootstrap["inv_derivation"]).toBe("core/1");
+
+    expect(Object.keys(bootstrap)).toEqual([
+      "event",
+      "t",
+      "seq",
+      "run",
+      "producer",
+      "tool",
+      "v",
+      "inv",
+      "inv_derivation",
+      "session",
+      "paths",
+      "dry_run",
+      "_schema",
+    ]);
+
+    const receiptText = host.files().find(([path]) => path === receiptPath)?.[1] ?? "";
+    const receiptInputs = receiptText
+      .trim()
+      .split("\n")
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+      .find(line => line["event"] === "receipt.inputs");
+    expect(receiptInputs).toBeDefined();
+    expect(bootstrap["inv"]).toBe(receiptInputs?.["inv"]);
+    expect(bootstrap["inv_derivation"]).toBe(receiptInputs?.["inv_derivation"]);
+  });
+  test("direct OpenedRun.bootstrap(undefined) omits both inv and inv_derivation", () => {
+    const host = new MemoryHost();
+    const receiptPath = "/work/receipt-none.jsonl";
+    host.nodes.set(receiptPath, { kind: "file", bytes: Buffer.alloc(0) });
+    const bridge = instantiateBridge(module, host.ports());
+    const directReq = {
+      tool: "count",
+      version: "0.1.0",
+      runId: "01M81NYC9E28S33150VJB8ZP7F",
+      dryRun: false,
+      cwd: "/work",
+      receiptPath,
+      receiptDir: "/work",
+      command: "count",
+      resolvedJson: '{"command":"count"}',
+      inputs: [],
+      secretValues: [],
+      headRedacted: false,
+      schemas: [],
+    };
+    const started = JSON.parse(Buffer.from(bridge.directRun(Buffer.from(JSON.stringify(directReq)))).toString("utf8"));
+    expect(started.outcome.code).toBe("run.started");
+    const run = new OpenedRun(bridge, started);
+    run.bootstrap(undefined);
+    expect(run.end(0)).toBe(0);
+    run[CLOSE]();
+
+    const bootstrapRaw = Buffer.from(host.written("stdout")).toString("utf8").trim().split("\n")[0]!;
+    const bootstrap = JSON.parse(bootstrapRaw) as Record<string, unknown>;
+    expect(bootstrap["event"]).toBe("run");
+    expect("inv" in bootstrap).toBe(false);
+    expect("inv_derivation" in bootstrap).toBe(false);
+  });
 }
