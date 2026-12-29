@@ -152,3 +152,43 @@ test("a validate read of an 8,000-level fraction nest does not throw", () => {
   expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
   expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
 }, 90_000);
+
+// RED: flyingrobots/parley-vous#819 — skipped until bounded path storage lands in core.
+test.skip("a validate read of a depth-126 line with 1-KiB keys and 10,000 leaf fractions stays bounded without trapping", () => {
+  const keys: string[] = [];
+  for (let i = 0; i < 125; i++) {
+    const prefix = `k${String(i).padStart(3, "0")}_`;
+    keys.push(prefix + "a".repeat(1024 - prefix.length));
+  }
+  let inner = `[${Array.from({ length: 10_000 }, () => "0.5").join(",")}]`;
+  for (let i = keys.length - 1; i >= 0; i--) {
+    inner = `{"${keys[i]}":${inner}}`;
+  }
+  const text = `{"event":"end","t":1,"seq":4,"run":"${RUN}","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"},${inner.slice(1)}`;
+  const file = join(dir, "validate-depth-126-large-keys.jsonl");
+  writeFileSync(file, text + "\n");
+  let calls = 0;
+  let maxBatchBytes = 0;
+  const largeKeys: Validator = {
+    has: () => true,
+    validate: () => ({ state: "unvalidated", schema: null, why: "no_schema_ref" }),
+    integerPlaces(_record, places) {
+      calls += 1;
+      let bytes = 0;
+      for (const place of places) {
+        for (const step of place) {
+          if (typeof step === "string") bytes += step.length;
+        }
+      }
+      if (bytes > maxBatchBytes) maxBatchBytes = bytes;
+      return [...places];
+    },
+  };
+  const read = readReceiptFile(file, { validate: largeKeys });
+  const defects = [...read.quarantined, ...read.bundles.flatMap((bundle) => bundle.defects)];
+  expect(defects.map((defect) => defect.code)).toEqual(["line.quarantined"]);
+  expect(read.bundles.flatMap((bundle) => bundle.records)).toHaveLength(0);
+  expect(calls).toBeGreaterThan(0);
+  expect(calls).toBeLessThanOrEqual(3);
+  expect(maxBatchBytes).toBeLessThanOrEqual(1024 * 1024);
+});

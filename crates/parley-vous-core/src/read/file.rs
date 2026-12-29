@@ -1362,6 +1362,122 @@ mod tests {
         );
     }
 
+    /// Validator that records byte weight per batch and matches all provided paths.
+    struct ByteRecordingInteger {
+        batch_bytes: core::cell::RefCell<Vec<usize>>,
+    }
+
+    impl ReadValidator for ByteRecordingInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            let bytes: usize = paths
+                .iter()
+                .flat_map(|path| path.iter())
+                .map(|seg| match seg {
+                    Seg::Key(k) => k.len(),
+                    Seg::Item(_) | Seg::Deep => 0,
+                })
+                .sum();
+            self.batch_bytes.borrow_mut().push(bytes);
+            paths
+                .iter()
+                .map(|path| {
+                    let mut out = String::new();
+                    for seg in *path {
+                        out.push('/');
+                        match seg {
+                            Seg::Key(k) => out.push_str(k),
+                            Seg::Item(i) => {
+                                let _ = core::fmt::Write::write_fmt(&mut out, format_args!("{i}"));
+                            }
+                            Seg::Deep => out.push('?'),
+                        }
+                    }
+                    out
+                })
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    #[test]
+    #[ignore = "RED: flyingrobots/parley-vous#819"]
+    fn a_custom_read_bounds_batch_bytes_and_stops_once_three_pointers_are_collected() {
+        // Issue #819: 125 1-KiB keys x 1,000 leaf fractions at depth 126.
+        // Without byte-bounded batching and stopping at the 3-pointer cap, one batch carries
+        // 16 MiB (128 paths) and keeps asking remaining batches after 3 pointers are collected.
+        let mut keys = Vec::with_capacity(125);
+        for i in 0..125 {
+            let prefix = alloc::format!("k{i:03}_");
+            let pad = "a".repeat(1024 - prefix.len());
+            keys.push(alloc::format!("{prefix}{pad}"));
+        }
+        let mut text =
+            String::from(r#"{"event":"x","t":1,"seq":4,"run":"01M81NYC9E28S33150VJB00001","#);
+        for (idx, key) in keys.iter().enumerate() {
+            text.push('"');
+            text.push_str(key);
+            text.push_str("\":");
+            if idx + 1 < keys.len() {
+                text.push('{');
+            }
+        }
+        text.push('[');
+        for i in 0..1_000 {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str("0.5");
+        }
+        text.push(']');
+        for _ in 0..keys.len() {
+            text.push('}');
+        }
+        let validator = ByteRecordingInteger {
+            batch_bytes: core::cell::RefCell::new(Vec::new()),
+        };
+        let outcome = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &validator,
+            },
+        );
+        let batches = validator.batch_bytes.borrow();
+        let widest = batches.iter().copied().max().unwrap_or(0);
+        assert!(
+            widest <= 1024 * 1024,
+            "one integer_places batch carried {widest} key bytes, exceeding 1 MiB byte bound"
+        );
+        assert!(
+            batches.len() <= 3,
+            "expected custom_integer_places to stop once 3 pointers were collected; made {} calls",
+            batches.len()
+        );
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+            }
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        }
+    }
+
     /// A line nested one level past the reader limit, with `seq` written as `seq`.
     fn nested_seq(seq: &str) -> String {
         let levels = READER_DEPTH_LIMIT + 1;

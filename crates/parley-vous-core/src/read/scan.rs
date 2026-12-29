@@ -862,6 +862,66 @@ mod tests {
         );
     }
 
+    fn depth_126_large_keys_fractions(leaves: usize) -> String {
+        let mut text = String::new();
+        for i in 0..125 {
+            let prefix = alloc::format!("k{i:03}_");
+            let pad = "a".repeat(1024 - prefix.len());
+            let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{{\"{prefix}{pad}\":"));
+        }
+        text.push('[');
+        for i in 0..leaves {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str("0.5");
+        }
+        text.push(']');
+        for _ in 0..125 {
+            text.push('}');
+        }
+        text
+    }
+
+    #[test]
+    #[ignore = "RED: flyingrobots/parley-vous#819"]
+    fn depth_126_large_keys_and_many_leaf_fractions_do_not_amplify_retained_path_bytes() {
+        // Issue #819: 125 1-KiB keys x 10,000 leaf fractions is ~168 KiB of JSON at depth 126.
+        // Cloning `self.path` into `hits` per leaf amplifies retained key bytes to ~1.28 GB.
+        let text = depth_126_large_keys_fractions(10_000);
+        let seen = inspect(&text, true).expect("the line is JSON");
+        assert_eq!(seen.depth, 126);
+        let retained_hit_bytes: usize = seen
+            .hits
+            .iter()
+            .flat_map(|hit| hit.path.iter())
+            .map(|seg| match seg {
+                Seg::Key(k) => k.len(),
+                Seg::Item(_) | Seg::Deep => 0,
+            })
+            .sum();
+        assert!(
+            retained_hit_bytes <= text.len() * 4,
+            "retained hit key bytes ({retained_hit_bytes}) amplified past linear bound of input ({})",
+            text.len()
+        );
+    }
+
+    #[test]
+    #[ignore = "RED: flyingrobots/parley-vous#819"]
+    fn deep_nested_fractions_build_prefix_tree_in_linear_steps() {
+        // Issue #819: walking the prefix tree from root on every deep hit causes O(N^2) work.
+        let levels = 2_000;
+        let text = nested_fractions(levels);
+        let seen = inspect(&text, true).expect("the nested line is JSON");
+        assert_eq!(seen.depth, levels);
+        let work = seen.deep.compares();
+        assert!(
+            work <= levels * 4,
+            "prefix-tree construction performed {work} lookups for {levels} levels, exceeding a linear bound"
+        );
+    }
+
     #[test]
     fn lenient_top_level_string_requires_a_unique_root_object_member() {
         // Valid recoverable names from torn or malformed root objects.
