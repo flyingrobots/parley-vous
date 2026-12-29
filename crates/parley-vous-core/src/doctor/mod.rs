@@ -136,6 +136,15 @@ pub struct Report {
     pub summary: Summary,
 }
 
+/// Whether a receipt was supplied, absent at the named path, or not named.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ReceiptState {
+    #[default]
+    NotNamed,
+    Absent,
+    Present,
+}
+
 /// The protocol lines of each stream, read.
 #[derive(Debug, Default)]
 struct Captured {
@@ -143,10 +152,12 @@ struct Captured {
     stderr: Vec<Line>,
     receipt: Vec<Line>,
     counts: LineCounts,
-    /// The receipt's bytes were given.
-    receipt_present: bool,
-    /// A receipt was named and does not exist.
-    receipt_absent: bool,
+    /// Stdout bytes were given.
+    stdout_present: bool,
+    /// Stderr bytes were given.
+    stderr_present: bool,
+    /// Whether the receipt was named, absent, or supplied.
+    receipt_state: ReceiptState,
     /// Lines beyond this reader's limits, on any stream.
     held: usize,
 }
@@ -175,14 +186,24 @@ impl Captured {
             stdout: stdout.lines,
             stderr: stderr.lines,
             receipt: receipt.lines,
-            receipt_present: matches!(capture.receipt, Receipt::Present(_)),
-            receipt_absent: capture.receipt == Receipt::Absent,
+            stdout_present: capture.stdout.is_some(),
+            stderr_present: capture.stderr.is_some(),
+            receipt_state: match capture.receipt {
+                Receipt::NotNamed => ReceiptState::NotNamed,
+                Receipt::Absent => ReceiptState::Absent,
+                Receipt::Present(_) => ReceiptState::Present,
+            },
         }
     }
 
     /// Whether the receipt's bytes were given.
     fn receipt_given(&self) -> bool {
-        self.receipt_present
+        self.receipt_state == ReceiptState::Present
+    }
+
+    /// Whether a receipt was named and does not exist.
+    fn receipt_absent(&self) -> bool {
+        self.receipt_state == ReceiptState::Absent
     }
 
     /// Every protocol line: stdout's, then stderr's, then the receipt's.
@@ -207,7 +228,7 @@ pub fn check_claim(capture: &Capture<'_>, claim: Claim) -> Report {
         && capture.stderr.is_none()
         && capture.receipt != Receipt::NotNamed;
     let (run, status) = if receipt_only {
-        if c.receipt_absent {
+        if c.receipt_absent() {
             out.add(
                 ("R5.receipt_missing", "§3.1"),
                 Source::Receipt,
@@ -225,7 +246,9 @@ pub fn check_claim(capture: &Capture<'_>, claim: Claim) -> Report {
         && let Some(end_status) = status.as_ref().and_then(Number::as_i64)
         && end_status != captured_exit
     {
-        let (source, line) = if receipt_only {
+        let (source, line) = if let Some(end) = c.stdout.last().filter(|l| l.is("end")) {
+            (Source::Stdout, end.n)
+        } else if c.receipt_given() {
             (
                 Source::Receipt,
                 c.receipt
@@ -234,13 +257,7 @@ pub fn check_claim(capture: &Capture<'_>, claim: Claim) -> Report {
                     .map_or(c.counts.receipt, |l| l.n),
             )
         } else {
-            (
-                Source::Stdout,
-                c.stdout
-                    .last()
-                    .filter(|l| l.is("end"))
-                    .map_or(c.counts.stdout, |l| l.n),
-            )
+            (Source::Stdout, c.counts.stdout)
         };
         out.add(
             ("R7.exit_status_mismatch", "§3.3"),
@@ -259,7 +276,6 @@ pub fn check_claim(capture: &Capture<'_>, claim: Claim) -> Report {
     let (inputs, obligations, limitations, verdict) = claim::evaluate(&claim::VerdictContext {
         claim,
         capture,
-        receipt_only,
         partial,
         has_end_status: status.as_ref().and_then(Number::as_i64).is_some(),
         findings: &findings,
