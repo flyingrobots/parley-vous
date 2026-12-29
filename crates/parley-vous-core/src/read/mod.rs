@@ -6,18 +6,18 @@
 //! as spec §1.4 and §5.4 say, each line is checked against the rules of spec §1.5, and a line that
 //! is not a record is reported as a [`Defect`] — either quarantined (invalid in its text, blank, no
 //! envelope, or unterminated) or held back (unreadable by this reader, such as a valid object
-//! beyond [`READER_DEPTH_LIMIT`], which [`FileRead::quarantined`] does not return). [`locate_receipt_files`] and
-//! [`read_located`] find a working directory's receipts, in both locations the writer may have
-//! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
+//! beyond [`READER_DEPTH_LIMIT`], which [`FileRead::quarantined`] does not return). [`locate_receipt_files_authorized`] and
+//! [`read_located_authorized`] find a working directory's receipts, in both locations the writer may have
+//! used, and read them (spec §5). [`load_receipts_authorized`] folds what they find into [`Bundle`]s, one per
 //! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on reuse
 //! (`Bundle::reuse`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
-//! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
+//! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts_authorized`] records an
 //! accepted read as a run of its own through the core's writer and answers it, and
 //! [`rank_records`] orders a window by the read's view (spec §9; reference
 //! `docs/topics/parley-read/core-query.md`); the read answers with a digest ([`digest_for`]) or
-//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). [`open_records`]
+//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). [`open_records_authorized`]
 //! is the drill-down: it records a read that names records by `(run, seq)` and answers with each in
-//! full, loading only the runs it names when their receipts' names locate them ([`load_runs`];
+//! full, loading only the runs it names when their receipts' names locate them ([`load_runs_authorized`];
 //! reference `docs/topics/parley-read/core-drilldown.md`). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!

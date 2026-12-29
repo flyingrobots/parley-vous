@@ -57,7 +57,7 @@ pub enum Resolution {
     /// Every run named was found by the name of its receipt and confirmed by its contents, and no
     /// receipt named for another run holds its id.
     Direct,
-    /// At least one was not, so the whole history was loaded, as [`load_receipts`](crate::read::load_receipts) loads it.
+    /// At least one was not, so the whole history was loaded, as [`load_receipts_authorized`](crate::read::load_receipts_authorized) loads it.
     Scanned(Vec<Unlocated>),
 }
 

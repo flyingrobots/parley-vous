@@ -548,7 +548,7 @@ pub fn fix_sources(
     })
 }
 
-/// Authorized [`read_lines`]: checks policy, host context, and source scope before opening `path`.
+/// Authorized `read_lines`: checks policy, host context, and source scope before opening `path`.
 ///
 /// # Errors
 ///
@@ -571,7 +571,7 @@ pub fn read_lines_authorized(
     Ok(read_lines(fs, path))
 }
 
-/// Authorized [`read_receipt_file`]: checks policy, host context, and source scope before touching `fs`.
+/// Authorized `read_receipt_file`: checks policy, host context, and source scope before touching `fs`.
 ///
 /// # Errors
 ///
@@ -595,7 +595,7 @@ pub fn read_receipt_file_authorized(
     Ok(read_receipt_file(fs, env, path, opts))
 }
 
-/// Authorized [`receipt_locations`](super::receipt_locations): checks policy and host context before
+/// Authorized `receipt_locations`: checks policy and host context before
 /// probing any location, and probes only locations within `admitted`.
 ///
 /// # Errors
@@ -613,7 +613,7 @@ pub fn receipt_locations_authorized(
     Ok(receipt_locations_admitted(fs, env, cwd, &admitted))
 }
 
-/// Authorized [`locate_receipt_files`](super::locate_receipt_files): checks policy and host context
+/// Authorized `locate_receipt_files`: checks policy and host context
 /// before listing any directory, and lists only locations within `admitted`.
 ///
 /// # Errors
@@ -631,7 +631,7 @@ pub fn locate_receipt_files_authorized(
     Ok(locate_receipt_files_admitted(fs, env, opts, &admitted))
 }
 
-/// Authorized [`read_located`](super::read_located): checks policy and host context before listing
+/// Authorized `read_located`: checks policy and host context before listing
 /// or reading anything, and reads only files within `admitted`.
 ///
 /// # Errors
@@ -649,7 +649,7 @@ pub fn read_located_authorized(
     Ok(read_located_admitted(fs, env, opts, &admitted))
 }
 
-/// Authorized [`load_receipts`](super::load_receipts): checks policy and host context before listing
+/// Authorized `load_receipts`: checks policy and host context before listing
 /// or reading anything, and loads only files within `admitted`.
 ///
 /// # Errors
@@ -673,7 +673,7 @@ pub fn load_receipts_authorized(
     ))
 }
 
-/// Authorized [`load_runs`](super::load_runs): checks policy and host context before listing or
+/// Authorized `load_runs`: checks policy and host context before listing or
 /// reading anything, and loads only runs from files within `admitted`.
 ///
 /// # Errors
@@ -700,7 +700,7 @@ pub fn load_runs_authorized(
     ))
 }
 
-/// Authorized [`query_receipts`](super::query_receipts): checks policy and host context BEFORE
+/// Authorized `query_receipts`: checks policy and host context BEFORE
 /// starting the read's run (so neither writer-side retention nor any listing precedes a refusal),
 /// records the selected authority on the query and lens, and reads only within `admitted`.
 ///
@@ -743,7 +743,7 @@ where
     ))
 }
 
-/// Authorized [`open_records`](super::open_records): checks policy and host context BEFORE starting
+/// Authorized `open_records`: checks policy and host context BEFORE starting
 /// the drill-down's run (so neither writer-side retention nor any listing precedes a refusal),
 /// records the selected authority on the query, and reads only within `admitted`.
 ///
