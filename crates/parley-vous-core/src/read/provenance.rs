@@ -401,11 +401,11 @@ fn satisfies_table5a(outputs: &[Value]) -> bool {
         let has_state = obj.contains_key("state");
         let state = obj.get("state").and_then(Value::as_str);
 
-        if has_sha && has_state {
-            return false;
-        }
         match op {
             "produce" | "modify" => {
+                if has_sha && has_state {
+                    return false;
+                }
                 if has_sha {
                     // Table 5a row 1: sha256 present, state absent, bytes optional.
                 } else if matches!(state, Some("withheld" | "unknown")) {
@@ -427,7 +427,7 @@ fn satisfies_table5a(outputs: &[Value]) -> bool {
                 }
             }
             _ => {
-                // Table 5a row 6: reserved-open op permits any non-conflicting combination.
+                // Table 5a row 6: reserved-open op permits any combination of sha256, bytes, state.
             }
         }
     }

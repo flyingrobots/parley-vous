@@ -1424,3 +1424,45 @@ fn partial_future_version_triggered_by_copy_does_not_fabricate_conflict() {
     let report = resolve_provenance(&load);
     assert_eq!(find_tb(&report, "child").status, TriggeredByStatus::Held);
 }
+
+#[test]
+fn reserved_open_op_with_sha256_and_state_does_not_reject_record_or_sibling_binding() {
+    // Oracle: RFC 0001 Table 5a row 6 — an unknown reserved-open `op` permits any combination of
+    // `sha256`, `bytes`, and `state`, and must not reject the record or drop sibling bindings.
+    let records = vec![
+        outputs_record(
+            "p1",
+            2,
+            100,
+            &json!([
+                {
+                    "slot": "ext-1",
+                    "path": "bin/tool",
+                    "op": "chmod",
+                    "sha256": SHA_B,
+                    "state": "unknown"
+                },
+                out_produce("s1", "a.txt", SHA_A)
+            ]),
+        ),
+        head_record(
+            "c1",
+            1,
+            101,
+            "cons",
+            &json!([
+                from_input("a.txt", SHA_A, "p1", "s1"),
+                from_input("bin/tool", SHA_B, "p1", "ext-1")
+            ]),
+            None,
+            "1.0.0",
+        ),
+    ];
+    let load = load_from_records(&records);
+    let report = resolve_provenance(&load);
+    assert_eq!(find_from(&report, "c1", 1, 0).status, FromStatus::Matched);
+    assert_eq!(
+        find_from(&report, "c1", 1, 1).status,
+        FromStatus::MatchedUnchecked
+    );
+}
