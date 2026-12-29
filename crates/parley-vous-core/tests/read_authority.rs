@@ -29,18 +29,20 @@ use std::rc::Rc;
 use parley_vous_core::memory::{
     MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
 };
+use parley_vous_core::messages::{LensCoverageExamined, LensCoverageInventory};
 use parley_vous_core::port::{
-    Access, ByteWindow, DirHandle, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos,
-    StreamName, UnixMillis, UnixNanos,
+    Access, ByteWindow, DirHandle, EnvError, Environment, Filesystem, FsError, IfAbsent, Metadata,
+    MonotonicNanos, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::read::{
     AskerRequest, AuthorityRefusal, AuthorityRefusalCode, AuthoritySelection, HostAuthorityState,
     HostPolicyConfig, LOCAL_USER_DISCLOSURE, LOCAL_USER_NARROWING, LOCAL_USER_POLICY_ID,
-    LOCAL_USER_POLICY_VERSION, LoadOptions, LocateOptions, OpenRequest, QueryOptions, QueryOutcome,
-    QueryRequest, ReadOptions, RecordRequest, SourceSelection, WindowRequest, fix_sources,
-    load_receipts_authorized, load_runs_authorized, locate_receipt_files_authorized,
-    open_records_authorized, query_receipts_authorized, read_lines_authorized,
-    read_located_authorized, read_receipt_file_authorized, receipt_locations_authorized,
+    LOCAL_USER_POLICY_VERSION, LoadOptions, LocateOptions, OpenOutcome, OpenRequest, QueryOptions,
+    QueryOutcome, QueryRequest, ReadOptions, RecordRequest, SOURCE_UNREADABLE_WARNING,
+    SourceSelection, WindowRequest, fix_sources, load_receipts_authorized, load_runs_authorized,
+    locate_receipt_files_authorized, open_records_authorized, query_receipts_authorized,
+    read_lines_authorized, read_located_authorized, read_receipt_file_authorized,
+    receipt_locations_authorized,
 };
 use serde_json::{Value, json};
 
@@ -256,11 +258,13 @@ fn sample_query() -> QueryRequest {
             tool: Some("tester".to_owned()),
             cwd: Some("/work".to_owned()),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some("everything".to_owned()),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(9_000_000_000_000u64)),
+            ..WindowRequest::default()
         }),
         budget: None,
         note: None,
@@ -274,11 +278,13 @@ fn sample_open() -> OpenRequest {
             tool: Some("tester".to_owned()),
             cwd: Some("/work".to_owned()),
             task: None,
+            ..AskerRequest::default()
         }),
         view: Some("everything".to_owned()),
         window: Some(WindowRequest {
             from: Some(json!(0)),
             to: Some(json!(9_000_000_000_000u64)),
+            ..WindowRequest::default()
         }),
         note: None,
         records: Some(vec![RecordRequest {
@@ -727,11 +733,692 @@ fn og23_query_records_named_authority_and_never_copies_on_behalf_of() {
 }
 
 trait AnswerAskerCheck {
-    fn asker_is_unspoofed(&self) -> bool;
+    fn asker_is_unspoofed(&self) -> bool {
+        false
+    }
 }
 
 impl AnswerAskerCheck for parley_vous_core::read::QueryAnswer {
     fn asker_is_unspoofed(&self) -> bool {
         self.digest.asker.on_behalf_of.is_none()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EnvCall {
+    Var(String),
+    CurrentDir,
+    HomeDir,
+}
+
+#[derive(Clone)]
+struct RecordingEnv {
+    inner: MemoryEnvironment,
+    calls: Rc<RefCell<Vec<EnvCall>>>,
+}
+
+impl RecordingEnv {
+    fn new(inner: MemoryEnvironment) -> Self {
+        Self {
+            inner,
+            calls: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    fn calls(&self) -> Vec<EnvCall> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Environment for RecordingEnv {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        self.calls.borrow_mut().push(EnvCall::Var(name.to_owned()));
+        self.inner.var(name)
+    }
+
+    fn current_dir(&self) -> Result<String, EnvError> {
+        self.calls.borrow_mut().push(EnvCall::CurrentDir);
+        self.inner.current_dir()
+    }
+
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        self.calls.borrow_mut().push(EnvCall::HomeDir);
+        self.inner.home_dir()
+    }
+}
+
+fn is_admitted_prefix_or_child(path: &str, admitted_dir: &str) -> bool {
+    let root = admitted_dir.trim_end_matches('/');
+    if path == root
+        || path
+            .strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with('/'))
+    {
+        return true;
+    }
+    // Presence checks walk each ancestor directory component of `admitted_dir`.
+    let mut prefix = String::new();
+    for component in root.split('/').filter(|c| !c.is_empty()) {
+        prefix.push('/');
+        prefix.push_str(component);
+        if path == prefix {
+            return true;
+        }
+    }
+    false
+}
+
+fn make_git_store_with_empty_env(admitted_bytes: &str) -> (RecordingFs, RecordingEnv) {
+    let mut inner = MemoryFilesystem::new(UnixNanos::new(0));
+    inner.create_dir_all("/work/.git", Access::Default).unwrap();
+    inner
+        .create_dir_all("/admitted/receipts", Access::Default)
+        .unwrap();
+    inner
+        .create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    inner
+        .create_new(
+            "/admitted/receipts/01RUNA.jsonl",
+            admitted_bytes.as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    inner
+        .create_new(
+            "/work/.parley-vous/receipts/01RUNC.jsonl",
+            admitted_bytes.as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    let env = RecordingEnv::new(MemoryEnvironment::new("/work"));
+    (RecordingFs::new(inner), env)
+}
+
+fn assert_no_state_env_probes(env: &RecordingEnv) {
+    for call in env.calls() {
+        assert_ne!(
+            call,
+            EnvCall::Var("XDG_STATE_HOME".to_owned()),
+            "explicit-source read must not probe XDG_STATE_HOME"
+        );
+        assert_ne!(
+            call,
+            EnvCall::HomeDir,
+            "explicit-source read must not probe home_dir"
+        );
+    }
+}
+
+fn head_effect_reads(fs: &RecordingFs, receipt_path: &str) -> Vec<String> {
+    let bytes = fs.inner.read(receipt_path).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    let head: Value = text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|v| v["event"] == "receipt.head")
+        .expect("recorded run must emit receipt.head");
+    head.get("effects")
+        .and_then(|effects| effects.get("reads"))
+        .and_then(Value::as_array)
+        .expect("receipt.head must declare effects.reads")
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn explicit_source_locate_and_load_skip_builtin_discovery_and_state_probes_with_empty_env() {
+    // Oracle: RFC 0001 V1/W1, OG-38 — explicit-source reads with allow_builtin_discovery=false
+    // must never probe builtin repo/state dirs, .git ancestors, HOME, or XDG_STATE_HOME, and
+    // must never inject DefectCode::StateBaseUnavailable.
+    let line = seed_receipt_line("01RUNA", 0, 1000, "end");
+    let (fs, env) = make_git_store_with_empty_env(&line);
+    let sources = SourceSelection::explicit(vec!["/admitted/receipts".to_owned()]);
+
+    let placed = receipt_locations_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+        Some("/work"),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        placed.problems.is_empty(),
+        "unexpected placement problems: {:?}",
+        placed.problems
+    );
+
+    let located = locate_receipt_files_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+        &LocateOptions::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        located.problems.is_empty(),
+        "unexpected locate problems: {:?}",
+        located.problems
+    );
+
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+        &LoadOptions::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        load.defects.is_empty(),
+        "unexpected load defects: {:?}",
+        load.defects
+    );
+    assert_eq!(load.files.len(), 1);
+    assert_eq!(load.files[0].file, "/admitted/receipts/01RUNA.jsonl");
+
+    let fs_calls = fs.calls();
+    assert!(!fs_calls.is_empty(), "expected non-zero admitted fs calls");
+    for call in &fs_calls {
+        assert_ne!(
+            call.op, "canonicalize",
+            "explicit-source read must not canonicalize worktree root: {call:?}"
+        );
+        assert!(
+            is_admitted_prefix_or_child(&call.path, "/admitted/receipts"),
+            "unexpected filesystem probe outside admitted source: {call:?}"
+        );
+    }
+    assert_no_state_env_probes(&env);
+}
+
+#[test]
+fn explicit_source_load_with_xdg_state_home_set_skips_git_and_state_probes() {
+    // Oracle: RFC 0001 W1, OG-38 — even when XDG_STATE_HOME is set, explicit-source reads with
+    // allow_builtin_discovery=false must not probe .git ancestors, canonicalize, or read state.
+    let line = seed_receipt_line("01RUNA", 0, 1000, "end");
+    let (fs, _) = make_git_store_with_empty_env(&line);
+    let mut mem_env = MemoryEnvironment::new("/work");
+    mem_env.set_var("XDG_STATE_HOME", "/state");
+    let env = RecordingEnv::new(mem_env);
+    let sources = SourceSelection::explicit(vec!["/admitted/receipts".to_owned()]);
+
+    let load = load_receipts_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+        &LoadOptions::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(load.defects.is_empty(), "{:?}", load.defects);
+    assert_eq!(load.files.len(), 1);
+
+    let fs_calls = fs.calls();
+    assert!(!fs_calls.is_empty(), "expected non-zero admitted fs calls");
+    for call in &fs_calls {
+        assert_ne!(
+            call.op, "canonicalize",
+            "explicit-source read must not canonicalize worktree root: {call:?}"
+        );
+        assert!(
+            is_admitted_prefix_or_child(&call.path, "/admitted/receipts"),
+            "unexpected filesystem probe outside admitted source: {call:?}"
+        );
+    }
+    assert_no_state_env_probes(&env);
+}
+
+fn valid_end_line(run: &str, receipt: &str, seq: u64, t: u64) -> String {
+    format!(
+        "{}\n",
+        json!({
+            "event": "end",
+            "t": t,
+            "seq": seq,
+            "run": run,
+            "status": 0,
+            "receipt": receipt,
+            "redacted": false,
+            "producer": {"tool": "demo", "v": "0.1.0", "hostname": "test-host"},
+            "_schema": {"id": "parley-vous.end", "version": "2.0.0"}
+        })
+    )
+}
+
+#[test]
+fn explicit_source_query_with_empty_env_reports_established_inventory_and_scoped_effects() {
+    // Oracle: RFC 0001 V1/W1, OG-38 — explicit-source query with unset HOME/XDG_STATE_HOME must
+    // report established inventory, whole examination, zero read.source_unreadable warnings,
+    // scoped head effects.reads, and zero .git / state env probes.
+    let line = valid_end_line("01RUNA", "/admitted/receipts/01RUNA.jsonl", 1, 1000);
+    let (mut fs, env) = make_git_store_with_empty_env(&line);
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let mut rng = MemoryRandomness::from_seed(7);
+    let mut streams = MemoryStreams::new();
+    let sources = SourceSelection::explicit(vec!["/admitted/receipts".to_owned()]);
+
+    let outcome = query_receipts_authorized(
+        &mut fs,
+        &env,
+        &mut clock,
+        &mut rng,
+        &mut streams,
+        &sample_query(),
+        &QueryOptions::default(),
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+    )
+    .unwrap()
+    .unwrap();
+
+    let QueryOutcome::Answered(answer) = outcome else {
+        panic!("expected answered query, got {outcome:?}");
+    };
+    assert_eq!(
+        answer.digest.coverage.inventory,
+        LensCoverageInventory::Established
+    );
+    assert_eq!(answer.digest.coverage.examined, LensCoverageExamined::Whole);
+    assert!(
+        answer.load.defects.is_empty(),
+        "unexpected load defects: {:?}",
+        answer.load.defects
+    );
+
+    let stderr = String::from_utf8(streams.written(StreamName::Stderr).to_vec()).unwrap();
+    assert!(
+        !stderr.contains(SOURCE_UNREADABLE_WARNING),
+        "unexpected {SOURCE_UNREADABLE_WARNING} warning on stderr: {stderr}"
+    );
+
+    assert_eq!(
+        head_effect_reads(&fs, &answer.receipt),
+        vec!["/admitted/receipts/**".to_owned()],
+        "recorded query head must declare only admitted reads"
+    );
+
+    for call in fs.calls() {
+        assert!(
+            !call.path.ends_with("/.git"),
+            "explicit-source query must not probe .git: {call:?}"
+        );
+        assert!(
+            !(call.op == "canonicalize" && call.path == "/work"),
+            "explicit-source query must not canonicalize worktree root: {call:?}"
+        );
+    }
+}
+
+#[test]
+fn explicit_source_open_with_empty_env_declares_scoped_effects_and_skips_state_probes() {
+    // Oracle: RFC 0001 V1/W1, OG-38 — explicit-source drill-down mirrors query: zero
+    // StateBaseUnavailable defects, scoped head effects.reads, and zero .git/state probes.
+    let line = seed_receipt_line("01RUNA", 0, 1000, "end");
+    let (mut fs, env) = make_git_store_with_empty_env(&line);
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let mut rng = MemoryRandomness::from_seed(9);
+    let mut streams = MemoryStreams::new();
+    let sources = SourceSelection::explicit(vec!["/admitted/receipts".to_owned()]);
+
+    let outcome = open_records_authorized(
+        &mut fs,
+        &env,
+        &mut clock,
+        &mut rng,
+        &mut streams,
+        &sample_open(),
+        &QueryOptions::default(),
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &sources,
+    )
+    .unwrap()
+    .unwrap();
+
+    let OpenOutcome::Answered(answer) = outcome else {
+        panic!("expected answered open, got {outcome:?}");
+    };
+    assert!(
+        answer.load.defects.is_empty(),
+        "unexpected load defects: {:?}",
+        answer.load.defects
+    );
+    assert_eq!(
+        head_effect_reads(&fs, &answer.receipt),
+        vec!["/admitted/receipts/**".to_owned()],
+        "recorded drill-down head must declare only admitted reads"
+    );
+
+    for call in fs.calls() {
+        assert!(
+            !call.path.ends_with("/.git"),
+            "explicit-source open must not probe .git: {call:?}"
+        );
+        assert!(
+            !(call.op == "canonicalize" && call.path == "/work"),
+            "explicit-source open must not canonicalize worktree root: {call:?}"
+        );
+    }
+}
+
+#[test]
+fn admits_bounds_paths_to_builtin_roots_when_builtin_discovery_is_enabled() {
+    // Oracle: RFC 0001 W1 — allow_builtin_discovery=true admits only the computed builtin
+    // repo/state roots (and any explicit/configured sources), never arbitrary paths on disk.
+    let host_discovery = HostAuthorityState::Established(HostPolicyConfig {
+        sources: Vec::new(),
+        allow_env_vars: Vec::new(),
+        allow_builtin_discovery: true,
+    });
+
+    // Case 1: XDG_STATE_HOME set.
+    let mut env_xdg = MemoryEnvironment::new("/work");
+    env_xdg.set_var("XDG_STATE_HOME", "/state");
+    let admitted = fix_sources(
+        &env_xdg,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+    )
+    .unwrap();
+    assert!(!admitted.admits("/etc/passwd"));
+    assert!(!admitted.admits("/outside/path"));
+    assert!(!admitted.admits("/work/secret.txt"));
+    assert!(!admitted.admits("/work/.parley-vous/receipts_evil/01RUN.jsonl"));
+    assert!(!admitted.admits("/work/.parley-vous/receipts/../../etc/passwd"));
+    assert!(!admitted.admits("/state/other/01RUN.jsonl"));
+    assert!(!admitted.admits("/state/parley-vous-evil/01RUN.jsonl"));
+    assert!(!admitted.admits("relative/01RUN.jsonl"));
+    assert!(admitted.admits("/work/.parley-vous/receipts/01RUN.jsonl"));
+    assert!(admitted.admits("/state/parley-vous/0123456789abcdef/receipts/01RUN.jsonl"));
+
+    // Case 2: HOME set, XDG_STATE_HOME unset.
+    let mut env_home = MemoryEnvironment::new("/work");
+    env_home.set_home_dir(Some("/home/alice"));
+    let admitted_home = fix_sources(
+        &env_home,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+    )
+    .unwrap();
+    assert!(!admitted_home.admits("/etc/passwd"));
+    assert!(!admitted_home.admits("/home/alice/.ssh/id_rsa"));
+    assert!(admitted_home.admits("/work/.parley-vous/receipts/01RUN.jsonl"));
+    assert!(
+        admitted_home
+            .admits("/home/alice/.local/state/parley-vous/0123456789abcdef/receipts/01RUN.jsonl")
+    );
+
+    // Case 3: Neither XDG_STATE_HOME nor HOME set.
+    let env_empty = MemoryEnvironment::new("/work");
+    let admitted_empty = fix_sources(
+        &env_empty,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+    )
+    .unwrap();
+    assert!(!admitted_empty.admits("/etc/passwd"));
+    assert!(admitted_empty.admits("/work/.parley-vous/receipts/01RUN.jsonl"));
+}
+
+#[test]
+fn single_file_readers_enforce_builtin_root_bounds_when_builtin_discovery_is_enabled() {
+    // Oracle: RFC 0001 W1 — single-file authorized entry points refuse paths outside builtin
+    // repo/state roots with zero fs calls, while admitting files inside repo and state dirs.
+    let host_discovery = HostAuthorityState::Established(HostPolicyConfig {
+        sources: Vec::new(),
+        allow_env_vars: Vec::new(),
+        allow_builtin_discovery: true,
+    });
+    let shared = seed_receipt_line("01RUNA", 0, 1000, "end");
+    let (mut fs, env) = make_store(&shared, &seed_receipt_line("01RUNB", 0, 2000, "end"));
+    fs.inner
+        .create_new(
+            "/state/parley-vous/repo/receipts/01RUND.jsonl",
+            shared.as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    fs.clear_calls();
+
+    let err = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+        "/etc/passwd",
+        &ReadOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+    assert_eq!(fs.calls(), []);
+
+    let err = read_lines_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+        "/outside/receipts/01RUNB.jsonl",
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+    assert_eq!(fs.calls(), []);
+
+    let repo_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+        "/work/.parley-vous/receipts/01RUNC.jsonl",
+        &ReadOptions::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(repo_read.lines, 1);
+
+    let state_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_discovery,
+        &SourceSelection::builtin_discovery(),
+        "/state/parley-vous/repo/receipts/01RUND.jsonl",
+        &ReadOptions::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(state_read.lines, 1);
+}
+
+#[test]
+fn fix_sources_rejects_relative_and_invalid_source_paths() {
+    // Oracle: AdmittedSources only admits absolute normalized paths; relative or NUL paths are
+    // rejected before any filesystem access.
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("PARLEY_VOUS_RECEIPTS", "/admitted/receipts:relative/path");
+
+    let err = fix_sources(
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &SourceSelection::explicit(vec!["relative/receipts".to_owned()]),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+
+    let err = fix_sources(
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &SourceSelection::explicit(vec![
+            "/admitted/receipts".to_owned(),
+            "relative/receipts".to_owned(),
+        ]),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+
+    let host_rel = HostAuthorityState::Established(HostPolicyConfig {
+        sources: vec!["relative/receipts".to_owned()],
+        allow_env_vars: Vec::new(),
+        allow_builtin_discovery: true,
+    });
+    let err = fix_sources(
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_rel,
+        &SourceSelection::builtin_discovery(),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+
+    let host_env = HostAuthorityState::Established(HostPolicyConfig {
+        sources: Vec::new(),
+        allow_env_vars: vec!["PARLEY_VOUS_RECEIPTS".to_owned()],
+        allow_builtin_discovery: false,
+    });
+    let err = fix_sources(
+        &env,
+        &AuthoritySelection::local_user(),
+        &host_env,
+        &SourceSelection::env_var("PARLEY_VOUS_RECEIPTS"),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+
+    let err = fix_sources(
+        &env,
+        &AuthoritySelection::local_user(),
+        &established_empty(),
+        &SourceSelection::explicit(vec!["/admitted/a\0b".to_owned()]),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+}
+
+fn seed_effective_cwd_store() -> (RecordingFs, MemoryEnvironment, HostAuthorityState) {
+    let line = seed_receipt_line("01RUNO", 0, 1000, "end");
+    let (mut fs, env) = make_store(&line, &seed_receipt_line("01RUNB", 0, 2000, "end"));
+    for (dir, file) in [
+        ("/other/.parley-vous/receipts", "01RUNO.jsonl"),
+        ("/work/sub/.parley-vous/receipts", "01RUNS.jsonl"),
+    ] {
+        fs.inner.create_dir_all(dir, Access::Default).unwrap();
+        fs.inner
+            .create_new(&format!("{dir}/{file}"), line.as_bytes(), Access::Default)
+            .unwrap();
+    }
+    let host_discovery = HostAuthorityState::Established(HostPolicyConfig {
+        sources: Vec::new(),
+        allow_env_vars: Vec::new(),
+        allow_builtin_discovery: true,
+    });
+    (fs, env, host_discovery)
+}
+
+#[test]
+fn builtin_discovery_derives_repo_root_from_effective_read_cwd() {
+    // Oracle: discovery APIs and read_receipt_file_authorized must agree on the effective read
+    // cwd (ReadOptions.cwd / LocateOptions.cwd) while keeping arbitrary paths refused with zero
+    // filesystem calls.
+    let (fs, env, host_discovery) = seed_effective_cwd_store();
+    let sel = AuthoritySelection::local_user();
+    let src = SourceSelection::builtin_discovery();
+
+    // Discovery with explicit cwd=/other locates /other/.parley-vous/receipts/01RUNO.jsonl.
+    let located = locate_receipt_files_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        &LocateOptions {
+            cwd: Some("/other".to_owned()),
+            history: Vec::new(),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(located.files.len(), 1);
+    assert_eq!(
+        located.files[0].path,
+        "/other/.parley-vous/receipts/01RUNO.jsonl"
+    );
+
+    // Single-file read with ReadOptions.cwd=/other admits .parley-vous/receipts/01RUNO.jsonl.
+    let opts_other = ReadOptions {
+        cwd: Some("/other".to_owned()),
+        ..ReadOptions::default()
+    };
+    let rel_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        ".parley-vous/receipts/01RUNO.jsonl",
+        &opts_other,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(rel_read.path, "/other/.parley-vous/receipts/01RUNO.jsonl");
+    assert_eq!(rel_read.lines, 1);
+
+    // Relative ReadOptions.cwd="sub" resolves against env.current_dir()="/work" to "/work/sub".
+    let opts_sub = ReadOptions {
+        cwd: Some("sub".to_owned()),
+        ..ReadOptions::default()
+    };
+    let sub_read = read_receipt_file_authorized(
+        &fs,
+        &env,
+        &sel,
+        &host_discovery,
+        &src,
+        ".parley-vous/receipts/01RUNS.jsonl",
+        &opts_sub,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        sub_read.path,
+        "/work/sub/.parley-vous/receipts/01RUNS.jsonl"
+    );
+    assert_eq!(sub_read.lines, 1);
+
+    // Unrelated paths (/etc/passwd and /work's repo dir when ReadOptions.cwd=/other) are refused
+    // with zero filesystem calls.
+    fs.clear_calls();
+    for denied in ["/etc/passwd", "/work/.parley-vous/receipts/01RUNC.jsonl"] {
+        let err = read_receipt_file_authorized(
+            &fs,
+            &env,
+            &sel,
+            &host_discovery,
+            &src,
+            denied,
+            &opts_other,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, AuthorityRefusalCode::PolicyNotApplicable);
+    }
+    assert_eq!(fs.calls(), []);
 }

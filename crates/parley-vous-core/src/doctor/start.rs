@@ -70,7 +70,7 @@ pub(super) fn begin<'a>(c: &'a Captured, out: &mut Findings) -> Named<'a> {
         bootstrap(c, first, out);
         named.boot = Some(first);
         named.run = first.run().map(String::from);
-    } else {
+    } else if c.stdout_present {
         out.add(
             ("R4.no_bootstrap", "§3.1"),
             Source::Stdout,
@@ -155,7 +155,7 @@ pub(super) fn head(c: &Captured, named: &Named<'_>, out: &mut Findings) {
             );
         }
     } else if let Some(boot) = named.boot
-        && c.receipt_absent
+        && c.receipt_absent()
     {
         let announced = boot.get("paths").and_then(|p| p.get("receipt"));
         out.add(

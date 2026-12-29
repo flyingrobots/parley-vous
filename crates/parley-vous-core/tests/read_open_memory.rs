@@ -97,6 +97,7 @@ fn ask(run: &str, repeats: usize, bytes: Option<u64>) -> OpenRequest {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(
             (0..repeats)
