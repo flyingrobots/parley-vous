@@ -1846,11 +1846,13 @@ describe("RD-22 a digest never reads as complete", () => {
     // `inv`: eleven bytes more on every line, and no fewer records. Measured, not claimed.
     // Each section also carries its head's `resolved` (flyingrobots/parley#90), here
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
-    expect(named).toEqual([6, 6, 6]);
-    expect(excluded).toEqual([3, 84, 894]);
-    // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
-    // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
-    expect(sizes).toEqual([1894, 1896, 1898]);
+    expect(named).toEqual([4, 4, 4]);
+    expect(excluded).toEqual([5, 86, 896]);
+    // Adding real AdmittedSources evidence-set/1 identity and sources grew the fixed header,
+    // so 4 records fit at 3, 30, and 300 receipts alike; the line only grows by the digit count
+    // of `excluded` and stays within BYTES.
+    expect(sizes[1]! - sizes[0]!).toBe(String(excluded[1]).length - String(excluded[0]).length);
+    expect(sizes[2]! - sizes[1]!).toBe(String(excluded[2]).length - String(excluded[1]).length);
     // Every line is inside the stated byte bound: the line does not grow with history.
     expect(sizes.every((b) => b <= BYTES)).toBe(true);
   }, 120_000);

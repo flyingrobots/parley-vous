@@ -10,7 +10,7 @@
 //!    for it, in either location, holds a record of it. A receipt named for it that holds none
 //!    (its lines are another run's), or that cannot be read, locates nothing.
 //! 2. **A run the names do not locate is looked for everywhere.** When any run named is not
-//!    located, the whole history is loaded as [`load_receipts`](crate::read::load_receipts) loads it, and the answer says
+//!    located, the whole history is loaded as [`load_receipts_authorized`](crate::read::load_receipts_authorized) loads it, and the answer says
 //!    which runs were not located and why ([`Resolution::Scanned`]): a renamed receipt, a missing
 //!    one, a run only on the history stream and a run known only by a held-back line are each
 //!    answered exactly as the full load answers them.

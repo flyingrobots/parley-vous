@@ -7,7 +7,7 @@
 //!
 //! 1. **A drill-down is a recorded read.** It states an asker, a view and a window, as any read
 //!    does, and at least one well-formed id; [`plan_open`] refuses it otherwise, touching no port.
-//!    Accepted, [`open_records`] records it through the core's writer as a run of its own whose
+//!    Accepted, [`open_records_authorized`](super::open_records_authorized) records it through the core's writer as a run of its own whose
 //!    `parley-vous.query` record names the ids in `records`, so the store learns which records
 //!    were opened as well as which questions were asked. The view and the window are recorded and
 //!    select nothing: an id opens by identity whatever its `t`.

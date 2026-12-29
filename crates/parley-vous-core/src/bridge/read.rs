@@ -1,5 +1,5 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`](crate::read::query_receipts) or [`open_records`](crate::read::open_records),
+//! answers through its reader ([`query_receipts_authorized`](crate::read::query_receipts_authorized) or [`open_records_authorized`](crate::read::open_records_authorized),
 //! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair

@@ -1,4 +1,4 @@
-//! This module owns making a read: [`query_receipts`] refuses a request, or records it as a run of
+//! This module owns making a read: [`query_receipts_authorized`](super::query_receipts_authorized) refuses a request, or records it as a run of
 //! its own and answers it with the window's records ranked by its view (spec §9, informative).
 //!
 //! A refused read is not a run and records nothing: no receipt, no line, no directory. An accepted
