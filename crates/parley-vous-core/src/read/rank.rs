@@ -232,7 +232,7 @@ pub fn on_view_surface(view: View, record: &LoadedRecord) -> bool {
 
 /// What the records establish about each run's outcome under contracts Table 3b-i to 3b-iii:
 /// respects `record.validation`, `record.copies_disagree`, and validated
-/// `(_schema.id, _schema.version, event)` checks via [`reported_and_assessment`].
+/// `(_schema.id, _schema.version, event)` checks via `reported_and_assessment`.
 ///
 /// `assessment.status == Failed` (usable `end(2)`/`end(4)`, usable `startup.failed`, or usable
 /// `error` with no terminal) yields [`Outcome::Failed`]; `assessment.status == Succeeded` (usable
