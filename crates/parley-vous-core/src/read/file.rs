@@ -584,67 +584,53 @@ fn held_back(file: &str, n: usize, bytes: &[u8], ins: &Inspection, problem: Stri
     d
 }
 
+/// Maximum estimated path bytes handed to one `integer_places` call, unless
+/// a single path is itself larger than this.
+const BATCH_PATH_BYTES: usize = 512 * 1024;
+
+/// Maximum diagnostic pointers kept for one line's custom integer faults.
+const MAX_DIAGNOSTIC_POINTERS: usize = 3;
+
 /// Places the caller's validator names as integer fields written badly.
-/// A path within the reader limit is already kept. A deeper path stays in the
-/// prefix tree until the call that asks about it, and one call is handed no more
-/// path segments than the square of the reader limit, unless one path is itself
-/// longer than that.
+/// Every custom non-integer path stays in the prefix tree until the call that
+/// asks about it. One call is handed at most `READER_DEPTH_LIMIT^2` path
+/// segments and at most `BATCH_PATH_BYTES` of estimated path bytes, unless one
+/// path is itself larger than either bound. Once the validator fails or the
+/// three diagnostic pointers one line keeps are collected, later batches are
+/// skipped.
 fn custom_integer_places(
     validator: &dyn super::ReadValidator,
     text: &str,
     ins: &Inspection,
 ) -> Vec<String> {
-    enum Candidate<'a> {
-        Kept(&'a [Seg]),
-        Deep(usize),
-    }
-    let shallow: Vec<(usize, &[Seg])> = ins
-        .hits
-        .iter()
-        .filter(|hit| {
-            hit.token != "null"
-                && !is_plain_integer(&hit.token)
-                && !is_top_level(hit, "t")
-                && !is_top_level(hit, "seq")
-        })
-        .map(|hit| (hit.order, hit.path.as_slice()))
-        .collect();
-    let deep = ins.deep.hit_nodes();
-    if shallow.is_empty() && deep.is_empty() {
+    let hit_ids = ins.custom.hit_nodes();
+    if hit_ids.is_empty() {
         return Vec::new();
     }
-    let mut ordered: Vec<(usize, Candidate<'_>)> = shallow
-        .into_iter()
-        .map(|(order, path)| (order, Candidate::Kept(path)))
-        .collect();
-    ordered.extend(
-        deep.into_iter()
-            .map(|(order, id)| (order, Candidate::Deep(id))),
-    );
-    ordered.sort_by_key(|candidate| candidate.0);
-    let budget = READER_DEPTH_LIMIT.saturating_mul(READER_DEPTH_LIMIT);
+    let seg_budget = READER_DEPTH_LIMIT.saturating_mul(READER_DEPTH_LIMIT);
     let mut selected = Vec::new();
     let mut batch: Vec<Vec<Seg>> = Vec::new();
     let mut batch_segs = 0usize;
-    for (_, candidate) in ordered {
-        let path = match candidate {
-            Candidate::Kept(path) => path.to_vec(),
-            Candidate::Deep(id) => ins.deep.path_at(id),
-        };
-        if !batch.is_empty() && batch_segs.saturating_add(path.len()) > budget {
+    let mut batch_bytes = 0usize;
+    for &id in hit_ids {
+        let len = ins.custom.path_len(id);
+        let bytes = ins.custom.path_bytes(id);
+        if !batch.is_empty()
+            && (batch_segs.saturating_add(len) > seg_budget
+                || batch_bytes.saturating_add(bytes) > BATCH_PATH_BYTES)
+        {
             let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
             keep_diagnostic_pointers(&mut selected, validator.integer_places(text, &refs));
-            // A later batch is still asked while the callback must see a deep path.
-            // Once the validator has failed, preparing those batches cannot change
-            // the read: `read_file_for` returns the stored failure after this line.
-            if validator.failed() {
+            if validator.failed() || selected.len() >= MAX_DIAGNOSTIC_POINTERS {
                 return selected;
             }
             batch.clear();
             batch_segs = 0;
+            batch_bytes = 0;
         }
-        batch_segs = batch_segs.saturating_add(path.len());
-        batch.push(path);
+        batch_segs = batch_segs.saturating_add(len);
+        batch_bytes = batch_bytes.saturating_add(bytes);
+        batch.push(ins.custom.path_at(id));
     }
     if !batch.is_empty() {
         let refs: Vec<&[Seg]> = batch.iter().map(Vec::as_slice).collect();
@@ -653,15 +639,15 @@ fn custom_integer_places(
     selected
 }
 
-/// One line keeps the first three pointers the validator names. Later batches
-/// are still asked, so a deep path still reaches the callback, and the
-/// quarantine message does not grow with the number of batches.
+/// One line keeps the first three distinct pointers the validator names.
 fn keep_diagnostic_pointers(selected: &mut Vec<String>, found: Vec<String>) {
     for pointer in found {
-        if selected.len() == 3 {
+        if selected.len() == MAX_DIAGNOSTIC_POINTERS {
             break;
         }
-        selected.push(pointer);
+        if !selected.contains(&pointer) {
+            selected.push(pointer);
+        }
     }
 }
 
@@ -1327,11 +1313,46 @@ mod tests {
         }
     }
 
+    /// Matches only paths strictly deeper than `min_depth`, so tests can verify
+    /// later batches are still consulted while fewer than three pointers have been found.
+    struct DeepThresholdInteger {
+        min_depth: usize,
+        calls: core::cell::Cell<usize>,
+    }
+
+    impl ReadValidator for DeepThresholdInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            self.calls.set(self.calls.get() + 1);
+            paths
+                .iter()
+                .filter(|path| path.len() > self.min_depth)
+                .map(|path| alloc::format!("deep:{}", path.len()))
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
     #[test]
     fn a_custom_read_stops_asking_integer_places_after_the_validator_fails() {
         // A nest of 2,000 levels is asked in several batches. Once the validator has
         // failed, later batches must not be prepared. A validator that has not failed
-        // is still asked again, including after the three-pointer cap.
+        // and has not yet filled the three diagnostic pointers is still asked later
+        // batches until three pointers are collected (or all batches finish).
         let text = nested_fractions(2_000);
         let failing = FailingAfterFirst {
             calls: core::cell::Cell::new(0),
@@ -1353,22 +1374,154 @@ mod tests {
             failing.calls.get()
         );
 
-        let recording = RecordingInteger {
-            calls: core::cell::RefCell::new(Vec::new()),
+        let delayed = DeepThresholdInteger {
+            min_depth: 300,
+            calls: core::cell::Cell::new(0),
         };
-        let _ = scan_for(
+        let outcome = scan_for(
             "f.jsonl",
             1,
             text.as_bytes(),
             NumberProfile::Custom {
                 javascript: false,
-                validator: &recording,
+                validator: &delayed,
             },
         );
         assert!(
-            recording.calls.borrow().len() > 1,
-            "a validator that had not failed was asked only once, so later batches were skipped"
+            delayed.calls.get() > 1,
+            "a validator that had not failed and had fewer than three pointers was asked only once"
         );
+        assert!(
+            delayed.calls.get() < 10,
+            "expected custom_integer_places to stop once three deep pointers were collected; made {} calls",
+            delayed.calls.get()
+        );
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+                assert!(
+                    defect.problem.contains("deep:301, deep:302, deep:303"),
+                    "expected exact first three deep pointers in order; got {}",
+                    defect.problem
+                );
+            }
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        }
+    }
+
+    /// Validator that records byte weight per batch and matches all provided paths.
+    struct ByteRecordingInteger {
+        batch_bytes: core::cell::RefCell<Vec<usize>>,
+    }
+
+    impl ReadValidator for ByteRecordingInteger {
+        fn failed(&self) -> bool {
+            false
+        }
+        fn integer_places(&self, _source: &str, paths: &[&[Seg]]) -> Vec<String> {
+            let bytes: usize = paths
+                .iter()
+                .flat_map(|path| path.iter())
+                .map(|seg| match seg {
+                    Seg::Key(k) => k.len(),
+                    Seg::Item(_) | Seg::Deep => 0,
+                })
+                .sum();
+            self.batch_bytes.borrow_mut().push(bytes);
+            paths
+                .iter()
+                .map(|path| {
+                    let mut out = String::new();
+                    for seg in *path {
+                        out.push('/');
+                        match seg {
+                            Seg::Key(k) => out.push_str(k),
+                            Seg::Item(i) => {
+                                let _ = core::fmt::Write::write_fmt(&mut out, format_args!("{i}"));
+                            }
+                            Seg::Deep => out.push('?'),
+                        }
+                    }
+                    out
+                })
+                .collect()
+        }
+        fn take_captures(&self) -> Vec<crate::write::Record> {
+            Vec::new()
+        }
+        fn validate(
+            &self,
+            _record: &LoadedRecord,
+            _sidecar_sha: Option<&str>,
+        ) -> Option<Validation> {
+            None
+        }
+        fn take_failure(&self) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_custom_read_bounds_batch_bytes_and_stops_once_three_pointers_are_collected() {
+        // Issue #819: 125 1-KiB keys x 1,000 leaf fractions at depth 126.
+        // Without byte-bounded batching and stopping at the 3-pointer cap, one batch carries
+        // 16 MiB (128 paths) and keeps asking remaining batches after 3 pointers are collected.
+        let mut keys = Vec::with_capacity(125);
+        for i in 0..125 {
+            let prefix = alloc::format!("k{i:03}_");
+            let pad = "a".repeat(1024 - prefix.len());
+            keys.push(alloc::format!("{prefix}{pad}"));
+        }
+        let mut text =
+            String::from(r#"{"event":"x","t":1,"seq":4,"run":"01M81NYC9E28S33150VJB00001","#);
+        for (idx, key) in keys.iter().enumerate() {
+            text.push('"');
+            text.push_str(key);
+            text.push_str("\":");
+            if idx + 1 < keys.len() {
+                text.push('{');
+            }
+        }
+        text.push('[');
+        for i in 0..1_000 {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str("0.5");
+        }
+        text.push(']');
+        for _ in 0..keys.len() {
+            text.push('}');
+        }
+        let validator = ByteRecordingInteger {
+            batch_bytes: core::cell::RefCell::new(Vec::new()),
+        };
+        let outcome = scan_for(
+            "f.jsonl",
+            1,
+            text.as_bytes(),
+            NumberProfile::Custom {
+                javascript: false,
+                validator: &validator,
+            },
+        );
+        let batches = validator.batch_bytes.borrow();
+        let widest = batches.iter().copied().max().unwrap_or(0);
+        assert!(
+            widest <= 1024 * 1024,
+            "one integer_places batch carried {widest} key bytes, exceeding 1 MiB byte bound"
+        );
+        assert!(
+            batches.len() <= 3,
+            "expected custom_integer_places to stop once 3 pointers were collected; made {} calls",
+            batches.len()
+        );
+        match outcome {
+            LineOutcome::Defect(defect) => {
+                assert_eq!(defect.code, DefectCode::Quarantined);
+            }
+            LineOutcome::Record(_) => panic!("expected quarantined defect"),
+        }
     }
 
     /// A line nested one level past the reader limit, with `seq` written as `seq`.
