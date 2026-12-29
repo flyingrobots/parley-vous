@@ -79,16 +79,17 @@ fn local_user_authority() -> Value {
     })
 }
 
-/// Depth-126 line: root object + 124 nested 1-KiB keys + 1 1-KiB key holding an array of `leaves`
-/// fractional numbers (`0.5`). Total size for 10,000 leaves is ~168 KiB.
-fn depth_126_large_keys_line(leaves: usize) -> (String, Vec<String>) {
-    let mut keys = Vec::with_capacity(125);
-    for i in 0..125 {
+/// Line with `key_depth` nested 1-KiB object keys holding an array of `leaves` fractional numbers
+/// (`0.5`). `key_depth = 125` gives depth 126 (root + 124 inner objects + array); total size for
+/// 10,000 leaves is ~168 KiB.
+fn large_keys_line(key_depth: usize, leaves: usize) -> (String, Vec<String>) {
+    let mut keys = Vec::with_capacity(key_depth);
+    for i in 0..key_depth {
         let prefix = format!("k{i:03}_");
         let pad = "a".repeat(1024 - prefix.len());
         keys.push(format!("{prefix}{pad}"));
     }
-    let mut line = String::with_capacity(125 * 1030 + leaves * 4 + 256);
+    let mut line = String::with_capacity(key_depth * 1030 + leaves * 4 + 256);
     let _ = std::fmt::Write::write_fmt(
         &mut line,
         format_args!(
@@ -184,7 +185,6 @@ fn load_with_validator(
 
 /// One test entry point so nothing else in this binary allocates while peak heap is measured.
 #[test]
-#[ignore = "RED: flyingrobots/parley-vous#819"]
 fn strict_receipt_scanning_bounds_heap_and_batches_on_adversarial_lines() {
     depth_126_large_keys_ten_thousand_leaves_stays_within_bounded_heap();
     depth_126_large_keys_non_matching_validator_stays_within_bounded_heap();
@@ -192,7 +192,7 @@ fn strict_receipt_scanning_bounds_heap_and_batches_on_adversarial_lines() {
 }
 
 fn depth_126_large_keys_ten_thousand_leaves_stays_within_bounded_heap() {
-    let (line, keys) = depth_126_large_keys_line(10_000);
+    let (line, keys) = large_keys_line(125, 10_000);
     assert!(
         line.len() < 200 * 1024,
         "expected ~168 KiB input, got {} bytes",
@@ -230,7 +230,10 @@ fn depth_126_large_keys_ten_thousand_leaves_stays_within_bounded_heap() {
 }
 
 fn depth_126_large_keys_non_matching_validator_stays_within_bounded_heap() {
-    let (line, _keys) = depth_126_large_keys_line(1_000);
+    // 400 leaves x 115 1-KiB keys would allocate ~46 MiB (> MEMORY_BOUND) if paths were cloned per
+    // hit; depth 116 leaves room for `ReadLoadOutcome`'s outer JSON wrapper within serde_json's 128
+    // recursion limit when parsing the response.
+    let (line, _keys) = large_keys_line(115, 400);
     let (outcome, grown, calls) = load_with_validator(&line, |_req| {
         json!({
             "contract": "integer_places_v1",
