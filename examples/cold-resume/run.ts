@@ -200,10 +200,16 @@ export async function runColdResume(baseDir?: string): Promise<ColdResumeResult>
 
   const reads: ReadSummary[] = [];
 
+  const authority = {
+    selection: { kind: "named" as const, id: "local-user", version: "1.0.0" },
+    host: { kind: "established" as const, sources: [receiptDir], allowBuiltinDiscovery: false },
+    sources: { explicitSources: [receiptDir], builtinDiscovery: false },
+  };
+
   // Read 1: what-ran (default folding enabled)
   const q1 = await queryReceipts(
     { asker, view: "what-ran", budget: { records: 50 }, window, note: "Establish what ran and which runs diverged" },
-    { cwd: dir },
+    { cwd: dir, authority },
   );
   if (q1.refused || q1.declined) {
     throw new Error(`what-ran query failed: ${JSON.stringify(q1)}`);
@@ -222,7 +228,7 @@ export async function runColdResume(baseDir?: string): Promise<ColdResumeResult>
   // Read 2: what-failed
   const q2 = await queryReceipts(
     { asker, view: "what-failed", budget: { records: 50 }, window, note: "Surface failures, warnings, and incomplete runs" },
-    { cwd: dir },
+    { cwd: dir, authority },
   );
   if (q2.refused || q2.declined) {
     throw new Error(`what-failed query failed: ${JSON.stringify(q2)}`);
@@ -258,7 +264,7 @@ export async function runColdResume(baseDir?: string): Promise<ColdResumeResult>
 
   const openRes = await openRecords(
     { asker, view: "what-failed", window, records: targets, note: "Open supporting records" },
-    { cwd: dir },
+    { cwd: dir, authority },
   );
   if (openRes.refused || openRes.declined) {
     throw new Error(`openRecords failed: ${JSON.stringify(openRes)}`);

@@ -370,7 +370,17 @@ const tsReader: Adapter = async (fixture, dir) => {
     const stderr: string[] = [];
     const outcome = await queryReceipts(
       { asker: { tool: ASKER }, view: read.view, window: { from: read.window.from, to: read.window.to }, budget: { records: read.budget.records } },
-      { cwd: store.cwd, env: { XDG_STATE_HOME: store.state }, stdout: { write: (l) => { stdout.push(l); } }, stderr: { write: (l) => { stderr.push(l); } } },
+      {
+        cwd: store.cwd,
+        env: { XDG_STATE_HOME: store.state },
+        authority: {
+          selection: { kind: "named", id: "local-user", version: "1.0.0" },
+          host: { kind: "established", allowBuiltinDiscovery: true },
+          sources: { builtinDiscovery: true },
+        },
+        stdout: { write: (l) => { stdout.push(l); } },
+        stderr: { write: (l) => { stderr.push(l); } },
+      },
     );
     if (outcome.refused) return { status: "failed", detail: `the reader refused the read: ${outcome.refusals.map((r) => r.code).join(", ")}` };
     if (outcome.declined) return { status: "failed", detail: `the reader declined the read: ${outcome.decline.problem}` };

@@ -7,8 +7,8 @@
 //! `plan_open`) rather than this parser by different ones. Every refusal here is found before the
 //! bootstrap line (spec §3.2).
 
-use parley_vous::messages::from_line;
-use parley_vous::read::DEFAULT_RECORDS;
+use crate::messages::from_line;
+use crate::read::DEFAULT_RECORDS;
 use serde_json::{Map, Value, json};
 
 /// The largest bound a line can carry (spec §1.5): the default `to`, so that the default window
@@ -192,6 +192,9 @@ pub(crate) fn query_record(
 
 /// The flag that states the member of the query record a JSON Pointer names (`/query/<member>`).
 pub(crate) fn flag_of(pointer: &str) -> &'static str {
+    if pointer.starts_with("/authority") {
+        return "host configuration or authority selection";
+    }
     let member = pointer
         .strip_prefix("/query/")
         .and_then(|rest| rest.split('/').next())

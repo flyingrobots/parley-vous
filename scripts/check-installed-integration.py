@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import tempfile
@@ -173,7 +174,12 @@ const receiptPath = stdoutLines[0].paths.receipt;
 const runId = stdoutLines[0].run;
 
 // Read back through parley-vous/read
-const loaded = loadReceipts({ cwd: workDir, env });
+const authority = {
+  selection: { kind: "named", id: "local-user", version: "1.0.0" },
+  host: { kind: "established", allowBuiltinDiscovery: true },
+  sources: { builtinDiscovery: true },
+};
+const loaded = loadReceipts({ cwd: workDir, env, authority });
 assert.equal(loaded.bundles.some((b) => b.run === runId), true, `run ${runId} missing from loadReceipts`);
 const answer = await queryReceipts(
   {
@@ -181,7 +187,7 @@ const answer = await queryReceipts(
     view: "what-ran",
     window: { from: 0, to: 9007199254740991 },
   },
-  { cwd: workDir, env },
+  { cwd: workDir, env, authority },
 );
 const fmt = (v) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x));
 if (answer.refused !== false) assert.fail(`query refused: ${fmt(answer)}`);
@@ -1042,9 +1048,15 @@ class InstalledArtifactIntegration(unittest.TestCase):
             _run_doctor(rust_count.stdout, rust_count.stderr, rust_receipt, scratch, "rust")
 
             rust_query = subprocess.run([rust_bin, "query"], cwd=rust_work, env=rust_env, capture_output=True)
-            self.assertEqual(rust_query.returncode, 0, rust_query.stderr)
-            rust_lens = next(json.loads(line) for line in rust_query.stdout.splitlines() if json.loads(line).get("event") == "lens")
-            self.assertIn(rust_run_id, [r["run"] for r in rust_lens["runs"]])
+            host_cfg = Path(pwd.getpwuid(os.geteuid()).pw_dir) / ".config/parley-vous/host.json"
+            if not host_cfg.exists():
+                self.assertEqual(rust_query.returncode, 3, rust_query.stderr)
+                self.assertEqual(rust_query.stdout, b"")
+                self.assertIn(b"authority.policy_not_applicable", rust_query.stderr)
+            else:
+                self.assertEqual(rust_query.returncode, 0, rust_query.stderr)
+                rust_lens = next(json.loads(line) for line in rust_query.stdout.splitlines() if json.loads(line).get("event") == "lens")
+                self.assertIn(rust_run_id, [r["run"] for r in rust_lens["runs"]])
 
             # 2. TypeScript packed artifact installed into clean consumer directory
             tgz = self._build_or_get_npm_tgz(scratch, wasm_path)

@@ -253,7 +253,16 @@ where
         &authority.sources,
     ) {
         Ok(admitted) => admitted,
-        Err(refusal) => return (answer(outcome::code(refusal.code.as_str())), None),
+        Err(refusal) => {
+            let code = refusal.code.as_str();
+            return (
+                ReadAnswer {
+                    refusals: Some(vec![plan::authority_refusal(refusal)]),
+                    ..answer(outcome::code(code))
+                },
+                None,
+            );
+        }
     };
     match query_with_profile(
         host.fs,

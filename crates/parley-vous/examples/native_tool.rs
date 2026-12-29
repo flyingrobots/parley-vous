@@ -5,68 +5,29 @@ use parley_vous::{Adapter, AdapterError, process_arguments};
 use std::error::Error;
 use std::process::ExitCode;
 
-fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let argv = process_arguments().map_err(|error| error.to_string())?;
-    let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
-    if argv.first().is_some_and(|arg| arg == "query") {
-        let host_ctx = parley_vous::establish_local_user_context();
-        let (host, sources) = match &host_ctx {
-            parley_vous::HostAuthorityContext::Established(ctx) => {
-                let cfg = ctx.config();
-                (
-                    parley_vous::bridge::HostAuthorityInput {
-                        kind: parley_vous::bridge::HostAuthorityKind::Established,
-                        sources: (!cfg.sources().is_empty()).then(|| cfg.sources().to_vec()),
-                        allow_env_vars: (!cfg.allow_env_vars().is_empty())
-                            .then(|| cfg.allow_env_vars().to_vec()),
-                        allow_builtin_discovery: Some(cfg.allow_builtin_discovery()),
-                        reason: None,
-                    },
-                    parley_vous::bridge::SourceSelectionInput {
-                        explicit_sources: (!cfg.sources().is_empty())
-                            .then(|| cfg.sources().to_vec()),
-                        env_var: None,
-                        builtin_discovery: Some(cfg.allow_builtin_discovery()),
-                    },
-                )
-            }
-            parley_vous::HostAuthorityContext::NotEstablished(reason) => (
-                parley_vous::bridge::HostAuthorityInput {
-                    kind: parley_vous::bridge::HostAuthorityKind::NotEstablished,
-                    sources: None,
-                    allow_env_vars: None,
-                    allow_builtin_discovery: None,
-                    reason: Some(reason.code().to_owned()),
-                },
-                parley_vous::bridge::SourceSelectionInput {
-                    explicit_sources: None,
-                    env_var: None,
-                    builtin_discovery: Some(false),
-                },
-            ),
-        };
-        let request = ReadRequest {
-            reader: None,
-            query: from_line(
-                r#"{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}"#,
-            )?,
-            load: None,
-            complete: None,
-            authority: Some(parley_vous::bridge::ReadAuthority {
-                selection: parley_vous::bridge::AuthoritySelectionInput {
-                    kind: parley_vous::bridge::AuthoritySelectionKind::Named,
-                    id: Some("local-user".to_owned()),
-                    version: Some("1.0.0".to_owned()),
-                },
-                host,
-                sources,
-            }),
-        };
-        let answer = adapter.read(&request)?;
-        return Ok(ExitCode::from(u8::try_from(
-            answer.status.ok_or("query refused")?,
-        )?));
+fn run_query(adapter: &mut Adapter) -> Result<ExitCode, Box<dyn Error>> {
+    let request = ReadRequest {
+        reader: None,
+        query: from_line(
+            r#"{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}"#,
+        )?,
+        load: None,
+        complete: None,
+        authority: Some(parley_vous::cli::local_user_authority()),
+    };
+    let answer = adapter.read(&request)?;
+    if let Some(status) = answer.status {
+        return Ok(ExitCode::from(u8::try_from(status)?));
     }
+    if let Some(refusal) = answer.refusals.as_deref().and_then(|list| list.first()) {
+        eprintln!("{}: {} ({})", refusal.code, refusal.problem, refusal.remedy);
+    } else {
+        eprintln!("query refused: {}", answer.outcome.code);
+    }
+    Ok(ExitCode::from(3))
+}
+
+fn run_count(adapter: &mut Adapter, argv: Vec<String>) -> Result<ExitCode, Box<dyn Error>> {
     let tool: ToolDeclaration = from_line(
         r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count one value","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"sample.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#,
     )?;
@@ -110,4 +71,14 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     Ok(ExitCode::from(u8::try_from(
         status.ok_or("run remains open")?,
     )?))
+}
+
+fn main() -> Result<ExitCode, Box<dyn Error>> {
+    let argv = process_arguments().map_err(|error| error.to_string())?;
+    let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
+    if argv.first().is_some_and(|arg| arg == "query") {
+        run_query(&mut adapter)
+    } else {
+        run_count(&mut adapter, argv)
+    }
 }

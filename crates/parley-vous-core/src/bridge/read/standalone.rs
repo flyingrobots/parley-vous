@@ -84,7 +84,7 @@ impl Bridge {
             if !admitted.admits(&resolved) {
                 return Err(outcome::code("authority.policy_not_applicable").into());
             }
-            load_one_for(fs, env, &file, source, &opts, numbers)
+            load_one_for(fs, env, &resolved, source, &opts, numbers)
                 .map_err(|_| outcome::code("read.file_unavailable"))?
         } else {
             load_for_admitted(fs, env, &opts, numbers, Some(&admitted))

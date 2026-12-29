@@ -15,7 +15,7 @@ import type { Asker, Budget, QueryWindow } from "../read/query.ts";
 import type { LoadedRecord, Load, Defect } from "../read/load.ts";
 import type { Outcome } from "../read/rank.ts";
 import type { Validation, Validator } from "../read/validate.ts";
-import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, OpenRequest } from "../read/open.ts";
+import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenOutcome, OpenPlan, OpenRefusal, OpenRefused, OpenRequest } from "../read/open.ts";
 
 export type { InputDescriptor, SchemaRef };
 
@@ -71,7 +71,7 @@ export interface LocateOptions {
   readonly home?: string;
 }
 
-export type { Validation, Validator, OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, OpenRequest };
+export type { Validation, Validator, OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenOutcome, OpenPlan, OpenRefusal, OpenRefused, OpenRequest };
 
 export type LossBound = LensLoss["bound"];
 

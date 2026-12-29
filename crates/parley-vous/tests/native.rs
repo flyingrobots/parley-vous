@@ -136,3 +136,79 @@ fn input_operation_reports_a_typed_core_outcome() -> Result<(), Box<dyn Error>> 
     assert_eq!(outcome.outcome.code, "bridge.unknown_handle");
     Ok(())
 }
+
+#[test]
+fn adapter_read_records_query_with_explicit_authority() -> Result<(), Box<dyn Error>> {
+    use parley_vous::bridge::{
+        AuthoritySelectionInput, AuthoritySelectionKind, HostAuthorityInput, HostAuthorityKind,
+        ReadAuthority, ReadRequest, SourceSelectionInput, StartConfiguration, ToolDeclaration,
+    };
+    use std::process::Command;
+
+    const CASE: &str = "PARLEY_TEST_NATIVE_READ_CHILD";
+    if let Ok(dir) = std::env::var(CASE) {
+        let mut adapter = Adapter::new()?;
+        let tool: ToolDeclaration = parley_vous::messages::from_line(
+            r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[]}]}"#,
+        )?;
+        let config: StartConfiguration = parley_vous::messages::from_line(r#"{"argv":["count"]}"#)?;
+        let handled = adapter.run(&tool, &config, |_api, _run| Ok(0))?;
+        assert_eq!(handled.end.and_then(|e| e.status), Some(0));
+
+        let receipts_dir = format!("{dir}/.parley-vous/receipts");
+        let request = ReadRequest {
+            reader: None,
+            query: parley_vous::messages::from_line(
+                r#"{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"axis":"writer_t","from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"2.0.0"}}"#,
+            )?,
+            load: None,
+            complete: None,
+            authority: Some(ReadAuthority {
+                selection: AuthoritySelectionInput {
+                    kind: AuthoritySelectionKind::Named,
+                    id: Some("local-user".to_owned()),
+                    version: Some("1.0.0".to_owned()),
+                },
+                host: HostAuthorityInput {
+                    kind: HostAuthorityKind::Established,
+                    sources: Some(vec![receipts_dir.clone()]),
+                    allow_env_vars: None,
+                    allow_builtin_discovery: Some(false),
+                    reason: None,
+                },
+                sources: SourceSelectionInput {
+                    explicit_sources: Some(vec![receipts_dir]),
+                    env_var: None,
+                    builtin_discovery: Some(false),
+                },
+            }),
+        };
+        let answer = adapter.read(&request)?;
+        assert_eq!(answer.outcome.code, "read.recorded");
+        assert_eq!(answer.status, Some(0));
+        assert!(answer.answer.is_some());
+        return Ok(());
+    }
+
+    let tmp = tempfile::tempdir()?;
+    let work = std::fs::canonicalize(tmp.path())?;
+    let output = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "adapter_read_records_query_with_explicit_authority",
+        ])
+        .current_dir(&work)
+        .env_clear()
+        .env("HOME", &work)
+        .env("XDG_STATE_HOME", work.join("state"))
+        .env("PARLEY_VOUS_HISTORY", "off")
+        .env(CASE, &work)
+        .output()?;
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}

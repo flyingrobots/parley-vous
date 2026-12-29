@@ -87,7 +87,13 @@ where
         &authority.sources,
     ) {
         Ok(admitted) => admitted,
-        Err(refusal) => return answer(outcome::code(refusal.code.as_str())),
+        Err(refusal) => {
+            let code = refusal.code.as_str();
+            return ReadAnswer {
+                refusals: Some(alloc::vec![super::plan::authority_refusal(refusal)]),
+                ..answer(outcome::code(code))
+            };
+        }
     };
     match open_records_with_profile(
         host.fs,

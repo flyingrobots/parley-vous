@@ -79,7 +79,16 @@ const lines = [
   { event: "end", t: 1795553507050, seq: 2, run, producer, status: 0, receipt: join(dir, run + ".jsonl"), redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } },
 ];
 writeFileSync(join(dir, run + ".jsonl"), lines.map((l) => JSON.stringify(l)).join("\\n") + "\\n");
-const load = loadReceipts({ cwd: root, env: {}, home: root });
+const load = loadReceipts({
+  cwd: root,
+  env: {},
+  home: root,
+  authority: {
+    selection: { kind: "named", id: "local-user", version: "1.0.0" },
+    host: { kind: "established", allowBuiltinDiscovery: true },
+    sources: { builtinDiscovery: true },
+  },
+});
 const readerEntry = Bun.resolveSync(${JSON.stringify(reader)}, import.meta.dir);
 const writer = realpathSync(Bun.resolveSync(${JSON.stringify(dependency)}, dirname(readerEntry)));
 console.log(JSON.stringify({ bundles: load.counts.bundles, records: load.counts.records, validated: load.counts.validated, invalid: load.counts.invalid, writer_path: writer }));

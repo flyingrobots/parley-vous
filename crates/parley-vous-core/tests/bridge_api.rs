@@ -1094,7 +1094,18 @@ fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_out
         ));
         assert_eq!(code(&answer), expected_code, "{label}: {answer}");
         assert_eq!(answer.get("answer"), None, "{label}: {answer}");
+        assert_structured_authority_refusal(&answer, expected_code, label);
         assert_eq!(calls.get(), 0, "{label}: expected zero fs calls");
+
+        let mut open_request = request.clone();
+        open_request["query"]["records"] = json!([{"run": "01JTEST", "seq": 1}]);
+        let open_answer = value(Bridge::read(
+            &mut host,
+            &serde_json::to_vec(&open_request).unwrap(),
+        ));
+        assert_eq!(code(&open_answer), expected_code, "{label}: {open_answer}");
+        assert_structured_authority_refusal(&open_answer, expected_code, label);
+        assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on open");
         assert_eq!(world.stdout(), "", "{label}: expected empty stdout");
         assert_eq!(world.stderr(), "", "{label}: expected empty stderr");
 
@@ -1111,6 +1122,27 @@ fn a_read_without_authority_or_with_unestablished_host_refuses_without_fs_or_out
         assert_eq!(load_answer.get("load"), None, "{label}: {load_answer}");
         assert_eq!(calls.get(), 0, "{label}: expected zero fs calls on load");
     }
+}
+
+fn assert_structured_authority_refusal(answer: &Value, expected_code: &str, label: &str) {
+    let refusals = answer["refusals"]
+        .as_array()
+        .expect("authority refusal carries structured refusals");
+    assert_eq!(refusals.len(), 1, "{label}: {answer}");
+    assert_eq!(refusals[0]["code"], expected_code, "{label}: {answer}");
+    assert_eq!(refusals[0]["field"], "authority", "{label}: {answer}");
+    assert!(
+        refusals[0]["problem"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{label}: {answer}"
+    );
+    assert!(
+        refusals[0]["remedy"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{label}: {answer}"
+    );
 }
 
 #[test]

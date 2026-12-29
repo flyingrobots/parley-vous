@@ -192,7 +192,15 @@ try {
   });
   assert.equal(status, 0);
 
-  const loaded = read.loadReceipts({ cwd, env: {} });
+  const loaded = read.loadReceipts({
+    cwd,
+    env: {},
+    authority: {
+      selection: { kind: "named", id: "local-user", version: "1.0.0" },
+      host: { kind: "established", allowBuiltinDiscovery: true },
+      sources: { builtinDiscovery: true },
+    },
+  });
   assert.equal(loaded.bundles.length, 1);
   assert.equal(loaded.defects.length, 0);
 } finally {

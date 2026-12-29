@@ -8,7 +8,7 @@
 //! writer's own two, `parley-vous.error` (a decline, receipts that cannot be located, a failed
 //! sink) and `parley-vous.startup.failed`, which every command can produce.
 
-use parley_vous::bridge::{DeclaredCommand, DeclaredEffects, DeclaredType, ToolDeclaration};
+use crate::bridge::{DeclaredCommand, DeclaredEffects, DeclaredType, ToolDeclaration};
 
 /// The program's name, the `tool` of every line it writes.
 pub(crate) const TOOL: &str = "parley-vous";

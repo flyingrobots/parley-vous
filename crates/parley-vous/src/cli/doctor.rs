@@ -4,13 +4,13 @@
 use std::fs;
 use std::io;
 
-use parley_vous::Adapter;
-use parley_vous::bridge::{EmitRequest, Route, StartConfiguration};
+use crate::Adapter;
+use crate::bridge::{EmitRequest, Route, StartConfiguration};
 use parley_vous_core::doctor::{self, Capture, Claim, Receipt, Verdict};
 use parley_vous_core::write::StartupFailure;
 
-use crate::declaration::{TOOL, declaration};
-use crate::refusal::{SINK_FAILED, refuse};
+use super::declaration::{TOOL, declaration};
+use super::refusal::{SINK_FAILED, refuse};
 
 /// The flags `doctor` takes, each once, each followed by a value.
 const FLAGS: [&str; 5] = [
