@@ -23,7 +23,7 @@ use super::load::{Load, LoadOptions};
 use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
-use super::recorded::{Ports, RunTarget, settle, start_run, unplaceable};
+use super::recorded::{Ports, RunTarget, require_validation, settle, start_run, unplaceable};
 use super::reply::answer;
 use super::retention::ReaderRetention;
 use crate::messages::Lens;
@@ -229,6 +229,10 @@ pub enum QueryError {
         /// Exit status after reporting.
         status: u8,
     },
+    /// Validation was switched off (`QueryOptions::validate == false`): RFC 0001 Table 2
+    /// forbids emitting a `parley-vous.lens` from a read that does not validate, so no run was
+    /// started and no lens was written.
+    ValidationRequired,
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
         /// Why.
@@ -292,6 +296,7 @@ where
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(QueryOutcome::Refused(refusals)),
     };
+    require_validation(opts)?;
     // The deadline is the whole read's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.budget().ms, clock);
     let resolved_cwd = match admitted.and_then(super::AdmittedSources::builtin_cwd) {
