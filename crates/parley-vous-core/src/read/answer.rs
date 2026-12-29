@@ -23,7 +23,7 @@ use super::load::{Load, LoadOptions};
 use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
-use super::recorded::{Ports, settle, start_run, unplaceable};
+use super::recorded::{Ports, RunTarget, settle, start_run, unplaceable};
 use super::reply::answer;
 use super::retention::ReaderRetention;
 use crate::messages::Lens;
@@ -294,7 +294,11 @@ where
     };
     // The deadline is the whole read's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.budget().ms, clock);
-    let Ok(cwd) = resolve_cwd(env, None) else {
+    let resolved_cwd = match admitted.and_then(super::AdmittedSources::builtin_cwd) {
+        Some(cwd) => Ok(String::from(cwd)),
+        None => resolve_cwd(env, None),
+    };
+    let Ok(cwd) = resolved_cwd else {
         // Spec §3.2: the read's run cannot be placed, and says so (flyingrobots/parley-vous#427).
         let mut ports = Ports { fs, clock, streams };
         return Err(unplaceable(&mut ports, env, randomness, opts));
@@ -304,7 +308,12 @@ where
     // which is what the query records: a host's directory can move between two readings.
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
-    let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
+    let target = RunTarget {
+        cwd: &cwd,
+        opts,
+        admitted,
+    };
+    let mut run = start_run(&mut ports, env, randomness, &accepted, &target)?;
     answer(
         &mut ports,
         env,
