@@ -878,7 +878,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digestBytes).toBe(Buffer.byteLength(written + "\n", "utf8"));
     const env0 = /^\{"event":"lens","t":(\d+),"seq":(\d+),"run":"([^"]+)"/.exec(written)!;
     const envelope = { t: Number(env0[1]), seq: Number(env0[2]), run: env0[3]! };
-    expect(digestLine(answer.digest, envelope).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written + "\n");
+    expect(digestLine(answer.digest, envelope)).toBe(written + "\n");
     expect(digestBytes(answer.digest, envelope)).toBe(answer.digestBytes);
   });
 
