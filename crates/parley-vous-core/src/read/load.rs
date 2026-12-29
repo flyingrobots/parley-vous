@@ -192,7 +192,7 @@ pub(super) fn assemble(
                     .entry(run.clone())
                     .or_default()
                     .push(d.clone()),
-                _ if d.code.is_held_back()
+                None if d.code.is_held_back()
                     || (d.code.is_quarantine() && d.code != DefectCode::Blank) =>
                 {
                     for run in &read.runs {
@@ -202,7 +202,11 @@ pub(super) fn assemble(
                             .push(d.clone());
                     }
                 }
-                _ => {}
+                // Escaped lone-surrogate run spellings (`d.run_is_escaped`) stay at file/load
+                // scope (`load.quarantined`) and never broadcast into unrelated decoded bundles,
+                // matching `FileRead::defects_for_run`. Unattributed blanks also stay out of
+                // bundles.
+                Some(_) | None => {}
             }
         }
     }

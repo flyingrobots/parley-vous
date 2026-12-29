@@ -448,6 +448,27 @@ impl Validator {
         Self { schemas }
     }
 
+    /// A validator over only the shipped schemas whose message id is in `ids`, avoiding parsing
+    /// unrelated schema documents while producing identical verdicts for those ids.
+    pub(crate) fn shipped_for_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let wanted: alloc::collections::BTreeSet<&'a str> = ids.into_iter().collect();
+        if wanted.is_empty() {
+            return Self {
+                schemas: Vec::new(),
+            };
+        }
+        let schemas = SHIPPED
+            .iter()
+            .filter(|(name, _)| wanted.contains(*name))
+            .filter_map(|(_, text)| {
+                let schema: Value = serde_json::from_str(text).ok()?;
+                let (id, version) = pair_of_id(&schema)?;
+                Some((id, version, schema))
+            })
+            .collect();
+        Self { schemas }
+    }
+
     /// Loads one embedded schema by its exact pair, without parsing the other documents.
     pub(crate) fn load_document(id: &str, version: &str) -> Option<Value> {
         for (name, text) in SHIPPED {

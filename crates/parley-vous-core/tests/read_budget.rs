@@ -509,10 +509,10 @@ fn the_held_back_warning_keeps_an_escaped_run_apart_from_one_that_spells_the_sam
     w.answer(&request("everything", PAST));
     let warning = &warnings(&w)[0];
     assert_eq!(warning["detail"]["lines"], json!(2));
-    // `holder` is also held back conservatively because the escaped line sits in its file without
-    // a decoded run identity (flyingrobots/parley-vous#464).
-    assert_eq!(warning["detail"]["runs_total"], json!(3));
-    assert_eq!(warning["detail"]["runs"], json!([holder, r"A\ud800B"]));
+    // `holder` stays unaffected: the escaped-run line names its own escaped identity rather than
+    // being unattributed, so it must not leak into `holder`'s bundle (flyingrobots/parley-vous#823).
+    assert_eq!(warning["detail"]["runs_total"], json!(2));
+    assert_eq!(warning["detail"]["runs"], json!([r"A\ud800B"]));
     assert_eq!(warning["detail"]["runs_escaped"], json!([r"A\ud800B"]));
     assert!(matches!(
         Validator::shipped().validate(warning),

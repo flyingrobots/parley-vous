@@ -2338,3 +2338,155 @@ fn an_escaped_lone_surrogate_run_does_not_poison_a_literal_run_in_another_file()
         "the held-back defect must still retain its escaped spelling and flag"
     );
 }
+
+#[test]
+fn an_escaped_lone_surrogate_held_back_line_does_not_poison_runs_in_the_same_file() {
+    // Regression for flyingrobots/parley-vous#823:
+    // Oracle: `FileRead::defects_for_run` attribution parity (#489). A held-back line carrying
+    // an escaped lone-surrogate run ID (`run_is_escaped == true`) in a shared history segment
+    // must remain at file/load scope (`Load::quarantined`) and never leak into the `Bundle::defects`
+    // of either an unrelated valid run (`RUN`) or a valid run whose decoded id literally equals
+    // the escaped spelling (`A\ud800B`).
+    let (mut fs, env) = world_with_home();
+    let literal_id = r"A\ud800B";
+    let dir = "/home/u/.parley/history";
+    let seg_path = format!("{dir}/shared.jsonl");
+    let mut bytes = lines(&[
+        rec(RUN, 1, 1, ""),
+        ok_end(RUN, 2),
+        rec(r"A\\ud800B", 1, 1, ""),
+    ]);
+    bytes.extend_from_slice(b"{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"A\\ud800B\"}\n");
+    put(&mut fs, &seg_path, &bytes);
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![seg_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+
+    let unrelated = bundle(&l, RUN);
+    assert!(
+        unrelated.defects.is_empty(),
+        "unrelated run in the same file must not receive escaped-run defects, got: {:?}",
+        unrelated.defects
+    );
+    assert!(
+        unrelated.foldable(),
+        "unrelated run in the same file must remain foldable"
+    );
+
+    let literal = bundle(&l, literal_id);
+    assert!(
+        literal.defects.is_empty(),
+        "decoded run matching the escaped spelling must not receive the escaped-run defect, got: {:?}",
+        literal.defects
+    );
+    assert!(
+        literal.foldable(),
+        "decoded run matching the escaped spelling must remain foldable"
+    );
+
+    assert_eq!(l.counts.quarantined, 1);
+    assert_eq!(l.quarantined.len(), 1);
+    let defect = &l.quarantined[0];
+    assert_eq!(defect.code, DefectCode::BeyondReaderLimit);
+    assert_eq!(defect.run.as_deref(), Some(literal_id));
+    assert!(defect.run_is_escaped);
+}
+
+#[test]
+fn an_escaped_lone_surrogate_quarantined_line_does_not_poison_runs_in_the_same_file() {
+    // Regression for flyingrobots/parley-vous#823:
+    // Oracle: `FileRead::defects_for_run` attribution parity (#489). A §1.5 quarantined line
+    // (duplicate member name) whose `run` holds a lone surrogate (`run_is_escaped == true`) must
+    // likewise stay in `Load::quarantined` without leaking into same-file bundles.
+    let (mut fs, env) = world_with_home();
+    let literal_id = r"A\ud800B";
+    let dir = "/home/u/.parley/history";
+    let seg_path = format!("{dir}/shared-quarantined.jsonl");
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(r"A\\ud800B", 1, 1, "")]);
+    bytes.extend_from_slice(
+        b"{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"A\\ud800B\",\"a\":1,\"a\":2}\n",
+    );
+    put(&mut fs, &seg_path, &bytes);
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![seg_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+
+    let unrelated = bundle(&l, RUN);
+    assert!(
+        unrelated.defects.is_empty(),
+        "unrelated run must not receive escaped-run quarantined defects, got: {:?}",
+        unrelated.defects
+    );
+    assert!(unrelated.foldable());
+
+    let literal = bundle(&l, literal_id);
+    assert!(
+        literal.defects.is_empty(),
+        "decoded run matching the escaped spelling must not receive escaped-run quarantined defects, got: {:?}",
+        literal.defects
+    );
+    assert!(literal.foldable());
+
+    assert_eq!(l.counts.quarantined, 1);
+    assert_eq!(l.quarantined.len(), 1);
+    let defect = &l.quarantined[0];
+    assert_eq!(defect.code, DefectCode::Quarantined);
+    assert_eq!(defect.run.as_deref(), Some(literal_id));
+    assert!(defect.run_is_escaped);
+}
+
+#[test]
+fn unattributed_file_defects_still_distribute_to_all_runs_in_a_shared_segment() {
+    // Regression guard for flyingrobots/parley-vous#823:
+    // True unattributed (`run: None`) held-back and non-blank quarantined defects in a shared
+    // history segment must continue distributing to every decoded run in that file, while
+    // `DefectCode::Blank` does not.
+    let (mut fs, env) = world_with_home();
+    let dir = "/home/u/.parley/history";
+    let seg_path = format!("{dir}/unattributed.jsonl");
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    // Unattributed held-back line (lone surrogate in payload, no `run` field).
+    bytes.extend_from_slice(b"{\"event\":\"x\",\"t\":1,\"seq\":2,\"bad\":\"\\ud800\"}\n");
+    // Unattributed non-blank quarantined line (not JSON).
+    bytes.extend_from_slice(b"not-json\n");
+    // Unattributed blank line (must stay out of bundle defects).
+    bytes.extend_from_slice(b"\n");
+    put(&mut fs, &seg_path, &bytes);
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![seg_path],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+
+    for run_id in [RUN, RUN2] {
+        let b = bundle(&l, run_id);
+        assert!(
+            !b.foldable(),
+            "{run_id} must not be foldable when the shared file has unattributed defects"
+        );
+        assert_eq!(
+            codes(b),
+            vec![DefectCode::BeyondReaderLimit, DefectCode::Quarantined],
+            "{run_id} must receive unattributed held-back and non-blank quarantined defects only"
+        );
+    }
+    assert_eq!(l.counts.quarantined, 3);
+    assert!(
+        l.quarantined
+            .iter()
+            .all(|d| d.run.is_none() && !d.run_is_escaped)
+    );
+}

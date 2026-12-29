@@ -1250,9 +1250,9 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
 }
 
 /// Validates each record, as merged, against the schema for its pair (§4.5), and reports what is
-/// wrong as a defect of the bundle on the record's first line. A record that is invalid, or only
-/// partly checked, is still a record and its run is still foldable: that is a verdict on the
-/// record's contract, not a line missing from the run.
+/// wrong as a defect of the bundle on the record's first line. An invalid record is still a
+/// record; a protocol record whose validation is [`Validation::Partial`] makes its bundle
+/// non-foldable under contracts Table 1a (see [`Bundle::foldable`]).
 fn validate_records(
     validate: impl Fn(&LoadedRecord) -> Option<Validation>,
     run: &str,
@@ -1494,11 +1494,27 @@ impl LoadedRecord {
     }
 }
 
+/// Whether `record` is a protocol record whose validation is [`Validation::Partial`] (contracts
+/// Table 1a: an unshipped protocol version or undecided constraint may not be folded on).
+fn is_partial_protocol_record(record: &LoadedRecord) -> bool {
+    let Validation::Partial { schema, .. } = &record.validation else {
+        return false;
+    };
+    schema.id.starts_with("parley-vous.")
+        || record
+            .value
+            .get("_schema")
+            .and_then(|s| s.get("id"))
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.starts_with("parley-vous."))
+}
+
 impl Bundle {
     /// Whether a fold may fold this run: false when a line of it is missing from its sequence
-    /// (see [`Bundle::fold_refusals`]).
+    /// (see [`Bundle::fold_refusals`]) or when any protocol record in the bundle has
+    /// [`Validation::Partial`] (contracts Table 1a).
     pub fn foldable(&self) -> bool {
-        self.fold_refusals.is_empty()
+        self.fold_refusals.is_empty() && !self.records.iter().any(is_partial_protocol_record)
     }
 
     /// The defects that are quarantined lines or fragments naming this run (wrong text).
