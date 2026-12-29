@@ -1127,6 +1127,69 @@ fn doctor_routes_output_and_refusals_through_supplied_streams() {
 }
 
 #[test]
+fn cli_schema_discovery_publishes_exact_writer_versions_without_duplicate_end() {
+    // Oracle: spec §4.2 — `parley-vous --schema` must publish each writer schema once at its
+    // shipped version (`2.0.0` for `end`, `redaction`, `history.transform`; `1.0.0` for unchanged
+    // writer schemas), with zero duplicate `parley-vous.end` 1.0.0/2.0.0 conflicts.
+    use std::collections::BTreeMap;
+
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let end_line = schema.stdout.last().expect("discovery emits end");
+    assert_eq!(end_line["event"], "end");
+    let runtime_end_version = end_line["_schema"]["version"].as_str().unwrap();
+    assert_eq!(runtime_end_version, "2.0.0");
+
+    let mut versions_by_id: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in schema.stdout.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        let version = line["version"].as_str().unwrap().to_owned();
+        let embedded = line["schema"]["properties"]["_schema"]["properties"]["version"]["const"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            embedded, version,
+            "schema line {id}@{version} must match embedded schema version"
+        );
+        versions_by_id.entry(id).or_default().push(version);
+    }
+    assert!(
+        versions_by_id.len() >= 14,
+        "expected all writer schemas plus CLI schemas: {versions_by_id:?}"
+    );
+    for (id, versions) in &versions_by_id {
+        assert_eq!(
+            versions.len(),
+            1,
+            "schema {id} must be published exactly once, got {versions:?}"
+        );
+    }
+    for (id, want) in [
+        ("parley-vous.end", "2.0.0"),
+        ("parley-vous.redaction", "2.0.0"),
+        ("parley-vous.history.transform", "2.0.0"),
+        ("parley-vous.run.bootstrap", "1.0.0"),
+        ("parley-vous.receipt.head", "1.0.0"),
+        ("parley-vous.receipt.step", "1.0.0"),
+        ("parley-vous.receipt.inputs", "1.0.0"),
+        ("parley-vous.error", "1.0.0"),
+        ("parley-vous.warning", "1.0.0"),
+        ("parley-vous.startup.failed", "1.0.0"),
+        ("parley-vous.sidecar", "1.0.0"),
+        ("parley-vous.command", "1.0.0"),
+        ("parley-vous.schema", "1.0.0"),
+        ("parley-vous.page", "1.0.0"),
+    ] {
+        assert_eq!(
+            versions_by_id.get(id).map(Vec::as_slice),
+            Some(&[want.to_owned()][..]),
+            "schema {id} must be published at {want}"
+        );
+    }
+}
+
+#[test]
 fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0_schema() {
     // Oracle: spec §4.1–§4.5, declaration.rs, and schemas/parley-vous.doctor.summary.schema.json
     // (2.0.0) (#810).
@@ -1207,4 +1270,87 @@ fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0
         violation_count > 0,
         "envelope-missing must emit at least one doctor.violation"
     );
+}
+
+#[test]
+fn doctor_cli_normalizes_negative_zero_and_fractional_exponent_end_status_without_sink_failure() {
+    // Oracle: issue #818, spec §1.5 (writer rejects -0/fraction/exponent on integer fields),
+    // and schemas/parley-vous.doctor.summary.schema.json (2.0.0).
+    let bootstrap = r#"{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","inv_derivation":"parley-vous/1","run":"01JD3KN8A3B6C1D4E9F2G7H5J8","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KN8A3B6C1D4E9F2G7H5J8.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"},"producer":{"tool":"theme-book","v":"0.2.1","hostname":"unknown"}}"#;
+
+    for (raw_status, expected) in [
+        ("-0", Some(0_i64)),
+        ("-0.0", Some(0)),
+        ("0.0", Some(0)),
+        ("1.0", Some(1)),
+        ("1e2", Some(100)),
+        ("99999999999999999999999999999", None),
+        ("1e30", None),
+    ] {
+        let scene = Scene::new();
+        let capture_path = scene.dir("work").join("stdout.jsonl");
+        let capture_text = format!(
+            "{bootstrap}\n{{\"event\":\"end\",\"t\":1795326412401,\"seq\":7,\"run\":\"01JD3KN8A3B6C1D4E9F2G7H5J8\",\"status\":{raw_status},\"receipt\":\"/work/site/.parley-vous/receipts/01JD3KN8A3B6C1D4E9F2G7H5J8.jsonl\",\"redacted\":false,\"producer\":{{\"tool\":\"count\",\"v\":\"0.1.0\",\"hostname\":\"unknown\"}}}}\n"
+        );
+        std::fs::write(&capture_path, capture_text).unwrap();
+
+        let output = scene
+            .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+            .args(["doctor", "--stdout", capture_path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let raw_stdout = String::from_utf8(output.stdout.clone()).unwrap();
+        let printed = Printed {
+            status: output.status.code(),
+            stdout: lines(&output.stdout),
+            stderr: lines(&output.stderr),
+        };
+
+        assert_eq!(
+            printed.status,
+            Some(1),
+            "raw {raw_status}: expected exit 1 (NON_CONFORMING), got {printed:?}"
+        );
+        assert!(
+            printed.stderr.is_empty(),
+            "raw {raw_status}: unexpected stderr: {printed:?}"
+        );
+        assert!(
+            printed
+                .stdout
+                .iter()
+                .any(|line| line["event"] == "doctor.violation"),
+            "raw {raw_status}: expected doctor.violation line: {printed:?}"
+        );
+        let summary = printed
+            .stdout
+            .iter()
+            .find(|line| line["event"] == "doctor.summary")
+            .unwrap_or_else(|| panic!("raw {raw_status}: missing doctor.summary: {printed:?}"));
+        assert_eq!(summary["verdict"], "NON_CONFORMING", "{summary}");
+        assert!(
+            !raw_stdout.contains("\"status\":-0"),
+            "raw {raw_status}: wire stdout emitted -0: {raw_stdout}"
+        );
+        match expected {
+            Some(value) => {
+                assert_eq!(
+                    summary.get("status").and_then(Value::as_i64),
+                    Some(value),
+                    "raw {raw_status}: expected status {value}, got {summary}"
+                );
+                assert!(
+                    raw_stdout.contains(&format!("\"status\":{value}")),
+                    "raw {raw_status}: wire stdout missing canonical status {value}: {raw_stdout}"
+                );
+            }
+            None => {
+                assert!(
+                    summary.get("status").is_none(),
+                    "raw {raw_status}: out-of-range status should be omitted: {summary}"
+                );
+            }
+        }
+        assert!(assert_every_line_validates(printed.all()) >= 4);
+    }
 }

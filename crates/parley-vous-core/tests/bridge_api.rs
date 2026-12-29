@@ -299,6 +299,59 @@ fn a_discovery_run_is_written_and_ended_within_start_and_has_no_handle() {
 }
 
 #[test]
+fn discovery_schema_versions_match_emitted_end_record_version() {
+    // Oracle: spec §4.2 — `--schema` discovery must advertise every writer schema at its exact
+    // runtime version, including `end`, `redaction`, and `history.transform` at `2.0.0`.
+    use std::collections::BTreeMap;
+
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let outcome = start(&mut bridge, &mut world, COUNT, r#"{"argv":["--schema"]}"#);
+    assert_eq!(code(&outcome), "run.discovered");
+    assert_eq!(outcome["status"], json!(0));
+
+    let lines: Vec<Value> = world
+        .stdout()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect();
+    let end_line = lines.last().expect("discovery run emits end");
+    assert_eq!(end_line["event"], "end");
+    let runtime_end_version = end_line["_schema"]["version"].as_str().unwrap();
+    assert_eq!(runtime_end_version, "2.0.0");
+
+    let mut writer_schemas: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in lines.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        if id.starts_with("parley-vous.") {
+            writer_schemas
+                .entry(id)
+                .or_default()
+                .push(line["version"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(writer_schemas.len(), 14, "{writer_schemas:?}");
+    assert_eq!(
+        writer_schemas.get("parley-vous.end").map(Vec::as_slice),
+        Some(&[runtime_end_version.to_owned()][..]),
+        "discovered parley-vous.end schema must match emitted end record version"
+    );
+    assert_eq!(
+        writer_schemas
+            .get("parley-vous.redaction")
+            .map(Vec::as_slice),
+        Some(&["2.0.0".to_owned()][..]),
+        "discovered parley-vous.redaction schema must be 2.0.0"
+    );
+    assert_eq!(
+        writer_schemas
+            .get("parley-vous.history.transform")
+            .map(Vec::as_slice),
+        Some(&["2.0.0".to_owned()][..]),
+        "discovered parley-vous.history.transform schema must be 2.0.0"
+    );
+}
+
+#[test]
 fn a_run_that_cannot_start_returns_its_startup_code_status_three_and_its_stderr_line() {
     // Oracle: spec §3.2: no command named of a tool with several is startup.unknown_command, status 3.
     let (mut bridge, mut world) = (Bridge::new(), World::new());

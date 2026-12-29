@@ -12,7 +12,9 @@ use crate::write::copies::Copies;
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::{LineParts, render_line};
-use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers_at};
+use crate::write::scrub::{
+    Pointer, Scrub, check_publishable, scrub_body_pointers_at, scrub_body_pointers_with_context,
+};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::{escape, shape_for};
 use crate::write::withhold::{Check, judge};
@@ -473,7 +475,9 @@ impl LineWriter {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let parts_scrubbed = self.scrub_parts(record, scrub, check, wanted)?;
+        let projection_context =
+            crate::write::ProjectionContext::for_line(record, scrub, check.receipt_only);
+        let parts_scrubbed = self.scrub_parts(record, scrub, check, wanted, projection_context)?;
         let Scrubbed {
             body,
             found,
@@ -534,8 +538,6 @@ impl LineWriter {
             source_member_order: record.source_member_order,
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
-        let projection_context =
-            crate::write::ProjectionContext::for_line(record, scrub, check.receipt_only);
         let stream = if own.is_empty() || matches!(wanted, Wanted::ReceiptAlone) {
             None
         } else {
@@ -584,12 +586,18 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
         wanted: Wanted,
+        projection_context: crate::write::ProjectionContext,
     ) -> Result<Scrubbed, Refusal> {
         let places = self.honoured_places(record);
         let is_own = |name: &str| check.receipt_only.contains(&name);
         if !record.body().keys().any(|name| is_own(name)) {
-            let (body, found) =
-                scrub_body_pointers_at(record.body(), &self.secrets, scrub, &places)?;
+            let (body, found) = scrub_body_pointers_with_context(
+                record.body(),
+                &self.secrets,
+                scrub,
+                &places,
+                projection_context,
+            )?;
             check_publishable(&self.secrets, &found)?;
             return Ok(Scrubbed {
                 body,
@@ -608,8 +616,13 @@ impl LineWriter {
             };
             part.insert(name.clone(), member.clone());
         }
-        let (mut body, mut found) =
-            scrub_body_pointers_at(&builders, &self.secrets, scrub, &places)?;
+        let (mut body, mut found) = scrub_body_pointers_with_context(
+            &builders,
+            &self.secrets,
+            scrub,
+            &places,
+            projection_context,
+        )?;
         // Only the core can supply this trace object. Its string is untrusted, while the fixed
         // detail and stack/traceback keys remain writer-owned. Caller extras always use Tool.
         let receipt_scrub = if wanted == Wanted::WithCapturedTrace {
