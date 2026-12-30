@@ -1163,6 +1163,33 @@ fn read_quarantined_sidecar(
     None
 }
 
+/// Resolves a single `sidecar` record belonging to a specific framed receipt file, independent of
+/// cross-file `(run, seq)` deduplication during bundle folding (spec §2.5).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper mirroring resolve_sidecar inputs for per-receipt evidence"
+)]
+pub(super) fn resolve_receipt_sidecar(
+    fs: &impl Filesystem,
+    run: &str,
+    kind: Where,
+    file: &str,
+    line: usize,
+    seq: u64,
+    obj: &Map<String, Value>,
+    read: (bool, super::NumberProfile<'_>),
+    quarantine_token: Option<&str>,
+) -> SidecarResolution {
+    let event = SidecarEvent {
+        seq,
+        kind,
+        file: file.to_owned(),
+        line,
+        base: obj.clone(),
+    };
+    resolve_sidecar(fs, run, &event, read, quarantine_token).0
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,

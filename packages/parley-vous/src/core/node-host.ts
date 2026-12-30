@@ -331,7 +331,7 @@ export function pathPorts(options: {
       }),
     canonicalize: (path) =>
       byPath<string>(path, () => {
-        const raw = realpathSync(path, { encoding: "buffer" });
+        const raw = realpathSync.native(path, { encoding: "buffer" });
         try {
           return { ok: strictUtf8.decode(raw) };
         } catch {

@@ -386,7 +386,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
     let variants = [
         format!(r#"{{{rest},"format":"date-time"}}"#),
         format!(r#"{{{rest},"multipleOf":2}}"#),
-        format!(r#"{{{rest},"uniqueItems":true}}"#),
+        format!(r#"{{{rest},"contains":{{}}}}"#),
         format!(r##"{{{rest},"$ref":"#/$defs/x","$defs":{{"x":{{}}}}}}"##),
         format!(r#"{{{rest},"$defs":{{}}}}"#),
         format!(r#"{{{rest},"pattern":"^a"}}"#),
@@ -410,7 +410,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
         for fragment in [
             "8675309",
             "multipleOf",
-            "uniqueItems",
+            "contains",
             "date-time",
             "$ref",
             "$defs",
@@ -429,7 +429,7 @@ fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
 fn a_secret_inside_an_unconstrained_string_is_withheld_under_an_unevaluable_schema() {
     // The redacted record would still be valid; "cannot evaluate" is not a pass.
     let mut w = world(&["zq7kx9secret"]);
-    let schema = doc(r#"{"properties":{"note":{"type":"string"}},"uniqueItems":true}"#);
+    let schema = doc(r#"{"properties":{"note":{"type":"string"}},"contains":{}}"#);
     let held = withheld(write(
         &mut w,
         &result(json!({"note": "zq7kx9secret"})),
@@ -453,7 +453,7 @@ fn an_unchecked_refusal_at_a_name_that_is_the_secret_carries_no_secret() {
                 json!({"properties": {"a": {secret: 1}}}),
                 json!({"a": secret}),
             ),
-            (json!({"uniqueItems": true}), json!({secret: 1})),
+            (json!({"contains": {}}), json!({secret: 1})),
         ] {
             let mut w = world(&[secret]);
             let held = withheld(write(&mut w, &result(body), Some(&schema), &[]));
@@ -712,4 +712,75 @@ fn a_record_built_for_one_writer_cannot_leak_through_another() {
         .line(&mut b.clock, &record, &Scrub::Writer { verbatim: &[] })
         .expect("writable");
     assert!(!line.text().contains("/value"), "{}", line.text());
+}
+
+// flyingrobots/parley-vous#817: redaction under a schema with uniqueItems is evaluated, not unchecked.
+
+#[test]
+fn redaction_under_unique_items_schema_checks_instead_of_withholding_unchecked() {
+    let lens_schema = doc(include_str!(
+        "../../../schemas/parley-vous.lens.schema.json"
+    ));
+    let lens_record = Record::parse(
+        &json!({
+            "event": "lens",
+            "query": {"run": "01M81NYC9E28S33150VJB09002", "seq": 1},
+            "asker": {"tool": "check-zq7kx9secret"},
+            "authority": {
+                "policy": {"id": "local-user", "version": "1.0.0"},
+                "disclosure": "authorized_scope",
+                "narrowing": "none"
+            },
+            "evidence": {
+                "identity": "unidentified",
+                "stable": "unknown",
+                "sources": [{"key": "repository", "kind": "receipts", "location": "repository"}]
+            },
+            "coverage": {
+                "scope": "window",
+                "basis": "listing",
+                "inventory": "established",
+                "examined": "whole"
+            },
+            "validation": {"unvalidated": 0},
+            "view": "everything",
+            "budget": {"records": 100},
+            "window": {"axis": "writer_t", "from": 0, "to": 1_767_312_000_000_i64},
+            "loss": {"bound": "none_in_scope", "by": [], "excluded": 0, "folded": 0},
+            "runs": [{
+                "run": "01M81NYC9E28S33150VJB09001",
+                "reported": {
+                    "terminal": "end",
+                    "code": 0,
+                    "source": {"run": "01M81NYC9E28S33150VJB09001", "seq": 2}
+                },
+                "assessment": {"status": "succeeded"},
+                "dropped": ["resolved", "argv"]
+            }],
+            "records": [],
+            "_schema": {"id": "parley-vous.lens", "version": "2.0.0"}
+        })
+        .to_string(),
+    )
+    .expect("lens record");
+    let mut w = world(&["zq7kx9secret"]);
+    let line = write(&mut w, &lens_record, Some(&lens_schema), &[])
+        .expect("redacted lens@2.0.0 must validate and not withhold as redaction.schema_unchecked");
+    assert!(line.text().contains("check-[redacted]"), "{}", line.text());
+    assert!(!line.text().contains("zq7kx9secret"), "{}", line.text());
+
+    // When redaction turns two distinct secrets into identical "[redacted]" entries inside a
+    // uniqueItems: true array, the refusal is a conflict (not unchecked).
+    let mut w = world(&["alpha9secret", "beta9secret"]);
+    let unique_tags = doc(
+        r#"{"type":"object","required":["tags"],"properties":{"tags":{"type":"array","items":{"type":"string"},"uniqueItems":true}}}"#,
+    );
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"tags": ["alpha9secret", "beta9secret"]})),
+        Some(&unique_tags),
+        &[],
+    ));
+    assert_eq!(held.code(), REDACTION_CONFLICT_CODE);
+    assert_eq!(held.pointers(), ["/tags"]);
 }

@@ -873,12 +873,7 @@ fn every_shipped_schema_is_inside_the_subset_the_writer_re_validates_with() {
             continue;
         }
         let schema: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let want = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| *n == "parley-vous.lens.schema.json")
-            .map(|_| String::from("a keyword outside the subset"));
-        assert_eq!(subset_gap(&schema), want, "{}", path.display());
+        assert_eq!(subset_gap(&schema), None, "{}", path.display());
         if schema.get("$id").and_then(Value::as_str).is_some() {
             // Non-message payload schemas (`@parley_vous_payload`) carry no `$id` and are not
             // registered in `Validator::shipped()`.
@@ -1497,6 +1492,151 @@ fn an_opening_line_that_failed_to_append_is_described_as_reserved_not_delivered(
     let because = step["because"].as_str().unwrap();
     assert!(because.contains("seq 1 is reserved for"), "{because}");
     assert!(!because.contains("reaches the stream"), "{because}");
+}
+
+// flyingrobots/parley-vous#817: parley-vous.lens@2.0.0 uses `uniqueItems: true` on runs[].dropped
+// and must sit inside the writer declared-schema subset with zero exemption.
+
+fn lens_2_0_0_body(asker_tool: &str, dropped: &[&str]) -> parley_vous_core::write::Record {
+    record(
+        &json!({
+            "event": "lens",
+            "query": {"run": "01M81NYC9E28S33150VJB09002", "seq": 1},
+            "asker": {"tool": asker_tool},
+            "authority": {
+                "policy": {"id": "local-user", "version": "1.0.0"},
+                "disclosure": "authorized_scope",
+                "narrowing": "none"
+            },
+            "evidence": {
+                "identity": "unidentified",
+                "stable": "unknown",
+                "sources": [{"key": "repository", "kind": "receipts", "location": "repository"}]
+            },
+            "coverage": {
+                "scope": "window",
+                "basis": "listing",
+                "inventory": "established",
+                "examined": "whole"
+            },
+            "validation": {"unvalidated": 0},
+            "view": "everything",
+            "budget": {"records": 100},
+            "window": {"axis": "writer_t", "from": 0, "to": 1_767_312_000_000_i64},
+            "loss": {"bound": "none_in_scope", "by": [], "excluded": 0, "folded": 0},
+            "runs": [{
+                "run": "01M81NYC9E28S33150VJB09001",
+                "reported": {
+                    "terminal": "end",
+                    "code": 0,
+                    "source": {"run": "01M81NYC9E28S33150VJB09001", "seq": 2}
+                },
+                "assessment": {"status": "succeeded"},
+                "dropped": dropped
+            }],
+            "records": [],
+            "_schema": {"id": "parley-vous.lens", "version": "2.0.0"}
+        })
+        .to_string(),
+    )
+}
+
+#[test]
+fn lens_2_0_0_schema_is_inside_the_writer_subset_without_exemption() {
+    let raw = include_str!("../../../schemas/parley-vous.lens.schema.json");
+    let schema: Value = serde_json::from_str(raw).unwrap();
+    assert_eq!(subset_gap(&schema), None);
+}
+
+#[test]
+fn projected_and_redacted_lens_2_0_0_lines_validate_without_unchecked_warnings() {
+    let lens_schema: Value = serde_json::from_str(include_str!(
+        "../../../schemas/parley-vous.lens.schema.json"
+    ))
+    .unwrap();
+
+    // 1. Valid projection + redaction of a parley-vous.lens@2.0.0 line:
+    //    no history.transform_uncheckable, no redaction.schema_unchecked, no output.record_unchecked.
+    let mut h = host();
+    let mut p = proc();
+    let mut cfg = how("count");
+    cfg.secrets = &["zq7kx9secret"];
+    let mut run = start_with(&mut h, &mut p, cfg, move |run| {
+        run.hold_schema("parley-vous.lens", "2.0.0", lens_schema);
+        run.project_history(named("identity"), tf(|r| Ok(Some(r))))
+            .unwrap();
+    });
+    let lens_clean = lens_2_0_0_body("check-clean", &["resolved", "argv"]);
+    let lens_secret = lens_2_0_0_body("check-zq7kx9secret", &["resolved", "argv"]);
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Stdout,
+        &lens_clean,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Stdout,
+        &lens_secret,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+
+    let receipt = receipt_text(&h, &run);
+    let stream_text = text(&h, SEGMENT);
+    assert!(!receipt.contains("zq7kx9secret"));
+    assert!(!stream_text.contains("zq7kx9secret"));
+    assert_eq!(withheld_warnings(&receipt), Vec::<Value>::new());
+    for sink in [&receipt, &stream(&p, StreamName::Stderr)] {
+        for line in parsed(sink) {
+            let code = line["code"].as_str().unwrap_or_default();
+            assert_ne!(code, TRANSFORM_UNCHECKABLE_CODE, "{line}");
+            assert_ne!(code, "redaction.schema_unchecked", "{line}");
+            assert_ne!(code, "output.record_unchecked", "{line}");
+        }
+    }
+    let projected_lenses: Vec<Value> = segment(&h)
+        .into_iter()
+        .filter(|l| l["event"] == "lens")
+        .collect();
+    assert_eq!(projected_lenses.len(), 2);
+    assert_eq!(projected_lenses[0]["asker"]["tool"], "check-clean");
+    assert_eq!(projected_lenses[1]["asker"]["tool"], "check-[redacted]");
+    assert!(all_valid(&receipt) > 0);
+    assert!(all_valid(&stream_text) > 0);
+
+    // 2. A transform that introduces a duplicate into runs[0].dropped is withheld as
+    //    history.transform_invalid (not passed, and not history.transform_uncheckable).
+    let mut h = host();
+    let mut p = proc();
+    let duplicate_dropped = tf(|mut r| {
+        if r["event"] == "lens" {
+            r["runs"][0]["dropped"] = json!(["resolved", "resolved"]);
+        }
+        Ok(Some(r))
+    });
+    let mut run = projected_run(&mut h, &mut p, "dup-dropped", duplicate_dropped);
+    emit(
+        &mut h,
+        &mut p,
+        &mut run,
+        Route::Stdout,
+        &lens_2_0_0_body("check-clean", &["resolved", "argv"]),
+    );
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    let found = withheld_warnings(&receipt_text(&h, &run));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["code"], TRANSFORM_INVALID_CODE);
+    assert!(
+        segment(&h).iter().all(|l| l["event"] != "lens"),
+        "duplicate runs[].dropped must be withheld from history"
+    );
 }
 
 // Regression tests for flyingrobots/parley-vous#809:
