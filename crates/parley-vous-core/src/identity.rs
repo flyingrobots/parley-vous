@@ -926,6 +926,7 @@ pub struct BuiltManifest {
 
 /// Reasons the encoder refuses to build a canonical manifest (spec §2.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ManifestRefusal {
     /// A string contained an unpaired UTF-16 surrogate.
     UnpairedSurrogate,
@@ -939,7 +940,8 @@ pub enum ManifestRefusal {
     UnlistedInventoryUnit,
     /// An inventory, receipt, or artifact entry illegally carried `receipt_unit`.
     InventoryEntryForbidsReceiptUnit,
-    /// A sidecar `path` was absolute, contained NUL, or escaped the receipt directory.
+    /// A sidecar `path` was absolute, contained a control character, had a `.`, `..`, or empty
+    /// segment, or escaped the receipt directory.
     SidecarPathEscapes,
     /// A sidecar record lacked a `path` member.
     SidecarPathMissing,
@@ -949,10 +951,24 @@ pub enum ManifestRefusal {
     SidecarPathNotString,
     /// The manifest input listed no sources.
     EmptySources,
+    /// A source entry had an empty `key`, `kind`, or `location`.
+    InvalidSource,
     /// Two sources shared the same logical key.
     DuplicateSourceKey,
-    /// A sidecar defect entry was missing its required `receipt_unit`.
+    /// An inventory unit carried an undeclared source, a non-relative path, or a missing or
+    /// non-string unit, or a non-sidecar entry carried a non-relative path or a missing or
+    /// non-string unit.
+    InvalidInventoryUnit,
+    /// A non-sidecar entry referenced an undeclared source key.
+    InvalidDefect,
+    /// A `receipt` entry carried a malformed `receipt-bytes/1` commitment.
+    InvalidCommitment,
+    /// An `artifact` entry carried a malformed `artifact-bytes/1` commitment.
+    InvalidArtifact,
+    /// A sidecar defect entry referenced an undeclared source or lacked a non-empty `receipt_unit`.
     InvalidSidecarDefect,
+    /// A sidecar defect entry named a `(source, receipt_unit)` with no matching `receipt` entry.
+    UnknownSidecarReceipt,
 }
 
 impl ManifestRefusal {
@@ -970,13 +986,23 @@ impl ManifestRefusal {
             Self::SidecarPathEmpty => "sidecar_path_empty",
             Self::SidecarPathNotString => "sidecar_path_not_string",
             Self::EmptySources => "empty_sources",
+            Self::InvalidSource => "invalid_source",
             Self::DuplicateSourceKey => "duplicate_source_key",
+            Self::InvalidInventoryUnit => "invalid_inventory_unit",
+            Self::InvalidDefect => "invalid_defect",
+            Self::InvalidCommitment => "invalid_commitment",
+            Self::InvalidArtifact => "invalid_artifact",
             Self::InvalidSidecarDefect => "invalid_sidecar_defect",
+            Self::UnknownSidecarReceipt => "unknown_sidecar_receipt",
         }
     }
 }
 
-fn validate_unit_utf8(unit: &ManifestUnit) -> Result<String, ManifestRefusal> {
+fn decode_unit_str(
+    unit: &ManifestUnit,
+    missing_err: ManifestRefusal,
+    not_string_err: ManifestRefusal,
+) -> Result<String, ManifestRefusal> {
     match unit {
         ManifestUnit::Utf8(s) => Ok(s.clone()),
         ManifestUnit::RawBytes(bytes) => core::str::from_utf8(bytes)
@@ -985,23 +1011,41 @@ fn validate_unit_utf8(unit: &ManifestUnit) -> Result<String, ManifestRefusal> {
         ManifestUnit::Utf16CodeUnits(units) => {
             String::from_utf16(units).map_err(|_| ManifestRefusal::UnpairedSurrogate)
         }
-        ManifestUnit::Missing => Err(ManifestRefusal::SidecarPathMissing),
-        ManifestUnit::NotString => Err(ManifestRefusal::SidecarPathNotString),
+        ManifestUnit::Missing => Err(missing_err),
+        ManifestUnit::NotString => Err(not_string_err),
     }
 }
 
-fn sidecar_path_escapes(path: &str) -> bool {
-    if path.starts_with('/') || path.starts_with('\\') || path.contains('\0') {
-        return true;
+/// Validates a relative logical inventory unit coordinate (spec §2.5: no absolute path,
+/// Windows drive prefix, or `.`/`..`/empty segment).
+fn is_valid_inventory_unit(unit: &str) -> bool {
+    if unit.is_empty() || unit.starts_with('/') {
+        return false;
     }
-    let bytes = path.as_bytes();
-    if bytes.len() >= 2
+    let bytes = unit.as_bytes();
+    if bytes.len() >= 3
         && bytes.first().is_some_and(u8::is_ascii_alphabetic)
         && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(b'/' | b'\\'))
     {
-        return true;
+        return false;
     }
-    path.split(['/', '\\']).any(|seg| seg == "..")
+    unit.split('/').all(|seg| !matches!(seg, "" | "." | ".."))
+}
+
+fn sidecar_path_escapes(path: &str) -> bool {
+    !crate::format::relative_path(path)
+}
+
+fn validate_manifest_id(
+    id: &ManifestId,
+    expected_over: &str,
+    err: ManifestRefusal,
+) -> Result<(), ManifestRefusal> {
+    if id.over != expected_over || id.alg != "sha256" || !crate::format::sha256(&id.hex) {
+        return Err(err);
+    }
+    Ok(())
 }
 
 /// Escapes a valid UTF-8 string according to spec §2.5 canonical encoding rule 4.
@@ -1048,31 +1092,85 @@ fn encode_id(out: &mut String, id: &ManifestId) {
     out.push('}');
 }
 
+struct ManifestBuildState<'a> {
+    source_keys: &'a BTreeSet<&'a str>,
+    required_inventory: &'a BTreeSet<(String, String)>,
+    covered_inventory: BTreeSet<(String, String)>,
+    receipt_pairs: BTreeSet<(String, String)>,
+    sidecar_receipt_refs: Vec<(String, String)>,
+    seen_sidecar_defects: BTreeSet<(String, String, String, ManifestDefectCode)>,
+}
+
+fn validate_inventory_entry_coord(
+    source: &str,
+    receipt_unit: Option<&ManifestUnit>,
+    unit: &ManifestUnit,
+    state: &mut ManifestBuildState<'_>,
+) -> Result<String, ManifestRefusal> {
+    if receipt_unit.is_some() {
+        return Err(ManifestRefusal::InventoryEntryForbidsReceiptUnit);
+    }
+    if !state.source_keys.contains(source) {
+        return Err(ManifestRefusal::InvalidDefect);
+    }
+    let unit_str = decode_unit_str(
+        unit,
+        ManifestRefusal::InvalidInventoryUnit,
+        ManifestRefusal::InvalidInventoryUnit,
+    )?;
+    if !is_valid_inventory_unit(&unit_str) {
+        return Err(ManifestRefusal::InvalidInventoryUnit);
+    }
+    let pair = (String::from(source), unit_str.clone());
+    if !state.required_inventory.contains(&pair) {
+        return Err(ManifestRefusal::UnlistedInventoryUnit);
+    }
+    state.covered_inventory.insert(pair);
+    Ok(unit_str)
+}
+
 fn encode_sidecar_defect(
     source: &str,
     receipt_unit: Option<&ManifestUnit>,
     unit: &ManifestUnit,
     code: ManifestDefectCode,
-    seen_sidecar_defects: &mut BTreeSet<(String, String, String, ManifestDefectCode)>,
+    state: &mut ManifestBuildState<'_>,
 ) -> Result<Option<String>, ManifestRefusal> {
+    if !state.source_keys.contains(source) {
+        return Err(ManifestRefusal::InvalidSidecarDefect);
+    }
     let Some(ru) = receipt_unit else {
         return Err(ManifestRefusal::InvalidSidecarDefect);
     };
-    let ru_str = validate_unit_utf8(ru)?;
-    let unit_str = match unit {
-        ManifestUnit::Missing => return Err(ManifestRefusal::SidecarPathMissing),
-        ManifestUnit::NotString => return Err(ManifestRefusal::SidecarPathNotString),
-        other => validate_unit_utf8(other)?,
-    };
+    let ru_str = decode_unit_str(
+        ru,
+        ManifestRefusal::InvalidSidecarDefect,
+        ManifestRefusal::InvalidSidecarDefect,
+    )?;
+    if ru_str.is_empty() {
+        return Err(ManifestRefusal::InvalidSidecarDefect);
+    }
+    let unit_str = decode_unit_str(
+        unit,
+        ManifestRefusal::SidecarPathMissing,
+        ManifestRefusal::SidecarPathNotString,
+    )?;
     if unit_str.is_empty() {
         return Err(ManifestRefusal::SidecarPathEmpty);
     }
     if sidecar_path_escapes(&unit_str) {
         return Err(ManifestRefusal::SidecarPathEscapes);
     }
+    state
+        .sidecar_receipt_refs
+        .push((String::from(source), ru_str.clone()));
     // Deduplicate per (source, receipt_unit, unit, code) per spec §2.5.
-    if !seen_sidecar_defects.insert((String::from(source), ru_str.clone(), unit_str.clone(), code))
-    {
+    if !state.seen_sidecar_defects.insert((
+        String::from(source),
+        ru_str.clone(),
+        unit_str.clone(),
+        code,
+    )) {
         return Ok(None);
     }
     let mut out = String::new();
@@ -1090,8 +1188,7 @@ fn encode_sidecar_defect(
 
 fn encode_entry(
     entry: &ManifestEntry,
-    covered_inventory: &mut BTreeSet<(String, String)>,
-    seen_sidecar_defects: &mut BTreeSet<(String, String, String, ManifestDefectCode)>,
+    state: &mut ManifestBuildState<'_>,
 ) -> Result<Option<String>, ManifestRefusal> {
     match entry {
         ManifestEntry::Receipt {
@@ -1100,11 +1197,16 @@ fn encode_entry(
             unit,
             id,
         } => {
-            if receipt_unit.is_some() {
-                return Err(ManifestRefusal::InventoryEntryForbidsReceiptUnit);
-            }
-            let unit_str = validate_unit_utf8(unit)?;
-            covered_inventory.insert((source.clone(), unit_str.clone()));
+            let unit_str =
+                validate_inventory_entry_coord(source, receipt_unit.as_ref(), unit, state)?;
+            validate_manifest_id(
+                id,
+                DOMAIN_RECEIPT_BYTES_1,
+                ManifestRefusal::InvalidCommitment,
+            )?;
+            state
+                .receipt_pairs
+                .insert((source.clone(), unit_str.clone()));
             let mut out = String::new();
             out.push_str("{\"kind\":\"receipt\",\"source\":");
             push_canonical_string(&mut out, source);
@@ -1122,11 +1224,13 @@ fn encode_entry(
             copy,
             id,
         } => {
-            if receipt_unit.is_some() {
-                return Err(ManifestRefusal::InventoryEntryForbidsReceiptUnit);
-            }
-            let unit_str = validate_unit_utf8(unit)?;
-            covered_inventory.insert((source.clone(), unit_str.clone()));
+            let unit_str =
+                validate_inventory_entry_coord(source, receipt_unit.as_ref(), unit, state)?;
+            validate_manifest_id(
+                id,
+                DOMAIN_ARTIFACT_BYTES_1,
+                ManifestRefusal::InvalidArtifact,
+            )?;
             let mut out = String::new();
             out.push_str("{\"kind\":\"artifact\",\"source\":");
             push_canonical_string(&mut out, source);
@@ -1147,19 +1251,10 @@ fn encode_entry(
             code,
         } => {
             if *origin_is_sidecar {
-                encode_sidecar_defect(
-                    source,
-                    receipt_unit.as_ref(),
-                    unit,
-                    *code,
-                    seen_sidecar_defects,
-                )
+                encode_sidecar_defect(source, receipt_unit.as_ref(), unit, *code, state)
             } else {
-                if receipt_unit.is_some() {
-                    return Err(ManifestRefusal::InventoryEntryForbidsReceiptUnit);
-                }
-                let unit_str = validate_unit_utf8(unit)?;
-                covered_inventory.insert((source.clone(), unit_str.clone()));
+                let unit_str =
+                    validate_inventory_entry_coord(source, receipt_unit.as_ref(), unit, state)?;
                 let mut out = String::new();
                 out.push_str("{\"kind\":\"defect\",\"source\":");
                 push_canonical_string(&mut out, source);
@@ -1178,9 +1273,11 @@ fn encode_entry(
 ///
 /// # Errors
 ///
-/// Returns a [`ManifestRefusal`] when sources are empty or duplicated, any unit name is invalid
-/// UTF-8 or holds an unpaired surrogate, an inventory unit is unopened, an entry violates the
-/// `receipt_unit` or sidecar path rules, or two non-deduplicated entries encode to identical bytes.
+/// Returns a [`ManifestRefusal`] when sources are empty, malformed, or duplicated, any source key
+/// on an inventory unit or entry is undeclared, any unit name is invalid UTF-8, holds an unpaired
+/// surrogate, or is not a valid relative coordinate, any commitment fails domain/digest checks, an
+/// inventory unit is unopened or unlisted, a sidecar defect violates path or `receipt_unit` rules
+/// or references no receipt entry, or two non-deduplicated entries encode to identical bytes.
 pub fn build_manifest(input: &ManifestInput) -> Result<BuiltManifest, ManifestRefusal> {
     if input.sources.is_empty() {
         return Err(ManifestRefusal::EmptySources);
@@ -1189,6 +1286,9 @@ pub fn build_manifest(input: &ManifestInput) -> Result<BuiltManifest, ManifestRe
     let mut source_keys = BTreeSet::new();
     let mut encoded_sources = Vec::with_capacity(input.sources.len());
     for src in &input.sources {
+        if src.key.is_empty() || src.kind.is_empty() || src.location.is_empty() {
+            return Err(ManifestRefusal::InvalidSource);
+        }
         if !source_keys.insert(src.key.as_str()) {
             return Err(ManifestRefusal::DuplicateSourceKey);
         }
@@ -1196,33 +1296,46 @@ pub fn build_manifest(input: &ManifestInput) -> Result<BuiltManifest, ManifestRe
     }
     encoded_sources.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
 
-    let mut required_inventory: Vec<(String, String)> =
-        Vec::with_capacity(input.inventory_units.len());
+    let mut required_inventory = BTreeSet::new();
     for inv in &input.inventory_units {
-        required_inventory.push((inv.source.clone(), validate_unit_utf8(&inv.unit)?));
+        if !source_keys.contains(inv.source.as_str()) {
+            return Err(ManifestRefusal::InvalidInventoryUnit);
+        }
+        let unit_str = decode_unit_str(
+            &inv.unit,
+            ManifestRefusal::InvalidInventoryUnit,
+            ManifestRefusal::InvalidInventoryUnit,
+        )?;
+        if !is_valid_inventory_unit(&unit_str) {
+            return Err(ManifestRefusal::InvalidInventoryUnit);
+        }
+        required_inventory.insert((inv.source.clone(), unit_str));
     }
 
-    let mut covered_inventory = BTreeSet::new();
-    let mut seen_sidecar_defects = BTreeSet::new();
+    let mut state = ManifestBuildState {
+        source_keys: &source_keys,
+        required_inventory: &required_inventory,
+        covered_inventory: BTreeSet::new(),
+        receipt_pairs: BTreeSet::new(),
+        sidecar_receipt_refs: Vec::new(),
+        seen_sidecar_defects: BTreeSet::new(),
+    };
     let mut encoded_entries: Vec<String> = Vec::with_capacity(input.entries.len());
 
     for entry in &input.entries {
-        if let Some(encoded) =
-            encode_entry(entry, &mut covered_inventory, &mut seen_sidecar_defects)?
-        {
+        if let Some(encoded) = encode_entry(entry, &mut state)? {
             encoded_entries.push(encoded);
         }
     }
 
     for key in &required_inventory {
-        if !covered_inventory.contains(key) {
+        if !state.covered_inventory.contains(key) {
             return Err(ManifestRefusal::InventoryUnitUnopened);
         }
     }
-    let required_set: BTreeSet<&(String, String)> = required_inventory.iter().collect();
-    for key in &covered_inventory {
-        if !required_set.contains(key) {
-            return Err(ManifestRefusal::UnlistedInventoryUnit);
+    for ref_pair in &state.sidecar_receipt_refs {
+        if !state.receipt_pairs.contains(ref_pair) {
+            return Err(ManifestRefusal::UnknownSidecarReceipt);
         }
     }
 
