@@ -247,7 +247,7 @@ jobs:
 
   build-npm:
     needs: [gate, build-core, build-directories]
-    if: always() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || (needs.build-core.result == 'success' && needs.build-directories.result == 'success'))
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || (needs.build-core.result == 'success' && needs.build-directories.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -323,7 +323,7 @@ jobs:
 
   build-python:
     needs: [gate, build-core]
-    if: always() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || needs.build-core.result == 'success')
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || needs.build-core.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -468,7 +468,7 @@ jobs:
 
   evidence:
     needs: [gate, build-npm, build-python, build-crates]
-    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -568,7 +568,7 @@ jobs:
 
   publish:
     needs: [gate, build-npm, build-python, build-crates, evidence]
-    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.evidence.result == 'success' && needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true }}
     # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
     # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
     runs-on: ubuntu-latest
@@ -679,7 +679,7 @@ jobs:
 
   verify:
     needs: [gate, publish]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.publish.result == 'success' && needs.gate.outputs.dry_run != 'true' }}
     # D3: GitHub-hosted runner for independent post-publish verification.
     runs-on: ubuntu-latest
     steps:
@@ -706,7 +706,7 @@ jobs:
 
   github-release:
     needs: [gate, build-npm, build-python, build-crates, verify]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.verify.result == 'success' && needs.gate.outputs.dry_run != 'true' }}
     # D3: GitHub-hosted runner for privileged release creation.
     runs-on: ubuntu-latest
     permissions:
@@ -773,7 +773,7 @@ jobs:
 
   dry-run-verify:
     needs: [gate, build-npm, build-python, build-crates]
-    if: needs.gate.outputs.dry_run == 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.gate.outputs.dry_run == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -807,7 +807,7 @@ jobs:
 
   publish-pypi-only:
     needs: [gate, build-python]
-    if: inputs.publish_pypi_only == true && needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-python.result == 'success' && inputs.publish_pypi_only == true && needs.gate.outputs.dry_run != 'true' }}
     # D3: Strictly GitHub-hosted runner for OIDC trusted publishing.
     runs-on: ubuntu-latest
     environment: release

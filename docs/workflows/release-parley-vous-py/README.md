@@ -7,7 +7,7 @@ How a version of the Python `parley-vous` wheel (`packages/parley-vous-py`) is r
 Follow these steps in order so every released wheel is bound to a verified core build and passes the release gate before a tag is pushed.
 
 1. Record the changes under a heading for the new version in `packages/parley-vous-py/CHANGELOG.md`: `## [X.Y.Z] — unreleased` while pending, and `## [X.Y.Z] — YYYY-MM-DD`, dated with the release day, in the pull request that prepares the release. Note the release in the root `CHANGELOG.md`.
-2. Align the lockstep version across `packages/parley-vous-py/pyproject.toml`, `packages/parley-vous/package.json`, `crates/parley-vous-core/Cargo.toml`, and `crates/parley-vous/Cargo.toml` (and internal `=X.Y.Z` pins).
+2. Align the lockstep version across `packages/parley-vous-py/pyproject.toml`, `packages/parley-vous/package.json`, `crates/parley-vous-core/Cargo.toml`, `crates/parley-vous/Cargo.toml`, and `crates/wesley-parley-vous/Cargo.toml` (and internal `=X.Y.Z` pins).
 3. Merge that pull request to `main` with a green `checks` workflow.
 4. Build the staged wheel (`bun scripts/build-py-wheel.ts --out dist`) and run the gate on `main` at the merge commit, with a clean tree:
 
@@ -19,8 +19,8 @@ Follow these steps in order so every released wheel is bound to a verified core 
 
 5. Tag the merge commit on `main` as `vX.Y.Z` and push the tag, but only after it exits `0`. A pushed tag cannot be taken back, which is why the gate comes first. Exit `1` means refused: its last line, `gate.result`, names the schema identities that block the release.
 
-> [!WARNING]
-> **Live evidence-report limitation on `main`:** On non-dry-run runs (`dry_run != true` and `publish_pypi_only != true`), the `evidence` job in `.github/workflows/release-lockstep.yml` currently reads a reviewed report from the checked-out tree (`release-evidence/vX.Y.Z.json` on tag pushes, or `inputs.evidence_report_path` on `workflow_dispatch`) and validates `report.commit == github.sha` plus all four built artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`) via `bun run release-gate -- check-evidence`. Because committing that report into the repository changes `github.sha`, a self-referential committed report cannot satisfy `--commit "${{ github.sha }}"` (`evidence.commit_mismatch`). Supplying reviewed evidence out-of-band against an already-fixed release commit requires updating `.github/workflows/release-lockstep.yml` (tracked under `flyingrobots/parley-vous#224`) before cutting the first live `vX.Y.Z` publish; dry runs (`dry_run=true`) skip the `evidence` job.
+> [!NOTE]
+> **Two-run candidate-to-release evidence flow:** For a live publication (`dry_run=false`), run a dry-run candidate build (`release-lockstep.yml` with `dry_run=true`) at the tagged commit first to obtain the exact five artifact digests, upload the reviewed evidence report via `.github/workflows/upload-release-evidence.yml` (artifact `release-evidence`, root file `release-evidence.json`), and dispatch `.github/workflows/release-lockstep.yml` at `vX.Y.Z` with `dry_run=false`, `candidate_run_id=<dry-run-id>`, and `evidence_run_id=<upload-run-id>`. The workflow verifies and reuses the exact candidate artifacts and validates `report.commit == github.sha` plus all five artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`, `crates-wesley`) via `bun run release-gate -- check-evidence`. See [RELEASE.md](../../../RELEASE.md) for the full procedure.
 
 The `vX.Y.Z` tag starts `.github/workflows/release-lockstep.yml`, which builds, gates, publishes, and verifies all public surfaces together.
 
@@ -29,7 +29,7 @@ The `vX.Y.Z` tag starts `.github/workflows/release-lockstep.yml`, which builds, 
 | `gate` | Checks lockstep version alignment and runs `bun run generate:check` on full history. |
 | `build-core` | Compiles `parley-vous-wasm` once and records its pinned SHA-256 identity. |
 | `build-python` | Runs `scripts/build-py-wheel.ts` to stage `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 `.pyi` stubs, builds the wheel, and runs `bun run release-gate -- parley-vous-py` on that wheel. |
-| `evidence` | Runs when `dry_run != true` and `publish_pypi_only != true`: collects built artifacts, computes `artifacts.json`, stages `release-evidence/vX.Y.Z.json` (or `inputs.evidence_report_path`, failing closed if absent), and validates it against `github.sha` and all four artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`) via `bun run release-gate -- check-evidence`. |
+| `evidence` | Runs when `dry_run != true` and `publish_pypi_only != true`: collects the five verified artifacts (from the current run or `candidate_run_id`), computes `artifacts.json`, stages `release-evidence.json` from `inputs.evidence_run_id` (uploaded via `upload-release-evidence.yml`) or `inputs.evidence_report_path` / `release-evidence/vX.Y.Z.json` (failing closed if absent or if both inputs are set), and validates it against `github.sha` and all five artifact SHA-256 digests (`npm`, `pypi`, `crates-core`, `crates-main`, `crates-wesley`) via `bun run release-gate -- check-evidence`. |
 | `publish` | Runs on `ubuntu-latest` behind the protected `release` environment approval gate and publishes the verified wheel to PyPI via OIDC trusted publishing. |
 | `verify` / `github-release` | Confirms PyPI serves the exact recorded digest and attaches the wheel, `artifacts.json`, `receipts/*.json`, and `verdict.json` to the GitHub release. |
 

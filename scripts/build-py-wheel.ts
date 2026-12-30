@@ -94,12 +94,18 @@ with zipfile.ZipFile(wheel_path, "r") as zin:
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for item in zin.infolist():
+            for item in sorted(zin.infolist(), key=lambda entry: entry.filename):
                 if item.filename in injected:
                     continue
                 zi = zipfile.ZipInfo(item.filename, date_time=date_time)
                 zi.compress_type = item.compress_type
-                zi.external_attr = item.external_attr
+                zi.create_system = 3
+                if item.filename.endswith("/"):
+                    zi.external_attr = 0o040755 << 16
+                elif (item.external_attr >> 16) & 0o111:
+                    zi.external_attr = 0o100755 << 16
+                else:
+                    zi.external_attr = 0o100644 << 16
                 if item.filename == record_name:
                     zout.writestr(zi, new_record)
                 else:
@@ -107,7 +113,8 @@ with zipfile.ZipFile(wheel_path, "r") as zin:
             for target in sorted(injected):
                 zi = zipfile.ZipInfo(target, date_time=date_time)
                 zi.compress_type = zipfile.ZIP_DEFLATED
-                zi.external_attr = 0o644 << 16
+                zi.create_system = 3
+                zi.external_attr = 0o100644 << 16
                 zout.writestr(zi, injected[target])
         os.replace(tmp_path, wheel_path)
     except BaseException:

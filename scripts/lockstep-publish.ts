@@ -438,7 +438,7 @@ export async function runLockstepPublish(options: {
     if (surface.id === "crates-parley-vous-core") coreVerified = true;
   }
 
-  // 4. Independent final verification across all 4 published surfaces before declaring `complete`.
+  // 4. Independent final verification across all 5 published surfaces before declaring `complete`.
   const finalVerified = new Map<string, string | undefined>();
   for (const surface of LOCKSTEP_SURFACES) {
     if (stagedIds.has(surface.id)) {

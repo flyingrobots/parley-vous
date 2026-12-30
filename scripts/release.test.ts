@@ -333,7 +333,8 @@ describe("REL-8 the release workflows", () => {
     expect(releaseCmd).toContain("release-meta/artifacts.json");
     expect(releaseCmd).toContain("release-meta/verdict.json");
     expect(releaseCmd).toContain("release-meta/receipts/*.json");
-    expect(w.jobs["dry-run-verify"]!.if).toBe("needs.gate.outputs.dry_run == 'true'");
+    expect(w.jobs["dry-run-verify"]!.if).toContain("needs.gate.outputs.dry_run == 'true'");
+    expect(w.jobs["dry-run-verify"]!.if).toContain("!cancelled()");
     expect(w.jobs["dry-run-verify"]!.environment).toBeUndefined();
     for (const r of runs(w.jobs["dry-run-verify"]!)) {
       expect(PUBLIC.test(r)).toBe(false);

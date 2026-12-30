@@ -394,7 +394,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
 
 describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
   interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string; with?: Record<string, string> }
-  interface Job { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] }
+  interface Job { if?: string; needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] }
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
   test("GATE-9: release-lockstep.yml is the sole release workflow and gates publish behind check-lockstep and build-npm/build-python", () => {
@@ -482,6 +482,61 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     const uvPublishIdx = pypi.steps.findIndex((s) => (s.run ?? "").includes("uv publish"));
     expect(checkEvidenceIdx).toBeGreaterThanOrEqual(0);
     expect(uvPublishIdx).toBeGreaterThan(checkEvidenceIdx);
+  });
+
+  test("GATE-10d: candidate_run_id dispatch does not transitively skip downstream jobs and respects cancellation", () => {
+    const lockstep = jobs("release-lockstep.yml");
+    const needsOf = (name: string): string[] => {
+      const n = lockstep[name]?.needs;
+      return Array.isArray(n) ? n : n ? [n] : [];
+    };
+
+    // Build transitive ancestor set for each job to find every job affected when build-core / build-directories skip.
+    const skippableUpstream = new Set(["build-core", "build-directories"]);
+    const transitiveAncestors = (name: string): Set<string> => {
+      const seen = new Set<string>();
+      const stack = [...needsOf(name)];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        stack.push(...needsOf(cur));
+      }
+      return seen;
+    };
+
+    const downstreamJobs = [
+      "build-npm",
+      "build-python",
+      "evidence",
+      "publish",
+      "verify",
+      "github-release",
+      "dry-run-verify",
+      "publish-pypi-only",
+    ];
+    for (const jobName of Object.keys(lockstep)) {
+      const anc = transitiveAncestors(jobName);
+      const touchesSkippable = [...skippableUpstream].some((u) => anc.has(u));
+      if (!touchesSkippable) continue;
+      expect(downstreamJobs, `unexpected downstream job ${jobName}`).toContain(jobName);
+      const cond = lockstep[jobName]!.if ?? "";
+      expect(cond.startsWith("${{") && cond.endsWith("}}"), `${jobName}.if must be wrapped in \${{ ... }}`).toBe(true);
+      expect(cond, `${jobName}.if must override default success() with !cancelled()`).toContain("!cancelled()");
+      expect(cond, `${jobName}.if must not use always()`).not.toContain("always()");
+      for (const dep of needsOf(jobName)) {
+        if (skippableUpstream.has(dep)) continue;
+        expect(cond, `${jobName}.if must require needs.${dep}.result == 'success'`).toContain(
+          `needs.${dep}.result == 'success'`,
+        );
+      }
+    }
+
+    // Confirm candidate-reuse dispatch allows evidence and publish to run when build-core and build-directories are skipped.
+    expect(lockstep["build-core"]!.if).toBe("inputs.candidate_run_id == ''");
+    expect(lockstep["build-directories"]!.if).toBe("inputs.candidate_run_id == ''");
+    expect(lockstep["build-npm"]!.if).toContain("inputs.candidate_run_id != ''");
+    expect(lockstep["build-python"]!.if).toContain("inputs.candidate_run_id != ''");
   });
 });
 
