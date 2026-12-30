@@ -20,7 +20,7 @@ const ANNOTATIONS = new Set(["$schema", "$id", "$anchor", "$comment", "title", "
 const SUPPORTED = new Set([
   ...ANNOTATIONS,
   "type", "const", "enum", "required", "properties", "additionalProperties", "items",
-  "minItems", "maxItems", "minLength", "maxLength", "minimum", "maximum",
+  "minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "minimum", "maximum",
   "exclusiveMinimum", "exclusiveMaximum", "minProperties", "maxProperties",
   "pattern", "format", "not", "anyOf", "allOf", "oneOf", "if", "then", "else",
 ]);
@@ -85,6 +85,7 @@ function walkSchema(node: unknown): string | null {
   if (s.required !== undefined && !(Array.isArray(s.required) && s.required.every((k) => typeof k === "string"))) return "required that is not a list of strings";
   for (const k of COUNTS) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isInteger(s[k]) && (s[k] as number) >= 0)) return `${k} that is not a non-negative integer`;
   for (const k of BOUNDS) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isFinite(s[k]))) return `${k} that is not a number`;
+  if (s.uniqueItems !== undefined && typeof s.uniqueItems !== "boolean") return "uniqueItems that is not a boolean";
   if (s.pattern !== undefined) {
     if (typeof s.pattern !== "string") return "pattern that is not a string";
     if (regex(s.pattern) === null) return PATTERN_GAP;
@@ -333,6 +334,25 @@ function validate(schema: unknown, value: unknown, path: string, errors: Issue[]
   if (Array.isArray(value)) {
     if (typeof s.minItems === "number" && value.length < s.minItems) fail(`has fewer than ${s.minItems} items`);
     if (typeof s.maxItems === "number" && value.length > s.maxItems) fail(`has more than ${s.maxItems} items`);
+    if (s.uniqueItems === true) {
+      let duplicate = false;
+      let undecided: Unsupported | null = null;
+      for (let j = 1; j < value.length && !duplicate; j++) {
+        for (let i = 0; i < j; i++) {
+          try {
+            if (same(value[i], value[j], "uniqueItems")) {
+              fail(`must NOT have duplicate items (items ## ${j} and ${i} are identical)`);
+              duplicate = true;
+              break;
+            }
+          } catch (e) {
+            if (!(e instanceof Unsupported)) throw e;
+            undecided ??= e;
+          }
+        }
+      }
+      if (!duplicate && undecided !== null) throw undecided;
+    }
     if (s.items !== undefined) {
       if (Array.isArray(s.items)) throw new Unsupported("items as a tuple");
       value.forEach((item, i) => validate(s.items, item, `${path}/${i}`, errors));

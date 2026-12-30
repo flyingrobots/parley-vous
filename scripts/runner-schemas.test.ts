@@ -88,6 +88,7 @@ const CORE_WRITER_KEYWORDS = new Set([
   "items",
   "minItems",
   "maxItems",
+  "uniqueItems",
   "minLength",
   "maxLength",
   "minimum",
