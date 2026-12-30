@@ -1,4 +1,4 @@
-//! This module owns making a read: [`query_receipts`] refuses a request, or records it as a run of
+//! This module owns making a read: [`query_receipts_authorized`](super::query_receipts_authorized) refuses a request, or records it as a run of
 //! its own and answers it with the window's records ranked by its view (spec §9, informative).
 //!
 //! A refused read is not a run and records nothing: no receipt, no line, no directory. An accepted
@@ -23,7 +23,7 @@ use super::load::{Load, LoadOptions};
 use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
-use super::recorded::{Ports, settle, start_run, unplaceable};
+use super::recorded::{Ports, RunTarget, require_validation, settle, start_run, unplaceable};
 use super::reply::answer;
 use super::retention::ReaderRetention;
 use crate::messages::Lens;
@@ -229,6 +229,10 @@ pub enum QueryError {
         /// Exit status after reporting.
         status: u8,
     },
+    /// Validation was switched off (`QueryOptions::validate == false`): RFC 0001 Table 2
+    /// forbids emitting a `parley-vous.lens` from a read that does not validate, so no run was
+    /// started and no lens was written.
+    ValidationRequired,
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
         /// Why.
@@ -267,45 +271,6 @@ impl QueryError {
 /// A refused read touches no port. An accepted one reads the monotonic clock once, which its
 /// `budget.ms` runs from, and is a run (`tool` and `v` from [`QueryOptions::reader`], command
 /// `read`): its bootstrap line, its `parley-vous.query` record and its `parley-vous.lens` digest go
-/// to stdout, and its receipt holds the head, the query, a step saying it was recorded, a step
-/// saying how the window ranked, the digest, a step saying what the digest named, and `end`. A
-/// read that declines holds a step and a `query.over_budget` error in place of the digest and its
-/// step. `asker.cwd` is the working directory when the request states none; `asker.task` is never
-/// inferred. `inv` is over the question: the view, the window, the budget, the asker's tool and
-/// task, and `fold` when stated, never the directory (§2.2).
-///
-/// # Errors
-///
-/// [`QueryError`] when an accepted read's working directory cannot be had, its run cannot start, a
-/// line of it cannot be written, or the receipts cannot be located.
-pub fn query_receipts<F, E, C, R, S>(
-    fs: &mut F,
-    env: &E,
-    clock: &mut C,
-    randomness: &mut R,
-    streams: &mut S,
-    request: &QueryRequest,
-    opts: &QueryOptions,
-) -> Result<QueryOutcome, QueryError>
-where
-    F: Filesystem,
-    E: Environment,
-    C: Clock,
-    R: Randomness,
-    S: Streams,
-{
-    query_with_profile(
-        fs,
-        env,
-        clock,
-        randomness,
-        streams,
-        request,
-        (opts, super::NumberProfile::Exact, false),
-        None,
-    )
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"
@@ -331,9 +296,14 @@ where
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(QueryOutcome::Refused(refusals)),
     };
+    require_validation(opts)?;
     // The deadline is the whole read's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.budget().ms, clock);
-    let Ok(cwd) = resolve_cwd(env, None) else {
+    let resolved_cwd = match admitted.and_then(super::AdmittedSources::builtin_cwd) {
+        Some(cwd) => Ok(String::from(cwd)),
+        None => resolve_cwd(env, None),
+    };
+    let Ok(cwd) = resolved_cwd else {
         // Spec §3.2: the read's run cannot be placed, and says so (flyingrobots/parley-vous#427).
         let mut ports = Ports { fs, clock, streams };
         return Err(unplaceable(&mut ports, env, randomness, opts));
@@ -343,7 +313,12 @@ where
     // which is what the query records: a host's directory can move between two readings.
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
-    let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
+    let target = RunTarget {
+        cwd: &cwd,
+        opts,
+        admitted,
+    };
+    let mut run = start_run(&mut ports, env, randomness, &accepted, &target)?;
     answer(
         &mut ports,
         env,

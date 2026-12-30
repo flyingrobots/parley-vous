@@ -277,6 +277,24 @@ struct Raw<'a> {
     projection: Option<Transform>,
 }
 
+/// One competing copy of a `(run, seq)` occurrence retained when copies disagreed
+/// (`copies.disagree` or `copies.projected_disagree`), together with its validation verdict.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CompetingCopy {
+    /// The unmerged JSON object carried by this copy.
+    pub(crate) value: Value,
+    /// What validating this individual copy found (spec §4.5, §4.6).
+    pub(crate) validation: Validation,
+}
+
+struct RawCompetingCopy {
+    obj: Map<String, Value>,
+    file: String,
+    line: usize,
+    from_sidecar: bool,
+    restored_by: Option<u64>,
+}
+
 struct Held {
     base: Map<String, Value>,
     kind: Where,
@@ -285,11 +303,44 @@ struct Held {
     copies: usize,
     from_sidecar: bool,
     restored_by: Vec<u64>,
+    /// Original sidecar attribution of the retained first copy (before merging later copies).
+    base_from_sidecar: bool,
+    base_restored_by: Option<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
     only_openers: bool,
     /// The file and line of the copy that supplied each retained field.
     field_at: BTreeMap<String, (String, usize)>,
+    /// Unmerged competing copies of this `(run, seq)` when any competing copy differed.
+    competing_copies: Vec<RawCompetingCopy>,
+}
+
+fn record_competing_copy(
+    seen: &mut Held,
+    obj: &Map<String, Value>,
+    file: &str,
+    line: usize,
+    from_sidecar: bool,
+    restored_by: Option<u64>,
+) {
+    if !seen.competing_copies.is_empty() || !objects_equal(&seen.base, obj) {
+        if seen.competing_copies.is_empty() {
+            seen.competing_copies.push(RawCompetingCopy {
+                obj: seen.base.clone(),
+                file: seen.file.clone(),
+                line: seen.line,
+                from_sidecar: seen.base_from_sidecar,
+                restored_by: seen.base_restored_by,
+            });
+        }
+        seen.competing_copies.push(RawCompetingCopy {
+            obj: obj.clone(),
+            file: file.to_owned(),
+            line,
+            from_sidecar,
+            restored_by,
+        });
+    }
 }
 
 fn field_sources(
@@ -401,14 +452,25 @@ fn fold(
                 copies: 1,
                 from_sidecar: copy.from_sidecar,
                 restored_by: copy.restored_by.into_iter().collect(),
+                base_from_sidecar: copy.from_sidecar,
+                base_restored_by: copy.restored_by,
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
                 only_openers: copy.opener,
                 field_at: field_sources(copy.obj, copy.file, copy.line),
+                competing_copies: Vec::new(),
             },
         );
         return;
     };
+    record_competing_copy(
+        seen,
+        copy.obj,
+        copy.file,
+        copy.line,
+        copy.from_sidecar,
+        copy.restored_by,
+    );
     seen.copies += 1;
     seen.only_openers &= copy.opener;
     seen.from_sidecar |= copy.from_sidecar;
@@ -555,10 +617,13 @@ fn fold_projections(
                     copies: 1,
                     from_sidecar: false,
                     restored_by: Vec::new(),
+                    base_from_sidecar: false,
+                    base_restored_by: None,
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
                     only_openers: is_opener(r, t),
                     field_at: field_sources(r.obj, r.file, r.line),
+                    competing_copies: Vec::new(),
                 },
             );
             continue;
@@ -566,12 +631,17 @@ fn fold_projections(
         seen.copies += 1;
         seen.only_openers &= is_opener(r, t);
         if seen.projected_by.is_empty() {
+            let mut envelope_disagreed = false;
             for key in ENVELOPE {
                 if let (Some(a), Some(b)) = (r.obj.get(key), seen.base.get(key))
                     && !values_equal(a, b)
                 {
+                    envelope_disagreed = true;
                     defects.push(envelope_defect(key, r, run));
                 }
+            }
+            if envelope_disagreed {
+                record_competing_copy(seen, r.obj, r.file, r.line, false, None);
             }
             if !objects_equal(&seen.base, r.obj)
                 && let Some(note) = notes.get_mut(at)
@@ -585,6 +655,7 @@ fn fold_projections(
         if !seen.projected_by.contains(&t.name) {
             seen.projected_by.push(t.name.clone());
         }
+        record_competing_copy(seen, r.obj, r.file, r.line, false, None);
         for (key, value) in r.obj {
             match seen.base.get(key) {
                 None => {
@@ -1092,6 +1163,33 @@ fn read_quarantined_sidecar(
     None
 }
 
+/// Resolves a single `sidecar` record belonging to a specific framed receipt file, independent of
+/// cross-file `(run, seq)` deduplication during bundle folding (spec §2.5).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper mirroring resolve_sidecar inputs for per-receipt evidence"
+)]
+pub(super) fn resolve_receipt_sidecar(
+    fs: &impl Filesystem,
+    run: &str,
+    kind: Where,
+    file: &str,
+    line: usize,
+    seq: u64,
+    obj: &Map<String, Value>,
+    read: (bool, super::NumberProfile<'_>),
+    quarantine_token: Option<&str>,
+) -> SidecarResolution {
+    let event = SidecarEvent {
+        seq,
+        kind,
+        file: file.to_owned(),
+        line,
+        base: obj.clone(),
+    };
+    resolve_sidecar(fs, run, &event, read, quarantine_token).0
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -1223,9 +1321,9 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
 }
 
 /// Validates each record, as merged, against the schema for its pair (§4.5), and reports what is
-/// wrong as a defect of the bundle on the record's first line. A record that is invalid, or only
-/// partly checked, is still a record and its run is still foldable: that is a verdict on the
-/// record's contract, not a line missing from the run.
+/// wrong as a defect of the bundle on the record's first line. An invalid record is still a
+/// record; a protocol record whose validation is [`Validation::Partial`] makes its bundle
+/// non-foldable under contracts Table 1a (see [`Bundle::foldable`]).
 fn validate_records(
     validate: impl Fn(&LoadedRecord) -> Option<Validation>,
     run: &str,
@@ -1343,6 +1441,114 @@ fn fold_raw(held: &mut BTreeMap<u64, Held>, run: &str, defects: &mut Vec<Defect>
     fold(held, r.seq, run, defects, &copy);
 }
 
+fn validate_competing_copies(
+    run: &str,
+    raw_by_seq: Vec<(u64, Vec<RawCompetingCopy>)>,
+    custom: Option<&dyn super::ReadValidator>,
+    validator: Option<&Validator>,
+    sidecars: &[SidecarResolution],
+) -> BTreeMap<u64, Vec<CompetingCopy>> {
+    let mut validated: BTreeMap<u64, Vec<CompetingCopy>> = BTreeMap::new();
+    let digests: BTreeMap<u64, &str> = sidecars
+        .iter()
+        .filter_map(|s| Some((s.seq, s.actual.as_ref()?.1.as_str())))
+        .collect();
+
+    for (seq, raw_copies) in raw_by_seq {
+        if custom.is_some_and(super::ReadValidator::failed) {
+            break;
+        }
+        let mut out = Vec::with_capacity(raw_copies.len());
+        let mut aborted = false;
+        for raw in raw_copies {
+            let pair = pair_of_value(&raw.obj);
+            let event = str_of(&raw.obj, "event").map(str::to_owned);
+            let t = plain_u64(raw.obj.get("t"));
+            let value = Value::Object(raw.obj);
+            let validation = if let Some(custom) = custom {
+                let sidecar_sha = raw
+                    .restored_by
+                    .filter(|_| raw.from_sidecar)
+                    .and_then(|s| digests.get(&s))
+                    .copied();
+                let temp = LoadedRecord {
+                    run: run.to_owned(),
+                    seq,
+                    event,
+                    t,
+                    file: raw.file,
+                    line: raw.line,
+                    copies: 1,
+                    from_sidecar: raw.from_sidecar,
+                    restored_by: raw.restored_by.into_iter().collect(),
+                    projected: false,
+                    projected_by: Vec::new(),
+                    value: value.clone(),
+                    violations: Vec::new(),
+                    pair,
+                    run_held_back: false,
+                    opener_only: false,
+                    validation: Validation::Unvalidated {
+                        schema: None,
+                        why: UnvalidatedWhy::NoSchemaRef,
+                    },
+                    copies_disagree: true,
+                };
+                let Some(v) = custom.validate(&temp, sidecar_sha) else {
+                    aborted = true;
+                    break;
+                };
+                v
+            } else if let Some(validator) = validator {
+                validator.validate(&value)
+            } else {
+                Validation::Unvalidated {
+                    schema: None,
+                    why: UnvalidatedWhy::NoSchemaRef,
+                }
+            };
+            out.push(CompetingCopy { value, validation });
+        }
+        if aborted {
+            break;
+        }
+        validated.insert(seq, out);
+    }
+    validated
+}
+
+fn loaded_record_from_held(
+    run: &str,
+    seq: u64,
+    e: Held,
+    run_held_back: bool,
+    copies_disagree: bool,
+) -> LoadedRecord {
+    LoadedRecord {
+        run: run.to_owned(),
+        seq,
+        event: str_of(&e.base, "event").map(str::to_owned),
+        t: plain_u64(e.base.get("t")),
+        file: e.file,
+        line: e.line,
+        copies: e.copies,
+        from_sidecar: e.from_sidecar,
+        restored_by: e.restored_by,
+        projected: !e.projected_by.is_empty(),
+        projected_by: e.projected_by,
+        violations: e.violations,
+        pair: pair_of_value(&e.base),
+        run_held_back,
+        opener_only: e.only_openers,
+        validation: Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        },
+        copies_disagree,
+        value: Value::Object(e.base),
+    }
+}
+
 /// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
 /// against it.
 pub(super) fn build_bundle(
@@ -1352,7 +1558,7 @@ pub(super) fn build_bundle(
     attributed: Vec<Defect>,
     read_sidecars: (bool, super::NumberProfile<'_>),
     validator: Option<&Validator>,
-) -> Bundle {
+) -> (Bundle, BTreeMap<u64, Vec<CompetingCopy>>) {
     let mut defects = attributed;
     let (raws, bundle_sources) = gather(run, sources, read_sidecars.1.javascript());
     let mut held: BTreeMap<u64, Held> = BTreeMap::new();
@@ -1397,33 +1603,21 @@ pub(super) fn build_bundle(
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
     let disagreed_seqs = disagreed_seqs_of(&defects);
-    let records: Vec<LoadedRecord> = held
-        .into_iter()
-        .map(|(seq, e)| LoadedRecord {
-            run: run.to_owned(),
+    let mut raw_competing: Vec<(u64, Vec<RawCompetingCopy>)> = Vec::new();
+    let mut records: Vec<LoadedRecord> = Vec::with_capacity(held.len());
+    for (seq, mut e) in held {
+        let copies_disagree = disagreed_seqs.contains(&seq);
+        if copies_disagree && e.competing_copies.len() >= 2 {
+            raw_competing.push((seq, core::mem::take(&mut e.competing_copies)));
+        }
+        records.push(loaded_record_from_held(
+            run,
             seq,
-            event: str_of(&e.base, "event").map(str::to_owned),
-            t: plain_u64(e.base.get("t")),
-            file: e.file,
-            line: e.line,
-            copies: e.copies,
-            from_sidecar: e.from_sidecar,
-            restored_by: e.restored_by,
-            projected: !e.projected_by.is_empty(),
-            projected_by: e.projected_by,
-            violations: e.violations,
-            pair: pair_of_value(&e.base),
+            e,
             run_held_back,
-            opener_only: e.only_openers,
-            validation: Validation::Unvalidated {
-                schema: None,
-                why: UnvalidatedWhy::NoSchemaRef,
-            },
-            copies_disagree: disagreed_seqs.contains(&seq),
-            value: Value::Object(e.base),
-        })
-        .collect();
-    let mut records = records;
+            copies_disagree,
+        ));
+    }
     validate_bundle(
         read_sidecars.1.validator(),
         validator,
@@ -1431,6 +1625,13 @@ pub(super) fn build_bundle(
         run,
         &mut records,
         &mut defects,
+    );
+    let competing_copies = validate_competing_copies(
+        run,
+        raw_competing,
+        read_sidecars.1.validator(),
+        validator,
+        &sidecars,
     );
     let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.is_protocol("end"));
@@ -1453,7 +1654,7 @@ pub(super) fn build_bundle(
     bundle.status = status;
     bundle.redacted = redacted;
     bundle.reuse = reuse;
-    bundle
+    (bundle, competing_copies)
 }
 
 impl LoadedRecord {
@@ -1467,11 +1668,27 @@ impl LoadedRecord {
     }
 }
 
+/// Whether `record` is a protocol record whose validation is [`Validation::Partial`] (contracts
+/// Table 1a: an unshipped protocol version or undecided constraint may not be folded on).
+fn is_partial_protocol_record(record: &LoadedRecord) -> bool {
+    let Validation::Partial { schema, .. } = &record.validation else {
+        return false;
+    };
+    schema.id.starts_with("parley-vous.")
+        || record
+            .value
+            .get("_schema")
+            .and_then(|s| s.get("id"))
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.starts_with("parley-vous."))
+}
+
 impl Bundle {
     /// Whether a fold may fold this run: false when a line of it is missing from its sequence
-    /// (see [`Bundle::fold_refusals`]).
+    /// (see [`Bundle::fold_refusals`]) or when any protocol record in the bundle has
+    /// [`Validation::Partial`] (contracts Table 1a).
     pub fn foldable(&self) -> bool {
-        self.fold_refusals.is_empty()
+        self.fold_refusals.is_empty() && !self.records.iter().any(is_partial_protocol_record)
     }
 
     /// The defects that are quarantined lines or fragments naming this run (wrong text).
@@ -1506,10 +1723,13 @@ mod tests {
             copies: 1,
             from_sidecar: false,
             restored_by: Vec::new(),
+            base_from_sidecar: false,
+            base_restored_by: None,
             projected_by: Vec::new(),
             violations: Vec::new(),
             only_openers: false,
             field_at: BTreeMap::new(),
+            competing_copies: Vec::new(),
         }
     }
 
@@ -1706,5 +1926,91 @@ mod tests {
         mark_withheld(&mut notes, &raws, &held);
 
         assert_eq!(notes[0].withheld, vec![withheld_seq]);
+    }
+
+    #[test]
+    fn competing_copy_preserves_inline_base_attribution_after_identical_sidecar_copy() {
+        let base_val = json!({
+            "event": "step",
+            "value": "a",
+            "_schema": { "id": "parley-vous.step", "version": "1.0.0" }
+        });
+        let diff_val = json!({
+            "event": "step",
+            "value": "b",
+            "_schema": { "id": "parley-vous.step", "version": "1.0.0" }
+        });
+        let base_obj = base_val.as_object().unwrap();
+        let diff_obj = diff_val.as_object().unwrap();
+
+        let mut held = BTreeMap::new();
+        let mut defects = Vec::new();
+
+        // 1. Inline base copy
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: base_obj,
+                kind: Where::Repo,
+                file: "inline.jsonl",
+                line: 1,
+                from_sidecar: false,
+                restored_by: None,
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+        // 2. Identical sidecar-restored copy (updates merged Held flags)
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: base_obj,
+                kind: Where::History,
+                file: "sidecar.jsonl",
+                line: 2,
+                from_sidecar: true,
+                restored_by: Some(10),
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+        // 3. Differing copy (triggers competing_copies initialization)
+        fold(
+            &mut held,
+            1,
+            "run1",
+            &mut defects,
+            &Incoming {
+                obj: diff_obj,
+                kind: Where::History,
+                file: "diff.jsonl",
+                line: 3,
+                from_sidecar: false,
+                restored_by: None,
+                projected_by: &[],
+                violations: &[],
+                opener: false,
+            },
+        );
+
+        let entry = &held[&1];
+        assert!(entry.from_sidecar);
+        assert_eq!(entry.restored_by, vec![10]);
+        assert_eq!(entry.competing_copies.len(), 2);
+        // Retained copy 0 must keep its original inline attribution, not sidecar seq 10.
+        assert_eq!(entry.competing_copies[0].file, "inline.jsonl");
+        assert_eq!(entry.competing_copies[0].line, 1);
+        assert!(!entry.competing_copies[0].from_sidecar);
+        assert_eq!(entry.competing_copies[0].restored_by, None);
+        assert_eq!(entry.competing_copies[1].file, "diff.jsonl");
+        assert_eq!(entry.competing_copies[1].line, 3);
     }
 }

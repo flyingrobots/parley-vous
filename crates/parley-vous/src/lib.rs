@@ -34,3 +34,7 @@ pub use host_context::{
 mod adapter;
 #[cfg(unix)]
 pub use adapter::{Adapter, AdapterError, HandledRun, NativeHost};
+
+#[cfg(unix)]
+#[doc(hidden)]
+pub mod cli;

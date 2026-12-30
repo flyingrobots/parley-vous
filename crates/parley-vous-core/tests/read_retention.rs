@@ -18,6 +18,7 @@ mod read_query_common;
 use std::cell::{Cell, RefCell};
 use std::num::NonZeroU64;
 
+mod read_local_user;
 use parley_vous_core::memory::{
     MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
 };
@@ -28,8 +29,8 @@ use parley_vous_core::port::{
 use parley_vous_core::read::{
     AskerRequest, DefectCode, OpenAnswer, OpenOutcome, OpenOutcomeKind, OpenRequest, Opened,
     QueryAnswer, QueryOptions, ReaderIdentity, ReaderRetention, RecordRequest, WindowRequest,
-    open_records, query_receipts,
 };
+use read_local_user::{open_records, query_receipts};
 use read_query_common::{RECEIPTS, T0, WIDE, World, answered, end, head, receipt_path, request};
 use serde_json::{Value, json};
 
@@ -618,6 +619,7 @@ fn open_request(run: &str, seq: u64) -> OpenRequest {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(vec![RecordRequest {
             run: Some(run.to_owned()),

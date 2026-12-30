@@ -13,6 +13,7 @@ mod read_query_common;
 use std::cell::Cell;
 use std::num::NonZeroU64;
 
+mod read_local_user;
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::location::state_receipt_dir;
 use parley_vous_core::memory::{
@@ -25,8 +26,9 @@ use parley_vous_core::port::{
 use parley_vous_core::read::{
     AskerRequest, LoadOptions, LocateOptions, OpenAnswer, OpenOutcome, OpenOutcomeKind,
     OpenRequest, Opened, QueryAnswer, QueryOptions, ReaderIdentity, ReaderRetention, RecordRequest,
-    SidecarState, WindowRequest, load_receipts, locate_receipt_files, open_records, query_receipts,
+    SidecarState, WindowRequest,
 };
+use read_local_user::{load_receipts, locate_receipt_files, open_records, query_receipts};
 use read_query_common::{RECEIPTS, T0, WIDE, World, answered, end, receipt_path, request};
 use serde_json::{Value, json};
 
@@ -286,6 +288,7 @@ fn dry_run_retention_step_does_not_claim_run_expired() {
         window: Some(WindowRequest {
             from: Some(json!(WIDE.0)),
             to: Some(json!(WIDE.1)),
+            ..WindowRequest::default()
         }),
         records: Some(vec![RecordRequest {
             run: Some(missing_run),

@@ -12,12 +12,14 @@
 
 mod read_query_common;
 
+mod read_local_user;
 use parley_vous_core::port::{Clock, UnixMillis};
 use parley_vous_core::read::{
     AskerRequest, BudgetBound, BudgetPhase, LoadedRecord, OpenAnswer, OpenBudgetRequest,
     OpenDeclined, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
-    ReuseReason, Validation, WindowRequest, open_records,
+    ReuseReason, Validation, WindowRequest,
 };
+use read_local_user::open_records;
 use read_query_common::{
     Scripted, T0, WIDE, World, answered, budgeted, end, head, millis, run_id, step, writer_run,
 };
@@ -33,6 +35,7 @@ fn ask(view: &str, window: (u64, u64), ids: &[(String, u64)], ms: Option<u64>) -
         window: Some(WindowRequest {
             from: Some(json!(window.0)),
             to: Some(json!(window.1)),
+            ..WindowRequest::default()
         }),
         records: Some(
             ids.iter()

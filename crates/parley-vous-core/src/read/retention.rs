@@ -19,7 +19,7 @@
 //! 4. **Never beneath a read in flight.** The consistency boundary is the core's rule 15: a pass
 //!    defers while any read, of any reader, is in flight in the directory, at the decision and
 //!    again just before each deletion; and a read that lists a receipt a pass then moves aside
-//!    finds it under its quarantine name ([`read_receipt_file`](super::read_receipt_file)).
+//!    finds it under its quarantine name (`read_receipt_file_authorized`).
 //! 5. **Never silently.** Every deletion is recorded by the read that made it, in a
 //!    `receipt.step` whose `detail.scope` is `reads` and whose `detail.receipts` names each
 //!    receipt deleted. A drill-down that finds no receipt of a run reads those steps
@@ -75,8 +75,8 @@ const READ_COMMANDS: [&str; 2] = ["read", "open"];
 
 /// Whether `head`, the members of a protocol `receipt.head`, is a recorded read's, of any reader:
 /// its `argv` is exactly its `tool` and a command, and its `resolved.command` is that command,
-/// `read` or `open`, as [`query_receipts`](super::query_receipts) and
-/// [`open_records`](super::open_records) record them. A tool's run, or a run of a reader's program
+/// `read` or `open`, as [`query_receipts_authorized`](super::query_receipts_authorized) and
+/// [`open_records_authorized`](super::open_records_authorized) record them. A tool's run, or a run of a reader's program
 /// that is not a read (a discovery run, `--help`), is not.
 pub(crate) fn is_recorded_read(head: &Map<String, Value>) -> bool {
     let Some(tool) = head.get("tool").and_then(Value::as_str) else {

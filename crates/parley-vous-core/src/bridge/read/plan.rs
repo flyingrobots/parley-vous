@@ -7,7 +7,9 @@ use serde_json::{Map, Value, json};
 use super::{field, open, query_fields};
 use crate::bridge::generated::{OpenPlanOutcome, OpenPlanRequest, OpenedId, ReadPlanRefusal};
 use crate::bridge::{Bridge, outcome, payload};
-use crate::read::{AcceptedQuery, OpenRefusal, OpenRefusalField, QueryRefusal, plan_open};
+use crate::read::{
+    AcceptedQuery, AuthorityRefusal, OpenRefusal, OpenRefusalField, QueryRefusal, plan_open,
+};
 
 impl Bridge {
     /// Checks an unvalidated ranked question without consulting any host port.
@@ -127,6 +129,16 @@ pub(super) fn open_refusal(r: OpenRefusal) -> ReadPlanRefusal {
             OpenRefusalField::Records => "records",
         }
         .to_owned(),
+        problem: r.problem,
+        remedy: r.remedy,
+        section: r.section.to_owned(),
+    }
+}
+
+pub(super) fn authority_refusal(r: AuthorityRefusal) -> ReadPlanRefusal {
+    ReadPlanRefusal {
+        code: r.code.as_str().to_owned(),
+        field: "authority".to_owned(),
         problem: r.problem,
         remedy: r.remedy,
         section: r.section.to_owned(),

@@ -4,7 +4,6 @@ use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::defect::{Defect, DefectCode};
@@ -118,31 +117,32 @@ fn locations_for(
     cwd: &str,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<Placed, LocateError> {
-    let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, Some(cwd))?)];
+    let discover_builtin = admitted.is_none_or(super::AdmittedSources::allow_builtin_discovery);
+    let mut dirs = Vec::new();
     let mut problems = Vec::new();
-    // The state location is worked out on its own: a state base the environment cannot give is a
-    // problem, never a reason to lose the repo location, and never silent.
-    match state_receipt_dir(fs, env, Some(cwd)) {
-        Ok(Some(state)) => dirs.push((Where::State, state)),
-        Ok(None) => problems.push(problem(
-            DefectCode::StateBaseUnavailable,
-            "§5",
-            cwd,
-            None,
-            String::from("no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for"),
-        )),
-        Err(e) => problems.push(problem(
-            DefectCode::StateBaseUnavailable,
-            "§5",
-            cwd,
-            None,
-            format!("no state directory: {e}; receipts there were not looked for"),
-        )),
+    if discover_builtin {
+        dirs.push((Where::Repo, repo_receipt_dir(env, Some(cwd))?));
+        // The state location is worked out on its own: a state base the environment cannot give is
+        // a problem, never a reason to lose the repo location, and never silent.
+        match state_receipt_dir(fs, env, Some(cwd)) {
+            Ok(Some(state)) => dirs.push((Where::State, state)),
+            Ok(None) => problems.push(problem(
+                DefectCode::StateBaseUnavailable,
+                "§5",
+                cwd,
+                None,
+                String::from("no state directory: XDG_STATE_HOME is not set, empty or not absolute and there is no home directory; receipts there were not looked for"),
+            )),
+            Err(e) => problems.push(problem(
+                DefectCode::StateBaseUnavailable,
+                "§5",
+                cwd,
+                None,
+                format!("no state directory: {e}; receipts there were not looked for"),
+            )),
+        }
     }
-    if let Some(admitted) = admitted
-        && !admitted.allow_builtin_discovery()
-    {
-        dirs.retain(|(_, dir)| admitted.admits(dir));
+    if let Some(admitted) = admitted {
         for src in admitted.sources() {
             if !dirs.iter().any(|(_, existing)| existing == src) {
                 dirs.push((Where::Repo, src.clone()));
@@ -164,28 +164,13 @@ fn locations_for(
     })
 }
 
-/// Both locations a writer could have chosen, repo first, the state one only when the
-/// environment names a state base. Creates nothing.
-///
-/// # Errors
-///
-/// [`LocateError`] when a path cannot be worked out.
-pub fn receipt_locations(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    cwd: Option<&str>,
-) -> Result<Placed, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
-    locations_for(fs, env, &cwd, None)
-}
-
 pub(super) fn receipt_locations_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,
     cwd: Option<&str>,
     admitted: &super::AdmittedSources,
 ) -> Result<Placed, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
+    let cwd = resolve_cwd(env, admitted.builtin_cwd().or(cwd))?;
     locations_for(fs, env, &cwd, Some(admitted))
 }
 
@@ -326,7 +311,7 @@ fn list_receipts(
 /// # Errors
 ///
 /// [`LocateError`] when the working directory cannot be had.
-pub fn locate_receipt_files(
+pub(super) fn locate_receipt_files(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LocateOptions,
@@ -343,15 +328,20 @@ pub(super) fn locate_receipt_files_admitted(
     admitted: &super::AdmittedSources,
 ) -> Result<Located, LocateError> {
     let mut located = locate_receipts(fs, env, opts.cwd.as_deref(), None, Some(admitted))?;
-    let history: Vec<String> = opts
-        .history
-        .iter()
-        .filter(|named| {
-            resolve_named(env, Some(&located.cwd), named).is_ok_and(|path| admitted.admits(&path))
-        })
-        .cloned()
-        .collect();
-    locate_history(env, &history, &mut located);
+    if admitted.allow_builtin_discovery() {
+        locate_history(env, &opts.history, &mut located);
+    } else {
+        let history: Vec<String> = opts
+            .history
+            .iter()
+            .filter(|named| {
+                resolve_named(env, Some(&located.cwd), named)
+                    .is_ok_and(|path| admitted.admits(&path))
+            })
+            .cloned()
+            .collect();
+        locate_history(env, &history, &mut located);
+    }
     Ok(located)
 }
 
@@ -364,7 +354,10 @@ fn locate_receipts(
     wanted: Option<&BTreeSet<String>>,
     admitted: Option<&super::AdmittedSources>,
 ) -> Result<Located, LocateError> {
-    let cwd = resolve_cwd(env, cwd)?;
+    let effective_cwd = admitted
+        .and_then(super::AdmittedSources::builtin_cwd)
+        .or(cwd);
+    let cwd = resolve_cwd(env, effective_cwd)?;
     let Placed {
         locations,
         problems: mut placed_problems,
@@ -454,20 +447,6 @@ pub(super) fn locate_named_receipts_admitted(
     locate_receipts(fs, env, cwd, Some(&wanted), Some(admitted))
 }
 
-/// [`locate_receipt_files`], then every file read through [`super::read_receipt_file`]. One file that
-/// cannot be read does not lose the others: it is in `unreadable`.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn read_located(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LocateOptions,
-) -> Result<Loaded, LocateError> {
-    read_located_for(fs, env, opts, super::NumberProfile::Exact)
-}
-
 pub(super) fn read_located_admitted(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -475,15 +454,6 @@ pub(super) fn read_located_admitted(
     admitted: &super::AdmittedSources,
 ) -> Result<Loaded, LocateError> {
     read_located_for_admitted(fs, env, opts, super::NumberProfile::Exact, Some(admitted))
-}
-
-pub(super) fn read_located_for(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LocateOptions,
-    numbers: super::NumberProfile<'_>,
-) -> Result<Loaded, LocateError> {
-    read_located_for_admitted(fs, env, opts, numbers, None)
 }
 
 pub(super) fn read_located_for_admitted(

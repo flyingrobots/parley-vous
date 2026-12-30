@@ -7,7 +7,7 @@
 //!
 //! 1. **A drill-down is a recorded read.** It states an asker, a view and a window, as any read
 //!    does, and at least one well-formed id; [`plan_open`] refuses it otherwise, touching no port.
-//!    Accepted, [`open_records`] records it through the core's writer as a run of its own whose
+//!    Accepted, [`open_records_authorized`](super::open_records_authorized) records it through the core's writer as a run of its own whose
 //!    `parley-vous.query` record names the ids in `records`, so the store learns which records
 //!    were opened as well as which questions were asked. The view and the window are recorded and
 //!    select nothing: an id opens by identity whatever its `t`.
@@ -58,7 +58,7 @@ use super::query::{
     RefusalField, WindowRequest, bounded_integer, plan_query,
 };
 use super::recorded::{
-    Ports, detail, load_failed, query_message, settle, start_run_as, unplaceable,
+    Ports, RunTarget, detail, load_failed, query_message, settle, start_run_as, unplaceable,
 };
 use super::respond::decline_on_run;
 use super::retention::{expiry, retain_reads};
@@ -947,44 +947,6 @@ pub enum OpenOutcome {
 /// It reads the monotonic clock once when the request is accepted (after [`plan_open`] has
 /// validated it, so a refused request touches no port and validation is outside `budget.ms`), after
 /// the load and after the ids are opened; past
-/// `budget.ms` at either check it declines as a read does (a step, a `query.over_budget` error,
-/// status 2) and opens nothing.
-/// `inv` is over the question: the ids, the view, the window, `budget.bytes` and `budget.ms` when
-/// stated, the asker's tool and task, never the directory (§2.2). The load is the read's: both
-/// receipt locations and [`QueryOptions::history`], with [`QueryOptions::sidecars`] and
-/// [`QueryOptions::validate`].
-///
-/// # Errors
-///
-/// [`QueryError`], as [`query_receipts`](super::query_receipts) gives it.
-pub fn open_records<F, E, C, R, S>(
-    fs: &mut F,
-    env: &E,
-    clock: &mut C,
-    randomness: &mut R,
-    streams: &mut S,
-    request: &OpenRequest,
-    opts: &QueryOptions,
-) -> Result<OpenOutcome, QueryError>
-where
-    F: Filesystem,
-    E: Environment,
-    C: Clock,
-    R: Randomness,
-    S: Streams,
-{
-    open_records_with_profile(
-        fs,
-        env,
-        clock,
-        randomness,
-        streams,
-        request,
-        (opts, super::NumberProfile::Exact),
-        None,
-    )
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "internal profile wrapper forwards host ports, query options, and optional admitted sources"
@@ -1012,7 +974,11 @@ where
     };
     // The deadline is the whole drill-down's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.query.budget().ms, clock);
-    let Ok(cwd) = resolve_cwd(env, None) else {
+    let resolved_cwd = match admitted.and_then(super::AdmittedSources::builtin_cwd) {
+        Some(cwd) => Ok(String::from(cwd)),
+        None => resolve_cwd(env, None),
+    };
+    let Ok(cwd) = resolved_cwd else {
         // Spec §3.2: the read's run cannot be placed, and says so (flyingrobots/parley-vous#427).
         let mut ports = Ports { fs, clock, streams };
         return Err(unplaceable(&mut ports, env, randomness, opts));
@@ -1020,14 +986,18 @@ where
     accepted.query.infer_cwd(&cwd);
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
+    let target = RunTarget {
+        cwd: &cwd,
+        opts,
+        admitted,
+    };
     let mut run = start_run_as(
         &mut ports,
         env,
         randomness,
         "open",
         &question(&accepted),
-        &cwd,
-        opts,
+        &target,
     )?;
     answer(
         &mut ports,
@@ -1384,7 +1354,11 @@ mod tests {
     use super::{RecordKey, open_in_order, tally};
     use crate::memory::{MemoryEnvironment, MemoryFilesystem};
     use crate::port::{Access, Filesystem, UnixNanos};
-    use crate::read::load::{LoadOptions, load_receipts};
+    use crate::read::authority::{
+        AuthoritySelection, HostAuthorityState, HostPolicyConfig, SourceSelection,
+        load_receipts_authorized,
+    };
+    use crate::read::load::LoadOptions;
     use crate::read::locate::LocateOptions;
     use alloc::borrow::ToOwned;
     use alloc::format;
@@ -1435,9 +1409,15 @@ mod tests {
         )
         .unwrap();
         let env = MemoryEnvironment::new("/work");
-        let load = load_receipts(
+        let load = load_receipts_authorized(
             &fs,
             &env,
+            &AuthoritySelection::local_user(),
+            &HostAuthorityState::Established(HostPolicyConfig {
+                allow_builtin_discovery: true,
+                ..HostPolicyConfig::default()
+            }),
+            &SourceSelection::builtin_discovery(),
             &LoadOptions {
                 locate: LocateOptions {
                     history: vec!["h/seg.jsonl".to_owned()],
@@ -1446,6 +1426,7 @@ mod tests {
                 ..LoadOptions::default()
             },
         )
+        .unwrap()
         .unwrap();
         let ids: Vec<RecordKey> = (0..N)
             .flat_map(|i| [10_000 + i, 200_000 + i])

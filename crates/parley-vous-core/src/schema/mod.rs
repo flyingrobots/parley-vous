@@ -14,7 +14,7 @@ mod declared;
 pub(crate) use declared::evaluate_with_provenance;
 pub use declared::{Declared, WRITER_KEYWORDS, evaluate_declared, subset_gap};
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -608,6 +608,48 @@ fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome<'_>) {
     }
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum CanonicalValue<'a> {
+    Null,
+    Bool(bool),
+    Number(String),
+    String(&'a str),
+    Array(Vec<Self>),
+    Object(BTreeMap<&'a str, Self>),
+}
+
+impl<'a> CanonicalValue<'a> {
+    fn from_value(v: &'a Value) -> Self {
+        match v {
+            Value::Null => Self::Null,
+            Value::Bool(b) => Self::Bool(*b),
+            Value::Number(n) => {
+                let raw = n.to_string();
+                Self::Number(value_key(&raw).unwrap_or(raw))
+            }
+            Value::String(s) => Self::String(s.as_str()),
+            Value::Array(arr) => Self::Array(arr.iter().map(Self::from_value).collect()),
+            Value::Object(map) => Self::Object(
+                map.iter()
+                    .map(|(k, val)| (k.as_str(), Self::from_value(val)))
+                    .collect(),
+            ),
+        }
+    }
+}
+
+fn first_duplicate_pair(items: &[Value]) -> Option<(usize, usize)> {
+    let mut seen: BTreeMap<CanonicalValue<'_>, usize> = BTreeMap::new();
+    for (j, item) in items.iter().enumerate() {
+        let key = CanonicalValue::from_value(item);
+        if let Some(&i) = seen.get(&key) {
+            return Some((j, i));
+        }
+        seen.insert(key, j);
+    }
+    None
+}
+
 fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome<'_>) {
     let count = u64::try_from(items.len()).unwrap_or(u64::MAX);
     if let Some(min) = below(map, "minItems", count) {
@@ -616,21 +658,14 @@ fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome<
     if let Some(max) = above(map, "maxItems", count) {
         fail(out, at, &format!("must NOT have more than {max} items"));
     }
-    if map.get("uniqueItems") == Some(&Value::Bool(true)) {
-        'outer: for (j, b) in items.iter().enumerate() {
-            for (i, a) in items.iter().enumerate().take(j) {
-                if values_equal(a, b) {
-                    fail(
-                        out,
-                        at,
-                        &format!(
-                            "must NOT have duplicate items (items ## {j} and {i} are identical)"
-                        ),
-                    );
-                    break 'outer;
-                }
-            }
-        }
+    if map.get("uniqueItems") == Some(&Value::Bool(true))
+        && let Some((j, i)) = first_duplicate_pair(items)
+    {
+        fail(
+            out,
+            at,
+            &format!("must NOT have duplicate items (items ## {j} and {i} are identical)"),
+        );
     }
 }
 
@@ -1032,5 +1067,15 @@ mod table_tests {
             spent <= bound,
             "{spent} comparisons for {n} distinct items (bound {bound})"
         );
+    }
+
+    #[test]
+    fn unique_items_handles_large_arrays_and_reports_first_duplicate_indices() {
+        let mut items: Vec<Value> = (0..10_000_u64).map(|i| json!(i)).collect();
+        assert_eq!(first_duplicate_pair(&items), None);
+        // Duplicate at the end matching index 42, plus a second duplicate later.
+        items.push(json!(42.0));
+        items.push(json!(7));
+        assert_eq!(first_duplicate_pair(&items), Some((10_000, 42)));
     }
 }

@@ -103,7 +103,7 @@ pub fn split_lines(bytes: &[u8]) -> Split {
 /// # Errors
 ///
 /// The port's error from the first read that fails; lines read before it are not returned.
-pub fn read_lines(fs: &impl Filesystem, path: &str) -> Result<Split, FsError> {
+pub(super) fn read_lines(fs: &impl Filesystem, path: &str) -> Result<Split, FsError> {
     read_lines_chunked(fs, path, CHUNK_BYTES)
 }
 
@@ -112,7 +112,11 @@ pub fn read_lines(fs: &impl Filesystem, path: &str) -> Result<Split, FsError> {
 /// # Errors
 ///
 /// As [`read_lines`].
-pub fn read_lines_chunked(fs: &impl Filesystem, path: &str, chunk: u32) -> Result<Split, FsError> {
+pub(super) fn read_lines_chunked(
+    fs: &impl Filesystem,
+    path: &str,
+    chunk: u32,
+) -> Result<Split, FsError> {
     let chunk = chunk.max(1);
     let mut buffer = LineBuffer::new();
     let mut lines = Vec::new();
@@ -129,4 +133,61 @@ pub fn read_lines_chunked(fs: &impl Filesystem, path: &str, chunk: u32) -> Resul
         lines,
         unterminated: buffer.rest(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_lines, read_lines_chunked, split_lines};
+    use crate::memory::{Fault, MemoryFilesystem, Op, Paths};
+    use crate::port::{Access, Filesystem, FsErrorKind, UnixNanos};
+    use alloc::borrow::ToOwned;
+
+    fn fs_with(path: &str, bytes: &[u8]) -> MemoryFilesystem {
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work", Access::Default).unwrap();
+        fs.create_new(path, bytes, Access::Default).unwrap();
+        fs
+    }
+
+    #[test]
+    fn chunked_read_matches_whole_split_for_every_chunk_size() {
+        let text = "one\ntwo \u{e9}\n\nlast";
+        let fs = fs_with("/work/f.jsonl", text.as_bytes());
+        let whole = split_lines(text.as_bytes());
+        for chunk in [1, 2, 3, 5, 7, 64, 1000] {
+            assert_eq!(
+                read_lines_chunked(&fs, "/work/f.jsonl", chunk).unwrap(),
+                whole,
+                "chunk {chunk}"
+            );
+        }
+        assert_eq!(read_lines(&fs, "/work/f.jsonl").unwrap(), whole);
+    }
+
+    #[test]
+    fn zero_chunk_still_reads_the_file() {
+        let fs = fs_with("/work/f.jsonl", b"a\nb\n");
+        assert_eq!(
+            read_lines_chunked(&fs, "/work/f.jsonl", 0)
+                .unwrap()
+                .lines
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn chunked_read_failing_partway_fails_whole_read() {
+        let mut fs = fs_with("/work/f.jsonl", b"aaaa\nbbbb\ncccc\n");
+        fs.inject(
+            Op::ReadAt,
+            Paths::Exactly("/work/f.jsonl"),
+            Fault::Refuse(FsErrorKind::Other, "I/O error".to_owned()),
+            1,
+            None,
+        )
+        .unwrap();
+        let err = read_lines_chunked(&fs, "/work/f.jsonl", 6).unwrap_err();
+        assert_eq!(err.kind(), FsErrorKind::Other);
+    }
 }

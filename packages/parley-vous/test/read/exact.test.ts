@@ -10,9 +10,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  exactJson, foldRuns, loadReceipts, openRecords, planQuery, queryReceipts, rankRecords, readHistorySegment, readReceiptFile, recordBytes, validator,
+  exactJson, foldRuns, planQuery, rankRecords, recordBytes, validator,
   type Bundle, type Defect, type LoadedRecord, type OpenAnswer, type QueryAnswer,
 } from "../../src/read/index.ts";
+import { loadReceipts, openRecords, queryReceipts, readHistorySegment, readReceiptFile } from "../helpers/authority.ts";
 import { RUN_SECTION_BYTES, digestBytes, digestFor, digestLine, runSection } from "../helpers/digest.ts";
 import { UNREPRESENTABLE, defineTool, main, parseExact, type Run } from "parley-vous/write";
 import { MAX_EXACT_DIGITS } from "../../src/read/index.ts";
@@ -462,7 +463,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
   }
   const errors = (r: LoadedRecord) => (r.validation.state === "invalid" ? r.validation.errors.join("; ") : `(${r.validation.state})`);
 
-  test("a known parley-vous.* schema: an end whose status is beyond the range is invalid under the shipped maximum, and the run still failed", async () => {
+  test("a known parley-vous.* schema: an end whose status is beyond the range is invalid under the shipped maximum, and its outcome is undetermined", async () => {
     const { dir, env, run, load, bundle, end } = ended((r, p) => endLine(r, T0 + 3, p, 3, "9007199254740993"));
     expect(exactJson(end.record.status)).toBe("9007199254740993");
     expect(end.validation.state).toBe("invalid");
@@ -470,13 +471,14 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     expect(coded(bundle.defects, "record.invalid").map((d) => d.line)).toEqual([3]);
     expect(coded(bundle.defects, "record.number_undecided")).toEqual([]);
     expect(load.counts).toMatchObject({ validated: 1, invalid: 1, partial: 0 });
-    // Schema validity and the run's outcome are separate findings, and both stand.
+    // Table 3b-i / 3b-ii / 3b-iii row 2: an invalid `end` is `Unusable` (`end_unusable`), so its
+    // assessment is `not_established` (`terminal_unusable`) and ranking keeps it `undetermined`.
     expect(bundle.status).toBeNull();
     expect(bundle.terminated).toBe(true);
     expect(bundle.reuse.unavailable).toBe(true);
     expect(bundle.reuse.reasons).toContain("end.status_nonzero");
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW }, { cwd: dir, env }));
-    expect(answer.ranking.outcomes[run]).toBe("failed");
+    expect(answer.ranking.outcomes[run]).toBe("undetermined");
   });
 
   test("an unrelated integer beyond the range never erases an ordinary failure beside it", () => {
@@ -876,7 +878,7 @@ describe("RD-123 no emitting or measuring path throws on such an integer, and no
     expect(answer.digestBytes).toBe(Buffer.byteLength(written + "\n", "utf8"));
     const env0 = /^\{"event":"lens","t":(\d+),"seq":(\d+),"run":"([^"]+)"/.exec(written)!;
     const envelope = { t: Number(env0[1]), seq: Number(env0[2]), run: env0[3]! };
-    expect(digestLine(answer.digest, envelope).replace('"id":"parley-vous.lens","version":"1.0.0"', '"id":"parley-vous.lens","version":"2.0.0"')).toBe(written + "\n");
+    expect(digestLine(answer.digest, envelope)).toBe(written + "\n");
     expect(digestBytes(answer.digest, envelope)).toBe(answer.digestBytes);
   });
 

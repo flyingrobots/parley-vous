@@ -19,9 +19,10 @@ use parley_vous_core::port::{
     Access, Clock, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::read::{
-    AskerRequest, BudgetRequest, Load, LoadOptions, LoadedRecord, QueryAnswer, QueryDeclined,
-    QueryOptions, QueryOutcome, QueryRefusal, QueryRequest, Ranked, WindowRequest, load_receipts,
-    query_receipts,
+    AskerRequest, AuthoritySelection, BudgetRequest, HostAuthorityState, HostPolicyConfig, Load,
+    LoadOptions, LoadedRecord, QueryAnswer, QueryDeclined, QueryOptions, QueryOutcome,
+    QueryRefusal, QueryRequest, Ranked, SourceSelection, WindowRequest, load_receipts_authorized,
+    query_receipts_authorized,
 };
 use parley_vous_core::write::{
     DeclaredSecrets, HeadInput, Question, Record, Route, Run, Scrub, SecretSet, StartConfig,
@@ -48,6 +49,13 @@ pub struct World {
     pub streams: MemoryStreams,
 }
 
+fn local_user_host() -> HostAuthorityState {
+    HostAuthorityState::Established(HostPolicyConfig {
+        allow_builtin_discovery: true,
+        ..HostPolicyConfig::default()
+    })
+}
+
 impl World {
     pub fn new() -> Self {
         let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
@@ -65,7 +73,7 @@ impl World {
 
     /// Makes a read with `opts`.
     pub fn ask_with(&mut self, request: &QueryRequest, opts: &QueryOptions) -> QueryOutcome {
-        query_receipts(
+        query_receipts_authorized(
             &mut self.fs,
             &self.env,
             &mut self.clock,
@@ -73,13 +81,17 @@ impl World {
             &mut self.streams,
             request,
             opts,
+            &AuthoritySelection::local_user(),
+            &local_user_host(),
+            &SourceSelection::builtin_discovery(),
         )
+        .unwrap()
         .unwrap()
     }
 
     /// Makes a read whose time is read off `clock`, not the world's.
     pub fn ask_on<C: Clock>(&mut self, clock: &mut C, request: &QueryRequest) -> QueryOutcome {
-        query_receipts(
+        query_receipts_authorized(
             &mut self.fs,
             &self.env,
             clock,
@@ -87,7 +99,11 @@ impl World {
             &mut self.streams,
             request,
             &QueryOptions::default(),
+            &AuthoritySelection::local_user(),
+            &local_user_host(),
+            &SourceSelection::builtin_discovery(),
         )
+        .unwrap()
         .unwrap()
     }
 
@@ -130,7 +146,16 @@ impl World {
 
     /// Everything in both receipt locations now.
     pub fn load(&self) -> Load {
-        load_receipts(&self.fs, &self.env, &LoadOptions::default()).unwrap()
+        load_receipts_authorized(
+            &self.fs,
+            &self.env,
+            &AuthoritySelection::local_user(),
+            &local_user_host(),
+            &SourceSelection::builtin_discovery(),
+            &LoadOptions::default(),
+        )
+        .unwrap()
+        .unwrap()
     }
 
     /// Writes `run`'s receipt, one line per value, in the order given.
@@ -166,6 +191,7 @@ pub fn request(view: &str, window: (u64, u64)) -> QueryRequest {
         window: Some(WindowRequest {
             from: Some(json!(window.0)),
             to: Some(json!(window.1)),
+            ..WindowRequest::default()
         }),
         ..QueryRequest::default()
     }

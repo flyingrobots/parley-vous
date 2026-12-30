@@ -12,17 +12,30 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous::bridge::{EmitRequest, StartConfiguration, ToolDeclaration};
+use nix::unistd::{Uid, User};
+use parley_vous::bridge::{
+    AuthoritySelectionInput, AuthoritySelectionKind, EmitRequest, HostAuthorityInput,
+    HostAuthorityKind, ReadAuthority, SourceSelectionInput, StartConfiguration, ToolDeclaration,
+};
+use parley_vous::host_context::HOST_CONFIG_RELATIVE_PATH;
 use parley_vous::messages::from_line;
+use parley_vous::port::{StreamError, StreamName, Streams};
 use parley_vous::read::{Validation, Validator};
 use parley_vous::{Adapter, AdapterError};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Set by a parent test to make `the_seed_child_writes_one_sample_run` write its run.
 const SEED: &str = "PARLEY_VOUS_CLI_TEST_SEED";
+/// Set by a parent test to invoke `the_authorized_cli_child` with explicit test authority.
+const AUTH_ARGS: &str = "PARLEY_VOUS_CLI_TEST_AUTH_ARGS";
+const AUTH_STDOUT: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STDOUT";
+const AUTH_STDERR: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STDERR";
+const AUTH_STATUS: &str = "PARLEY_VOUS_CLI_TEST_AUTH_STATUS";
+const AUTH_BROKEN_STDERR: &str = "PARLEY_VOUS_CLI_TEST_BROKEN_STDERR";
 
 /// What one invocation printed and how it exited.
 #[derive(Debug)]
@@ -73,8 +86,8 @@ impl Scene {
         command
     }
 
-    /// Runs the built `parley-vous` with `args`.
-    fn cli(&self, args: &[&str]) -> Printed {
+    /// Runs the built `parley-vous` binary directly with `args` (real OS host-context check).
+    fn cli_binary(&self, args: &[&str]) -> Printed {
         let output = self
             .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
             .args(args)
@@ -85,6 +98,57 @@ impl Scene {
             stdout: lines(&output.stdout),
             stderr: lines(&output.stderr),
         }
+    }
+
+    /// Runs the CLI command in an isolated subprocess with an established test host authority.
+    fn cli(&self, args: &[&str]) -> Printed {
+        let capture = tempfile::tempdir().unwrap();
+        let out_path = capture.path().join("stdout");
+        let err_path = capture.path().join("stderr");
+        let status_path = capture.path().join("status");
+        let output = self
+            .command(&std::env::current_exe().unwrap())
+            .args(["--exact", "the_authorized_cli_child"])
+            .env(AUTH_ARGS, serde_json::to_string(args).unwrap())
+            .env(AUTH_STDOUT, &out_path)
+            .env(AUTH_STDERR, &err_path)
+            .env(AUTH_STATUS, &status_path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "authorized cli child failed");
+        let stdout_bytes = std::fs::read(&out_path).unwrap_or_default();
+        let stderr_bytes = std::fs::read(&err_path).unwrap_or_default();
+        let status_text = std::fs::read_to_string(&status_path).unwrap();
+        Printed {
+            status: Some(status_text.trim().parse::<i32>().unwrap()),
+            stdout: lines(&stdout_bytes),
+            stderr: lines(&stderr_bytes),
+        }
+    }
+
+    /// Runs the CLI command with an established test host authority and a closed stderr pipe.
+    fn cli_broken_stderr(&self, args: &[&str]) -> i32 {
+        let capture = tempfile::tempdir().unwrap();
+        let out_path = capture.path().join("stdout");
+        let err_path = capture.path().join("stderr");
+        let status_path = capture.path().join("status");
+        let output = self
+            .command(&std::env::current_exe().unwrap())
+            .args(["--exact", "the_authorized_cli_child"])
+            .env(AUTH_ARGS, serde_json::to_string(args).unwrap())
+            .env(AUTH_STDOUT, &out_path)
+            .env(AUTH_STDERR, &err_path)
+            .env(AUTH_STATUS, &status_path)
+            .env(AUTH_BROKEN_STDERR, "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "authorized cli child failed");
+        let status_text = std::fs::read_to_string(&status_path).unwrap();
+        status_text.trim().parse::<i32>().unwrap()
     }
 
     /// Has the crate's writer record one run of a sample tool here, and returns its run id.
@@ -153,6 +217,121 @@ fn assert_every_line_validates<'a>(lines: impl IntoIterator<Item = &'a Value>) -
         count += 1;
     }
     count
+}
+
+#[test]
+fn the_authorized_cli_child() -> Result<(), Box<dyn std::error::Error>> {
+    struct CaptureStreams {
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        broken_stderr: bool,
+    }
+    impl Streams for CaptureStreams {
+        fn write(&mut self, stream: StreamName, bytes: &[u8]) -> Result<(), StreamError> {
+            match stream {
+                StreamName::Stdout => {
+                    self.stdout.extend_from_slice(bytes);
+                    Ok(())
+                }
+                StreamName::Stderr => {
+                    if self.broken_stderr {
+                        let (reader, mut writer) =
+                            std::io::pipe().map_err(|e| StreamError::new(stream, e.to_string()))?;
+                        drop(reader);
+                        writer
+                            .write_all(bytes)
+                            .map_err(|e| StreamError::new(stream, e.to_string()))
+                    } else {
+                        self.stderr.extend_from_slice(bytes);
+                        Ok(())
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(raw_args) = std::env::var_os(AUTH_ARGS) else {
+        return Ok(());
+    };
+    let args: Vec<String> = serde_json::from_str(&raw_args.to_string_lossy())?;
+    let authority = ReadAuthority {
+        selection: AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::Named,
+            id: Some("local-user".to_owned()),
+            version: Some("1.0.0".to_owned()),
+        },
+        host: HostAuthorityInput {
+            kind: HostAuthorityKind::Established,
+            sources: None,
+            allow_env_vars: None,
+            allow_builtin_discovery: Some(true),
+            reason: None,
+        },
+        sources: SourceSelectionInput {
+            explicit_sources: None,
+            env_var: None,
+            builtin_discovery: Some(true),
+        },
+    };
+    let mut streams = CaptureStreams {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        broken_stderr: std::env::var_os(AUTH_BROKEN_STDERR).is_some(),
+    };
+    let status =
+        parley_vous::cli::run_argv_with_authority_and_streams(args, &authority, &mut streams);
+    std::fs::write(std::env::var_os(AUTH_STDOUT).unwrap(), &streams.stdout)?;
+    std::fs::write(std::env::var_os(AUTH_STDERR).unwrap(), &streams.stderr)?;
+    std::fs::write(std::env::var_os(AUTH_STATUS).unwrap(), status.to_string())?;
+    Ok(())
+}
+
+fn passwd_home_config_path() -> PathBuf {
+    let euid = rustix::process::geteuid().as_raw();
+    let entry = User::from_uid(Uid::from_raw(euid))
+        .expect("getpwuid_r")
+        .expect("current euid has passwd entry");
+    entry.dir.join(HOST_CONFIG_RELATIVE_PATH)
+}
+
+#[test]
+fn query_and_open_without_host_config_refuse_through_startup_failure_lifecycle() {
+    if passwd_home_config_path().exists() {
+        return;
+    }
+    let scene = Scene::new();
+    for args in [
+        &["query", "--asker", "cli-test", "--view", "everything"][..],
+        &[
+            "open",
+            "01M81NYC9E28S33150VJB00001:1",
+            "--asker",
+            "cli-test",
+            "--view",
+            "everything",
+        ][..],
+    ] {
+        let printed = scene.cli_binary(args);
+        assert_startup_failure(&scene, &printed, "startup.query_refused");
+        assert_eq!(assert_every_line_validates(printed.all()), 1);
+        let line = &printed.stderr[0];
+        let problem = line["problem"].as_str().unwrap();
+        let remedy = line["remedy"].as_str().unwrap();
+        assert!(
+            problem.contains("authority.policy_not_applicable"),
+            "{args:?}: {line}"
+        );
+        assert!(remedy.contains("host.json"), "{args:?}: {line}");
+    }
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = scene
+        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+        .args(["query", "--asker", "cli-test", "--view", "everything"])
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
 }
 
 #[test]
@@ -676,15 +855,7 @@ fn a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it() 
     assert_eq!(printed.stderr.len(), 1, "{printed:?}");
     assert_eq!(printed.stderr[0]["event"], "startup.failed", "{printed:?}");
     assert!(printed.stdout.is_empty(), "{printed:?}");
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let status = scene
-        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
-        .args(args)
-        .stderr(writer)
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(4));
+    assert_eq!(scene.cli_broken_stderr(&args), 4);
     for dir in ["work", "state"] {
         std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -720,7 +891,7 @@ fn doctor_args(dir: &Path) -> Vec<String> {
 fn doctor_cli(scene: &Scene, dir: &Path) -> Printed {
     let args = doctor_args(dir);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    scene.cli(&refs)
+    scene.cli_binary(&refs)
 }
 
 fn json_file(path: &Path) -> Value {
@@ -915,4 +1086,271 @@ fn doctor_verdicts_on_every_fixture_match_the_oracle_or_a_listed_divergence() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+#[test]
+fn doctor_routes_output_and_refusals_through_supplied_streams() {
+    let scene = Scene::new();
+    let sample_dir = std::fs::read_dir(doctor_cases())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .min()
+        .expect("at least one doctor fixture");
+    let args = doctor_args(&sample_dir);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let captured = scene.cli(&refs);
+    assert!(
+        matches!(captured.status, Some(0 | 1)),
+        "expected doctor exit 0 or 1, got {captured:?}"
+    );
+    assert!(
+        captured
+            .stdout
+            .iter()
+            .any(|line| line["event"] == "doctor.summary"),
+        "expected doctor.summary on supplied stdout sink: {captured:?}"
+    );
+
+    let refused = scene.cli(&["doctor", "--no-such-flag"]);
+    assert_eq!(refused.status, Some(3), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    assert_eq!(refused.stderr.len(), 1, "{refused:?}");
+    assert_eq!(refused.stderr[0]["event"], "startup.failed");
+    assert_eq!(refused.stderr[0]["code"], "startup.arguments_invalid");
+
+    let broken_status = scene.cli_broken_stderr(&["doctor", "--no-such-flag"]);
+    assert_eq!(
+        broken_status, 4,
+        "doctor startup refusal must return 4 when the caller stderr sink fails"
+    );
+}
+
+#[test]
+fn cli_schema_discovery_publishes_exact_writer_versions_without_duplicate_end() {
+    // Oracle: spec §4.2 — `parley-vous --schema` must publish each writer schema once at its
+    // shipped version (`2.0.0` for `end`, `redaction`, `history.transform`; `1.0.0` for unchanged
+    // writer schemas), with zero duplicate `parley-vous.end` 1.0.0/2.0.0 conflicts.
+    use std::collections::BTreeMap;
+
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let end_line = schema.stdout.last().expect("discovery emits end");
+    assert_eq!(end_line["event"], "end");
+    let runtime_end_version = end_line["_schema"]["version"].as_str().unwrap();
+    assert_eq!(runtime_end_version, "2.0.0");
+
+    let mut versions_by_id: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in schema.stdout.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        let version = line["version"].as_str().unwrap().to_owned();
+        let embedded = line["schema"]["properties"]["_schema"]["properties"]["version"]["const"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            embedded, version,
+            "schema line {id}@{version} must match embedded schema version"
+        );
+        versions_by_id.entry(id).or_default().push(version);
+    }
+    assert!(
+        versions_by_id.len() >= 14,
+        "expected all writer schemas plus CLI schemas: {versions_by_id:?}"
+    );
+    for (id, versions) in &versions_by_id {
+        assert_eq!(
+            versions.len(),
+            1,
+            "schema {id} must be published exactly once, got {versions:?}"
+        );
+    }
+    for (id, want) in [
+        ("parley-vous.end", "2.0.0"),
+        ("parley-vous.redaction", "2.0.0"),
+        ("parley-vous.history.transform", "2.0.0"),
+        ("parley-vous.run.bootstrap", "1.0.0"),
+        ("parley-vous.receipt.head", "1.0.0"),
+        ("parley-vous.receipt.step", "1.0.0"),
+        ("parley-vous.receipt.inputs", "1.0.0"),
+        ("parley-vous.error", "1.0.0"),
+        ("parley-vous.warning", "1.0.0"),
+        ("parley-vous.startup.failed", "1.0.0"),
+        ("parley-vous.sidecar", "1.0.0"),
+        ("parley-vous.command", "1.0.0"),
+        ("parley-vous.schema", "1.0.0"),
+        ("parley-vous.page", "1.0.0"),
+    ] {
+        assert_eq!(
+            versions_by_id.get(id).map(Vec::as_slice),
+            Some(&[want.to_owned()][..]),
+            "schema {id} must be published at {want}"
+        );
+    }
+}
+
+#[test]
+fn doctor_cli_emits_summary_2_0_0_matching_discovery_and_validates_against_2_0_0_schema() {
+    // Oracle: spec §4.1–§4.5, declaration.rs, and schemas/parley-vous.doctor.summary.schema.json
+    // (2.0.0) (#810).
+    let scene = Scene::new();
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let doctor_cmd = schema
+        .stdout
+        .iter()
+        .find(|line| line["event"] == "command" && line["name"] == "doctor")
+        .unwrap_or_else(|| panic!("discovery has no doctor command: {schema:?}"));
+    let declared_summary_version = doctor_cmd["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pair| pair["id"] == "parley-vous.doctor.summary")
+        .expect("discovery emits parley-vous.doctor.summary")["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(declared_summary_version, "2.0.0");
+
+    let validator = Validator::shipped();
+    let mut summary_count = 0usize;
+    let mut violation_count = 0usize;
+
+    for case_name in ["conforming", "envelope-missing"] {
+        let printed = doctor_cli(&scene, &doctor_case(case_name));
+        for line in &printed.stdout {
+            match line["event"].as_str() {
+                Some("doctor.summary") => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": "parley-vous.doctor.summary",
+                            "version": declared_summary_version,
+                        }),
+                        "{case_name}: unexpected doctor.summary _schema: {line}"
+                    );
+                    match validator.validate(line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.summary");
+                            assert_eq!(schema.version, "2.0.0");
+                        }
+                        other => {
+                            panic!("{case_name}: doctor.summary failed 2.0.0 validation: {other:?}")
+                        }
+                    }
+                    summary_count += 1;
+                }
+                Some("doctor.violation") => {
+                    assert_eq!(
+                        line["_schema"],
+                        json!({
+                            "id": "parley-vous.doctor.violation",
+                            "version": "1.0.0",
+                        }),
+                        "{case_name}: unexpected doctor.violation _schema: {line}"
+                    );
+                    match validator.validate(line) {
+                        Validation::Validated { schema } => {
+                            assert_eq!(schema.id, "parley-vous.doctor.violation");
+                            assert_eq!(schema.version, "1.0.0");
+                        }
+                        other => panic!(
+                            "{case_name}: doctor.violation failed 1.0.0 validation: {other:?}"
+                        ),
+                    }
+                    violation_count += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    assert_eq!(summary_count, 2);
+    assert!(
+        violation_count > 0,
+        "envelope-missing must emit at least one doctor.violation"
+    );
+}
+
+#[test]
+fn doctor_cli_normalizes_negative_zero_and_fractional_exponent_end_status_without_sink_failure() {
+    // Oracle: issue #818, spec §1.5 (writer rejects -0/fraction/exponent on integer fields),
+    // and schemas/parley-vous.doctor.summary.schema.json (2.0.0).
+    let bootstrap = r#"{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","inv_derivation":"parley-vous/1","run":"01JD3KN8A3B6C1D4E9F2G7H5J8","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KN8A3B6C1D4E9F2G7H5J8.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"},"producer":{"tool":"theme-book","v":"0.2.1","hostname":"unknown"}}"#;
+
+    for (raw_status, expected) in [
+        ("-0", Some(0_i64)),
+        ("-0.0", Some(0)),
+        ("0.0", Some(0)),
+        ("1.0", Some(1)),
+        ("1e2", Some(100)),
+        ("99999999999999999999999999999", None),
+        ("1e30", None),
+    ] {
+        let scene = Scene::new();
+        let capture_path = scene.dir("work").join("stdout.jsonl");
+        let capture_text = format!(
+            "{bootstrap}\n{{\"event\":\"end\",\"t\":1795326412401,\"seq\":7,\"run\":\"01JD3KN8A3B6C1D4E9F2G7H5J8\",\"status\":{raw_status},\"receipt\":\"/work/site/.parley-vous/receipts/01JD3KN8A3B6C1D4E9F2G7H5J8.jsonl\",\"redacted\":false,\"producer\":{{\"tool\":\"count\",\"v\":\"0.1.0\",\"hostname\":\"unknown\"}}}}\n"
+        );
+        std::fs::write(&capture_path, capture_text).unwrap();
+
+        let output = scene
+            .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+            .args(["doctor", "--stdout", capture_path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let raw_stdout = String::from_utf8(output.stdout.clone()).unwrap();
+        let printed = Printed {
+            status: output.status.code(),
+            stdout: lines(&output.stdout),
+            stderr: lines(&output.stderr),
+        };
+
+        assert_eq!(
+            printed.status,
+            Some(1),
+            "raw {raw_status}: expected exit 1 (NON_CONFORMING), got {printed:?}"
+        );
+        assert!(
+            printed.stderr.is_empty(),
+            "raw {raw_status}: unexpected stderr: {printed:?}"
+        );
+        assert!(
+            printed
+                .stdout
+                .iter()
+                .any(|line| line["event"] == "doctor.violation"),
+            "raw {raw_status}: expected doctor.violation line: {printed:?}"
+        );
+        let summary = printed
+            .stdout
+            .iter()
+            .find(|line| line["event"] == "doctor.summary")
+            .unwrap_or_else(|| panic!("raw {raw_status}: missing doctor.summary: {printed:?}"));
+        assert_eq!(summary["verdict"], "NON_CONFORMING", "{summary}");
+        assert!(
+            !raw_stdout.contains("\"status\":-0"),
+            "raw {raw_status}: wire stdout emitted -0: {raw_stdout}"
+        );
+        match expected {
+            Some(value) => {
+                assert_eq!(
+                    summary.get("status").and_then(Value::as_i64),
+                    Some(value),
+                    "raw {raw_status}: expected status {value}, got {summary}"
+                );
+                assert!(
+                    raw_stdout.contains(&format!("\"status\":{value}")),
+                    "raw {raw_status}: wire stdout missing canonical status {value}: {raw_stdout}"
+                );
+            }
+            None => {
+                assert!(
+                    summary.get("status").is_none(),
+                    "raw {raw_status}: out-of-range status should be omitted: {summary}"
+                );
+            }
+        }
+        assert!(assert_every_line_validates(printed.all()) >= 4);
+    }
 }

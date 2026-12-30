@@ -7,8 +7,9 @@
 //! `plan_open`) rather than this parser by different ones. Every refusal here is found before the
 //! bootstrap line (spec §3.2).
 
-use parley_vous::messages::from_line;
-use parley_vous::read::DEFAULT_RECORDS;
+use crate::bridge::{AuthoritySelectionInput, AuthoritySelectionKind};
+use crate::messages::from_line;
+use crate::read::DEFAULT_RECORDS;
 use serde_json::{Map, Value, json};
 
 /// The largest bound a line can carry (spec §1.5): the default `to`, so that the default window
@@ -123,6 +124,26 @@ fn members(pairs: [(&str, Option<Value>); 3]) -> Option<Value> {
     (!object.is_empty()).then_some(Value::Object(object))
 }
 
+/// Formats the requested authority for `parley-vous.query@2.0.0` from the CLI's selection.
+fn requested_authority(authority: &AuthoritySelectionInput) -> Value {
+    match authority.kind {
+        AuthoritySelectionKind::Named => match (&authority.id, &authority.version) {
+            (Some(id), Some(version)) if !id.is_empty() && !version.is_empty() => json!({
+                "source": "named",
+                "policy": { "id": id, "version": version },
+            }),
+            _ => json!({ "source": "none" }),
+        },
+        AuthoritySelectionKind::None => json!({ "source": "none" }),
+        AuthoritySelectionKind::Unknown => match authority.id.as_deref() {
+            Some(source) if !source.is_empty() && source != "named" => {
+                json!({ "source": source })
+            }
+            _ => json!({ "source": "none" }),
+        },
+    }
+}
+
 /// The `parley-vous.query` record for `read`, from the arguments after the command's name.
 ///
 /// # Errors
@@ -131,6 +152,7 @@ pub(crate) fn query_record(
     read: Read,
     name: &str,
     args: &[String],
+    authority: &AuthoritySelectionInput,
 ) -> Result<Map<String, Value>, String> {
     let Given { flags, ids } = given(read, name, args)?;
     let mut record = Map::new();
@@ -141,6 +163,7 @@ pub(crate) fn query_record(
         ("cwd", None),
     ]);
     let window = json!({
+        "axis": "writer_t",
         "from": scalar_of(&flags, "--from").unwrap_or_else(|| json!(0)),
         "to": scalar_of(&flags, "--to").unwrap_or_else(|| json!(LATEST)),
     });
@@ -157,6 +180,7 @@ pub(crate) fn query_record(
     };
     for (member, value) in [
         ("asker", asker),
+        ("authority", Some(requested_authority(authority))),
         ("view", text(&flags, "--view")),
         ("window", Some(window)),
         ("budget", budget),
@@ -192,12 +216,16 @@ pub(crate) fn query_record(
 
 /// The flag that states the member of the query record a JSON Pointer names (`/query/<member>`).
 pub(crate) fn flag_of(pointer: &str) -> &'static str {
+    if pointer.starts_with("/authority") {
+        return "host configuration or authority selection";
+    }
     let member = pointer
         .strip_prefix("/query/")
         .and_then(|rest| rest.split('/').next())
         .unwrap_or_default();
     match member {
         "asker" => "--asker or --task",
+        "authority" => "host configuration or authority selection",
         "view" => "--view",
         "window" => "--from or --to",
         "budget" => "--records, --bytes or --ms",
@@ -205,5 +233,79 @@ pub(crate) fn flag_of(pointer: &str) -> &'static str {
         "fold" => "--fold",
         "records" => "the ids",
         _ => "the arguments",
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+mod tests {
+    use super::*;
+    use parley_vous_core::read::{Validation, Validator};
+
+    #[test]
+    fn query_record_emits_schema_valid_query_200_fields_including_window_axis_and_authority() {
+        let named = AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::Named,
+            id: Some("local-user".to_owned()),
+            version: Some("1.0.0".to_owned()),
+        };
+        let args: Vec<String> = [
+            "--asker",
+            "agent",
+            "--view",
+            "what-ran",
+            "--from",
+            "10",
+            "--to",
+            "20",
+            "--records",
+            "5",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let mut record = query_record(Read::Query, "query", &args, &named).unwrap();
+        assert_eq!(record["window"]["axis"], json!("writer_t"));
+        assert_eq!(
+            record["authority"],
+            json!({"source": "named", "policy": {"id": "local-user", "version": "1.0.0"}})
+        );
+        record.insert("t".to_owned(), json!(100));
+        record.insert("seq".to_owned(), json!(2));
+        record.insert("run".to_owned(), json!("01M81NYC9E28S33150VJB00001"));
+        record.insert(
+            "producer".to_owned(),
+            json!({"tool": "parley-vous", "v": "0.4.0", "hostname": "localhost"}),
+        );
+        let value = Value::Object(record);
+        let verdict = Validator::shipped().validate(&value);
+        assert!(
+            matches!(verdict, Validation::Validated { .. }),
+            "expected valid parley-vous.query@2.0.0, got {verdict:?}: {value}"
+        );
+
+        let none = AuthoritySelectionInput {
+            kind: AuthoritySelectionKind::None,
+            id: None,
+            version: None,
+        };
+        let open_args: Vec<String> = [
+            "--asker",
+            "agent",
+            "--view",
+            "what-ran",
+            "01M81NYC9E28S33150VJB00001:2",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let open_record = query_record(Read::Open, "open", &open_args, &none).unwrap();
+        assert_eq!(open_record["window"]["axis"], json!("writer_t"));
+        assert_eq!(open_record["authority"], json!({"source": "none"}));
     }
 }

@@ -14,7 +14,7 @@
 //!    note, a bound past 2^53-1) is refused rather than written as a line that fails its own
 //!    schema.
 //!
-//! Making the read, recording it and answering it is [`query_receipts`](super::query_receipts).
+//! Making the read, recording it and answering it is [`query_receipts_authorized`](super::query_receipts_authorized).
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -42,12 +42,17 @@ pub struct AskerRequest {
     pub cwd: Option<String>,
     /// The caller's task id: supplied, never inferred (flyingrobots/parley#61).
     pub task: Option<String>,
+    /// An asserted, unauthenticated principal: recorded on the query and lens, never copied into
+    /// authority.
+    pub on_behalf_of: Option<String>,
 }
 
-/// The window as stated: each bound a JSON value, so that a fraction, a negative number or a
-/// value of another type can be refused.
+/// The window as stated: the axis and each bound are JSON values, so that an unsupported axis,
+/// a fraction, a negative number or a value of another type can be refused.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WindowRequest {
+    /// The axis the window is cut on (`"writer_t"` when omitted).
+    pub axis: Option<Value>,
     /// Inclusive lower bound, POSIX milliseconds.
     pub from: Option<Value>,
     /// Inclusive upper bound, POSIX milliseconds.
@@ -260,6 +265,17 @@ pub fn plan_query(request: &QueryRequest) -> Result<AcceptedQuery, Vec<QueryRefu
             "§4.5",
         ));
     }
+    if asker.on_behalf_of.as_deref() == Some("") {
+        refusals.push(refusal(
+            RefusalCode::AskerInvalid,
+            RefusalField::Asker,
+            String::from(
+                "asker.on_behalf_of is an empty string, which parley-vous.query does not carry",
+            ),
+            "omit on_behalf_of, or give it a non-empty principal identifier",
+            "§4.5",
+        ));
+    }
     if request.note.as_deref() == Some("") {
         refusals.push(refusal(
             RefusalCode::NoteEmpty,
@@ -290,7 +306,7 @@ pub fn plan_query(request: &QueryRequest) -> Result<AcceptedQuery, Vec<QueryRefu
                     tool,
                     cwd: asker.cwd,
                     task: asker.task,
-                    on_behalf_of: None,
+                    on_behalf_of: asker.on_behalf_of,
                     extra: Map::new(),
                 },
                 view,
@@ -385,8 +401,44 @@ fn plan_window(
     window: Option<&WindowRequest>,
     refusals: &mut Vec<QueryRefusal>,
 ) -> Option<QueryWindow> {
-    let (Some(from), Some(to)) = window.map_or((None, None), |w| (w.from.as_ref(), w.to.as_ref()))
-    else {
+    let Some(window) = window else {
+        refusals.push(refusal(
+            RefusalCode::WindowMissing,
+            RefusalField::Window,
+            String::from("the read states no window, or only one of its two bounds"),
+            "state window.from and window.to as POSIX milliseconds, inclusive at both ends; 0 means the start of the history",
+            "§9",
+        ));
+        return None;
+    };
+    let axis = match &window.axis {
+        None => "writer_t",
+        Some(Value::String(axis)) if axis == "writer_t" => "writer_t",
+        Some(Value::String(other)) => {
+            refusals.push(refusal(
+                RefusalCode::WindowInvalid,
+                RefusalField::Window,
+                format!(
+                    "window.axis {} is not supported: this reader supports only \"writer_t\"",
+                    quoted(other)
+                ),
+                "state window.axis as \"writer_t\" with integer window.from and window.to POSIX milliseconds",
+                "§9",
+            ));
+            return None;
+        }
+        Some(other) => {
+            refusals.push(refusal(
+                RefusalCode::WindowInvalid,
+                RefusalField::Window,
+                format!("window.axis {other} is not a string"),
+                "state window.axis as \"writer_t\" with integer window.from and window.to POSIX milliseconds",
+                "§9",
+            ));
+            return None;
+        }
+    };
+    let (Some(from), Some(to)) = (window.from.as_ref(), window.to.as_ref()) else {
         refusals.push(refusal(
             RefusalCode::WindowMissing,
             RefusalField::Window,
@@ -419,7 +471,7 @@ fn plan_window(
         return None;
     }
     Some(QueryWindow {
-        axis: String::from("writer_t"),
+        axis: String::from(axis),
         from: Some(from),
         to: Some(to),
         extra: Map::new(),

@@ -35,10 +35,16 @@ WebAssembly.Instance = class extends Instance {
     super(module, imports);
   }
 };
+const authority = {
+  selection: { kind: "named", id: "local-user", version: "1.0.0" },
+  host: { kind: "established", allowBuiltinDiscovery: true },
+  sources: { builtinDiscovery: true },
+};
 const stderr = [];
 const output = await queryReceipts(input, {
   cwd,
   history: [history],
+  authority,
   validate: {
     ...shipped,
     integerPlaces: (record, places) => shipped.integerPlaces(record, places),

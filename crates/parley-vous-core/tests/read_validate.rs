@@ -14,11 +14,13 @@
 
 mod read_common;
 
+mod read_local_user;
 use parley_vous_core::read::{
     Bundle, DefectCode, Load, LoadOptions, PairStatus, SUPPORTED_KEYWORDS, Shape, Treatment,
-    UnvalidatedWhy, Validation, Validator, Verdict, load_receipts, positions, validate_against,
+    UnvalidatedWhy, Validation, Validator, Verdict, positions, validate_against,
 };
 use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, result, world};
+use read_local_user::load_receipts;
 use serde_json::{Value, json};
 
 fn load_lines(ls: &[String]) -> Load {
@@ -125,31 +127,41 @@ fn rd_7e_a_line_with_no_schema_is_unvalidated() {
 
 #[test]
 fn rd_10a_the_shipped_schemas_are_the_repositorys() {
-    let mut on_disk: Vec<(String, String)> = Vec::new();
-    for entry in std::fs::read_dir(format!("{REPO}/schemas")).unwrap() {
-        let path = entry.unwrap().path();
-        if !path.to_string_lossy().ends_with(".schema.json") {
-            continue;
+    fn collect_dir(dir: &std::path::Path, out: &mut std::collections::BTreeSet<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                collect_dir(&path, out);
+                continue;
+            }
+            if !path.to_string_lossy().ends_with(".schema.json") {
+                continue;
+            }
+            let schema: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let Some(id) = schema.get("$id").and_then(Value::as_str) else {
+                // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
+                // carry no `$id` and are not shipped as message schemas.
+                continue;
+            };
+            let (rest, version) = id.rsplit_once('/').unwrap();
+            out.insert((
+                rest.rsplit('/').next().unwrap().to_owned(),
+                version.to_owned(),
+            ));
         }
-        let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let Some(id) = schema.get("$id").and_then(Value::as_str) else {
-            // Non-message payload schemas (`@parley_vous_payload`, e.g. EvidenceManifest.schema.json)
-            // carry no `$id` and are not shipped as message schemas.
-            continue;
-        };
-        let (rest, version) = id.rsplit_once('/').unwrap();
-        on_disk.push((
-            rest.rsplit('/').next().unwrap().to_owned(),
-            version.to_owned(),
-        ));
     }
-    on_disk.sort();
+
+    let mut on_disk_set = std::collections::BTreeSet::new();
+    collect_dir(
+        std::path::Path::new(&format!("{REPO}/schemas")),
+        &mut on_disk_set,
+    );
+    let on_disk: Vec<(String, String)> = on_disk_set.into_iter().collect();
+
     let mut shipped = Validator::shipped().pairs();
     shipped.sort();
-    assert_eq!(shipped.len(), 28);
-    for pair in &on_disk {
-        assert!(shipped.contains(pair), "missing {pair:?}");
-    }
+    assert_eq!(shipped, on_disk);
 }
 
 #[test]

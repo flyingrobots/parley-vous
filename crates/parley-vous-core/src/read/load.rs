@@ -49,6 +49,12 @@ pub struct FileSummary {
 }
 
 /// What a load found.
+///
+/// [`super::provenance::resolve_provenance`] relies on the crate-internal competing-copy table
+/// populated by [`super::authority::load_receipts_authorized`] /
+/// [`super::authority::load_runs_authorized`]. Construct `Load` through those entry points rather
+/// than manually assembling or filtering [`Load::bundles`], or competing-copy provenance resolution
+/// will fall back to coarse defect heuristics.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Load {
     /// What was located.
@@ -73,8 +79,14 @@ pub struct Load {
     /// Per-file raw byte identities keyed by normalised file path, for building the evidence
     /// manifest (`read::evidence`).
     pub(crate) file_identities: BTreeMap<String, super::file::FileIdentity>,
+    /// Per-framed-receipt sidecar resolutions, independent of cross-file `(run, seq)` fold
+    /// deduplication, for building the evidence manifest (`read::evidence`, spec §2.5).
+    pub(crate) receipt_sidecars: Vec<super::bundle::SidecarResolution>,
     /// Files listed by the locator that failed to open/read during acquisition.
     pub(crate) unreadable: Vec<(Where, String)>,
+    /// Competing copies for `(run, seq)` occurrences where copies disagreed
+    /// (`copies.disagree` or `copies.projected_disagree`), retained for provenance resolution.
+    pub(crate) competing_copies: BTreeMap<(String, u64), Vec<super::bundle::CompetingCopy>>,
 }
 
 /// What a load found, counted.
@@ -96,35 +108,6 @@ pub struct Counts {
     pub quarantined: usize,
     /// Extra copies folded.
     pub duplicates: usize,
-}
-
-/// Every run in both receipt locations of a working directory, and in the history segments
-/// named.
-///
-/// The files are located and read as [`super::read_located`] does, then the lines are grouped by run into
-/// bundles: a run found in more than one place is one bundle naming each, its copies folded by
-/// `(run, seq)` (§1.3, §8), its sidecars resolved (§5). A line this reader kept that is not a
-/// record is the defect of the run it names, or, when it is held back and names none, of every run
-/// of its file. A file that cannot be read is in `defects`, and the other bundles still load.
-///
-/// # Errors
-///
-/// [`LocateError`] when the working directory cannot be had.
-pub fn load_receipts(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-) -> Result<Load, LocateError> {
-    load_for(fs, env, opts, super::NumberProfile::Exact)
-}
-
-pub(crate) fn load_for(
-    fs: &impl Filesystem,
-    env: &impl Environment,
-    opts: &LoadOptions,
-    numbers: super::NumberProfile<'_>,
-) -> Result<Load, LocateError> {
-    load_for_admitted(fs, env, opts, numbers, None)
 }
 
 pub(crate) fn load_for_admitted(
@@ -218,7 +201,7 @@ pub(super) fn assemble(
                     .entry(run.clone())
                     .or_default()
                     .push(d.clone()),
-                _ if d.code.is_held_back()
+                None if d.code.is_held_back()
                     || (d.code.is_quarantine() && d.code != DefectCode::Blank) =>
                 {
                     for run in &read.runs {
@@ -228,21 +211,15 @@ pub(super) fn assemble(
                             .push(d.clone());
                     }
                 }
-                _ => {}
+                // Escaped lone-surrogate run spellings (`d.run_is_escaped`) stay at file/load
+                // scope (`load.quarantined`) and never broadcast into unrelated decoded bundles,
+                // matching `FileRead::defects_for_run`. Unattributed blanks also stay out of
+                // bundles.
+                Some(_) | None => {}
             }
         }
     }
-    let by_run: Vec<BTreeMap<String, Vec<usize>>> = loaded
-        .reads
-        .iter()
-        .map(|(_, read)| {
-            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-            for (i, r) in read.records.iter().enumerate() {
-                index.entry(r.run.clone()).or_default().push(i);
-            }
-            index
-        })
-        .collect();
+    let by_run = index_reads_by_run(&loaded.reads);
     let validator = (opts.validate && numbers.validator().is_none()).then(Validator::shipped);
     for (run, indexes) in sources_by_run {
         if numbers
@@ -264,17 +241,102 @@ pub(super) fn assemble(
             })
             .collect();
         let attributed = defects_by_run.remove(&run).unwrap_or_default();
-        load.bundles.push(build_bundle(
+        let (bundle, copies) = build_bundle(
             fs,
             &run,
             &sources,
             attributed,
             (opts.sidecars, numbers),
             validator.as_ref(),
-        ));
+        );
+        load.competing_copies
+            .extend(copies.into_iter().map(|(seq, c)| ((run.clone(), seq), c)));
+        load.bundles.push(bundle);
     }
+    load.receipt_sidecars = collect_receipt_sidecars(fs, loaded, opts, numbers, &load.bundles);
     load.counts = count(&load);
     load
+}
+
+fn index_reads_by_run(
+    reads: &[(Where, super::file::FileRead)],
+) -> Vec<BTreeMap<String, Vec<usize>>> {
+    reads
+        .iter()
+        .map(|(_, read)| {
+            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (i, r) in read.records.iter().enumerate() {
+                index.entry(r.run.clone()).or_default().push(i);
+            }
+            index
+        })
+        .collect()
+}
+
+fn collect_receipt_sidecars(
+    fs: &impl Filesystem,
+    loaded: &Loaded,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+    bundles: &[Bundle],
+) -> Vec<super::bundle::SidecarResolution> {
+    let mut cached: BTreeMap<(&str, &str, u64), &super::bundle::SidecarResolution> =
+        BTreeMap::new();
+    for bundle in bundles {
+        for sidecar in &bundle.sidecars {
+            if let Some(file) = sidecar.receipt_file.as_deref() {
+                cached.insert((file, bundle.run.as_str(), sidecar.seq), sidecar);
+            }
+        }
+    }
+
+    let mut resolved = Vec::new();
+    for (kind, read) in &loaded.reads {
+        if *kind == Where::History
+            || !matches!(
+                read.identity,
+                Some(super::file::FileIdentity::Receipt { .. })
+            )
+        {
+            continue;
+        }
+        let mut counts: BTreeMap<(&str, u64), usize> = BTreeMap::new();
+        for r in &read.records {
+            if r.value
+                .as_object()
+                .is_some_and(|obj| super::identity::is_protocol_record(obj, "sidecar"))
+            {
+                *counts.entry((r.run.as_str(), r.seq)).or_insert(0) += 1;
+            }
+        }
+        for r in &read.records {
+            let Some(obj) = r.value.as_object() else {
+                continue;
+            };
+            if !super::identity::is_protocol_record(obj, "sidecar") {
+                continue;
+            }
+            let unique_in_file = counts.get(&(r.run.as_str(), r.seq)).copied() == Some(1);
+            if unique_in_file
+                && let Some(existing) = cached.get(&(read.path.as_str(), r.run.as_str(), r.seq))
+            {
+                resolved.push((*existing).clone());
+                continue;
+            }
+            resolved.push(super::bundle::resolve_receipt_sidecar(
+                fs,
+                &r.run,
+                *kind,
+                &read.path,
+                r.line,
+                r.seq,
+                obj,
+                (opts.sidecars, numbers),
+                read.quarantine_token.as_deref(),
+            ));
+        }
+    }
+    resolved
 }
 
 /// A receipt the locator listed but could not inspect is not read. When that failure names a

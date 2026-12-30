@@ -14,6 +14,7 @@ mod read_query_common;
 
 use std::collections::BTreeSet;
 
+mod read_local_user;
 use parley_vous_core::messages::{
     DroppedField, OutcomeAssessmentStatus, ReportedOutcomeTerminal, RunSection,
 };
@@ -21,9 +22,10 @@ use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
     DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryError, QueryId,
     QueryOptions, RUN_SECTION_BYTES, Validation, Validator, digest_for, lens_line, plan_query,
-    query_receipts, rank_records, run_section,
+    rank_records, run_section,
 };
 use parley_vous_core::write::{Refusal, render_value};
+use read_local_user::query_receipts;
 use read_query_common::{
     DAY, Kind, T0, World, budgeted, dated, end, error, head, millis, request, result, rich, run_id,
     silent, step, warning, writer_run,
@@ -31,13 +33,14 @@ use read_query_common::{
 use serde_json::{Value, json};
 
 const PAST: (u64, u64) = (0, T0 + DAY);
-const SECTION_KEYS: [&str; 11] = [
+const SECTION_KEYS: [&str; 12] = [
     "run",
     "tool",
     "v",
     "argv",
     "resolved",
     "inv",
+    "inv_derivation",
     "reported",
     "assessment",
     "head",
@@ -194,7 +197,7 @@ fn rd_80c_a_run_whose_head_is_outside_the_window_still_has_a_section() {
         &[
             head(&run, 1, T0 - 10),
             json!({"event": "receipt.inputs", "t": T0 + 1, "seq": 2, "run": run,
-                "inputs": [{"path": "a"}], "inv": "inv-from-inputs",
+                "inputs": [{"path": "a"}], "inv": "inv-from-inputs", "inv_derivation": "core/1",
                 "_schema": {"id": "parley-vous.receipt.inputs", "version": "1.0.0"}}),
             end(&run, 3, T0 + 2, 0),
         ],
@@ -204,6 +207,7 @@ fn rd_80c_a_run_whose_head_is_outside_the_window_still_has_a_section() {
     assert_eq!(s.head.as_deref(), Some("not_in_window"));
     assert_eq!((&s.tool, &s.v, &s.argv), (&None, &None, &None));
     assert_eq!(s.inv.as_deref(), Some("inv-from-inputs"));
+    assert_eq!(s.inv_derivation.as_deref(), Some("core/1"));
     assert_eq!(s.assessment.status, OutcomeAssessmentStatus::Succeeded);
 }
 
@@ -278,7 +282,7 @@ fn big_head(run: &str, argv_bytes: usize, inv_bytes: usize) -> Value {
         .map(|i| format!("arg-{i:05}"))
         .collect();
     json!({"event": "receipt.head", "t": T0, "seq": 1, "run": run, "tool": "count", "v": "0.1.0",
-        "argv": argv, "inv": "i".repeat(inv_bytes),
+        "argv": argv, "inv": "i".repeat(inv_bytes), "inv_derivation": "core/1",
         "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"}})
 }
 
@@ -304,11 +308,14 @@ fn rd_80e_a_large_argv_is_dropped_whole_and_the_section_says_so() {
     let first = run_section(&long, &own(&long), Some(Outcome::Succeeded), None).unwrap();
     assert_eq!(first.dropped, Some(vec![DroppedField::Argv]));
     assert_eq!(first.inv.as_deref(), Some("i".repeat(20).as_str()));
+    assert_eq!(first.inv_derivation.as_deref(), Some("core/1"));
     let second = run_section(&both, &own(&both), Some(Outcome::Undetermined), None).unwrap();
     assert_eq!(
         second.dropped,
         Some(vec![DroppedField::Argv, DroppedField::Inv])
     );
+    assert_eq!(second.inv, None);
+    assert_eq!(second.inv_derivation, None);
     for s in [&first, &second] {
         assert!(
             section_bytes(s) <= RUN_SECTION_BYTES,
@@ -605,6 +612,7 @@ fn a_long_run_id_exceeds_the_section_bound_whole_and_the_lens_budget_still_appli
     let mut w = World::new();
     let mut full_head = head(&long_run, 1, T0);
     full_head["inv"] = json!("i");
+    full_head["inv_derivation"] = json!("core/1");
     full_head["resolved"] = json!({"command": "count"});
     w.receipt(&long_run, &[full_head, end(&long_run, 2, T0 + 1, 0)]);
     let load = w.load();

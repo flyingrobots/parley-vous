@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readReceiptFile } from "../../src/read/index.ts";
+import { readReceiptFile } from "../helpers/authority.ts";
 import { readerRule } from "../../src/core/reader-rank.ts";
 import { foldRuns } from "../../src/read/fold.ts";
 import type { LoadedRecord } from "../../src/read/load.ts";
@@ -20,7 +20,11 @@ function loaded(run: string, seq: number, event: string, id: string, fields: Rec
 
 test("a tool-owned record named error never supplies protocol failure evidence", () => {
   const reported = loaded("first", 1, "error", "tool.result");
-  const failure = loaded("second", 1, "error", "parley-vous.error");
+  const failure = loaded("second", 1, "error", "parley-vous.error", {
+    producer: { tool: "t", v: "1.0.0", hostname: "localhost" },
+    code: "tool.failed",
+    problem: "failed",
+  });
   expect(onFailureSurface(reported)).toBe(false);
   expect(runOutcomes([reported, failure])).toEqual({ first: "undetermined", second: "failed" });
   const ranking = rankRecords({ view: "what-changed" }, [reported, failure, reported]);
@@ -28,6 +32,25 @@ test("a tool-owned record named error never supplies protocol failure evidence",
   expect(ranking.records[0]).toBe(failure);
   expect(ranking.records[1]).toBe(reported);
   expect(ranking.records[2]).toBe(reported);
+});
+
+test("an invalid protocol end missing required fields yields undetermined in standalone outcomes and ranking", () => {
+  const validEnd = loaded("ok", 1, "end", "parley-vous.end", {
+    producer: { tool: "t", v: "1.0.0", hostname: "localhost" },
+    status: 0,
+    receipt: "/ok.jsonl",
+    redacted: false,
+  });
+  const missingRedacted = loaded("bad", 1, "end", "parley-vous.end", {
+    producer: { tool: "t", v: "1.0.0", hostname: "localhost" },
+    status: 0,
+    receipt: "/bad.jsonl",
+  });
+  expect(runOutcomes([validEnd, missingRedacted])).toEqual({ ok: "succeeded", bad: "undetermined" });
+  const ranking = rankRecords({ view: "what-changed" }, [validEnd, missingRedacted]);
+  expect(ranking.counts.succeededRuns).toBe(1);
+  expect(ranking.counts.undeterminedRuns).toBe(1);
+  expect(ranking.counts.failedRuns).toBe(0);
 });
 
 test("folding compares the full body of a tool-owned result named sidecar", () => {

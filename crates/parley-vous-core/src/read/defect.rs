@@ -165,7 +165,7 @@ pub struct Defect {
     pub problem: String,
     /// The run the defect is attributed to, when it can be (§1.4, §1.5). A usable run named by
     /// the line's own text takes precedence, even when it differs from the filename. When a
-    /// non-held-back defect names no usable run, [`read_receipt_file`](super::read_receipt_file)
+    /// non-held-back defect names no usable run, `read_receipt_file_authorized`
     /// attributes it to the filename's run when the file holds that run, else to the sole record
     /// run in the file (even when the filename names a different run), else leaves it `None`. A
     /// held-back defect that names no usable run stays `None` rather than being assigned to the

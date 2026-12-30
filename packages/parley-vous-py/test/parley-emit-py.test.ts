@@ -152,7 +152,16 @@ describe.skipIf(!RUN_WASM_EXAMPLES)("parley-emit-py: the doctor over captured ru
     const c = example(["--schema"]);
     expect(c.status).toBe(0);
     const ids = objs(c.stdout).filter((o) => o.event === "schema").map((o) => `${o.id}@${o.version}`);
-    for (const want of ["count.result@1.0.0", "parley-vous.error@1.0.0", "parley-vous.run.bootstrap@1.0.0", "parley-vous.receipt.head@1.0.0", "parley-vous.end@1.0.0", "parley-vous.sidecar@1.0.0"]) expect(ids).toContain(want);
+    for (const want of [
+      "count.result@1.0.0",
+      "parley-vous.error@1.0.0",
+      "parley-vous.run.bootstrap@1.0.0",
+      "parley-vous.receipt.head@1.0.0",
+      "parley-vous.end@2.0.0",
+      "parley-vous.sidecar@1.0.0",
+      "parley-vous.redaction@2.0.0",
+      "parley-vous.history.transform@2.0.0",
+    ]) expect(ids).toContain(want);
     expect(violations(c)).toEqual([]);
     expectLoadsClean(c, 1);
   }, SLOW);
@@ -221,7 +230,7 @@ describe.skipIf(!RUN_WASM_EXAMPLES)("parley-emit-py: secrets, the counter and st
     const variants: Record<string, unknown> = {
       "format date-time": { type: "object", required: ["value"], properties: { value: { type: "integer" }, when: { type: "string", format: "date-time" } } },
       multipleOf: { type: "object", required: ["value"], properties: { value: { type: "integer" }, step: { type: "number", multipleOf: 0.5 } } },
-      uniqueItems: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", uniqueItems: true } } },
+      contains: { type: "object", required: ["value"], properties: { value: { type: "integer" }, tags: { type: "array", contains: { type: "string" } } } },
       "$ref into $defs": { type: "object", required: ["value"], properties: { value: { $ref: "#/$defs/n" } }, $defs: { n: { type: "integer" } } },
       "an empty $defs": { type: "object", required: ["value"], properties: { value: { type: "integer" } }, $defs: {} },
     };

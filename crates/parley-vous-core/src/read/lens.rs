@@ -20,10 +20,11 @@
 //! - **Each entry** carries the record's `event`, `t` and, on the protocol's `error` or `warning`,
 //!   its well-formed `code`, read off the loaded record ([`lens_entry`]).
 //! - **Each run** the entries name is stated once, in a section ([`run_section`]) read off the
-//!   window's records for the run: the head's `tool`, `v`, `argv`, `resolved` and `inv` (or the
-//!   `inv` of the run's `receipt.inputs`), the window's outcome and, for an undetermined one, why;
-//!   `head: "not_in_window"` when the window does not hold the head; the run's fold. A section is
-//!   bounded by [`RUN_SECTION_BYTES`] by dropping whole fields, never by cutting a string.
+//!   window's records for the run: the head's `tool`, `v`, `argv`, `resolved` and the run's
+//!   established `(inv, inv_derivation)` pair across its carriers (contracts Table 5), the
+//!   window's outcome and, for an undetermined one, why; `head: "not_in_window"` when the window
+//!   does not hold the head; the run's fold. A section is bounded by [`RUN_SECTION_BYTES`] by
+//!   dropping whole fields, never by cutting a string.
 //!
 //! The reference is `docs/topics/parley-read/core-digest.md`.
 
@@ -37,7 +38,7 @@ use serde_json::{Map, Value};
 use super::accounting::LoadAccounting;
 use super::answer::QueryId;
 use super::bundle::LoadedRecord;
-use super::fold::{Outcome, RunFold, View, fold_runs};
+use super::fold::{InvPair, Outcome, RunFold, View, fold_runs, invocation_pair_state};
 use super::query::AcceptedQuery;
 use super::validate::Validation;
 use crate::format;
@@ -145,12 +146,12 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
 /// window's `outcome` for it and its fold when it stands for others.
 ///
 /// Evidence is the protocol's only (`LoadedRecord::is_protocol`): the head is the first protocol
-/// `receipt.head` by `seq`, the `inv` its own or else that of the first protocol `receipt.inputs`
-/// that carries one, and an undetermined run's `reason` is `end_status_unusable` when the window
-/// holds a protocol `end` for it and `no_end_in_window` otherwise. The section is bounded by
-/// [`RUN_SECTION_BYTES`], `folded.stands_for` left out of the measure: fields are dropped whole,
-/// in the order `resolved`, `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size
-/// and nothing else.
+/// `receipt.head` by `seq`, the `(inv, inv_derivation)` pair is taken from the run's protocol
+/// carriers under contracts Table 5 (and omitted when absent, malformed, or conflicting), and an
+/// undetermined run's `reason` is `end_status_unusable` when the window holds a protocol `end` for
+/// it and `no_end_in_window` otherwise. The section is bounded by [`RUN_SECTION_BYTES`],
+/// `folded.stands_for` left out of the measure: fields are dropped whole, in the order `resolved`,
+/// `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size and nothing else.
 ///
 /// # Errors
 ///
@@ -184,6 +185,10 @@ enum RecordState {
 /// `parley-vous.end`, `parley-vous.startup.failed`, or `parley-vous.error`.
 /// A `parley-vous.warning` changes no row; a tool-owned record or a record without `_schema.id`
 /// counts for nothing.
+///
+/// Records carrying one of these ids stay in outcome accounting even when `_schema.version` or
+/// `event` is missing or malformed so Table 3b-i never mistakes a malformed or unvalidated
+/// protocol record for an absent one; [`record_state`] decides whether its contents may be used.
 fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
     record
         .value
@@ -198,6 +203,16 @@ fn outcome_protocol_id(record: &LoadedRecord) -> Option<&str> {
         })
 }
 
+/// The `event` token required for an outcome-bearing protocol schema id.
+fn expected_outcome_event(id: &str) -> Option<&'static str> {
+    match id {
+        "parley-vous.end" => Some("end"),
+        "parley-vous.startup.failed" => Some("startup.failed"),
+        "parley-vous.error" => Some("error"),
+        _ => None,
+    }
+}
+
 /// The `end.status` when it is an integer `0..=255` other than `3` (spec §3.4).
 fn end_status_code(record: &LoadedRecord) -> Option<i64> {
     record
@@ -210,18 +225,36 @@ fn end_status_code(record: &LoadedRecord) -> Option<i64> {
 /// Classifies a record carrying an outcome protocol id per contracts Table 3b-i.
 ///
 /// Order: disagreeing copies make the occurrence `NotInterpreted` first, whatever each copy is;
-/// only then is a record with agreeing copies `Usable`, `Unusable`, or `NotInterpreted` (partial).
+/// partial and unvalidated records are `NotInterpreted` (never `Usable`); invalid records are
+/// `Unusable`; only a `Validation::Validated` record whose `(_schema.id, _schema.version)` is a
+/// shipped pair matching its validation schema and whose `event` matches that protocol id can be
+/// `Usable` (with `end.status` checked against spec §3.4).
 fn record_state(record: &LoadedRecord) -> RecordState {
     if record.copies_disagree {
         return RecordState::NotInterpreted;
     }
     match &record.validation {
-        Validation::Partial { .. } => RecordState::NotInterpreted,
+        Validation::Partial { .. } | Validation::Unvalidated { .. } => RecordState::NotInterpreted,
         Validation::Invalid { .. } => RecordState::Unusable,
-        Validation::Validated { .. } | Validation::Unvalidated { .. } => {
-            if outcome_protocol_id(record) == Some("parley-vous.end")
-                && end_status_code(record).is_none()
+        Validation::Validated { schema } => {
+            let Some(record_id) = outcome_protocol_id(record) else {
+                return RecordState::NotInterpreted;
+            };
+            let record_version = record
+                .value
+                .get("_schema")
+                .and_then(|s| s.get("version"))
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty());
+            let record_event = record.value.get("event").and_then(Value::as_str);
+            if schema.id != record_id
+                || record_version != Some(schema.version.as_str())
+                || record_event != expected_outcome_event(record_id)
+                || super::bounds::shipped(&schema.id, &schema.version).is_none()
             {
+                return RecordState::NotInterpreted;
+            }
+            if record_id == "parley-vous.end" && end_status_code(record).is_none() {
                 RecordState::Unusable
             } else {
                 RecordState::Usable
@@ -434,7 +467,7 @@ fn build_assessment(
 ///
 /// When `assess` is false (no outcome rule applied), `reported` is still transcribed and
 /// `assessment` is `not_assessed` with no `reason` and no `support`.
-fn reported_and_assessment(
+pub(super) fn reported_and_assessment(
     in_seq: &[&LoadedRecord],
     assess: bool,
 ) -> (ReportedOutcome, OutcomeAssessment) {
@@ -489,26 +522,6 @@ fn reported_and_assessment(
     (reported, assessment)
 }
 
-/// Reads the invocation pair `(inv, inv_derivation)` from the head, or else from `receipt.inputs`.
-fn invocation_pair<'a>(
-    head: Option<&'a LoadedRecord>,
-    inputs: Option<&'a LoadedRecord>,
-) -> (Option<&'a str>, Option<&'a str>) {
-    match non_empty(head.and_then(|h| h.value.get("inv"))) {
-        Some(inv) => (
-            Some(inv),
-            non_empty(head.and_then(|h| h.value.get("inv_derivation"))),
-        ),
-        None => match inputs {
-            Some(i) => (
-                non_empty(i.value.get("inv")),
-                non_empty(i.value.get("inv_derivation")),
-            ),
-            None => (None, None),
-        },
-    }
-}
-
 /// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
 fn section_of(
     run: &str,
@@ -519,9 +532,6 @@ fn section_of(
     let mut in_seq = own.to_vec();
     in_seq.sort_by_key(|r| r.seq);
     let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
-    let inputs = in_seq
-        .iter()
-        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some());
     let field = |name: &str| head.and_then(|h| h.value.get(name));
     let argv = field("argv").and_then(Value::as_array).and_then(|items| {
         items
@@ -529,24 +539,22 @@ fn section_of(
             .map(|a| a.as_str().map(ToOwned::to_owned))
             .collect::<Option<Vec<String>>>()
     });
-    let (inv, inv_derivation) = invocation_pair(head.copied(), inputs.copied());
+    let (inv, inv_derivation) = match invocation_pair_state(in_seq.iter().copied()) {
+        InvPair::Established {
+            inv_derivation,
+            inv,
+        } => (Some(inv.to_owned()), Some(inv_derivation.to_owned())),
+        InvPair::Absent | InvPair::Invalid | InvPair::Conflict => (None, None),
+    };
     let (reported, assessment) = reported_and_assessment(&in_seq, outcome.is_some());
-    let mut extra = Map::new();
-    if inv.is_some()
-        && let Some(derivation) = inv_derivation
-    {
-        extra.insert(
-            String::from("inv_derivation"),
-            Value::String(derivation.to_owned()),
-        );
-    }
     RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
         v: non_empty(field("v")).map(ToOwned::to_owned),
         argv,
         resolved: field("resolved").and_then(Value::as_object).cloned(),
-        inv: inv.map(ToOwned::to_owned),
+        inv,
+        inv_derivation,
         reported,
         assessment,
         head: head.is_none().then(|| String::from("not_in_window")),
@@ -557,7 +565,7 @@ fn section_of(
             extra: Map::new(),
         }),
         dropped: None,
-        extra,
+        extra: Map::new(),
     }
 }
 
@@ -574,7 +582,7 @@ fn bound_section(mut section: RunSection) -> RunSection {
             DroppedField::Argv => section.argv.take().is_some(),
             DroppedField::Inv => {
                 let had_inv = section.inv.take().is_some();
-                let had_derivation = section.extra.remove("inv_derivation").is_some();
+                let had_derivation = section.inv_derivation.take().is_some();
                 had_inv || had_derivation
             }
             DroppedField::V => section.v.take().is_some(),

@@ -182,22 +182,22 @@ fn pe_10a_schema_is_a_run_one_command_line_per_command_and_one_schema_line_per_t
             "count.error@1.0.0"
         ]
     );
-    // Then the writer's own messages, each once.
-    for own in [
-        "parley-vous.run.bootstrap",
-        "parley-vous.receipt.head",
-        "parley-vous.receipt.step",
-        "parley-vous.receipt.inputs",
-        "parley-vous.warning",
-        "parley-vous.end",
-        "parley-vous.sidecar",
-        "parley-vous.redaction",
-        "parley-vous.command",
-        "parley-vous.schema",
-        "parley-vous.page",
-        "parley-vous.history.transform",
+    // Then the writer's own messages, each once at its shipped schema version.
+    for (own, version) in [
+        ("parley-vous.run.bootstrap", "1.0.0"),
+        ("parley-vous.receipt.head", "1.0.0"),
+        ("parley-vous.receipt.step", "1.0.0"),
+        ("parley-vous.receipt.inputs", "1.0.0"),
+        ("parley-vous.warning", "1.0.0"),
+        ("parley-vous.end", "2.0.0"),
+        ("parley-vous.sidecar", "1.0.0"),
+        ("parley-vous.redaction", "2.0.0"),
+        ("parley-vous.command", "1.0.0"),
+        ("parley-vous.schema", "1.0.0"),
+        ("parley-vous.page", "1.0.0"),
+        ("parley-vous.history.transform", "2.0.0"),
     ] {
-        let at = format!("{own}@1.0.0");
+        let at = format!("{own}@{version}");
         assert_eq!(types.iter().filter(|t| **t == at).count(), 1, "{at}");
     }
     let mut unique = types.clone();
@@ -1324,4 +1324,104 @@ fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
     );
     // No stamp property and no restriction: it pins nothing.
     accepts(json!({"type": "object"}));
+}
+
+#[test]
+fn schema_discovery_publishes_generated_writer_versions_without_duplicate_end() {
+    // Oracle: spec §4.2 + `crate::messages::generated::*::SCHEMA_VERSION` — discovery must publish
+    // every writer message at the exact version the writer emits at runtime, with zero duplicate
+    // schema ids when a command declares `parley-vous.end@2.0.0`.
+    use parley_vous_core::messages::{
+        Command, End, Error, HistoryTransform, MessageSchema, Page, ReceiptHead, ReceiptInputs,
+        ReceiptStep, Redaction, RunBootstrap, Sidecar, StartupFailed, Warning,
+    };
+    use std::collections::BTreeMap;
+
+    let expected_writer: BTreeMap<&str, &str> = BTreeMap::from([
+        (RunBootstrap::SCHEMA_ID, RunBootstrap::SCHEMA_VERSION),
+        (ReceiptHead::SCHEMA_ID, ReceiptHead::SCHEMA_VERSION),
+        (ReceiptStep::SCHEMA_ID, ReceiptStep::SCHEMA_VERSION),
+        (ReceiptInputs::SCHEMA_ID, ReceiptInputs::SCHEMA_VERSION),
+        (Error::SCHEMA_ID, Error::SCHEMA_VERSION),
+        (Warning::SCHEMA_ID, Warning::SCHEMA_VERSION),
+        (End::SCHEMA_ID, End::SCHEMA_VERSION),
+        (StartupFailed::SCHEMA_ID, StartupFailed::SCHEMA_VERSION),
+        (Sidecar::SCHEMA_ID, Sidecar::SCHEMA_VERSION),
+        (Redaction::SCHEMA_ID, Redaction::SCHEMA_VERSION),
+        (Command::SCHEMA_ID, Command::SCHEMA_VERSION),
+        (MessageSchema::SCHEMA_ID, MessageSchema::SCHEMA_VERSION),
+        (Page::SCHEMA_ID, Page::SCHEMA_VERSION),
+        (
+            HistoryTransform::SCHEMA_ID,
+            HistoryTransform::SCHEMA_VERSION,
+        ),
+    ]);
+    assert_eq!(expected_writer.len(), 14);
+
+    // Case 1: standard tool declaration (does not declare `parley-vous.end`).
+    let lines = discovery_records(&tool(), Discovery::Schema, None, &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    let mut published: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in out.iter().filter(|l| l["event"] == "schema") {
+        let id = line["id"].as_str().unwrap().to_owned();
+        let version = line["version"].as_str().unwrap().to_owned();
+        if id.starts_with("parley-vous.") {
+            let embedded_version = line["schema"]["properties"]["_schema"]["properties"]["version"]
+                ["const"]
+                .as_str()
+                .unwrap();
+            assert_eq!(
+                embedded_version, version,
+                "schema line {id}@{version} must embed matching schema version"
+            );
+            published.entry(id).or_default().push(version);
+        }
+    }
+    assert_eq!(
+        published.len(),
+        expected_writer.len(),
+        "must harvest all 14 writer schemas: {published:?}"
+    );
+    for (id, want_version) in &expected_writer {
+        assert_eq!(
+            published.get(*id).map(Vec::as_slice),
+            Some(&[(*want_version).to_owned()][..]),
+            "writer schema {id} must be published once at {want_version}"
+        );
+    }
+
+    // Case 2: command explicitly declares `parley-vous.end@2.0.0` (matching `parley-vous` CLI).
+    let cli_like = ToolSpec {
+        commands: vec![(
+            "query".to_owned(),
+            command(
+                "Query receipts",
+                vec![
+                    EmittedType {
+                        id: RunBootstrap::SCHEMA_ID.to_owned(),
+                        version: RunBootstrap::SCHEMA_VERSION.to_owned(),
+                        schema: None,
+                    },
+                    EmittedType {
+                        id: End::SCHEMA_ID.to_owned(),
+                        version: End::SCHEMA_VERSION.to_owned(),
+                        schema: None,
+                    },
+                ],
+                None,
+            ),
+        )],
+    };
+    let cli_lines = discovery_records(&cli_like, Discovery::Schema, None, &bookkeeping()).unwrap();
+    let cli_out = written(&[], &cli_lines);
+    let end_versions: Vec<&str> = cli_out
+        .iter()
+        .filter(|l| l["event"] == "schema" && l["id"] == End::SCHEMA_ID)
+        .map(|l| l["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        end_versions,
+        vec![End::SCHEMA_VERSION],
+        "must publish parley-vous.end once at 2.0.0 without a duplicate 1.0.0 entry"
+    );
 }

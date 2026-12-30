@@ -377,7 +377,8 @@ fn a_decline_over_both_bounds_names_a_pair_a_retry_meets_across_a_digit() {
     // `"ms":9`); `sufficient` the one a retry states, with its own `bytes` and `"ms":100`.
     assert_eq!(out.decline.measured.ms, Some(100));
     assert_eq!(out.decline.measured.bytes, Some(rendered_empty(&w, &out)));
-    assert_eq!(out.decline.measured.bytes, Some(bytes - 4));
+    // `"bytes":1` -> `"bytes":1101` (+3 digits) and `"ms":9` -> `"ms":100` (+2 digits).
+    assert_eq!(out.decline.measured.bytes, Some(bytes - 5));
     let mut clock = Scripted::new(&[0, 1, 2, 100]);
     let retry = answered(w.ask_on(
         &mut clock,
@@ -425,6 +426,25 @@ fn rendered_empty(w: &World, out: &QueryDeclined) -> u64 {
     assert_eq!(d.records.len(), 0);
     let mut lens = d.lens;
     lens.producer = serde_json::from_value(step.value["producer"].clone()).unwrap();
+    let admitted = parley_vous_core::read::fix_sources(
+        &w.env,
+        &parley_vous_core::read::AuthoritySelection::local_user(),
+        &parley_vous_core::read::HostAuthorityState::Established(
+            parley_vous_core::read::HostPolicyConfig {
+                allow_builtin_discovery: true,
+                ..parley_vous_core::read::HostPolicyConfig::default()
+            },
+        ),
+        &parley_vous_core::read::SourceSelection::builtin_discovery(),
+    )
+    .unwrap();
+    lens.evidence = parley_vous_core::read::build_load_evidence(
+        &load,
+        &admitted,
+        parley_vous_core::read::IdentityMode::Disclose,
+        Some(&out.receipt),
+    )
+    .evidence;
     u64::try_from(parley_vous_core::read::lens_line(&lens).unwrap().len()).unwrap()
 }
 
@@ -489,10 +509,10 @@ fn the_held_back_warning_keeps_an_escaped_run_apart_from_one_that_spells_the_sam
     w.answer(&request("everything", PAST));
     let warning = &warnings(&w)[0];
     assert_eq!(warning["detail"]["lines"], json!(2));
-    // `holder` is also held back conservatively because the escaped line sits in its file without
-    // a decoded run identity (flyingrobots/parley-vous#464).
-    assert_eq!(warning["detail"]["runs_total"], json!(3));
-    assert_eq!(warning["detail"]["runs"], json!([holder, r"A\ud800B"]));
+    // `holder` stays unaffected: the escaped-run line names its own escaped identity rather than
+    // being unattributed, so it must not leak into `holder`'s bundle (flyingrobots/parley-vous#823).
+    assert_eq!(warning["detail"]["runs_total"], json!(2));
+    assert_eq!(warning["detail"]["runs"], json!([r"A\ud800B"]));
     assert_eq!(warning["detail"]["runs_escaped"], json!([r"A\ud800B"]));
     assert!(matches!(
         Validator::shipped().validate(warning),

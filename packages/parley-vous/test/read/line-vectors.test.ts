@@ -11,7 +11,8 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { exactJson, readReceiptFile } from "../../src/read/index.ts";
+import { exactJson } from "../../src/read/index.ts";
+import { readReceiptFile } from "../helpers/authority.ts";
 
 interface Case { name: string; rule: string; line: string; valid: boolean; field?: string; value?: string; pair?: string }
 const FILE = resolve(import.meta.dir, "../../../../conformance/lines/cases.jsonl"); // conformance/lines/cases.jsonl

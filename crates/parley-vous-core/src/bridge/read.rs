@@ -1,9 +1,9 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`](crate::read::query_receipts) or [`open_records`](crate::read::open_records),
+//! answers through its reader ([`query_receipts_authorized`](crate::read::query_receipts_authorized) or [`open_records_authorized`](crate::read::open_records_authorized),
 //! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
-//! `parley-vous.query@1.0.0`, and no `t`, `seq` or `run`, which the read's own run gives it. Its
+//! `parley-vous.query@2.0.0`, and no `t`, `seq` or `run`, which the read's own run gives it. Its
 //! members are the question [`plan_query`](crate::read::plan_query) or
 //! [`plan_open`](crate::read::plan_open) accepts or refuses and the `session` the read's lines
 //! carry. Presence of `records` selects a drill-down, including an empty list, which is refused.
@@ -24,22 +24,32 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use super::generated::{ReadAnswer, ReadRequest};
+use super::generated::{
+    AuthoritySelectionKind, HostAuthorityKind, ReadAnswer, ReadAuthority, ReadRequest,
+};
 use super::outcome::{self, Outcome};
 use super::payload::{self, READ_REQUEST};
 use super::session::{Bridge, Host};
 use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
-    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_with_profile,
+    AdmittedSources, AskerRequest, AuthoritySelection, BudgetRequest, HostAuthorityState,
+    HostPolicyConfig, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
+    QueryRequest, ReaderIdentity, RefusalField, SourceSelection, WindowRequest, fix_sources,
+    query_with_profile,
 };
 use crate::write::{SINK_FAILED_STATUS, StartError};
 
 /// The members a query record may carry besides its question.
-const ENVELOPE: [&str; 3] = ["event", "_schema", "session"];
+const ENVELOPE: [&str; 4] = ["event", "_schema", "session", "authority"];
 /// The members of the question.
 const QUESTION: [&str; 5] = ["asker", "view", "budget", "window", "note"];
+
+struct ParsedQuestion {
+    question: Question,
+    session: Option<String>,
+    query_authority: Option<AuthoritySelection>,
+}
 
 enum Question {
     Query(QueryRequest),
@@ -60,13 +70,14 @@ impl Bridge {
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `bridge.callback_unavailable` | a validator slot was requested without a dispatcher. No run has started |
     /// | `read.validator_failed` | validation of a merged record threw or returned an invalid reply. The read reported the diagnostic and settled its run |
+    /// | `read.validation_required` | validation was switched off (`load.validate: false`): RFC 0001 Table 2 forbids emitting a `parley-vous.lens` from an unvalidated read, so no run was started and no lens was written |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.environment_unreadable` | a declared secret's variable could not be read; nothing is written. A working directory that cannot be read is a startup failure, `startup.receipt_unwritable`, with its one line (spec §3.2) |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
     /// | `run.abandoned` | the read's head could not be built or written: its run was taken back, and `left` names every part of it that remains or may remain |
     /// | a `write.` code | a line of the read's run was refused |
     /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
-    /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
+    /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@2.0.0`, which `expected` names beside the pair `given` |
     pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
     where
         F: Filesystem,
@@ -96,7 +107,7 @@ impl Bridge {
     ) -> Vec<u8> {
         let (answer, lens) =
             match payload::read::<ReadRequest>(request, &READ_REQUEST).and_then(|request| {
-                let (question, session) = question(&request.query)?;
+                let parsed = question(&request.query)?;
                 let reader =
                     request
                         .reader
@@ -106,7 +117,7 @@ impl Bridge {
                         });
                 let mut options = QueryOptions {
                     reader,
-                    session,
+                    session: parsed.session,
                     ..QueryOptions::default()
                 };
                 let mut javascript = false;
@@ -120,20 +131,47 @@ impl Bridge {
                     options.sidecars = load.sidecars.unwrap_or(options.sidecars);
                     options.validate = load.validate.unwrap_or(options.validate);
                 }
+                let authority = decode_authority(request.authority)?;
                 Ok((
-                    question,
+                    parsed.question,
+                    parsed.query_authority,
                     options,
+                    authority,
                     request.complete.unwrap_or(false),
                     (javascript, custom),
                 ))
             }) {
-                Ok((question, options, complete, (javascript, custom))) => {
+                Ok((
+                    question,
+                    query_authority,
+                    options,
+                    authority,
+                    complete,
+                    (javascript, custom),
+                )) => {
                     let numbers = validator::profile(javascript, custom.as_ref());
                     match question {
-                        Question::Open(request) => {
-                            (open::run(host, &request, &options, complete, numbers), None)
-                        }
-                        Question::Query(query) => ask(host, &query, &options, complete, numbers),
+                        Question::Open(request) => (
+                            open::run(
+                                host,
+                                &request,
+                                &options,
+                                &authority,
+                                query_authority.as_ref(),
+                                complete,
+                                numbers,
+                            ),
+                            None,
+                        ),
+                        Question::Query(query) => ask(
+                            host,
+                            &query,
+                            &options,
+                            &authority,
+                            query_authority.as_ref(),
+                            complete,
+                            numbers,
+                        ),
                     }
                 }
                 Err(refused) => (answer(refused), None),
@@ -159,10 +197,113 @@ fn answer(outcome: Outcome) -> ReadAnswer {
     }
 }
 
+pub(super) struct DecodedAuthority {
+    pub selection: AuthoritySelection,
+    pub host: HostAuthorityState,
+    pub sources: SourceSelection,
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
+pub(super) fn decode_authority(raw: Option<ReadAuthority>) -> Result<DecodedAuthority, Outcome> {
+    let Some(auth) = raw else {
+        return Ok(DecodedAuthority {
+            selection: AuthoritySelection::None,
+            host: HostAuthorityState::NotEstablished {
+                reason: String::from("host_context_not_supplied"),
+            },
+            sources: SourceSelection::none(),
+        });
+    };
+    let selection = match auth.selection.kind {
+        AuthoritySelectionKind::None => AuthoritySelection::None,
+        AuthoritySelectionKind::Named => match (auth.selection.id, auth.selection.version) {
+            (Some(id), Some(version)) => AuthoritySelection::Named { id, version },
+            (id, version) => {
+                let mut wrong = Vec::new();
+                if id.is_none() {
+                    wrong.push("/authority/selection/id".to_owned());
+                }
+                if version.is_none() {
+                    wrong.push("/authority/selection/version".to_owned());
+                }
+                return Err(outcome::pointing(outcome::PAYLOAD_INVALID, wrong));
+            }
+        },
+        AuthoritySelectionKind::Unknown => {
+            AuthoritySelection::Unknown(auth.selection.id.unwrap_or_default())
+        }
+    };
+    let host = match auth.host.kind {
+        HostAuthorityKind::Established => HostAuthorityState::Established(HostPolicyConfig {
+            sources: auth.host.sources.unwrap_or_default(),
+            allow_env_vars: auth.host.allow_env_vars.unwrap_or_default(),
+            allow_builtin_discovery: auth.host.allow_builtin_discovery.unwrap_or(false),
+        }),
+        HostAuthorityKind::NotEstablished => HostAuthorityState::NotEstablished {
+            reason: auth
+                .host
+                .reason
+                .unwrap_or_else(|| "host_context_not_established".to_owned()),
+        },
+    };
+    let sources = SourceSelection {
+        explicit_sources: auth.sources.explicit_sources.unwrap_or_default(),
+        env_var: auth.sources.env_var,
+        builtin_discovery: auth.sources.builtin_discovery.unwrap_or(false),
+    };
+    Ok(DecodedAuthority {
+        selection,
+        host,
+        sources,
+    })
+}
+
+/// Admits sources exclusively from the host-verified `ReadRequest.authority`, then checks that an
+/// optional embedded `query.authority` does not contradict `ReadRequest.authority.selection`.
+///
+/// `query.authority` never feeds `fix_sources` and can never override or widen `ReadRequest.authority`.
+#[allow(
+    clippy::result_large_err,
+    reason = "ReadAnswer is the single bridge reply returned directly on refusal; allowed, not expected: on wasm32 it is small enough not to trigger it"
+)]
+pub(super) fn admit_read_authority<E: Environment>(
+    env: &E,
+    authority: &DecodedAuthority,
+    query_authority: Option<&AuthoritySelection>,
+) -> Result<AdmittedSources, ReadAnswer> {
+    let admitted = fix_sources(
+        env,
+        &authority.selection,
+        &authority.host,
+        &authority.sources,
+    )
+    .map_err(|refusal| {
+        let code = refusal.code.as_str();
+        ReadAnswer {
+            refusals: Some(vec![plan::authority_refusal(refusal)]),
+            ..answer(outcome::pointing(code, vec![String::from("/authority")]))
+        }
+    })?;
+    if let Some(requested) = query_authority
+        && requested != &authority.selection
+    {
+        return Err(answer(outcome::pointing(
+            outcome::PAYLOAD_INVALID,
+            vec![String::from("/query/authority")],
+        )));
+    }
+    Ok(admitted)
+}
+
 fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     options: &QueryOptions,
+    authority: &DecodedAuthority,
+    query_authority: Option<&AuthoritySelection>,
     complete: bool,
     numbers: crate::read::NumberProfile<'_>,
 ) -> (ReadAnswer, Option<String>)
@@ -173,6 +314,10 @@ where
     R: Randomness,
     S: Streams,
 {
+    let admitted = match admit_read_authority(host.env, authority, query_authority) {
+        Ok(admitted) => admitted,
+        Err(refused) => return (refused, None),
+    };
     match query_with_profile(
         host.fs,
         host.env,
@@ -181,7 +326,7 @@ where
         host.streams,
         question,
         (options, numbers, complete),
-        None,
+        Some(&admitted),
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),
@@ -292,17 +437,19 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
         QueryError::Validator { .. } => outcome::code("read.validator_failed"),
+        QueryError::ValidationRequired => outcome::code("read.validation_required"),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
         QueryError::Unfinished { error, .. } => failed(error),
     }
 }
 
-/// The question a query record asks, and its session; or the outcome that refuses the record.
+/// The question a query record asks, its session, and optional embedded `authority`; or the
+/// outcome that refuses the record.
 #[allow(
     clippy::result_large_err,
     reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
 )]
-fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Outcome> {
+fn question(query: &Map<String, Value>) -> Result<ParsedQuestion, Outcome> {
     let invalid = |pointers: Vec<String>| outcome::pointing(outcome::PAYLOAD_INVALID, pointers);
     let Some(member) = query.get("_schema") else {
         return Err(invalid(vec!["/query/_schema".to_owned()]));
@@ -331,15 +478,73 @@ fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Ou
         wrong.push("/query/event".to_owned());
     }
     let session = optional_string(query, "session", "/query", &mut wrong);
+    let query_authority = query
+        .get("authority")
+        .and_then(|authority| authority_of(authority, &mut wrong));
     let request = query_fields(query, &mut wrong);
     let question = match records {
         Some(ids) => Question::Open(open::request(request, ids, &mut wrong)),
         None => Question::Query(request),
     };
     if wrong.is_empty() {
-        Ok((question, session))
+        Ok(ParsedQuestion {
+            question,
+            session,
+            query_authority,
+        })
     } else {
         Err(invalid(wrong))
+    }
+}
+
+/// Parses and validates an embedded `parley-vous.query@2.0.0` `authority` member against the
+/// `RequestedAuthority` schema (`source` required non-empty string; `policy` with non-empty `id`
+/// and `version` required iff `source == "named"`).
+fn authority_of(value: &Value, wrong: &mut Vec<String>) -> Option<AuthoritySelection> {
+    let at = "/query/authority";
+    let object = members(value, at, &["source", "policy"], wrong)?;
+    let source = match object.get("source") {
+        Some(Value::String(text)) if !text.is_empty() => Some(text.as_str()),
+        _ => {
+            wrong.push(pointer(at, "source"));
+            None
+        }
+    };
+    match (source, object.get("policy")) {
+        (Some("named"), Some(policy_val)) => {
+            let policy_at = "/query/authority/policy";
+            let policy_obj = members(policy_val, policy_at, &["id", "version"], wrong)?;
+            let id = match policy_obj.get("id") {
+                Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+                _ => {
+                    wrong.push(pointer(policy_at, "id"));
+                    None
+                }
+            };
+            let version = match policy_obj.get("version") {
+                Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+                _ => {
+                    wrong.push(pointer(policy_at, "version"));
+                    None
+                }
+            };
+            match (id, version) {
+                (Some(id), Some(version)) => Some(AuthoritySelection::Named { id, version }),
+                _ => None,
+            }
+        }
+        (Some("named"), None) => {
+            wrong.push(pointer(at, "policy"));
+            None
+        }
+        (Some(other), Some(_)) => {
+            let _ = other;
+            wrong.push(pointer(at, "policy"));
+            None
+        }
+        (Some("none"), None) => Some(AuthoritySelection::None),
+        (Some(other), None) => Some(AuthoritySelection::Unknown(other.to_owned())),
+        (None, _) => None,
     }
 }
 
@@ -391,13 +596,14 @@ fn members<'v>(
 
 fn asker_of(value: &Value, wrong: &mut Vec<String>) -> AskerRequest {
     let at = "/query/asker";
-    let Some(object) = members(value, at, &["tool", "cwd", "task"], wrong) else {
+    let Some(object) = members(value, at, &["tool", "cwd", "task", "on_behalf_of"], wrong) else {
         return AskerRequest::default();
     };
     AskerRequest {
         tool: optional_string(object, "tool", at, wrong),
         cwd: optional_string(object, "cwd", at, wrong),
         task: optional_string(object, "task", at, wrong),
+        on_behalf_of: optional_string(object, "on_behalf_of", at, wrong),
     }
 }
 
@@ -417,6 +623,7 @@ fn window_of(value: &Value, wrong: &mut Vec<String>) -> WindowRequest {
         return WindowRequest::default();
     };
     WindowRequest {
+        axis: object.get("axis").cloned(),
         from: object.get("from").cloned(),
         to: object.get("to").cloned(),
     }

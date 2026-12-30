@@ -261,7 +261,6 @@ fn collect_inventory(
             continue;
         };
         let src_key = String::from(src_key);
-        file_coord.insert(file.path.clone(), (src_key.clone(), unit.clone()));
         if seen_inventory.insert((src_key.clone(), unit.clone())) {
             inventory_units.push(ManifestInventoryUnit {
                 source: src_key.clone(),
@@ -280,6 +279,7 @@ fn collect_inventory(
         }
         match load.file_identities.get(&file.path) {
             Some(FileIdentity::Receipt { receipt_bytes_1 }) => {
+                file_coord.insert(file.path.clone(), (src_key.clone(), unit.clone()));
                 entries.push(ManifestEntry::Receipt {
                     source: src_key,
                     receipt_unit: None,
@@ -352,36 +352,39 @@ fn collect_sidecar_defects(
     file_coord: &BTreeMap<String, (String, String)>,
     exclude_path: Option<&str>,
     entries: &mut Vec<ManifestEntry>,
-) {
-    for bundle in &load.bundles {
-        for sidecar in &bundle.sidecars {
-            let Some(code) = sidecar_defect_code(sidecar.state) else {
-                continue;
-            };
-            let Some(receipt_file) = sidecar.receipt_file.as_deref() else {
-                continue;
-            };
-            if exclude_path == Some(receipt_file) {
-                continue;
-            }
-            let Some((src_key, receipt_unit)) = file_coord.get(receipt_file) else {
-                continue;
-            };
-            let unit = match sidecar.path_state {
-                SidecarPathState::Present => ManifestUnit::Utf8(sidecar.path.clone()),
-                SidecarPathState::Missing => ManifestUnit::Missing,
-                SidecarPathState::Empty => ManifestUnit::Utf8(String::new()),
-                SidecarPathState::NotString => ManifestUnit::NotString,
-            };
-            entries.push(ManifestEntry::Defect {
-                source: src_key.clone(),
-                origin_is_sidecar: true,
-                receipt_unit: Some(ManifestUnit::Utf8(receipt_unit.clone())),
-                unit,
-                code,
-            });
+) -> bool {
+    let mut has_escaping_sidecar = false;
+    for sidecar in &load.receipt_sidecars {
+        let Some(code) = sidecar_defect_code(sidecar.state) else {
+            continue;
+        };
+        let Some(receipt_file) = sidecar.receipt_file.as_deref() else {
+            continue;
+        };
+        if exclude_path == Some(receipt_file) {
+            continue;
         }
+        let Some((src_key, receipt_unit)) = file_coord.get(receipt_file) else {
+            continue;
+        };
+        if sidecar.state == SidecarState::EscapesBundle {
+            has_escaping_sidecar = true;
+        }
+        let unit = match sidecar.path_state {
+            SidecarPathState::Present => ManifestUnit::Utf8(sidecar.path.clone()),
+            SidecarPathState::Missing => ManifestUnit::Missing,
+            SidecarPathState::Empty => ManifestUnit::Utf8(String::new()),
+            SidecarPathState::NotString => ManifestUnit::NotString,
+        };
+        entries.push(ManifestEntry::Defect {
+            source: src_key.clone(),
+            origin_is_sidecar: true,
+            receipt_unit: Some(ManifestUnit::Utf8(receipt_unit.clone())),
+            unit,
+            code,
+        });
     }
+    has_escaping_sidecar
 }
 
 /// Builds the evidence manifest and [`LensEvidence`] over the admitted sources of a completed
@@ -414,7 +417,8 @@ pub fn build_load_evidence(
         file_coord,
         has_undecided_framing,
     } = collect_inventory(load, &mapped, exclude_path);
-    collect_sidecar_defects(load, &file_coord, exclude_path, &mut entries);
+    let has_escaping_sidecar =
+        collect_sidecar_defects(load, &file_coord, exclude_path, &mut entries);
 
     if has_undecided_framing {
         let mut lens_sources: Vec<LensEvidenceSource> = sources
@@ -449,5 +453,13 @@ pub fn build_load_evidence(
         inventory_units,
         entries,
     };
-    build_evidence(&input, mode)
+    let mut outcome = build_evidence(&input, mode);
+    if has_escaping_sidecar && outcome.manifest.is_ok() {
+        outcome.manifest = Err(ManifestRefusal::SidecarPathEscapes);
+        if mode == IdentityMode::Disclose {
+            outcome.evidence.identity = LensEvidenceIdentity::Unidentified;
+            outcome.evidence.id = None;
+        }
+    }
+    outcome
 }

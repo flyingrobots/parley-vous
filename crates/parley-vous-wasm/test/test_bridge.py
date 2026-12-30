@@ -110,7 +110,14 @@ class OpenPlanning(unittest.TestCase):
         host = MemoryHost()
         core = Probe(ENGINE, MODULE, host)
         before = host.files()
-        loaded = json.loads(core.bridge_load_receipts(b"{}"))
+        payload = json.dumps({
+            "authority": {
+                "selection": {"kind": "named", "id": "local-user", "version": "1.0.0"},
+                "host": {"kind": "established", "sources": [], "allowEnvVars": [], "allowBuiltinDiscovery": True},
+                "sources": {"explicitSources": [], "builtinDiscovery": True},
+            }
+        }).encode("utf-8")
+        loaded = json.loads(core.bridge_load_receipts(payload))
         self.assertEqual(loaded["outcome"]["code"], "read.loaded")
         self.assertEqual(loaded["load"]["bundles"], [])
         self.assertEqual(host.files(), before)

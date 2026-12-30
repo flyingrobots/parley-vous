@@ -5,7 +5,8 @@ import { loadBundledCore } from "../core-loader.ts";
 import type { Bundle, Load, LoadedRecord, SidecarResolution } from "../read/load.ts";
 import { exactNoHooks } from "../write/exact.ts";
 import { instantiateBridge, type Bridge } from "./bridge.ts";
-import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenPlan, RecordRef } from "./contracts.ts";
+import type { OpenAnswer, OpenDeclined, Opened, OpenOptions, OpenOutcome, OpenPlan, OpenRefusal, RecordRef } from "./contracts.ts";
+import type { AuthorityRefusalCode } from "../read/query.ts";
 import { nodePorts } from "./node-host.ts";
 import { response } from "./opened-run.ts";
 import { restoredBy, sidecarMatch } from "./reader-order.ts";
@@ -225,10 +226,29 @@ function materialise(entries: CompleteOpenedRecord[], load: Load): Opened[] {
   });
 }
 
-export function openWithCore(plan: Accepted, cwd: string, started: number, opts: OpenOptions): OpenAnswer | OpenDeclined {
+function isAuthorityRefusalCode(code: string): code is AuthorityRefusalCode {
+  return (
+    code === "authority.policy_required" ||
+    code === "authority.policy_unsupported" ||
+    code === "authority.policy_not_applicable"
+  );
+}
+
+export function openWithCore(plan: Accepted, cwd: string, started: number, opts: OpenOptions): OpenOutcome {
   const { asker,view,window,note,budget }=plan.query;
   const { bytes, ms }=budget;
   const { result,restore,lines }=recordRead({asker,view,window,note,budget:{bytes,ms},records:plan.records},cwd,started,opts);
+  if (isAuthorityRefusalCode(result.outcome.code) && result.refusals && result.refusals.length > 0) {
+    const fallbackCode = result.outcome.code;
+    const refusals: OpenRefusal[] = result.refusals.map((r) => ({
+      code: isAuthorityRefusalCode(r.code) ? r.code : fallbackCode,
+      field: "authority",
+      problem: r.problem,
+      remedy: r.remedy,
+      section: r.section,
+    }));
+    return { refused: true, refusals };
+  }
   if (result.outcome.code === "read.validator_failed") {
     throw new Error(`the drill-down did not complete: status ${result.status}; see the receipt it recorded`);
   }

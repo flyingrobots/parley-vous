@@ -34,7 +34,7 @@ impl DirectBootstrap {
             tool: self.tool.clone(),
             v: self.version.clone(),
             inv: inv.map(String::from),
-            inv_derivation: None,
+            inv_derivation: inv.map(|_| String::from(crate::write::inv::INV_DERIVATION)),
             triggered_by: None,
             session: self.session.clone(),
             paths: ReceiptPaths {
@@ -51,8 +51,17 @@ impl DirectBootstrap {
             dry_run: self.dry_run.then_some(true),
             extra: Map::new(),
         };
-        Record::from_message(&message)
-            .map(|record| record.ordered(&["tool", "v", "inv", "session", "paths", "dry_run"]))
+        Record::from_message(&message).map(|record| {
+            record.ordered(&[
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "session",
+                "paths",
+                "dry_run",
+            ])
+        })
     }
 }
 
@@ -156,5 +165,143 @@ impl Started {
         self.bootstrap_delivered = self.output.is_protocol() && self.stdout_failure.is_none();
         self.bootstrap = line;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+mod tests {
+    use super::*;
+    use crate::memory::{MemoryClock, MemoryEnvironment, MemoryFilesystem};
+    use crate::port::{Access, UnixNanos};
+    use crate::read::{SchemaRef as ReadSchemaRef, Validation, Validator};
+    use crate::write::INV_DERIVATION;
+    use alloc::vec::Vec;
+
+    fn sample_context() -> (DirectBootstrap, Place, History, LineWriter, MemoryClock) {
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work", Access::Default).unwrap();
+        let env = MemoryEnvironment::new("/work");
+        let mut clock =
+            MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+        let history = History::open(
+            &mut fs,
+            &env,
+            &mut clock,
+            &SecretSet::none(),
+            HistorySelection::Off,
+        );
+        let place = Place {
+            kind: Where::Repo,
+            dir: String::from("/work"),
+            path: String::from("/work/receipt.jsonl"),
+            relocated: None,
+            left_behind: Vec::new(),
+            ignore_created: None,
+            handle: None,
+        };
+        let metadata = DirectBootstrap {
+            tool: String::from("count"),
+            version: String::from("0.1.0"),
+            hostname: String::from("test-host"),
+            pid: Some(42),
+            instance: None,
+            session: Some(String::from("ses-direct")),
+            dry_run: true,
+        };
+        let id = RunId::parse("01M81NYC9E28S33150VJB8ZP7E").unwrap();
+        let mut writer = LineWriter::new(id, SecretSet::none());
+        writer.set_producer(crate::messages::Producer {
+            tool: metadata.tool.clone(),
+            v: metadata.version.clone(),
+            hostname: metadata.hostname.clone(),
+            pid: metadata.pid,
+            instance: metadata.instance.clone(),
+        });
+        (metadata, place, history, writer, clock)
+    }
+
+    #[test]
+    fn direct_bootstrap_record_with_inv_emits_inv_derivation_in_canonical_order_and_validates() {
+        // Oracle: RFC 0001 Table 5 (`inv` and `inv_derivation` paired) and standard bootstrap order.
+        let (metadata, place, history, mut writer, mut clock) = sample_context();
+        let inv = "a".repeat(64);
+        let record = metadata.record(&place, &history, Some(&inv)).unwrap();
+        let line = writer
+            .line(&mut clock, &record, &Scrub::Writer { verbatim: &[] })
+            .unwrap();
+        let raw = line.text();
+        let parsed: Value = serde_json::from_str(raw).unwrap();
+
+        assert_eq!(parsed["inv"].as_str(), Some(inv.as_str()));
+        assert_eq!(parsed["inv_derivation"].as_str(), Some(INV_DERIVATION));
+
+        let top_level_keys: Vec<&str> = parsed
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            top_level_keys,
+            [
+                "event",
+                "t",
+                "seq",
+                "run",
+                "producer",
+                "tool",
+                "v",
+                "inv",
+                "inv_derivation",
+                "session",
+                "paths",
+                "dry_run",
+                "_schema",
+            ],
+            "bootstrap top-level keys out of canonical order: {raw}"
+        );
+
+        assert_eq!(
+            Validator::shipped().validate(&parsed),
+            Validation::Validated {
+                schema: ReadSchemaRef {
+                    id: String::from("parley-vous.run.bootstrap"),
+                    version: String::from("1.0.0"),
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn direct_bootstrap_record_without_inv_omits_inv_and_inv_derivation_and_validates() {
+        // Oracle: RFC 0001 Table 5: when `inv` is absent, both `inv` and `inv_derivation` are absent.
+        let (metadata, place, history, mut writer, mut clock) = sample_context();
+        let record = metadata.record(&place, &history, None).unwrap();
+        let line = writer
+            .line(&mut clock, &record, &Scrub::Writer { verbatim: &[] })
+            .unwrap();
+        let raw = line.text();
+        let parsed: Value = serde_json::from_str(raw).unwrap();
+
+        assert!(parsed.get("inv").is_none(), "unexpected inv in {raw}");
+        assert!(
+            parsed.get("inv_derivation").is_none(),
+            "unexpected inv_derivation in {raw}"
+        );
+        assert_eq!(
+            Validator::shipped().validate(&parsed),
+            Validation::Validated {
+                schema: ReadSchemaRef {
+                    id: String::from("parley-vous.run.bootstrap"),
+                    version: String::from("1.0.0"),
+                },
+            }
+        );
     }
 }

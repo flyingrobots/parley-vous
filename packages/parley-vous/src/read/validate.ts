@@ -112,31 +112,41 @@ function checkInvPair(obj: unknown, pointerPrefix: string, errors: string[]): vo
 
 /**
  * Checks the line-level invocation-pair rule on every carrier whose generated schema does not
- * already enforce it (`parley-vous.cache.hit` requires both members in its schema).
+ * already enforce it (`parley-vous.cache.hit@2.0.0` requires both members in its schema).
+ *
+ * Frozen `parley-vous.lens@1.0.0` predates `inv_derivation`, so lens run sections are checked
+ * only on `parley-vous.lens@2.0.0`. `parley-vous.run.bootstrap`, `parley-vous.receipt.head`,
+ * and `parley-vous.receipt.inputs` already declare `inv_derivation` and the Table 5 pair rule
+ * at `1.0.0`.
  */
-export function invocationPairErrors(id: string, record: Record<string, unknown>): string[] {
+export function invocationPairErrors(schema: SchemaRef, record: Record<string, unknown>): string[] {
   const errors: string[] = [];
   if (
-    id === "parley-vous.run.bootstrap" ||
-    id === "parley-vous.receipt.head" ||
-    id === "parley-vous.receipt.inputs"
+    (schema.id === "parley-vous.run.bootstrap" ||
+      schema.id === "parley-vous.receipt.head" ||
+      schema.id === "parley-vous.receipt.inputs") &&
+    schema.version === "1.0.0"
   ) {
     checkInvPair(record, "", errors);
-  } else if (id === "parley-vous.lens" && Array.isArray(record["runs"])) {
+  } else if (schema.id === "parley-vous.lens" && schema.version === "2.0.0" && Array.isArray(record["runs"])) {
     record["runs"].forEach((run, i) => checkInvPair(run, `/runs/${i}`, errors));
   }
   return errors;
 }
 
 /**
- * What 1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an integer
- * above 2^53-1 is invalid. A reader lacking the schema still holds these two fields (1.3).
+ * What spec §1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an
+ * integer from 0 to 2^53-1. A reader lacking the schema still holds these two fields (§1.3).
  */
 export function envelopeBound(record: Record<string, unknown>): string[] {
   const errors: string[] = [];
   for (const key of ["t", "seq"]) {
     const v = record[key];
-    if ((typeof v === "bigint" && v > MAX_INTEGER) || (typeof v === "number" && v > Number(MAX_INTEGER))) errors.push(`/${key} must be <= ${MAX_INTEGER}`);
+    if ((typeof v === "bigint" && v > MAX_INTEGER) || (typeof v === "number" && v > Number(MAX_INTEGER))) {
+      errors.push(`/${key} must be <= ${MAX_INTEGER}`);
+    } else if ((typeof v === "bigint" && v < 0n) || (typeof v === "number" && v < 0)) {
+      errors.push(`/${key} must be >= 0`);
+    }
   }
   return errors;
 }
@@ -247,7 +257,7 @@ function asNumericBigInt(value: unknown): bigint | null {
 }
 
 /**
- * Checks legal-combinations rules for `parley-vous.lens` 1.0.0 that the SDL's JSON Schema
+ * Checks legal-combinations rules for `parley-vous.lens` 2.0.0 that the SDL's JSON Schema
  * directives cannot state (issue #566, OG-46). Matches `check_lens_rules` in the Rust core.
  */
 function checkLensRules(record: Record<string, unknown>): string[] {
@@ -385,8 +395,8 @@ function checkLensRules(record: Record<string, unknown>): string[] {
 }
 
 function checkRecordRules(schema: SchemaRef, record: Record<string, unknown>): string[] {
-  const errors = invocationPairErrors(schema.id, record);
-  if (schema.id === "parley-vous.lens" && (schema.version === "1.0.0" || schema.version === "2.0.0")) {
+  const errors = invocationPairErrors(schema, record);
+  if (schema.id === "parley-vous.lens" && schema.version === "2.0.0") {
     errors.push(...checkLensRules(record));
   }
   return errors;
@@ -540,27 +550,30 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
       const schema = schemaRef(record);
       const outside = envelopeBound(record);
       if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
-      if (outside.length) return { state: "invalid", schema, errors: outside };
       const pair = `${schema.id}@${schema.version}`;
       if (!byPair.has(pair)) {
+        if (outside.length) return { state: "invalid", schema, errors: outside };
         if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
         return { state: "partial", schema, missing: envelopeGaps(record) };
       }
+      const merge = (errors: readonly string[]): string[] =>
+        outside.length === 0 ? [...errors] : [...new Set([...outside, ...errors])];
       // A record holding an integer beyond the safe range is decided by `decide.ts`: its ordinary
       // parts by this same validator, the integer exactly, and what cannot be decided not at all.
       // Never on a rounded stand-in (flyingrobots/parley#159, flyingrobots/parley#172).
       if (holdsExact(record)) {
         const { verdict, errors } = decideExact(byPair.get(pair), record);
-        if (verdict === "invalid") return { state: "invalid", schema, errors };
+        if (verdict === "invalid") return { state: "invalid", schema, errors: merge(errors) };
         if (verdict === "valid") {
-          const ruleErrors = checkRecordRules(schema, record);
+          const ruleErrors = merge(checkRecordRules(schema, record));
           return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
         }
+        if (outside.length) return { state: "invalid", schema, errors: outside };
         return { state: "partial", schema, missing: envelopeGaps(record), why: "number_undecided" };
       }
       const fn = compile(pair);
-      if (!fn(record)) return { state: "invalid", schema, errors: describe(fn.errors) };
-      const ruleErrors = checkRecordRules(schema, record);
+      if (!fn(record)) return { state: "invalid", schema, errors: merge(describe(fn.errors)) };
+      const ruleErrors = merge(checkRecordRules(schema, record));
       return ruleErrors.length === 0 ? { state: "validated", schema } : { state: "invalid", schema, errors: ruleErrors };
     },
   };
