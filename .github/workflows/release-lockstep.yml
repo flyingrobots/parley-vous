@@ -929,6 +929,7 @@ jobs:
           shopt -s nullglob
           STAGE="$RUNNER_TEMP/github-release-assets"
           EXISTING_DIR="$RUNNER_TEMP/github-release-existing"
+          RELEASE_META="$RUNNER_TEMP/github-release-meta.json"
           EXISTING_NAMES="$RUNNER_TEMP/github-release-existing-names.txt"
           mkdir -p "$STAGE" "$EXISTING_DIR"
           cp "release-assets/npm/${NPM_TARBALL}" "$STAGE/"
@@ -944,15 +945,23 @@ jobs:
           cp release-meta/receipts/*.json "$STAGE/"
 
           TAG="v${VERSION}"
-          if ! gh release view "$TAG" > /dev/null 2>&1; then
+          if gh release view "$TAG" --json isDraft,isImmutable,assets > "$RELEASE_META" 2>/dev/null; then
+            is_draft="$(jq -r '.isDraft // false' "$RELEASE_META")"
+            is_immutable="$(jq -r '.isImmutable // false' "$RELEASE_META")"
+            jq -r '.assets[].name' "$RELEASE_META" > "$EXISTING_NAMES"
+          else
             gh release create "$TAG" \
+              --draft \
               --title "parley-vous v${VERSION}" \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               --verify-tag
+            is_draft="true"
+            is_immutable="false"
+            : > "$EXISTING_NAMES"
           fi
 
-          gh release view "$TAG" --json assets --jq '.assets[].name' > "$EXISTING_NAMES"
           to_upload=()
+          missing_names=()
           for file in "$STAGE"/*; do
             [ -f "$file" ] || continue
             name="$(basename -- "$file")"
@@ -970,11 +979,20 @@ jobs:
               echo "asset $name on release $TAG matches staged bytes; skipping upload"
             else
               to_upload+=("$file")
+              missing_names+=("$name")
             fi
           done
 
           if [ "${#to_upload[@]}" -gt 0 ]; then
+            if [ "$is_immutable" = "true" ]; then
+              echo "::error::release $TAG is already published and immutable but is missing staged asset(s): ${missing_names[*]}" >&2
+              exit 1
+            fi
             gh release upload "$TAG" "${to_upload[@]}"
+          fi
+
+          if [ "$is_draft" = "true" ]; then
+            gh release edit "$TAG" --draft=false
           fi
 
   dry-run-verify:

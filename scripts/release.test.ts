@@ -378,16 +378,51 @@ case "$sub" in
     tag="$1"; shift
     rel_dir="$FAKE_GH_STORE/$tag"
     if [ ! -d "$rel_dir" ]; then exit 1; fi
-    if [ "\${1:-}" = "--json" ]; then
+    is_draft="false"
+    if [ -f "$rel_dir/is_draft" ]; then is_draft="true"; fi
+    jq_filter=""
+    want_json="false"
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --json) want_json="true"; shift 2 ;;
+        --jq) jq_filter="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "$want_json" = "true" ]; then
+      assets_json="[]"
+      shopt -s nullglob
       for f in "$rel_dir/assets"/*; do
         [ -f "$f" ] || continue
-        basename -- "$f"
+        n="$(basename -- "$f")"
+        assets_json="$(jq -c --arg n "$n" '. + [{"name": $n}]' <<< "$assets_json")"
       done
+      payload="$(jq -nc --argjson d "$is_draft" --argjson a "$assets_json" '{isDraft: $d, isImmutable: false, assets: $a}')"
+      if [ -n "$jq_filter" ]; then
+        jq -r "$jq_filter" <<< "$payload"
+      else
+        printf '%s\\n' "$payload"
+      fi
     fi
     ;;
   create)
     tag="$1"; shift
     mkdir -p "$FAKE_GH_STORE/$tag/assets"
+    for arg in "$@"; do
+      if [ "$arg" = "--draft" ]; then
+        touch "$FAKE_GH_STORE/$tag/is_draft"
+      fi
+    done
+    ;;
+  edit)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    for arg in "$@"; do
+      if [ "$arg" = "--draft=false" ]; then
+        rm -f "$rel_dir/is_draft"
+      fi
+    done
     ;;
   download)
     tag="$1"; shift
@@ -524,7 +559,7 @@ esac
     }
   });
 
-  test.skip("REL-8e: github-release creates a draft, uploads all assets, and publishes only after assets are attached so immutable releases never 422 (#856)", () => {
+  test("REL-8e: github-release creates a draft, uploads all assets, and publishes only after assets are attached so immutable releases never 422 (#856)", () => {
     const w = workflow("release-lockstep.yml");
     const step = w.jobs["github-release"]!.steps.find((s) => s.name === "Create GitHub release");
     expect(step?.run, "github-release missing Create GitHub release step").toBeDefined();
