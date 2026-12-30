@@ -32,7 +32,19 @@
       "reason": "legal"
     },
     {
-      "glob": "parley_vous-*.dist-info/*",
+      "glob": "parley_vous-*.dist-info/METADATA",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/WHEEL",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/RECORD",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/top_level.txt",
       "reason": "manifest"
     }
   ],

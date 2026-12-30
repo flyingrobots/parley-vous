@@ -21,10 +21,29 @@ const FAKE_SHA = "0".repeat(64);
 const scratch = mkdtempSync(join(tmpdir(), "parley-artifact-inventory-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+const CARGO_SYNTHETIC_CRATE_FILES = [".cargo_vcs_info.json", "Cargo.lock", "Cargo.toml.orig"] as const;
+
+function trackedCratePackageList(relDir: string, excludes: readonly string[]): string[] {
+  const res = spawnSync("git", ["ls-files", relDir], { cwd: REPO, encoding: "utf8" });
+  if (res.status !== 0) {
+    throw new Error(
+      `git ls-files failed for ${relDir} (status ${String(res.status)}): ${(res.stderr || res.stdout || res.error?.message || "").trim()}`,
+    );
+  }
+  const prefix = `${relDir}/`;
+  const tracked = res.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => line.slice(prefix.length))
+    .filter((rel) => !excludes.some((ex) => (ex.endsWith("/") ? rel.startsWith(ex) : rel === ex)));
+  return [...new Set([...tracked, ...CARGO_SYNTHETIC_CRATE_FILES])].sort();
+}
+
 function cargoPackageList(pkg: string): string[] {
   const res = spawnSync(
     "cargo",
-    ["package", "--list", "--locked", "--offline", "--allow-dirty", "-p", pkg],
+    ["package", "--list", "--locked", "--allow-dirty", "-p", pkg],
     { cwd: REPO, encoding: "utf8" },
   );
   if (res.status !== 0) {
@@ -178,8 +197,61 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
     ]);
   });
 
-  // Oracle: real `cargo package --list --locked` output for parley-vous-core (including schema-data/** and all src/**).
-  test("parley-vous-core crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
+  // Oracle: packages/parley-vous-py/artifact-inventory.json must reject stray files inside dist-info (no catch-all glob).
+  test("wheel manifest rejects stray files inside parley_vous-*.dist-info", () => {
+    const manifest = loadInventoryManifest(join(REPO, "packages/parley-vous-py/artifact-inventory.json"));
+    const files = [
+      ...manifest.required.map((path) => ({ path, sha256: FAKE_SHA, bytes: 10 })),
+      { path: "parley_vous-0.4.0.dist-info/METADATA", sha256: FAKE_SHA, bytes: 20 },
+      { path: "parley_vous-0.4.0.dist-info/stray_file.txt", sha256: FAKE_SHA, bytes: 5 },
+    ];
+    const res = verifyArtifactInventory(manifest, files);
+    expect(res.passed).toBe(false);
+    expect(res.unexpected).toEqual(["parley_vous-0.4.0.dist-info/stray_file.txt"]);
+  });
+
+  // Oracle: tracked crate files (minus Cargo.toml excludes) plus Cargo synthetic metadata match crate manifests without needing Cargo/network.
+  test("parley-vous-core and parley-vous crate manifests match tracked packable files with zero drift", () => {
+    const cases = [
+      {
+        manifestPath: "crates/parley-vous-core/artifact-inventory.json",
+        relDir: "crates/parley-vous-core",
+        excludes: ["tests/", "artifact-inventory.json"],
+        minCount: 200,
+        mustContain: "schema-data/generated/manifest.json",
+      },
+      {
+        manifestPath: "crates/parley-vous/artifact-inventory.json",
+        relDir: "crates/parley-vous",
+        excludes: ["artifact-inventory.json"],
+        minCount: 20,
+        mustContain: "core-identity.json",
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const manifest = loadInventoryManifest(join(REPO, c.manifestPath));
+      const expected = trackedCratePackageList(c.relDir, c.excludes);
+      expect(expected.length, c.manifestPath).toBeGreaterThan(c.minCount);
+      expect(expected, c.manifestPath).toContain(c.mustContain);
+      expect(expected, c.manifestPath).not.toContain("artifact-inventory.json");
+
+      const files = expected.map((path) => ({ path, sha256: FAKE_SHA, bytes: 100 }));
+      const res = verifyArtifactInventory(manifest, files);
+      expect(res.unexpected, c.manifestPath).toEqual([]);
+      expect(res.missing, c.manifestPath).toEqual([]);
+      expect(res.passed, c.manifestPath).toBe(true);
+
+      const expectedSet = new Set(expected);
+      const staleExact = Object.keys(manifest.exact).filter((path) => !expectedSet.has(path));
+      expect(staleExact, c.manifestPath).toEqual([]);
+    }
+  });
+
+  // Oracle: real `cargo package --list --locked` output (run in CI `cargo` job where Cargo toolchain and cache are present).
+  const cargoInventoryTest = process.env.PARLEY_VOUS_VERIFY_CRATE_INVENTORIES === "1" ? test : test.skip;
+
+  cargoInventoryTest("parley-vous-core crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
     const manifest = loadInventoryManifest(join(REPO, "crates/parley-vous-core/artifact-inventory.json"));
     const listed = cargoPackageList("parley-vous-core");
     expect(listed.length).toBeGreaterThan(200);
@@ -198,10 +270,9 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
       (path) => path !== ".cargo_vcs_info.json" && !listedSet.has(path),
     );
     expect(staleExact).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 
-  // Oracle: real `cargo package --list --locked` output for parley-vous (including examples/ and tests/ if packed).
-  test("parley-vous crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
+  cargoInventoryTest("parley-vous crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
     const manifest = loadInventoryManifest(join(REPO, "crates/parley-vous/artifact-inventory.json"));
     const listed = cargoPackageList("parley-vous");
     expect(listed.length).toBeGreaterThan(20);
@@ -219,5 +290,5 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
       (path) => path !== ".cargo_vcs_info.json" && !listedSet.has(path),
     );
     expect(staleExact).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 });
