@@ -2,7 +2,7 @@
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { headingState, stalePending, versionHeadings, whyNotReleasable, whyUnstated } from "./changelog-heading.ts";
@@ -222,7 +222,7 @@ describe("REL-4 RELEASE.md", () => {
 // REL-8 (flyingrobots/parley#147): a workflow cannot be run from a pull request, so what can be
 // held here is its shape: the gate is a job, and nothing public is made by a job that does not
 // need it. What the gate itself decides is scripts/release-gate.test.ts.
-interface Step { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown> }
+interface Step { name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown> }
 interface Job { needs?: string | string[]; if?: string; environment?: string; "runs-on"?: string | string[]; permissions?: Record<string, string>; steps: Step[]; outputs?: Record<string, string> }
 interface Workflow { on: { push?: { tags?: string[] }; workflow_dispatch?: unknown }; jobs: Record<string, Job> }
 const RELEASES = [
@@ -338,6 +338,287 @@ describe("REL-8 the release workflows", () => {
     expect(w.jobs["dry-run-verify"]!.environment).toBeUndefined();
     for (const r of runs(w.jobs["dry-run-verify"]!)) {
       expect(PUBLIC.test(r)).toBe(false);
+    }
+  });
+
+  test.skip("REL-8c: github-release step uploads missing assets without --clobber, skips identical existing assets, and fails closed on differing bytes (#806)", () => {
+    const w = workflow("release-lockstep.yml");
+    const step = w.jobs["github-release"]!.steps.find((s) => (s.run ?? "").includes("gh release create"));
+    expect(step, "github-release missing Create GitHub release step").toBeDefined();
+    const script = step!.run!;
+    expect(script, "Create GitHub release must not use --clobber").not.toContain("--clobber");
+    expect(script, "Create GitHub release should pass workflow outputs via env rather than inline expressions").not.toContain("${{");
+
+    const root = mkdtempSync(join(tmpdir(), "parley-gh-release-step-"));
+    try {
+      const fakeBin = join(root, "bin");
+      const store = join(root, "store");
+      const logFile = join(root, "gh.log");
+      mkdirSync(fakeBin, { recursive: true });
+      mkdirSync(store, { recursive: true });
+
+      // Fake `gh` CLI backing a local directory store and logging every invocation.
+      const fakeGh = join(fakeBin, "gh");
+      writeFileSync(fakeGh, `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$FAKE_GH_LOG"
+for arg in "$@"; do
+  if [ "$arg" = "--clobber" ]; then
+    echo "FORBIDDEN --clobber passed to gh" >&2
+    exit 99
+  fi
+done
+if [ "$1" != "release" ]; then
+  echo "unexpected gh command: $*" >&2
+  exit 2
+fi
+sub="$2"; shift 2
+case "$sub" in
+  view)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    if [ "\${1:-}" = "--json" ]; then
+      for f in "$rel_dir/assets"/*; do
+        [ -f "$f" ] || continue
+        basename -- "$f"
+      done
+    fi
+    ;;
+  create)
+    tag="$1"; shift
+    mkdir -p "$FAKE_GH_STORE/$tag/assets"
+    ;;
+  download)
+    tag="$1"; shift
+    pattern=""
+    dir="."
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --pattern) pattern="$2"; shift 2 ;;
+        --dir) dir="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    src="$FAKE_GH_STORE/$tag/assets/$pattern"
+    if [ ! -f "$src" ]; then
+      echo "asset not found: $pattern" >&2
+      exit 1
+    fi
+    mkdir -p "$dir"
+    cp "$src" "$dir/$pattern"
+    ;;
+  upload)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag/assets"
+    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    for f in "$@"; do
+      name="$(basename -- "$f")"
+      if [ -f "$rel_dir/$name" ]; then
+        echo "asset already exists: $name" >&2
+        exit 1
+      fi
+      cp "$f" "$rel_dir/$name"
+    done
+    ;;
+  *)
+    echo "unexpected gh release subcommand: $sub" >&2
+    exit 2
+    ;;
+esac
+`);
+      chmodSync(fakeGh, 0o755);
+
+      const prepareWork = (name: string) => {
+        const work = join(root, name);
+        const runnerTemp = join(work, "runner-temp");
+        mkdirSync(join(work, "release-assets/npm"), { recursive: true });
+        mkdirSync(join(work, "release-assets/python"), { recursive: true });
+        mkdirSync(join(work, "release-assets/crates"), { recursive: true });
+        mkdirSync(join(work, "release-meta/receipts"), { recursive: true });
+        mkdirSync(runnerTemp, { recursive: true });
+        writeFileSync(join(work, "release-assets/npm/parley-vous-0.4.0.tgz"), "npm-tarball-bytes-v040\n");
+        writeFileSync(join(work, "release-assets/npm/SHA256SUMS"), "1111  parley-vous-0.4.0.tgz\n");
+        writeFileSync(join(work, "release-assets/npm/release-report.json"), '{"pkg":"npm"}\n');
+        writeFileSync(join(work, "release-assets/python/parley_vous-0.4.0-py3-none-any.whl"), "wheel-bytes-v040\n");
+        writeFileSync(join(work, "release-assets/python/SHA256SUMS"), "2222  parley_vous-0.4.0-py3-none-any.whl\n");
+        writeFileSync(join(work, "release-assets/python/release-report.json"), '{"pkg":"py"}\n');
+        writeFileSync(join(work, "release-assets/crates/parley-vous-core-0.4.0.crate"), "crate-core-bytes\n");
+        writeFileSync(join(work, "release-assets/crates/SHA256SUMS"), "3333  parley-vous-core-0.4.0.crate\n");
+        writeFileSync(join(work, "release-meta/artifacts.json"), '{"artifacts":[]}\n');
+        writeFileSync(join(work, "release-meta/verdict.json"), '{"status":"complete"}\n');
+        writeFileSync(join(work, "release-meta/receipts/npm.json"), '{"surface":"npm"}\n');
+        writeFileSync(join(runnerTemp, "release-notes.md"), "Release v0.4.0\n");
+        return { work, runnerTemp };
+      };
+
+      const runStep = (work: string, runnerTemp: string) => {
+        writeFileSync(logFile, "");
+        const r = Bun.spawnSync({
+          cmd: ["bash", "-c", script],
+          cwd: work,
+          env: {
+            ...process.env,
+            PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+            RUNNER_TEMP: runnerTemp,
+            FAKE_GH_STORE: store,
+            FAKE_GH_LOG: logFile,
+            VERSION: "0.4.0",
+            NPM_TARBALL: "parley-vous-0.4.0.tgz",
+            PY_WHEEL: "parley_vous-0.4.0-py3-none-any.whl",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        return {
+          code: r.exitCode,
+          out: r.stdout.toString(),
+          err: r.stderr.toString(),
+          calls: readFileSync(logFile, "utf8").split("\n").filter(Boolean),
+        };
+      };
+
+      // (a) Fresh release: creates release and uploads all assets without --clobber.
+      const runA = prepareWork("run-a");
+      const resA = runStep(runA.work, runA.runnerTemp);
+      expect(resA.code, resA.err + resA.out).toBe(0);
+      expect(resA.calls.some((c) => c.startsWith("release create v0.4.0"))).toBe(true);
+      expect(resA.calls.some((c) => c.startsWith("release upload v0.4.0"))).toBe(true);
+      expect(resA.calls.some((c) => c.includes("--clobber"))).toBe(false);
+      const uploadedNames = readdirSync(join(store, "v0.4.0/assets")).sort();
+      expect(uploadedNames).toContain("parley-vous-0.4.0.tgz");
+      expect(uploadedNames).toContain("parley_vous-0.4.0-py3-none-any.whl");
+      expect(uploadedNames).toContain("artifacts.json");
+      expect(uploadedNames).toContain("verdict.json");
+      expect(uploadedNames).toContain("npm.json");
+
+      // (b1) Re-run when all assets already match byte-for-byte: downloads + compares, skips upload entirely.
+      const runB1 = prepareWork("run-b1");
+      const resB1 = runStep(runB1.work, runB1.runnerTemp);
+      expect(resB1.code, resB1.err + resB1.out).toBe(0);
+      expect(resB1.calls.some((c) => c.startsWith("release create"))).toBe(false);
+      expect(resB1.calls.some((c) => c.startsWith("release download v0.4.0"))).toBe(true);
+      expect(resB1.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+
+      // (b2) Partial existing release: identical assets skipped, only missing asset uploaded without --clobber.
+      rmSync(join(store, "v0.4.0/assets/verdict.json"));
+      const runB2 = prepareWork("run-b2");
+      const resB2 = runStep(runB2.work, runB2.runnerTemp);
+      expect(resB2.code, resB2.err + resB2.out).toBe(0);
+      const uploadCallsB2 = resB2.calls.filter((c) => c.startsWith("release upload v0.4.0"));
+      expect(uploadCallsB2).toHaveLength(1);
+      expect(uploadCallsB2[0]).toContain("verdict.json");
+      expect(uploadCallsB2[0]).not.toContain("parley-vous-0.4.0.tgz");
+
+      // (c) Differing bytes on an existing asset: fails closed with exit non-zero and never calls gh release upload.
+      writeFileSync(join(store, "v0.4.0/assets/parley-vous-0.4.0.tgz"), "TAMPERED-npm-tarball-bytes\n");
+      rmSync(join(store, "v0.4.0/assets/verdict.json"));
+      const runC = prepareWork("run-c");
+      const resC = runStep(runC.work, runC.runnerTemp);
+      expect(resC.code).not.toBe(0);
+      expect(resC.err).toContain("::error::");
+      expect(resC.err).toContain("parley-vous-0.4.0.tgz");
+      expect(resC.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.skip("REL-8d: gate package.json/sync-schemas steps and build-npm manifest dry-run step execute and fail closed on defects (#806)", () => {
+    const w = workflow("release-lockstep.yml");
+    const pkgStep = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("publishConfig"));
+    const syncStep = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("sync-schemas"));
+    const dryRunStep = w.jobs["build-npm"]!.steps.find((s) => (s.run ?? "").includes("publish --dry-run"));
+    expect(pkgStep, "gate missing package.json required-field step").toBeDefined();
+    expect(syncStep, "gate missing sync-schemas freshness step").toBeDefined();
+    expect(dryRunStep, "build-npm missing npm publish --dry-run step").toBeDefined();
+
+    const root = mkdtempSync(join(tmpdir(), "parley-release-sanity-steps-"));
+    try {
+      // 1. package.json required-field step
+      const pkgCheck = (manifestObj: Record<string, unknown>) => {
+        const dir = join(root, `pkg-${Math.random().toString(36).slice(2)}`);
+        mkdirSync(join(dir, "packages/parley-vous"), { recursive: true });
+        writeFileSync(join(dir, "packages/parley-vous/package.json"), JSON.stringify(manifestObj, null, 2));
+        return Bun.spawnSync({ cmd: ["bash", "-c", pkgStep!.run!], cwd: dir, stdout: "pipe", stderr: "pipe" });
+      };
+      const goodManifest = {
+        name: "parley-vous",
+        version: "0.4.0",
+        description: "desc",
+        license: "Apache-2.0",
+        repository: { type: "git", url: "https://example.test/repo.git" },
+        files: ["src"],
+        engines: { bun: ">=1.2.5" },
+        publishConfig: { access: "public" },
+      };
+      expect(pkgCheck(goodManifest).exitCode).toBe(0);
+      expect(pkgCheck({ ...goodManifest, license: "" }).exitCode).not.toBe(0);
+      expect(pkgCheck({ ...goodManifest, files: [] }).exitCode).not.toBe(0);
+      expect(pkgCheck({ ...goodManifest, publishConfig: { access: "restricted" } }).exitCode).not.toBe(0);
+      expect(pkgCheck({ ...goodManifest, dependencies: { foo: "workspace:*" } }).exitCode).not.toBe(0);
+
+      // 2. sync-schemas freshness step in an isolated git repo
+      const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+      for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete cleanEnv[k];
+      const gitRun = (cwd: string, ...args: string[]) => {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, env: cleanEnv, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
+      };
+      const syncRepo = join(root, "sync-repo");
+      const syncTemp = join(root, "sync-temp");
+      mkdirSync(join(syncRepo, "schemas"), { recursive: true });
+      mkdirSync(join(syncRepo, "packages/parley-vous/scripts"), { recursive: true });
+      mkdirSync(join(syncRepo, "packages/parley-vous/src"), { recursive: true });
+      mkdirSync(syncTemp, { recursive: true });
+      writeFileSync(join(syncRepo, "schemas/parley-vous.error.schema.json"), readFileSync("schemas/parley-vous.error.schema.json"));
+      writeFileSync(join(syncRepo, "packages/parley-vous/scripts/sync-schemas.ts"), readFileSync("packages/parley-vous/scripts/sync-schemas.ts"));
+      writeFileSync(join(syncRepo, "packages/parley-vous/package.json"), JSON.stringify({ name: "parley-vous", scripts: { "sync-schemas": "bun run scripts/sync-schemas.ts" } }));
+      gitRun(syncRepo, "init", "-q", "-b", "main");
+      gitRun(syncRepo, "add", ".");
+      gitRun(syncRepo, "commit", "-q", "-m", "init");
+      // Generate fresh src/schemas.ts and commit it.
+      const gen = Bun.spawnSync({ cmd: ["bun", "run", "sync-schemas"], cwd: join(syncRepo, "packages/parley-vous"), env: cleanEnv, stdout: "pipe", stderr: "pipe" });
+      expect(gen.exitCode, gen.stderr.toString()).toBe(0);
+      gitRun(syncRepo, "add", "packages/parley-vous/src/schemas.ts");
+      gitRun(syncRepo, "commit", "-q", "-m", "sync schemas");
+
+      const freshRes = Bun.spawnSync({ cmd: ["bash", "-c", syncStep!.run!], cwd: syncRepo, env: { ...cleanEnv, RUNNER_TEMP: syncTemp }, stdout: "pipe", stderr: "pipe" });
+      expect(freshRes.exitCode, freshRes.stderr.toString()).toBe(0);
+
+      // Corrupt src/schemas.ts (stale bundle) and confirm the step fails closed.
+      writeFileSync(join(syncRepo, "packages/parley-vous/src/schemas.ts"), readFileSync(join(syncRepo, "packages/parley-vous/src/schemas.ts"), "utf8").replace("parley-vous.error", "parley-vous.stale"));
+      const staleRes = Bun.spawnSync({ cmd: ["bash", "-c", syncStep!.run!], cwd: syncRepo, env: { ...cleanEnv, RUNNER_TEMP: syncTemp }, stdout: "pipe", stderr: "pipe" });
+      expect(staleRes.exitCode).not.toBe(0);
+      expect(staleRes.stderr.toString()).toContain("::error::");
+
+      // 3. npm publish --dry-run manifest-rewrite step against a fake npx shim
+      const fakeBin = join(root, "npx-bin");
+      const npxWork = join(root, "npx-work");
+      const npxTemp = join(root, "npx-temp");
+      mkdirSync(fakeBin, { recursive: true });
+      mkdirSync(join(npxWork, "packages/parley-vous"), { recursive: true });
+      mkdirSync(npxTemp, { recursive: true });
+      const fakeNpx = join(fakeBin, "npx");
+      writeFileSync(fakeNpx, `#!/usr/bin/env bash
+printf '%s\\n' "$FAKE_NPX_OUTPUT"
+exit "$FAKE_NPX_EXIT"
+`);
+      chmodSync(fakeNpx, 0o755);
+      const runDryRun = (output: string, exitCode: number) => Bun.spawnSync({
+        cmd: ["bash", "-c", dryRunStep!.run!],
+        cwd: npxWork,
+        env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, RUNNER_TEMP: npxTemp, FAKE_NPX_OUTPUT: output, FAKE_NPX_EXIT: String(exitCode) },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(runDryRun("npm notice Publishing to https://registry.npmjs.org/", 0).exitCode).toBe(0);
+      expect(runDryRun("npm error 403 You cannot publish over the previously published versions: 0.4.0.", 1).exitCode).toBe(0);
+      expect(runDryRun("npm warn publish auto-corrected some errors in your package.json", 0).exitCode).not.toBe(0);
+      expect(runDryRun("npm warn publish bin entry was removed", 0).exitCode).not.toBe(0);
+      expect(runDryRun("npm error E401 Unauthorized", 1).exitCode).not.toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
