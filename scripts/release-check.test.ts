@@ -1122,6 +1122,36 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     }
   }, SLOW);
 
+  test("RLC-48b: #[cfg(test)] inline tests and external #[cfg(test)] mod files inside a Rust crate do not produce false declared_not_bundled refusals, while production declarations still do", () => {
+    const dir = nativeTree();
+    const withUnitTests = coreCrate(dir, (root) => {
+      put(
+        root,
+        "src/read/mod.rs",
+        '#[cfg(test)]\nmod fixture_tests;\n\npub fn ok() -> bool { true }\n\n#[cfg(test)]\nmod tests {\n  const FIXTURE: &str = r#"{"_schema":{"id":"parley-vous.step","version":"99.0.0"}}"#;\n}\n',
+      );
+      put(
+        root,
+        "src/read/fixture_tests.rs",
+        'const BAD: &str = r#"{"_schema":{"id":"parley-vous.fake","version":"88.0.0"}}"#;\n',
+      );
+    });
+    const clean = check({ phase: "publication", repo: dir, artifacts: [withUnitTests] });
+    expect(refusals(clean)).toEqual([]);
+    expect(line(clean, withUnitTests).eligible).toBe(true);
+
+    const withProdDraft = coreCrate(dir, (root) => {
+      put(
+        root,
+        "src/read/prod.rs",
+        'pub const PROD_LINE: &str = r#"{"_schema":{"id":"parley-vous.lens","version":"1.2.0"}}"#;\n',
+      );
+    });
+    const refused = check({ phase: "publication", repo: dir, artifacts: [withProdDraft] });
+    expect(line(refused, withProdDraft).eligible).toBe(false);
+    expect(refusals(refused).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
+  }, SLOW);
+
   test("RLC-49: a draft only in the core is refused: the set a crate embeds or links, and a wheel's core embeds, holds it", () => {
     // The generated types advertise no lens pair, so only the core's set carries the draft.
     const dir = nativeTree({ draft: true, types: RELEASED.filter(([id]) => id !== "parley-vous.lens") });

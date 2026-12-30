@@ -127,6 +127,11 @@ export interface PublishOutcome {
 }
 
 export interface RegistryAdapter {
+  /**
+   * When true, the adapter already manages its own retry/poll loops (e.g. `createLiveAdapter`),
+   * so outer callers (`runLockstepPublish`, `runVerifyOnly`) will not nest a second retry layer.
+   */
+  readonly handlesRetries?: boolean;
   preflight(surface: SurfaceId, version: string): Promise<PreflightResult>;
   inspect(surface: SurfaceId & { file?: string }, version: string): Promise<ObservedVersion>;
   publish(entry: ArtifactEntry, artifactPath: string, version: string): Promise<PublishOutcome | void>;
@@ -157,6 +162,12 @@ const DEFAULT_RETRY_POLICY: Readonly<RetryPolicy> = Object.freeze({
   maxAttempts: 4,
   baseDelayMs: 1_000,
   maxDelayMs: 10_000,
+});
+
+const SINGLE_ATTEMPT_POLICY: Readonly<RetryPolicy> = Object.freeze({
+  maxAttempts: 1,
+  baseDelayMs: 0,
+  maxDelayMs: 0,
 });
 
 const DEFAULT_VERIFY_POLL: Readonly<PollPolicy> = Object.freeze({
@@ -198,8 +209,8 @@ export function isTransientError(err: unknown): boolean {
   if (err instanceof HttpStatusError) {
     return err.status === 408 || err.status === 429 || (err.status >= 500 && err.status <= 599);
   }
-  if (err instanceof Error) {
-    if (err.name === "TypeError" || err.name === "AbortError") return true;
+  if (err instanceof Error || (typeof DOMException !== "undefined" && err instanceof DOMException)) {
+    if (err.name === "TypeError" || err.name === "AbortError" || err.name === "TimeoutError") return true;
     if (TRANSIENT_HTTP_RE.test(err.message) || TRANSIENT_NET_RE.test(err.message)) return true;
   }
   return false;
@@ -390,7 +401,7 @@ export async function runLockstepPublish(options: {
 }): Promise<LockstepRunResult> {
   const { manifest, artifactsDir, receiptsDir, adapter } = options;
   const now = options.now ?? (() => new Date().toISOString());
-  const retryPolicy = options.retryPolicy ?? DEFAULT_RETRY_POLICY;
+  const retryPolicy = adapter.handlesRetries ? SINGLE_ATTEMPT_POLICY : (options.retryPolicy ?? DEFAULT_RETRY_POLICY);
   const allowStaged = options.allowStaged === true;
   const errors: string[] = [];
   const receiptsById = new Map<string, PublicationReceipt>();
@@ -462,20 +473,39 @@ export async function runLockstepPublish(options: {
       return finishIncomplete();
     }
 
+    const prior = readExistingReceipt(receiptsDir, surface.id);
+    const matchingPriorStaged =
+      prior?.status === "staged" && prior.version === manifest.version && prior.artifactSha256 === expected
+        ? prior
+        : null;
+
     let observed: ObservedVersion;
     try {
       observed = await withRetry(() => adapter.inspect(entry, manifest.version), retryPolicy);
     } catch (err: unknown) {
       const msg = `inspect failed for ${surface.id}@${manifest.version}: ${errorMessage(err)}`;
       errors.push(msg);
-      recordReceipt({
-        schema: "parley-lockstep-receipt/1",
-        ...surface,
-        version: manifest.version,
-        artifactSha256: expected,
-        status: "failed",
-        error: msg,
-      });
+      if (matchingPriorStaged) {
+        // Preserve `staged` status on transient inspect errors so a subsequent resume does not double-stage.
+        recordReceipt({
+          schema: "parley-lockstep-receipt/1",
+          ...surface,
+          version: manifest.version,
+          artifactSha256: expected,
+          status: "staged",
+          ...(matchingPriorStaged.publishedAt === undefined ? {} : { publishedAt: matchingPriorStaged.publishedAt }),
+          error: msg,
+        });
+      } else {
+        recordReceipt({
+          schema: "parley-lockstep-receipt/1",
+          ...surface,
+          version: manifest.version,
+          artifactSha256: expected,
+          status: "failed",
+          error: msg,
+        });
+      }
       return finishIncomplete();
     }
 
@@ -511,15 +541,14 @@ export async function runLockstepPublish(options: {
       continue;
     }
 
-    const prior = readExistingReceipt(receiptsDir, surface.id);
-    if (prior?.status === "staged" && prior.version === manifest.version && prior.artifactSha256 === expected) {
+    if (matchingPriorStaged) {
       recordReceipt({
         schema: "parley-lockstep-receipt/1",
         ...surface,
         version: manifest.version,
         artifactSha256: expected,
         status: "staged",
-        ...(prior.publishedAt === undefined ? {} : { publishedAt: prior.publishedAt }),
+        ...(matchingPriorStaged.publishedAt === undefined ? {} : { publishedAt: matchingPriorStaged.publishedAt }),
       });
       stagedIds.add(surface.id);
       continue;
@@ -745,12 +774,12 @@ export async function runVerifyOnly(options: {
   manifest: ArtifactManifest;
   verdictPath?: string;
   receiptsDir?: string;
-  adapter: Pick<RegistryAdapter, "verify">;
+  adapter: Pick<RegistryAdapter, "verify" | "handlesRetries">;
   now?: () => string;
   retryPolicy?: RetryPolicy;
 }): Promise<{ exitCode: 0 | 1; verdict: CompletionVerdict; errors: string[] }> {
   const now = options.now ?? (() => new Date().toISOString());
-  const retryPolicy = options.retryPolicy ?? DEFAULT_RETRY_POLICY;
+  const retryPolicy = options.adapter.handlesRetries ? SINGLE_ATTEMPT_POLICY : (options.retryPolicy ?? DEFAULT_RETRY_POLICY);
   const errors: string[] = [];
   const verified = new Map<string, string | undefined>();
   if (options.receiptsDir) {
@@ -760,7 +789,11 @@ export async function runVerifyOnly(options: {
   for (const surface of LOCKSTEP_SURFACES) {
     const entry = options.manifest.artifacts.find((a) => a.id === surface.id)!;
     const expected = entry.sha256.toLowerCase();
-    const prev = options.receiptsDir ? readExistingReceipt(options.receiptsDir, surface.id) : null;
+    const rawPrev = options.receiptsDir ? readExistingReceipt(options.receiptsDir, surface.id) : null;
+    const prev =
+      rawPrev && rawPrev.version === options.manifest.version && rawPrev.artifactSha256 === expected
+        ? rawPrev
+        : null;
 
     let check: ObservedVersion;
     try {
@@ -866,7 +899,10 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
   const indexPoll: PollPolicy = options?.indexPoll ?? DEFAULT_INDEX_POLL;
   const runCmdImpl = options?.runCmdImpl ?? runCmd;
 
-  const fetchJson = async (url: string): Promise<{ status: number; body?: Record<string, unknown> }> =>
+  const fetchJson = async (
+    url: string,
+    policy: RetryPolicy = retryPolicy,
+  ): Promise<{ status: number; body?: Record<string, unknown> }> =>
     withRetry(async () => {
       const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT } });
       if (res.status === 404) return { status: 404 };
@@ -874,9 +910,12 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
         throw new HttpStatusError(res.status, url, `HTTP ${res.status} for ${url}`, parseRetryAfterMs(res.headers.get("retry-after")));
       }
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-    }, retryPolicy);
+    }, policy);
 
-  const fetchText = async (url: string): Promise<{ status: number; text?: string }> =>
+  const fetchText = async (
+    url: string,
+    policy: RetryPolicy = retryPolicy,
+  ): Promise<{ status: number; text?: string }> =>
     withRetry(async () => {
       const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT } });
       if (res.status === 404) return { status: 404 };
@@ -884,9 +923,9 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
         throw new HttpStatusError(res.status, url, `HTTP ${res.status} for ${url}`, parseRetryAfterMs(res.headers.get("retry-after")));
       }
       return { status: res.status, text: await res.text() };
-    }, retryPolicy);
+    }, policy);
 
-  const fetchSha256 = async (url: string): Promise<string> =>
+  const fetchSha256 = async (url: string, policy: RetryPolicy = retryPolicy): Promise<string> =>
     withRetry(async () => {
       const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT } });
       if (!res.ok) {
@@ -899,22 +938,34 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
       }
       const buf = Buffer.from(await res.arrayBuffer());
       return createHash("sha256").update(buf).digest("hex");
-    }, retryPolicy);
+    }, policy);
 
-  const inspectLive = async (surface: SurfaceId & { file?: string }, version: string): Promise<ObservedVersion> => {
+  const inspectLive = async (
+    surface: SurfaceId & { file?: string },
+    version: string,
+    policy: RetryPolicy = retryPolicy,
+  ): Promise<ObservedVersion> => {
     switch (surface.registry) {
       case "npm": {
         const url = `https://registry.npmjs.org/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}`;
-        const res = await fetchJson(url);
+        const res = await fetchJson(url, policy);
         if (res.status === 404) return { published: false };
         const dist = (res.body?.dist ?? {}) as { tarball?: string };
         if (!dist.tarball) return { published: true };
-        const sha256 = await fetchSha256(dist.tarball);
-        return { published: true, sha256 };
+        try {
+          const sha256 = await fetchSha256(dist.tarball, policy);
+          return { published: true, sha256 };
+        } catch (err: unknown) {
+          // Tarball CDN propagation can lag briefly behind metadata 200; treat 404 as digest not yet available.
+          if (err instanceof HttpStatusError && err.status === 404) {
+            return { published: true };
+          }
+          throw err;
+        }
       }
       case "pypi": {
         const url = `https://pypi.org/pypi/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}/json`;
-        const res = await fetchJson(url);
+        const res = await fetchJson(url, policy);
         if (res.status === 404) return { published: false };
         const urls = Array.isArray(res.body?.urls)
           ? (res.body!.urls as Array<{ filename?: string; packagetype?: string; digests?: { sha256?: string } }>)
@@ -927,7 +978,7 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
       }
       case "crates.io": {
         const url = `https://crates.io/api/v1/crates/${encodeURIComponent(surface.package)}/${encodeURIComponent(version)}`;
-        const res = await fetchJson(url);
+        const res = await fetchJson(url, policy);
         if (res.status === 404) return { published: false };
         const ver = (res.body?.version ?? {}) as { checksum?: string };
         return { published: true, ...(ver.checksum === undefined ? {} : { sha256: ver.checksum }) };
@@ -938,25 +989,24 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
   const waitForLive = async (surface: SurfaceId & { file?: string }, version: string): Promise<ObservedVersion> => {
     const attempts = Math.max(1, verifyPoll.attempts);
     const sleep = verifyPoll.sleep ?? defaultSleep;
-    let lastObserved: ObservedVersion = { published: false };
-    let lastError: unknown = undefined;
+    let lastOutcome: { kind: "observed"; value: ObservedVersion } | { kind: "error"; error: unknown } | null = null;
 
     for (let i = 0; i < attempts; i++) {
       try {
-        const res = await inspectLive(surface, version);
-        lastError = undefined;
-        lastObserved = res;
+        // Single-attempt fetch inside poll loop so retries are not multiplied across layers.
+        const res = await inspectLive(surface, version, SINGLE_ATTEMPT_POLICY);
+        lastOutcome = { kind: "observed", value: res };
         if (res.published && res.sha256) return res;
       } catch (err: unknown) {
         if (!isTransientError(err)) throw err;
-        lastError = err;
+        lastOutcome = { kind: "error", error: err };
       }
       if (i < attempts - 1) {
         await sleep(verifyPoll.delayMs);
       }
     }
-    if (lastObserved.published) return lastObserved;
-    if (lastError !== undefined) throw lastError;
+    if (lastOutcome?.kind === "error") throw lastOutcome.error;
+    if (lastOutcome?.kind === "observed" && lastOutcome.value.published) return lastOutcome.value;
     return { published: false };
   };
 
@@ -969,7 +1019,7 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
 
     for (let i = 0; i < attempts; i++) {
       try {
-        const res = await fetchText(url);
+        const res = await fetchText(url, SINGLE_ATTEMPT_POLICY);
         lastError = undefined;
         if (res.status !== 404 && res.text) {
           for (const rawLine of res.text.split("\n")) {
@@ -981,7 +1031,13 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
             } catch {
               continue;
             }
-            if (parsed.vers !== version || parsed.yanked === true) continue;
+            if (parsed.vers !== version) continue;
+            if (parsed.yanked === true) {
+              return {
+                ready: false,
+                error: `crates.io sparse index lists ${entry.package}@${version} as yanked`,
+              };
+            }
             const rawCksum = typeof parsed.cksum === "string" ? parsed.cksum : undefined;
             const normalized = normalizeDigest(rawCksum);
             if (normalized === expected) {
@@ -1017,6 +1073,7 @@ export function createLiveAdapter(options?: LiveAdapterOptions): RegistryAdapter
 
   const hasOidc = Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
   return {
+    handlesRetries: true,
     async preflight(surface, _version) {
       let status: number;
       try {

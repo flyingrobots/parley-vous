@@ -7,6 +7,7 @@ import {
   cratesSparseIndexUrl,
   createLiveAdapter,
   formatStepSummary,
+  isTransientError,
   LOCKSTEP_SURFACES,
   loadArtifactManifest,
   runLockstepPublish,
@@ -1052,5 +1053,194 @@ describe("lockstep-publish resilient retries, staging resume, and verification (
     expect(md).toContain("staged");
     expect(md).toContain("resume_run_id");
     expect(md).toContain("123456789");
+  });
+
+  test("waitForLive surfaces the latest transient error when poll 1 saw missing digest and later polls failed with 503", async () => {
+    const dir = makeTmp("lockstep-unready-then-503-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const pypiEntry = manifest.artifacts.find((a) => a.id === "pypi-parley-vous")!;
+    let calls = 0;
+
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        if (calls === 1) return jsonResponse(200, { urls: [] });
+        return new Response("service unavailable", { status: 503 });
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      verifyPoll: { attempts: 3, delayMs: 0, sleep: async () => {} },
+    });
+
+    await expect(adapter.verify(pypiEntry, "0.4.0")).rejects.toThrow(/HTTP 503/);
+    expect(calls).toBe(3);
+  });
+
+  test("createLiveAdapter with runVerifyOnly does not multiply retries across outer and inner layers", async () => {
+    const dir = makeTmp("lockstep-no-retry-amplification-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+    let fetchCalls = 0;
+
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        fetchCalls++;
+        return new Response("service unavailable", { status: 503 });
+      },
+      retryPolicy: { maxAttempts: 4, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
+      verifyPoll: { attempts: 3, delayMs: 0, sleep: async () => {} },
+    });
+
+    const res = await runVerifyOnly({
+      manifest,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      retryPolicy: { maxAttempts: 4, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
+    });
+
+    expect(res.exitCode).toBe(1);
+    // 5 surfaces * 3 poll attempts = 15 total HTTP requests (not 5 * 4 * 3 * 4 = 240).
+    expect(fetchCalls).toBe(15);
+  });
+
+  test("runLockstepPublish preserves staged receipt on transient inspect failure so resume does not double-stage", async () => {
+    const dir = makeTmp("lockstep-preserve-staged-on-inspect-err-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+    mkdirSync(receiptsDir, { recursive: true });
+
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    writeFileSync(
+      join(receiptsDir, "npm-parley-vous.json"),
+      JSON.stringify({
+        schema: "parley-lockstep-receipt/1",
+        ...npmEntry,
+        version: "0.4.0",
+        artifactSha256: npmEntry.sha256,
+        status: "staged",
+        publishedAt: "2026-12-30T00:00:00.000Z",
+      }),
+    );
+
+    const base = createFakeRegistry();
+    const adapter: RegistryAdapter = {
+      ...base.adapter,
+      async inspect(surface, version) {
+        if (surface.id === "npm-parley-vous") {
+          throw new Error("HTTP 503 temporary npm outage");
+        }
+        return base.adapter.inspect(surface, version);
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      allowStaged: true,
+      retryPolicy: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
+    });
+
+    expect(res.exitCode).toBe(1);
+    const npmReceipt = JSON.parse(readFileSync(join(receiptsDir, "npm-parley-vous.json"), "utf8")) as PublicationReceipt;
+    expect(npmReceipt.status).toBe("staged");
+    expect(npmReceipt.publishedAt).toBe("2026-12-30T00:00:00.000Z");
+    expect(npmReceipt.error).toContain("HTTP 503");
+  });
+
+  test("live adapter keeps polling when npm metadata returns 200 before tarball CDN finishes propagating (404 -> 200)", async () => {
+    const dir = makeTmp("lockstep-npm-cdn-404-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    const tarballBytes = readFileSync(join(artifactsDir, "npm", npmEntry.file));
+    let tarballCalls = 0;
+
+    const adapter = createLiveAdapter({
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.endsWith(".tgz")) {
+          tarballCalls++;
+          if (tarballCalls === 1) return new Response("not found", { status: 404 });
+          return new Response(tarballBytes, { status: 200 });
+        }
+        return jsonResponse(200, { dist: { tarball: `https://registry.npmjs.org/parley-vous/-/${npmEntry.file}` } });
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      verifyPoll: { attempts: 3, delayMs: 0, sleep: async () => {} },
+    });
+
+    const obs = await adapter.verify(npmEntry, "0.4.0");
+    expect(tarballCalls).toBe(2);
+    expect(obs).toEqual({ published: true, sha256: npmEntry.sha256 });
+  });
+
+  test("isTransientError recognizes DOMException TimeoutError from AbortSignal.timeout()", () => {
+    expect(isTransientError(new DOMException("The operation timed out.", "TimeoutError"))).toBe(true);
+    expect(isTransientError(new DOMException("Aborted", "AbortError"))).toBe(true);
+    expect(isTransientError(new Error("permanent validation error"))).toBe(false);
+  });
+
+  test("live adapter waitForIndexReady fails fast on yanked sparse index entry without burning all polls", async () => {
+    const dir = makeTmp("lockstep-sparse-yanked-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const coreEntry = manifest.artifacts.find((a) => a.id === "crates-parley-vous-core")!;
+    let calls = 0;
+
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({ name: "parley-vous-core", vers: "0.4.0", cksum: coreEntry.sha256, yanked: true }) + "\n",
+          { status: 200 },
+        );
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      indexPoll: { attempts: 5, delayMs: 0, sleep: async () => {} },
+    });
+
+    const readiness = await adapter.waitForIndexReady!(coreEntry, "0.4.0");
+    expect(calls).toBe(1);
+    expect(readiness.ready).toBe(false);
+    expect(readiness.error).toContain("yanked");
+  });
+
+  test("runVerifyOnly does not carry over status or publishedAt from a prior receipt for a different version", async () => {
+    const dir = makeTmp("lockstep-verify-cross-version-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+    mkdirSync(receiptsDir, { recursive: true });
+
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    writeFileSync(
+      join(receiptsDir, "npm-parley-vous.json"),
+      JSON.stringify({
+        schema: "parley-lockstep-receipt/1",
+        ...npmEntry,
+        version: "0.3.9",
+        artifactSha256: "f".repeat(64),
+        status: "published",
+        publishedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    );
+
+    const res = await runVerifyOnly({
+      manifest,
+      receiptsDir,
+      verdictPath,
+      adapter: {
+        verify: async (entry) => ({ published: true, sha256: entry.sha256 }),
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(0);
+    const npmReceipt = JSON.parse(readFileSync(join(receiptsDir, "npm-parley-vous.json"), "utf8")) as PublicationReceipt;
+    expect(npmReceipt.status).toBe("verified");
+    expect(npmReceipt.publishedAt).toBeUndefined();
   });
 });
