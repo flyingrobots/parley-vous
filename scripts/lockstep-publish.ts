@@ -2,13 +2,13 @@
 //
 // Enforces:
 //   1. Build-once immutable artifact manifest (`artifacts.json`) with SHA-256 digests.
-//   2. Preflight verification of registry auth and first-publication prerequisites for all 4 surfaces.
+//   2. Preflight verification of registry auth and first-publication prerequisites for all 5 surfaces.
 //   3. Ordered publication: `parley-vous-core` is published and verified available before `parley-vous`.
 //   4. Per-surface receipt JSON (`receipts/<id>.json`).
 //   5. Partial-publication resume from the same approved artifacts: skip an already-published version
 //      ONLY when its observed artifact SHA-256 matches `artifacts.json`; fail closed on any discrepancy.
 //   6. Completion verdict (`verdict.json` with `status: "complete"`) emitted ONLY after independently
-//      verifying all four published surfaces.
+//      verifying all five published surfaces.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,6 +33,7 @@ export const LOCKSTEP_SURFACES: readonly SurfaceId[] = [
   { id: "pypi-parley-vous", package: "parley-vous", registry: "pypi" },
   { id: "crates-parley-vous-core", package: "parley-vous-core", registry: "crates.io" },
   { id: "crates-parley-vous", package: "parley-vous", registry: "crates.io" },
+  { id: "crates-wesley-parley-vous", package: "wesley-parley-vous", registry: "crates.io" },
 ] as const;
 
 export interface ArtifactEntry extends SurfaceId {
@@ -276,7 +277,7 @@ export async function runLockstepPublish(options: {
     return finishIncomplete();
   }
 
-  // 2. Preflight auth and first-publication prerequisites for all 4 surfaces.
+  // 2. Preflight auth and first-publication prerequisites for all 5 surfaces.
   for (const surface of LOCKSTEP_SURFACES) {
     const pre = await adapter.preflight(surface, manifest.version);
     if (!pre.ok) {
@@ -437,7 +438,7 @@ export async function runLockstepPublish(options: {
     if (surface.id === "crates-parley-vous-core") coreVerified = true;
   }
 
-  // 4. Independent final verification across all 4 published surfaces before declaring `complete`.
+  // 4. Independent final verification across all 5 published surfaces before declaring `complete`.
   const finalVerified = new Map<string, string | undefined>();
   for (const surface of LOCKSTEP_SURFACES) {
     if (stagedIds.has(surface.id)) {
@@ -708,9 +709,10 @@ async function main(argv: string[]): Promise<void> {
     const python = getFlag(rest, "--python");
     const cratesCore = getFlag(rest, "--crates-core");
     const cratesMain = getFlag(rest, "--crates-main");
+    const cratesWesley = getFlag(rest, "--crates-wesley");
     const outPath = getFlag(rest, "--out");
-    if (!version || !npm || !python || !cratesCore || !cratesMain || !outPath) {
-      console.error("usage: lockstep-publish.ts manifest --version V --npm F --python F --crates-core F --crates-main F --out artifacts.json");
+    if (!version || !npm || !python || !cratesCore || !cratesMain || !cratesWesley || !outPath) {
+      console.error("usage: lockstep-publish.ts manifest --version V --npm F --python F --crates-core F --crates-main F --crates-wesley F --out artifacts.json");
       process.exit(2);
     }
     const manifest = buildArtifactManifest({
@@ -720,6 +722,7 @@ async function main(argv: string[]): Promise<void> {
         "pypi-parley-vous": resolve(python),
         "crates-parley-vous-core": resolve(cratesCore),
         "crates-parley-vous": resolve(cratesMain),
+        "crates-wesley-parley-vous": resolve(cratesWesley),
       },
       outPath: resolve(outPath),
     });

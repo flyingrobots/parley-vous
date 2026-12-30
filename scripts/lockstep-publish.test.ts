@@ -39,11 +39,13 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
   const pyFile = join(artifactsDir, "python", `parley_vous-${version}-py3-none-any.whl`);
   const coreFile = join(artifactsDir, "crates", `parley-vous-core-${version}.crate`);
   const mainFile = join(artifactsDir, "crates", `parley-vous-${version}.crate`);
+  const wesleyFile = join(artifactsDir, "crates", `wesley-parley-vous-${version}.crate`);
 
   writeFileSync(npmFile, `npm-artifact-${version}\n`);
   writeFileSync(pyFile, `py-artifact-${version}\n`);
   writeFileSync(coreFile, `crates-core-artifact-${version}\n`);
   writeFileSync(mainFile, `crates-main-artifact-${version}\n`);
+  writeFileSync(wesleyFile, `crates-wesley-artifact-${version}\n`);
 
   const manifestPath = join(dir, "artifacts.json");
   const manifest = buildArtifactManifest({
@@ -53,6 +55,7 @@ function stageArtifacts(dir: string, version = "0.4.0"): { artifactsDir: string;
       "pypi-parley-vous": pyFile,
       "crates-parley-vous-core": coreFile,
       "crates-parley-vous": mainFile,
+      "crates-wesley-parley-vous": wesleyFile,
     },
     outPath: manifestPath,
     now: () => "2026-12-26T20:00:00.000Z",
@@ -101,7 +104,7 @@ const readReceipt = (receiptsDir: string, id: string) =>
   JSON.parse(readFileSync(join(receiptsDir, `${id}.json`), "utf8")) as PublicationReceipt;
 
 describe("lockstep-publish manifest and local verification", () => {
-  test("records SHA-256 digests for all 4 surfaces and detects local tampering", () => {
+  test("records SHA-256 digests for all 5 surfaces and detects local tampering", () => {
     const dir = makeTmp("lockstep-manifest-");
     const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
     expect(manifest.artifacts.map((a) => a.id)).toEqual(LOCKSTEP_SURFACES.map((s) => s.id));
@@ -222,7 +225,7 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     expect(fake.state.get("npm-parley-vous")?.sha256).toBe(badDigest);
   });
 
-  test("verify-only declares complete only when all 4 surfaces match recorded digests", async () => {
+  test("verify-only declares complete only when all 5 surfaces match recorded digests", async () => {
     const dir = makeTmp("lockstep-verify-only-");
     const { manifest } = stageArtifacts(dir, "0.4.0");
     const allPublished = Object.fromEntries(
@@ -331,5 +334,68 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     expect(run3.verdict.status).toBe("complete");
     expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("skipped_matching");
     expect(a3.events).not.toContain("publish:npm-parley-vous");
+  });
+
+  test("CLI manifest requires --crates-wesley and verify-local rejects legacy 4-surface manifests (R-9 / P-11)", () => {
+    const dir = makeTmp("lockstep-cli-5surface-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.1");
+    const manifestPath = join(dir, "artifacts-5.json");
+    const missingWesleyCli = Bun.spawnSync({
+      cmd: [
+        "bun",
+        "scripts/lockstep-publish.ts",
+        "manifest",
+        "--version", "0.4.1",
+        "--npm", join(artifactsDir, "npm/parley-vous-0.4.1.tgz"),
+        "--python", join(artifactsDir, "python/parley_vous-0.4.1-py3-none-any.whl"),
+        "--crates-core", join(artifactsDir, "crates/parley-vous-core-0.4.1.crate"),
+        "--crates-main", join(artifactsDir, "crates/parley-vous-0.4.1.crate"),
+        "--out", manifestPath,
+      ],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(missingWesleyCli.exitCode).toBe(2);
+
+    const okManifestCli = Bun.spawnSync({
+      cmd: [
+        "bun",
+        "scripts/lockstep-publish.ts",
+        "manifest",
+        "--version", "0.4.1",
+        "--npm", join(artifactsDir, "npm/parley-vous-0.4.1.tgz"),
+        "--python", join(artifactsDir, "python/parley_vous-0.4.1-py3-none-any.whl"),
+        "--crates-core", join(artifactsDir, "crates/parley-vous-core-0.4.1.crate"),
+        "--crates-main", join(artifactsDir, "crates/parley-vous-0.4.1.crate"),
+        "--crates-wesley", join(artifactsDir, "crates/wesley-parley-vous-0.4.1.crate"),
+        "--out", manifestPath,
+      ],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(okManifestCli.exitCode, okManifestCli.stderr.toString()).toBe(0);
+
+    const verifyOk = Bun.spawnSync({
+      cmd: ["bun", "scripts/lockstep-publish.ts", "verify-local", "--manifest", manifestPath, "--artifacts-dir", artifactsDir],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(verifyOk.exitCode, verifyOk.stderr.toString()).toBe(0);
+
+    const legacy4Path = join(dir, "artifacts-legacy4.json");
+    writeFileSync(
+      legacy4Path,
+      JSON.stringify({
+        ...manifest,
+        artifacts: manifest.artifacts.filter((a) => a.id !== "crates-wesley-parley-vous"),
+      }),
+    );
+    const verifyLegacy = Bun.spawnSync({
+      cmd: ["bun", "scripts/lockstep-publish.ts", "verify-local", "--manifest", legacy4Path, "--artifacts-dir", artifactsDir],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(verifyLegacy.exitCode).toBe(1);
+    expect(verifyLegacy.stderr.toString() + verifyLegacy.stdout.toString()).toContain("crates-wesley-parley-vous");
   });
 });

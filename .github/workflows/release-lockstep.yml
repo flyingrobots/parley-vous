@@ -4,10 +4,10 @@ name: Release lockstep
 # Legacy per-package workflows (release-parley-vous.yml, release-parley-emit-py.yml)
 # have been retired per D4 (b); this is the single release workflow.
 #
-# A tag `vX.Y.Z` on main releases every public surface at one version:
+# A release at `vX.Y.Z` on main publishes all 5 public surfaces at one version:
 #   - npm:       parley-vous
 #   - PyPI:      parley-vous
-#   - crates.io: parley-vous-core, parley-vous
+#   - crates.io: parley-vous-core, parley-vous, wesley-parley-vous
 #
 # Runner isolation (D3):
 #   ALL privileged publication jobs run strictly on GitHub-hosted `ubuntu-latest` runners.
@@ -17,39 +17,58 @@ name: Release lockstep
 #
 # Pipeline:
 #   gate              verifies lockstep versions/metadata across packages/ and crates/,
-#                     runs generate:check, and gates live publishes on publish != false.
-#   build-core        compiles the parley-vous-wasm core module once.
-#   build-directories compiles the darwin-arm64 and linux-x64 native N-API directory bindings.
-#   build-npm         packs parley-vous once and runs release-gate on that tarball.
-#   build-python      builds the parley_vous wheel once and runs release-gate on that wheel.
-#   build-crates      packages parley-vous-core and parley-vous (or checks them when publish = false
-#                     during pre-release dry runs).
-#   evidence          downloads all built artifacts, computes `artifacts.json` SHA-256 digests,
-#                     emits and validates `release-evidence.json`, and uploads it as the
-#                     `release-evidence` workflow artifact.
+#                     runs generate:check, validates candidate_run_id commit binding (when given),
+#                     and for live runs (`dry_run: false`) verifies the dated root CHANGELOG.md
+#                     heading (`REL-3a`), `publish != false`, and `refs/tags/vX.Y.Z == HEAD`.
+#   build-core        compiles the parley-vous-wasm core module once (skipped when reusing a
+#                     pre-built `candidate_run_id`).
+#   build-directories compiles the darwin-arm64 and linux-x64 native N-API directory bindings
+#                     (skipped when reusing a pre-built `candidate_run_id`).
+#   build-npm         packs parley-vous once (or downloads and re-verifies `lockstep-npm` from
+#                     `candidate_run_id`), runs release-gate + §2 archive inventory check.
+#   build-python      builds the parley_vous wheel deterministically once (or downloads and
+#                     re-verifies `lockstep-python` from `candidate_run_id`), runs release-gate +
+#                     §2 archive inventory check.
+#   build-crates      packages parley-vous-core, parley-vous, and wesley-parley-vous (or downloads
+#                     and re-verifies `lockstep-crates` from `candidate_run_id`) and runs §2
+#                     archive inventory checks on all three crates.
+#   evidence          downloads all 5 artifacts, computes `artifacts.json` SHA-256 digests,
+#                     stages the independently reviewed `release-evidence.json` (never fabricates
+#                     one; fails closed if absent or if both `evidence_run_id` and
+#                     `evidence_report_path` are supplied), validates it against `github.sha`,
+#                     all 5 artifact SHA-256 digests (`npm-parley-vous`, `pypi-parley-vous`,
+#                     `crates-parley-vous-core`, `crates-parley-vous`, `crates-wesley-parley-vous`),
+#                     and all 5 cells (`npm`, `pypi`, `crates-core`, `crates-main`, `crates-wesley`),
+#                     and uploads `release-evidence` for `publish`.
 #   publish           single protected environment (`release`) approval gate on `ubuntu-latest`;
-#                     records immutable `artifacts.json` SHA-256 manifest, runs preflight for all
-#                     4 surfaces, publishes in order (`parley-vous-core` verified before
-#                     `parley-vous`) with digest-verified resume via scripts/lockstep-publish.ts,
-#                     and uploads `receipts/*.json` and `verdict.json`.
-#   verify            independently confirms all 4 registries serve the exact recorded digests
-#                     and emits the completion verdict (`complete`).
+#                     records immutable `artifacts.json` SHA-256 manifest, re-validates
+#                     `release-evidence.json`, runs preflight for all 5 surfaces, publishes in order
+#                     (`parley-vous-core` verified before `parley-vous`) with digest-verified resume
+#                     via scripts/lockstep-publish.ts, and uploads `receipts/*.json` and `verdict.json`.
+#   verify            independently confirms all 5 published surfaces serve the exact recorded
+#                     digests and emits the completion verdict (`complete`).
 #   github-release    creates the `vX.Y.Z` GitHub release with all artifacts, digests,
 #                     `artifacts.json`, `receipts/*.json`, `verdict.json`, and release reports.
-#   dry-run-verify    on workflow_dispatch dry runs, builds `artifacts.json`, verifies artifact
-#                     digests, and runs npm dry-run without touching any registry, protected
-#                     environment, or GitHub release.
+#   dry-run-verify    on workflow_dispatch dry runs, verifies all artifact digests and runs npm
+#                     dry-run without touching any registry, protected environment, or GitHub release.
 #
-# Before cutting the first live `vX.Y.Z` tag:
+# Live lockstep release procedure for `vX.Y.Z` at candidate commit `C` on `main`:
 #   1. Align versions across packages/parley-vous, packages/parley-vous-py,
-#      crates/parley-vous-core, and crates/parley-vous (and internal `=X.Y.Z` pins).
-#   2. Flip `publish = true` in crates/parley-vous-core/Cargo.toml and crates/parley-vous/Cargo.toml.
-#   3. Configure GitHub environment `release` with required reviewers and OIDC trusted publishers
-#      for npm, PyPI, and crates.io.
-#   4. Supply the verified release evidence report bound to the release commit and artifact
-#      SHA-256 digests — either committed/placed at `release-evidence.json` (or the path given
-#      by `workflow_dispatch` input `evidence_report_path`), or uploaded as workflow artifact
-#      `release-evidence` containing `release-evidence.json` before `publish` runs.
+#      crates/parley-vous-core, crates/parley-vous, and crates/wesley-parley-vous (including
+#      internal `=X.Y.Z` pins), ensure `publish = true` on all three crates, and cut a dated
+#      `## [X.Y.Z] — YYYY-MM-DD` heading in root `CHANGELOG.md`.
+#   2. Dispatch `release-lockstep.yml` on `main` at `C` with `dry_run: true` (candidate run
+#      `CAND_ID`) to build and upload `lockstep-npm`, `lockstep-python`, and `lockstep-crates`.
+#   3. Run independent verification against `C` and those 5 artifact SHA-256 digests, producing
+#      `release-evidence.json` (required artifact IDs: `npm-parley-vous`, `pypi-parley-vous`,
+#      `crates-parley-vous-core`, `crates-parley-vous`, `crates-wesley-parley-vous`; required
+#      cells: `npm`, `pypi`, `crates-core`, `crates-main`, `crates-wesley`), and upload it via
+#      `.github/workflows/upload-release-evidence.yml` (evidence run `EVID_ID`, uploading artifact
+#      `release-evidence` with root file `release-evidence.json`).
+#   4. Tag `C` as `vX.Y.Z` and push the tag, then dispatch `release-lockstep.yml` at `vX.Y.Z`
+#      with `dry_run: false`, `candidate_run_id: CAND_ID`, and `evidence_run_id: EVID_ID`
+#      (a bare tag push fails closed in `evidence` unless `release-evidence/vX.Y.Z.json` is
+#      present in the checkout; pass only one of `evidence_run_id` or `evidence_report_path`).
 
 on:
   push:
@@ -58,15 +77,23 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build, gate, and verify artifacts without publishing or creating a GitHub release"
+        description: "Build, gate, and verify artifacts without publishing or creating a GitHub release (set false for live release)"
         type: boolean
         default: true
-      evidence_report_path:
-        description: "Path to the verified release evidence report JSON (default: release-evidence.json)"
+      candidate_run_id:
+        description: "Optional release-lockstep.yml run ID at this same commit whose pre-built lockstep-{npm,python,crates} artifacts should be verified and published without rebuilding"
         type: string
-        default: "release-evidence.json"
+        default: ""
+      evidence_report_path:
+        description: "Path in checkout to reviewed release-evidence JSON (default when omitted: release-evidence/vX.Y.Z.json; mutually exclusive with evidence_run_id)"
+        type: string
+        default: ""
+      evidence_run_id:
+        description: "Optional upload-release-evidence.yml run ID holding artifact `release-evidence` with root file `release-evidence.json` (mutually exclusive with evidence_report_path)"
+        type: string
+        default: ""
       publish_pypi_only:
-        description: "Publish only the verified Python wheel to PyPI via OIDC (for completing an already-bootstrapped lockstep release)"
+        description: "Publish only the verified Python wheel to PyPI via OIDC (requires dry_run: false and reviewed evidence with artifact pypi-parley-vous and cell pypi)"
         type: boolean
         default: false
 
@@ -80,6 +107,9 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.meta.outputs.version }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
@@ -111,6 +141,33 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Lockstep version: $VERSION (dry_run=$DRY_RUN)"
 
+      - name: Verify candidate_run_id commit and workflow binding (if provided)
+        if: inputs.candidate_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$CANDIDATE_RUN_ID" | grep -Eq '^[0-9]+$'; then
+            echo "::error::candidate_run_id must be a numeric GitHub Actions workflow run ID" >&2
+            exit 1
+          fi
+          meta="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CANDIDATE_RUN_ID}" --jq '[.head_sha, .path, .status, .conclusion] | @tsv')"
+          IFS=$'\t' read -r run_sha run_path run_status run_conclusion <<< "$meta"
+          if [ "$run_sha" != "$EXPECTED_SHA" ]; then
+            echo "::error::candidate_run_id ${CANDIDATE_RUN_ID} built commit ${run_sha}, expected ${EXPECTED_SHA}" >&2
+            exit 1
+          fi
+          if [ "$run_path" != ".github/workflows/release-lockstep.yml" ]; then
+            echo "::error::candidate_run_id ${CANDIDATE_RUN_ID} came from ${run_path}, expected .github/workflows/release-lockstep.yml" >&2
+            exit 1
+          fi
+          if [ "$run_status" != "completed" ] || [ "$run_conclusion" != "success" ]; then
+            echo "::error::candidate_run_id ${CANDIDATE_RUN_ID} did not complete successfully (status=${run_status}, conclusion=${run_conclusion})" >&2
+            exit 1
+          fi
+
       - name: Verify generated schemas match SDL
         run: bun run generate:check
 
@@ -125,8 +182,8 @@ jobs:
             bun run release-gate -- check-lockstep --version "$VERSION" --require-publishable --human
           fi
 
-      - name: Verify root changelog dates this version on tag push
-        if: github.event_name == 'push'
+      - name: Verify root changelog dates this version for live release
+        if: steps.meta.outputs.dry_run != 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -137,8 +194,27 @@ jobs:
             if (why !== null) { console.error('::error::CHANGELOG.md: ' + why); process.exit(1); }
           "
 
+      - name: Verify release tag exists at HEAD before live publication
+        if: steps.meta.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          tag_sha="$(git rev-parse -q --verify "refs/tags/${tag}^{commit}" || true)"
+          if [ -z "$tag_sha" ]; then
+            echo "::error::Missing release tag ${tag} on HEAD (${EXPECTED_SHA}); create and push ${tag} before running a live lockstep release." >&2
+            exit 1
+          fi
+          if [ "$tag_sha" != "$EXPECTED_SHA" ]; then
+            echo "::error::Tag ${tag} points to ${tag_sha}, expected HEAD (${EXPECTED_SHA})." >&2
+            exit 1
+          fi
+
   build-core:
     needs: gate
+    if: inputs.candidate_run_id == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,6 +229,7 @@ jobs:
 
   build-directories:
     needs: gate
+    if: inputs.candidate_run_id == ''
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -170,7 +247,11 @@ jobs:
 
   build-npm:
     needs: [gate, build-core, build-directories]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || (needs.build-core.result == 'success' && needs.build-directories.result == 'success')) }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       tarball: ${{ steps.digest.outputs.file }}
       sha256: ${{ steps.digest.outputs.sha256 }}
@@ -181,20 +262,25 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - uses: actions/setup-node@v4
+      - if: inputs.candidate_run_id == ''
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - if: inputs.candidate_run_id == ''
+        run: bun install --frozen-lockfile
+      - if: inputs.candidate_run_id == ''
+        uses: actions/download-artifact@v4
         with:
           name: lockstep-core-wasm
           path: ${{ runner.temp }}/parley-core
-      - uses: actions/download-artifact@v4
+      - if: inputs.candidate_run_id == ''
+        uses: actions/download-artifact@v4
         with:
           pattern: lockstep-directories-*
           merge-multiple: true
           path: packages/parley-vous/native
       - name: Verify both native directory bindings
+        if: inputs.candidate_run_id == ''
         run: |
           for target in darwin-arm64 linux-x64; do
             node_file="packages/parley-vous/native/${target}.node"
@@ -204,9 +290,18 @@ jobs:
             echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
           done
       - name: Pack once and run release-gate for parley-vous
+        if: inputs.candidate_run_id == ''
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release-npm"
+      - name: Download pre-built candidate npm artifact (when candidate_run_id is provided)
+        if: inputs.candidate_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lockstep-npm
+          path: ${{ runner.temp }}/release-npm
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify npm tarball inventory
         run: |
           tarball="$(cut -d' ' -f3 "$RUNNER_TEMP/release-npm/SHA256SUMS")"
@@ -228,7 +323,11 @@ jobs:
 
   build-python:
     needs: [gate, build-core]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (inputs.candidate_run_id != '' || needs.build-core.result == 'success') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       wheel: ${{ steps.digest.outputs.file }}
       sha256: ${{ steps.digest.outputs.sha256 }}
@@ -239,20 +338,38 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - uses: astral-sh/setup-uv@v5
-      - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - if: inputs.candidate_run_id == ''
+        uses: astral-sh/setup-uv@v5
+      - if: inputs.candidate_run_id == ''
+        run: bun install --frozen-lockfile
+      - if: inputs.candidate_run_id == ''
+        uses: actions/download-artifact@v4
         with:
           name: lockstep-core-wasm
           path: ${{ runner.temp }}/parley-core
       - name: Build and verify the parley_vous wheel
+        if: inputs.candidate_run_id == ''
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release-py" --wasm "$PARLEY_VOUS_WASM_MODULE"
       - name: Run release-gate for parley-vous-py
+        if: inputs.candidate_run_id == ''
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: bun run release-gate -- parley-vous-py --out "$RUNNER_TEMP/release-py"
+      - name: Download pre-built candidate Python wheel artifact (when candidate_run_id is provided)
+        if: inputs.candidate_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lockstep-python
+          path: ${{ runner.temp }}/release-py
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify pre-built candidate Python wheel structure (when candidate_run_id is provided)
+        if: inputs.candidate_run_id != ''
+        run: |
+          wheel="$(cut -d' ' -f3 "$RUNNER_TEMP/release-py/SHA256SUMS")"
+          bun scripts/build-py-wheel.ts --verify "$RUNNER_TEMP/release-py/$wheel" --require-core
       - name: Verify Python wheel inventory
         run: |
           wheel="$(cut -d' ' -f3 "$RUNNER_TEMP/release-py/SHA256SUMS")"
@@ -275,6 +392,9 @@ jobs:
   build-crates:
     needs: gate
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       packaged: ${{ steps.pack.outputs.packaged }}
     steps:
@@ -282,27 +402,49 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install --frozen-lockfile
-      - run: rustup toolchain install
-      - name: Package crates (or check when publish = false in dry run)
+      - if: inputs.candidate_run_id == ''
+        run: rustup toolchain install
+      - name: Download pre-built candidate crates artifact (when candidate_run_id is provided)
+        if: inputs.candidate_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lockstep-crates
+          path: ${{ runner.temp }}/release-crates
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package crates (or verify candidate_run_id crates / check when publish = false in dry run)
         id: pack
         env:
           DRY_RUN: ${{ needs.gate.outputs.dry_run }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release-crates"
-          if grep -q '^publish = false' crates/parley-vous-core/Cargo.toml crates/parley-vous/Cargo.toml; then
+          if [ -n "$CANDIDATE_RUN_ID" ]; then
+            if [ ! -f "$RUNNER_TEMP/release-crates/SHA256SUMS" ]; then
+              echo "::error::candidate_run_id ${CANDIDATE_RUN_ID} lockstep-crates artifact is missing SHA256SUMS (cannot publish unpackaged dry-run crates)" >&2
+              exit 1
+            fi
+            (cd "$RUNNER_TEMP/release-crates" && sha256sum -c SHA256SUMS)
+            for crate in "parley-vous-core-${VERSION}.crate" "parley-vous-${VERSION}.crate" "wesley-parley-vous-${VERSION}.crate"; do
+              test -s "$RUNNER_TEMP/release-crates/$crate" || { echo "::error::missing $crate in candidate_run_id ${CANDIDATE_RUN_ID}" >&2; exit 1; }
+            done
+            echo "packaged=true" >> "$GITHUB_OUTPUT"
+          elif grep -q '^publish = false' crates/parley-vous-core/Cargo.toml crates/parley-vous/Cargo.toml crates/wesley-parley-vous/Cargo.toml; then
             if [ "$DRY_RUN" != "true" ]; then
               echo "::error::publish = false is still set in crates/; cannot package for live release"
               exit 1
             fi
-            cargo check -p parley-vous-core -p parley-vous --locked
+            cargo check -p parley-vous-core -p parley-vous -p wesley-parley-vous --locked
             echo "publish=false; dry-run ran cargo check only" > "$RUNNER_TEMP/release-crates/crates-dry-run.txt"
             echo "packaged=false" >> "$GITHUB_OUTPUT"
           else
-            # Package both crates together so Cargo resolves the local unpublished parley-vous-core.
-            cargo package -p parley-vous-core -p parley-vous --locked --no-verify
+            # Package all three crates together so Cargo resolves the local unpublished parley-vous-core.
+            cargo package -p parley-vous-core -p parley-vous -p wesley-parley-vous --locked --no-verify
             cp target/package/parley-vous-core-*.crate "$RUNNER_TEMP/release-crates/"
             cp target/package/parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
+            cp target/package/wesley-parley-vous-*.crate "$RUNNER_TEMP/release-crates/"
             (cd "$RUNNER_TEMP/release-crates" && sha256sum *.crate > SHA256SUMS)
             echo "packaged=true" >> "$GITHUB_OUTPUT"
           fi
@@ -315,6 +457,8 @@ jobs:
             --manifest scripts/inventories/parley-vous-core.crate.json --human
           bun run release-gate -- check-inventory "$RUNNER_TEMP/release-crates/parley-vous-${VERSION}.crate" \
             --manifest scripts/inventories/parley-vous.crate.json --human
+          bun run release-gate -- check-inventory "$RUNNER_TEMP/release-crates/wesley-parley-vous-${VERSION}.crate" \
+            --manifest scripts/inventories/wesley-parley-vous.crate.json --human
       - uses: actions/upload-artifact@v4
         with:
           name: lockstep-crates
@@ -324,14 +468,16 @@ jobs:
 
   evidence:
     needs: [gate, build-npm, build-python, build-crates]
-    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
           name: lockstep-npm
@@ -345,7 +491,7 @@ jobs:
           name: lockstep-crates
           path: release-assets/crates
 
-      - name: Verify all artifact digests before generating evidence report
+      - name: Verify all artifact digests before validating evidence report
         run: |
           (cd release-assets/npm && echo "${{ needs.build-npm.outputs.sha256 }}  ${{ needs.build-npm.outputs.tarball }}" | sha256sum -c -)
           (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
@@ -362,16 +508,36 @@ jobs:
             --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
             --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
             --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --crates-wesley "release-assets/crates/wesley-parley-vous-${VERSION}.crate" \
             --out release-meta/artifacts.json
 
-      - name: Stage reviewed release evidence report (fail closed if absent)
+      - name: Download independently supplied release evidence artifact (if provided)
+        if: inputs.evidence_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: release-assets/independent-evidence
+          run-id: ${{ inputs.evidence_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage reviewed release evidence report (fail closed if absent or ambiguous)
         env:
           VERSION: ${{ needs.gate.outputs.version }}
           INPUT_REPORT: ${{ inputs.evidence_report_path }}
+          INPUT_RUN_ID: ${{ inputs.evidence_run_id }}
         run: |
-          REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          set -euo pipefail
+          if [ -n "$INPUT_RUN_ID" ] && [ -n "$INPUT_REPORT" ]; then
+            echo "::error::Ambiguous evidence inputs: pass only one of evidence_run_id or evidence_report_path, not both." >&2
+            exit 1
+          fi
+          if [ -n "$INPUT_RUN_ID" ]; then
+            REPORT="release-assets/independent-evidence/release-evidence.json"
+          else
+            REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          fi
           if [ ! -f "$REPORT" ]; then
-            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to fabricate passing cells or findings)." >&2
+            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to fabricate passing cells or findings). Upload release-evidence.json via upload-release-evidence.yml and pass workflow_dispatch input evidence_run_id (artifact name: release-evidence, root file: release-evidence.json), or supply evidence_report_path." >&2
             exit 1
           fi
           cp "$REPORT" release-meta/release-evidence.json
@@ -385,10 +551,12 @@ jobs:
             --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-wesley-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-wesley-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
             --cell pypi \
             --cell crates-core \
             --cell crates-main \
+            --cell crates-wesley \
             --human
 
       - uses: actions/upload-artifact@v4
@@ -400,7 +568,7 @@ jobs:
 
   publish:
     needs: [gate, build-npm, build-python, build-crates, evidence]
-    if: needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.evidence.result == 'success' && needs.gate.outputs.dry_run != 'true' && inputs.publish_pypi_only != true }}
     # D3: Strictly GitHub-hosted runner. npm explicitly excludes self-hosted runners
     # from trusted publishing (https://docs.npmjs.com/trusted-publishers/).
     runs-on: ubuntu-latest
@@ -449,6 +617,7 @@ jobs:
             --python "release-assets/python/${{ needs.build-python.outputs.wheel }}" \
             --crates-core "release-assets/crates/parley-vous-core-${VERSION}.crate" \
             --crates-main "release-assets/crates/parley-vous-${VERSION}.crate" \
+            --crates-wesley "release-assets/crates/wesley-parley-vous-${VERSION}.crate" \
             --out release-meta/artifacts.json
 
       - name: Verify local artifacts match artifacts.json
@@ -461,7 +630,7 @@ jobs:
         uses: rust-lang/crates-io-auth-action@v1
         id: crates-auth
 
-      - name: Preflight all 4 registries
+      - name: Preflight all 5 surfaces across registries
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: |
@@ -483,12 +652,14 @@ jobs:
             --artifact "pypi-parley-vous=$(jq -r '.artifacts[] | select(.id=="pypi-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous-core=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous-core") | .sha256' release-meta/artifacts.json)" \
             --artifact "crates-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-parley-vous") | .sha256' release-meta/artifacts.json)" \
+            --artifact "crates-wesley-parley-vous=$(jq -r '.artifacts[] | select(.id=="crates-wesley-parley-vous") | .sha256' release-meta/artifacts.json)" \
             --cell npm \
             --cell pypi \
             --cell crates-core \
-            --cell crates-main
+            --cell crates-main \
+            --cell crates-wesley
 
-      - name: Publish all 4 surfaces in order with receipts and digest-verified resume
+      - name: Publish all 5 surfaces in order with receipts and digest-verified resume
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: |
@@ -508,7 +679,7 @@ jobs:
 
   verify:
     needs: [gate, publish]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.publish.result == 'success' && needs.gate.outputs.dry_run != 'true' }}
     # D3: GitHub-hosted runner for independent post-publish verification.
     runs-on: ubuntu-latest
     steps:
@@ -520,7 +691,7 @@ jobs:
         with:
           name: lockstep-meta
           path: release-meta
-      - name: Independently verify all 4 published surfaces and emit completion verdict
+      - name: Independently verify all 5 published surfaces and emit completion verdict
         run: |
           bun scripts/lockstep-publish.ts verify \
             --manifest release-meta/artifacts.json \
@@ -535,7 +706,7 @@ jobs:
 
   github-release:
     needs: [gate, build-npm, build-python, build-crates, verify]
-    if: needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.verify.result == 'success' && needs.gate.outputs.dry_run != 'true' }}
     # D3: GitHub-hosted runner for privileged release creation.
     runs-on: ubuntu-latest
     permissions:
@@ -602,7 +773,7 @@ jobs:
 
   dry-run-verify:
     needs: [gate, build-npm, build-python, build-crates]
-    if: needs.gate.outputs.dry_run == 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-npm.result == 'success' && needs.build-python.result == 'success' && needs.build-crates.result == 'success' && needs.gate.outputs.dry_run == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -636,21 +807,65 @@ jobs:
 
   publish-pypi-only:
     needs: [gate, build-python]
-    if: inputs.publish_pypi_only == true && needs.gate.outputs.dry_run != 'true'
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.build-python.result == 'success' && inputs.publish_pypi_only == true && needs.gate.outputs.dry_run != 'true' }}
     # D3: Strictly GitHub-hosted runner for OIDC trusted publishing.
     runs-on: ubuntu-latest
     environment: release
     permissions:
       id-token: write
       contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - uses: actions/download-artifact@v4
         with:
           name: lockstep-python
           path: release-assets/python
 
-      - name: Verify Python wheel SHA-256
-        run: (cd release-assets/python && sha256sum -c SHA256SUMS)
+      - name: Verify Python wheel SHA-256 against build-python output
+        run: |
+          (cd release-assets/python && echo "${{ needs.build-python.outputs.sha256 }}  ${{ needs.build-python.outputs.wheel }}" | sha256sum -c -)
+          (cd release-assets/python && sha256sum -c SHA256SUMS)
+
+      - name: Download independently supplied release evidence artifact (if provided)
+        if: inputs.evidence_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: release-assets/independent-evidence
+          run-id: ${{ inputs.evidence_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate reviewed release evidence for Python wheel before publishing
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          INPUT_REPORT: ${{ inputs.evidence_report_path }}
+          INPUT_RUN_ID: ${{ inputs.evidence_run_id }}
+          PY_SHA256: ${{ needs.build-python.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_RUN_ID" ] && [ -n "$INPUT_REPORT" ]; then
+            echo "::error::Ambiguous evidence inputs: pass only one of evidence_run_id or evidence_report_path, not both." >&2
+            exit 1
+          fi
+          if [ -n "$INPUT_RUN_ID" ]; then
+            REPORT="release-assets/independent-evidence/release-evidence.json"
+          else
+            REPORT="${INPUT_REPORT:-release-evidence/v${VERSION}.json}"
+          fi
+          if [ ! -f "$REPORT" ]; then
+            echo "::error::Missing reviewed release evidence report at $REPORT (refusing to publish Python wheel without validated evidence). Upload release-evidence.json via upload-release-evidence.yml and pass workflow_dispatch input evidence_run_id (artifact name: release-evidence, root file: release-evidence.json), or supply evidence_report_path." >&2
+            exit 1
+          fi
+          bun run release-gate -- check-evidence \
+            --report "$REPORT" \
+            --commit "${{ github.sha }}" \
+            --artifact "pypi-parley-vous=${PY_SHA256}" \
+            --cell pypi \
+            --human
 
       - uses: astral-sh/setup-uv@v5
 

@@ -51,10 +51,15 @@ import io
 import os
 import sys
 import tempfile
+import time
 import zipfile
 
 wheel_path = sys.argv[1]
-stub_pairs = list(zip(sys.argv[2::2], sys.argv[3::2]))
+epoch = max(int(sys.argv[2]), 315532800)
+date_time = time.gmtime(epoch)[:6]
+if date_time < (1980, 1, 1, 0, 0, 0):
+    date_time = (1980, 1, 1, 0, 0, 0)
+stub_pairs = list(zip(sys.argv[3::2], sys.argv[4::2]))
 
 def record_digest(data: bytes) -> str:
     digest = hashlib.sha256(data).digest()
@@ -67,7 +72,6 @@ with zipfile.ZipFile(wheel_path, "r") as zin:
         raise SystemExit(f"expected exactly 1 RECORD file, found {len(record_names)}")
     record_name = record_names[0]
     existing_record = zin.read(record_name).decode("utf-8")
-    existing_names = set(names)
 
     added_rows = []
     injected = {}
@@ -90,15 +94,28 @@ with zipfile.ZipFile(wheel_path, "r") as zin:
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for item in zin.infolist():
-                if item.filename == record_name:
-                    zout.writestr(item, new_record)
-                elif item.filename in injected:
+            for item in sorted(zin.infolist(), key=lambda entry: entry.filename):
+                if item.filename in injected:
                     continue
+                zi = zipfile.ZipInfo(item.filename, date_time=date_time)
+                zi.compress_type = item.compress_type
+                zi.create_system = 3
+                if item.filename.endswith("/"):
+                    zi.external_attr = 0o040755 << 16
+                elif (item.external_attr >> 16) & 0o111:
+                    zi.external_attr = 0o100755 << 16
                 else:
-                    zout.writestr(item, zin.read(item.filename))
-            for target, data in injected.items():
-                zout.writestr(target, data)
+                    zi.external_attr = 0o100644 << 16
+                if item.filename == record_name:
+                    zout.writestr(zi, new_record)
+                else:
+                    zout.writestr(zi, zin.read(item.filename))
+            for target in sorted(injected):
+                zi = zipfile.ZipInfo(target, date_time=date_time)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.create_system = 3
+                zi.external_attr = 0o100644 << 16
+                zout.writestr(zi, injected[target])
         os.replace(tmp_path, wheel_path)
     except BaseException:
         if os.path.exists(tmp_path):
@@ -251,14 +268,37 @@ function stagePyPackage(root: string, stageDir: string, options: BuildPyWheelOpt
   }
 }
 
+const MIN_ZIP_EPOCH = 315532800; // 1980-01-01T00:00:00Z
+const DEFAULT_BUILD_EPOCH = 1704067200; // 2024-01-01T00:00:00Z
+
+export function resolveSourceDateEpoch(repo: string): number {
+  const fromEnv = process.env.SOURCE_DATE_EPOCH?.trim();
+  if (fromEnv && /^\d+$/.test(fromEnv)) {
+    const parsed = Number(fromEnv);
+    if (Number.isSafeInteger(parsed)) return Math.max(parsed, MIN_ZIP_EPOCH);
+  }
+  const git = spawnSync("git", ["-C", repo, "show", "-s", "--format=%ct", "HEAD"], { encoding: "utf8" });
+  const raw = git.status === 0 ? git.stdout.trim() : "";
+  if (/^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    if (Number.isSafeInteger(parsed)) return Math.max(parsed, MIN_ZIP_EPOCH);
+  }
+  return DEFAULT_BUILD_EPOCH;
+}
+
 export function buildPyArtifacts(
   repo: string,
   outDir: string,
-  options: BuildPyWheelOptions & { sdist?: boolean } = {},
+  options: BuildPyWheelOptions & { sdist?: boolean; sourceDateEpoch?: number } = {},
 ): BuildPyArtifactsResult {
   const root = resolve(repo);
   const out = resolve(outDir);
   mkdirSync(out, { recursive: true });
+  const sourceDateEpoch = Math.max(
+    options.sourceDateEpoch ?? resolveSourceDateEpoch(root),
+    MIN_ZIP_EPOCH,
+  );
+  const buildEnv = { ...process.env, SOURCE_DATE_EPOCH: String(sourceDateEpoch) };
 
   const stageRoot = mkdtempSync(join(tmpdir(), "parley-py-wheel-"));
   const stageDir = join(stageRoot, "pkg");
@@ -269,6 +309,7 @@ export function buildPyArtifacts(
 
     const build = spawnSync("uv", ["build", "--wheel", "--no-progress", "--out-dir", buildOut, stageDir], {
       encoding: "utf8",
+      env: buildEnv,
     });
     if (build.status !== 0) {
       throw new Error(`uv build --wheel failed: ${(build.stderr || build.stdout || build.error?.message || String(build.status)).trim()}`);
@@ -284,7 +325,7 @@ export function buildPyArtifacts(
     for (const mod of GENERATED_PY_MODULES) {
       stubArgs.push(`${mod}.pyi`, join(stageDir, `${mod}.py`));
     }
-    const inject = spawnSync("python3", ["-I", "-c", INJECT_STUBS_PY, built, ...stubArgs], { encoding: "utf8" });
+    const inject = spawnSync("python3", ["-I", "-c", INJECT_STUBS_PY, built, String(sourceDateEpoch), ...stubArgs], { encoding: "utf8" });
     if (inject.status !== 0) {
       throw new Error(`failed to inject PEP 561 stubs: ${(inject.stderr || inject.stdout || inject.error?.message || "").trim()}`);
     }
@@ -301,6 +342,7 @@ export function buildPyArtifacts(
       mkdirSync(sdistOut, { recursive: true });
       const sdistBuild = spawnSync("uv", ["build", "--sdist", "--no-progress", "--out-dir", sdistOut, stageDir], {
         encoding: "utf8",
+        env: buildEnv,
       });
       if (sdistBuild.status !== 0) {
         throw new Error(`uv build --sdist failed: ${(sdistBuild.stderr || sdistBuild.stdout || sdistBuild.error?.message || String(sdistBuild.status)).trim()}`);

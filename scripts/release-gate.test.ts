@@ -393,8 +393,8 @@ describe("the release gate (flyingrobots/parley#147)", () => {
 });
 
 describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
-  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string }
-  interface Job { needs?: string | string[]; steps: Step[] }
+  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string; with?: Record<string, string> }
+  interface Job { if?: string; needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] }
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
   test("GATE-9: release-lockstep.yml is the sole release workflow and gates publish behind check-lockstep and build-npm/build-python", () => {
@@ -416,6 +416,127 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(verifyIdx).toBeGreaterThanOrEqual(0);
     expect(manifestIdx).toBeGreaterThan(verifyIdx);
     expect(publishIdx).toBeGreaterThan(manifestIdx);
+  });
+
+  test("GATE-10b: release-lockstep.yml authenticates all cross-run artifact downloads with actions:read and github-token", () => {
+    const all = jobs("release-lockstep.yml");
+    for (const jobName of ["build-npm", "build-python", "build-crates", "evidence", "publish-pypi-only"] as const) {
+      const job = all[jobName]!;
+      expect(job.permissions?.actions, `${jobName} job must grant actions: read`).toBe("read");
+      const downloadSteps = job.steps.filter(
+        (s) => (s.uses ?? "").startsWith("actions/download-artifact@") && Boolean(s.with?.["run-id"]),
+      );
+      expect(downloadSteps.length, `${jobName} job missing cross-run download-artifact step`).toBe(1);
+      expect(downloadSteps[0]!.with?.["github-token"], `${jobName} cross-run download must pass github-token`).toBe(
+        "${{ secrets.GITHUB_TOKEN }}",
+      );
+    }
+  });
+
+  test("GATE-10c: release workflows wire an in-repo evidence producer, 5-surface crate inventories, candidate reuse, and fail-closed PyPI evidence gating", () => {
+    const lockstep = jobs("release-lockstep.yml");
+    const upload = jobs("upload-release-evidence.yml");
+    const checks = jobs("checks.yml");
+
+    // R-2 / P-6: independent in-repo producer workflow uploads release-evidence/release-evidence.json after checkReleaseEvidenceReport.
+    const uploadJob = upload.upload!;
+    expect(uploadJob, "upload-release-evidence.yml missing upload job").toBeDefined();
+    expect(uploadJob.steps.some((s) => (s.run ?? "").includes("checkReleaseEvidenceReport"))).toBe(true);
+    const uploadArt = uploadJob.steps.find((s) => (s.uses ?? "").startsWith("actions/upload-artifact@"));
+    expect(uploadArt?.with?.name).toBe("release-evidence");
+    expect(uploadArt?.with?.path).toBe("release-evidence/release-evidence.json");
+
+    // R-4 / P-13: all 3 crate inventories are checked in build-crates and in checks.yml cargo job.
+    for (const manifest of [
+      "scripts/inventories/parley-vous-core.crate.json",
+      "scripts/inventories/parley-vous.crate.json",
+      "scripts/inventories/wesley-parley-vous.crate.json",
+    ]) {
+      expect(existsSync(join(REPO, manifest)), `missing ${manifest}`).toBe(true);
+      expect(lockstep["build-crates"]!.steps.some((s) => (s.run ?? "").includes(manifest)), `build-crates missing ${manifest}`).toBe(true);
+      expect(checks.cargo!.steps.some((s) => (s.run ?? "").includes(manifest)), `checks.yml cargo missing ${manifest}`).toBe(true);
+    }
+
+    // R-1 Option 1A: gate verifies candidate_run_id commit and workflow binding when supplied.
+    expect(lockstep.gate!.permissions?.actions).toBe("read");
+    expect(lockstep.gate!.steps.some((s) => (s.run ?? "").includes("CANDIDATE_RUN_ID"))).toBe(true);
+
+    // R-6 / R-7 / R-9: 5-surface wiring in evidence & publish, dual-input refusal, and publish-pypi-only hardening.
+    for (const jobName of ["evidence", "publish"] as const) {
+      const joined = lockstep[jobName]!.steps.map((s) => s.run ?? "").join("\n");
+      expect(joined).toContain("--crates-wesley");
+      expect(joined).toContain("crates-wesley-parley-vous=");
+      expect(joined).toContain("--cell crates-wesley");
+    }
+    for (const jobName of ["evidence", "publish-pypi-only"] as const) {
+      const joined = lockstep[jobName]!.steps.map((s) => s.run ?? "").join("\n");
+      expect(joined, `${jobName} must reject both evidence_run_id and evidence_report_path`).toContain(
+        'if [ -n "$INPUT_RUN_ID" ] && [ -n "$INPUT_REPORT" ]',
+      );
+    }
+
+    const pypi = lockstep["publish-pypi-only"]!;
+    expect(pypi.steps.some((s) => (s.run ?? "").includes("bun install")), "publish-pypi-only should not run bun install").toBe(false);
+    expect(pypi.steps.some((s) => (s.run ?? "").includes("needs.build-python.outputs.sha256"))).toBe(true);
+    const checkEvidenceIdx = pypi.steps.findIndex((s) => (s.run ?? "").includes("check-evidence") && (s.run ?? "").includes("--cell pypi"));
+    const uvPublishIdx = pypi.steps.findIndex((s) => (s.run ?? "").includes("uv publish"));
+    expect(checkEvidenceIdx).toBeGreaterThanOrEqual(0);
+    expect(uvPublishIdx).toBeGreaterThan(checkEvidenceIdx);
+  });
+
+  test("GATE-10d: candidate_run_id dispatch does not transitively skip downstream jobs and respects cancellation", () => {
+    const lockstep = jobs("release-lockstep.yml");
+    const needsOf = (name: string): string[] => {
+      const n = lockstep[name]?.needs;
+      return Array.isArray(n) ? n : n ? [n] : [];
+    };
+
+    // Build transitive ancestor set for each job to find every job affected when build-core / build-directories skip.
+    const skippableUpstream = new Set(["build-core", "build-directories"]);
+    const transitiveAncestors = (name: string): Set<string> => {
+      const seen = new Set<string>();
+      const stack = [...needsOf(name)];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        stack.push(...needsOf(cur));
+      }
+      return seen;
+    };
+
+    const downstreamJobs = [
+      "build-npm",
+      "build-python",
+      "evidence",
+      "publish",
+      "verify",
+      "github-release",
+      "dry-run-verify",
+      "publish-pypi-only",
+    ];
+    for (const jobName of Object.keys(lockstep)) {
+      const anc = transitiveAncestors(jobName);
+      const touchesSkippable = [...skippableUpstream].some((u) => anc.has(u));
+      if (!touchesSkippable) continue;
+      expect(downstreamJobs, `unexpected downstream job ${jobName}`).toContain(jobName);
+      const cond = lockstep[jobName]!.if ?? "";
+      expect(cond.startsWith("${{") && cond.endsWith("}}"), `${jobName}.if must be wrapped in \${{ ... }}`).toBe(true);
+      expect(cond, `${jobName}.if must override default success() with !cancelled()`).toContain("!cancelled()");
+      expect(cond, `${jobName}.if must not use always()`).not.toContain("always()");
+      for (const dep of needsOf(jobName)) {
+        if (skippableUpstream.has(dep)) continue;
+        expect(cond, `${jobName}.if must require needs.${dep}.result == 'success'`).toContain(
+          `needs.${dep}.result == 'success'`,
+        );
+      }
+    }
+
+    // Confirm candidate-reuse dispatch allows evidence and publish to run when build-core and build-directories are skipped.
+    expect(lockstep["build-core"]!.if).toBe("inputs.candidate_run_id == ''");
+    expect(lockstep["build-directories"]!.if).toBe("inputs.candidate_run_id == ''");
+    expect(lockstep["build-npm"]!.if).toContain("inputs.candidate_run_id != ''");
+    expect(lockstep["build-python"]!.if).toContain("inputs.candidate_run_id != ''");
   });
 });
 
@@ -989,6 +1110,32 @@ describe("release evidence report gate (flyingrobots/parley-vous#595)", () => {
     const res = checkReleaseEvidenceReport({ reportPath, expectedCommit: commitSha, expectedArtifacts, applicableCells });
     expect(res.passed).toBe(false);
     expect(res.problems.filter((p) => p.code === "evidence.missing_cell").map((p) => p.subject).sort()).toEqual(["rust-core", "ts-node"]);
+  });
+
+  test("refuses duplicate cell IDs even when a later duplicate claims pass (R-8 / P-12)", () => {
+    const failThenPass = writeReport(validReport({
+      cells: [
+        { id: "ts-bun", result: "pass" },
+        { id: "ts-node", result: "fail" },
+        { id: "ts-node", result: "pass" },
+        { id: "python-3.12", result: "pass" },
+        { id: "rust-core", result: "pass" },
+      ],
+    }));
+    const res1 = checkReleaseEvidenceReport({ reportPath: failThenPass, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res1.passed).toBe(false);
+    expect(res1.problems.some((p) => p.code === "evidence.invalid" && p.subject === "ts-node")).toBe(true);
+    expect(res1.problems.some((p) => p.code === "evidence.missing_cell" && p.subject === "ts-node")).toBe(true);
+
+    const passThenPass = writeReport(validReport({
+      cells: [
+        ...applicableCells.map((id) => ({ id, result: "pass" })),
+        { id: "ts-bun", result: "pass" },
+      ],
+    }));
+    const res2 = checkReleaseEvidenceReport({ reportPath: passThenPass, expectedCommit: commitSha, expectedArtifacts, applicableCells });
+    expect(res2.passed).toBe(false);
+    expect(res2.problems.map((p) => p.code)).toEqual(["evidence.invalid"]);
   });
 
   test("refuses when recorded gate commands are missing, empty, invalid, or non-zero", () => {

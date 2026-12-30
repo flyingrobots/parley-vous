@@ -3,8 +3,9 @@ name = "parley-vous-core"
 version = "0.4.0"
 description = "The Parley-vous core: every protocol rule, written once; it reaches the outside world only through its ports."
 publish = true
-# Integration tests exercise the full workspace documentation and conformance corpora.
-exclude = ["/tests/"]
+# Integration tests exercise the full workspace documentation and conformance corpora;
+# artifact-inventory.json is repository-local release tooling metadata.
+exclude = ["/tests/", "/artifact-inventory.json"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

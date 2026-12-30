@@ -11,9 +11,8 @@ repository.workspace = true
 homepage = "https://github.com/flyingrobots/parley-vous#readme"
 keywords = ["graphql", "parley", "json-schema", "codegen", "wesley"]
 categories = ["compilers"]
-# The escaped-docs golden is read by the sibling-crate doc-check test, left in
-# flyingrobots/wesley-parley-vous until the check crates are folded.
-exclude = ["tests/golden/escaped_docs.rs"]
+# Exclude non-distributable test harnesses, AJV lockfiles, and fixture corpora from crates.io archives.
+exclude = ["/tests/"]
 
 [lib]
 name = "wesley_parley_vous"

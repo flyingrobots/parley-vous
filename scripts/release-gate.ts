@@ -1089,6 +1089,14 @@ export function checkReleaseEvidenceReport(options: {
       });
       continue;
     }
+    if (cellMap.has(c.id)) {
+      problems.push({
+        code: "evidence.invalid",
+        subject: c.id,
+        problem: `duplicate cell id ${JSON.stringify(c.id)} in evidence report`,
+      });
+      continue;
+    }
     cellMap.set(c.id, c.result);
   }
   for (const cellId of options.applicableCells) {

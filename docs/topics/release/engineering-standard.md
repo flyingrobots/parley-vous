@@ -30,6 +30,7 @@ compiled into them, using the exact manifest names and current release state on 
 | `parley-vous` (crate) | `crates/parley-vous/Cargo.toml` | `0.0.0` | `publish = false` (not yet published) | crates.io (planned) | Rust native host library wrapping `parley-vous-core` (`[lints] workspace = true`, `unsafe_code = "deny"`). |
 | `parley-vous` (CLI binary) | `crates/parley-vous/Cargo.toml` (`[[bin]] name = "parley-vous"`) | `0.0.0` | `publish = false` (`doc = false`) | crates.io / GitHub release binary (planned) | Native CLI binary shipped alongside the `parley-vous` crate; library docs remain the crate's. |
 | `parley-vous` (Python) | `packages/parley-vous-py/pyproject.toml` | `0.4.0` | `package.json` is `private: true` | PyPI (planned) | Python wheel (`requires-python >= 3.9`, `wasmtime` dependency) bundling `parley_vous/core/{parley-vous.wasm,identity.json}` and PEP 561 sibling stubs (`*.pyi`). Distribution name renamed from `parley-vous-py` to `parley-vous` ahead of the first PyPI publish; directory stays `packages/parley-vous-py/`. |
+| `wesley-parley-vous` | `crates/wesley-parley-vous/Cargo.toml` | `0.4.0` | `publish = true` (lockstep fifth surface as of `0.4.1`) | crates.io | Wesley codegen target library and CLI (`wesley-parley-vous`) lowered from Parley-vous SDL into JSON Schemas and Rust/TS/Python bindings. |
 
 ### Supporting internal artifacts (not standalone registry packages)
 
@@ -37,7 +38,6 @@ compiled into them, using the exact manifest names and current release state on 
 | --- | --- | --- |
 | `parley-vous-node` | `crates/parley-vous-node/Cargo.toml` | `cdylib` (`publish = false`) compiled into `packages/parley-vous/native/` for the npm package. |
 | `parley-vous-wasm` | `crates/parley-vous-wasm/Cargo.toml` | `cdylib` (`publish = false`) compiled with `--profile wasm` into `core/parley-vous.wasm` for the npm and Python packages. |
-| `wesley-parley-vous` | `crates/wesley-parley-vous/Cargo.toml` | Wesley codegen target (`0.1.0-alpha.3`) used to generate message schemas and bindings. |
 | Message schemas | `schemas/released/<id>/<version>.schema.json` | Repository-tracked immutable JSON Schema 2020-12 snapshots (not published to a package registry). |
 
 ## Registry preflight (2026-12-26)
