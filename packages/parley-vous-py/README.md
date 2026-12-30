@@ -19,7 +19,7 @@ Use `parley-vous` in Python when a CLI tool must emit protocol-conforming JSON L
 
 _Table 1. When to use the Python `parley-vous` package and when another option fits better._
 
-The package version (`0.4.0` in `pyproject.toml`) moves with this code, the spec version (`0.3.0`) moves when the protocol changes, and each message schema moves independently (spec §4.4).
+The package version (`0.5.0` in `pyproject.toml`) moves with this code, the spec version (`0.3.0`) moves when the protocol changes, and each message schema moves independently (spec §4.4).
 
 ## Prerequisites
 
