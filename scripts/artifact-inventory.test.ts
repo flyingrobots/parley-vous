@@ -104,12 +104,12 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
     const manifest = loadInventoryManifest(join(REPO, "packages/parley-vous-py/artifact-inventory.json"));
     const files = [
       ...manifest.required.map((path) => ({ path, sha256: FAKE_SHA, bytes: 10 })),
-      { path: "parley_vous_py-0.3.0.dist-info/METADATA", sha256: FAKE_SHA, bytes: 20 },
+      { path: "parley_vous-0.4.0.dist-info/METADATA", sha256: FAKE_SHA, bytes: 20 },
       { path: "parley_vous/stray.py", sha256: FAKE_SHA, bytes: 5 },
     ];
     const res = verifyArtifactInventory(manifest, files);
     expect(res.passed).toBe(false);
-    expect(res.entries.find((e) => e.path === "parley_vous_py-0.3.0.dist-info/METADATA")?.reason).toBe("manifest");
+    expect(res.entries.find((e) => e.path === "parley_vous-0.4.0.dist-info/METADATA")?.reason).toBe("manifest");
     expect(res.unexpected).toEqual(["parley_vous/stray.py"]);
   });
 
@@ -128,8 +128,7 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
   });
 
   // Oracle: packages/parley-vous-py/pyproject.toml (`name = "parley-vous"`) and scripts/build-py-wheel.ts.
-  // Bisect-safe RED (#803): fails on unfixed packages/parley-vous-py/artifact-inventory.json.
-  test.failing("real built Python wheel passes packages/parley-vous-py/artifact-inventory.json with zero unexpected or missing files", () => {
+  test("real built Python wheel passes packages/parley-vous-py/artifact-inventory.json with zero unexpected or missing files", () => {
     const manifest = loadInventoryManifest(join(REPO, "packages/parley-vous-py/artifact-inventory.json"));
     const outDir = mkdtempSync(join(scratch, "wheel-"));
     const wheelPath = buildPyWheel(REPO, outDir, { allowMissingCore: true });
@@ -164,8 +163,7 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
   }, 30_000);
 
   // Oracle: PR #773 renamed the PyPI distribution from parley-vous-py to parley-vous; legacy dist-info must be rejected.
-  // Bisect-safe RED (#803): fails on unfixed packages/parley-vous-py/artifact-inventory.json.
-  test.failing("wheel manifest rejects legacy parley_vous_py-*.dist-info metadata paths", () => {
+  test("wheel manifest rejects legacy parley_vous_py-*.dist-info metadata paths", () => {
     const manifest = loadInventoryManifest(join(REPO, "packages/parley-vous-py/artifact-inventory.json"));
     const files = [
       ...manifest.required.map((path) => ({ path, sha256: FAKE_SHA, bytes: 10 })),
@@ -174,15 +172,14 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
     ];
     const res = verifyArtifactInventory(manifest, files);
     expect(res.passed).toBe(false);
-    expect(res.unexpected).toEqual([
+    expect([...res.unexpected].sort()).toEqual([
       "parley_vous_py-0.4.0.dist-info/METADATA",
       "parley_vous_py-0.4.0.dist-info/licenses/LICENSE",
     ]);
   });
 
   // Oracle: real `cargo package --list --locked` output for parley-vous-core (including schema-data/** and all src/**).
-  // Bisect-safe RED (#803): fails on unfixed crates/parley-vous-core/artifact-inventory.json.
-  test.failing("parley-vous-core crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
+  test("parley-vous-core crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
     const manifest = loadInventoryManifest(join(REPO, "crates/parley-vous-core/artifact-inventory.json"));
     const listed = cargoPackageList("parley-vous-core");
     expect(listed.length).toBeGreaterThan(200);
@@ -204,8 +201,7 @@ describe("artifact-inventory manifests (flyingrobots/parley-vous#683)", () => {
   }, 30_000);
 
   // Oracle: real `cargo package --list --locked` output for parley-vous (including examples/ and tests/ if packed).
-  // Bisect-safe RED (#803): fails on unfixed crates/parley-vous/artifact-inventory.json.
-  test.failing("parley-vous crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
+  test("parley-vous crate manifest matches cargo package --list --locked with zero unexpected or missing files", () => {
     const manifest = loadInventoryManifest(join(REPO, "crates/parley-vous/artifact-inventory.json"));
     const listed = cargoPackageList("parley-vous");
     expect(listed.length).toBeGreaterThan(20);
