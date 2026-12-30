@@ -49,6 +49,12 @@ pub struct FileSummary {
 }
 
 /// What a load found.
+///
+/// [`super::provenance::resolve_provenance`] relies on the crate-internal competing-copy table
+/// populated by [`super::authority::load_receipts_authorized`] /
+/// [`super::authority::load_runs_authorized`]. Construct `Load` through those entry points rather
+/// than manually assembling or filtering [`Load::bundles`], or competing-copy provenance resolution
+/// will fall back to coarse defect heuristics.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Load {
     /// What was located.
@@ -78,6 +84,9 @@ pub struct Load {
     pub(crate) receipt_sidecars: Vec<super::bundle::SidecarResolution>,
     /// Files listed by the locator that failed to open/read during acquisition.
     pub(crate) unreadable: Vec<(Where, String)>,
+    /// Competing copies for `(run, seq)` occurrences where copies disagreed
+    /// (`copies.disagree` or `copies.projected_disagree`), retained for provenance resolution.
+    pub(crate) competing_copies: BTreeMap<(String, u64), Vec<super::bundle::CompetingCopy>>,
 }
 
 /// What a load found, counted.
@@ -210,17 +219,7 @@ pub(super) fn assemble(
             }
         }
     }
-    let by_run: Vec<BTreeMap<String, Vec<usize>>> = loaded
-        .reads
-        .iter()
-        .map(|(_, read)| {
-            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-            for (i, r) in read.records.iter().enumerate() {
-                index.entry(r.run.clone()).or_default().push(i);
-            }
-            index
-        })
-        .collect();
+    let by_run = index_reads_by_run(&loaded.reads);
     let validator = (opts.validate && numbers.validator().is_none()).then(Validator::shipped);
     for (run, indexes) in sources_by_run {
         if numbers
@@ -242,18 +241,36 @@ pub(super) fn assemble(
             })
             .collect();
         let attributed = defects_by_run.remove(&run).unwrap_or_default();
-        load.bundles.push(build_bundle(
+        let (bundle, copies) = build_bundle(
             fs,
             &run,
             &sources,
             attributed,
             (opts.sidecars, numbers),
             validator.as_ref(),
-        ));
+        );
+        load.competing_copies
+            .extend(copies.into_iter().map(|(seq, c)| ((run.clone(), seq), c)));
+        load.bundles.push(bundle);
     }
     load.receipt_sidecars = collect_receipt_sidecars(fs, loaded, opts, numbers, &load.bundles);
     load.counts = count(&load);
     load
+}
+
+fn index_reads_by_run(
+    reads: &[(Where, super::file::FileRead)],
+) -> Vec<BTreeMap<String, Vec<usize>>> {
+    reads
+        .iter()
+        .map(|(_, read)| {
+            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (i, r) in read.records.iter().enumerate() {
+                index.entry(r.run.clone()).or_default().push(i);
+            }
+            index
+        })
+        .collect()
 }
 
 fn collect_receipt_sidecars(
