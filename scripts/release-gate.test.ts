@@ -10,8 +10,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
+import { checkCoreArchive } from "./core-artifact.ts";
 import { checkArtifactInventory, checkLockstep, checkReleaseEvidenceReport, cratesOf, previousReleaseTag, runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
@@ -574,6 +575,17 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
 
     const dryRunRuns = parsed.jobs["dry-run-verify"]!.steps.map((s) => s.run ?? "").join("\n");
     expect(dryRunRuns).toContain("GITHUB_STEP_SUMMARY");
+  });
+
+  test.failing("GATE-10f: build-python builds the wheel once and passes --artifact to release-gate (#804)", () => {
+    const buildPython = jobs("release-lockstep.yml")["build-python"]!;
+    const buildIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("scripts/build-py-wheel.ts"));
+    const gateIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("release-gate -- parley-vous-py"));
+    expect(buildIdx).toBeGreaterThanOrEqual(0);
+    expect(gateIdx).toBeGreaterThan(buildIdx);
+    const gateRun = buildPython.steps[gateIdx]!.run ?? "";
+    expect(gateRun).toContain("--artifact");
+    expect(gateRun).toContain('--out "$RUNNER_TEMP/release-py"');
   });
 });
 
@@ -1230,4 +1242,244 @@ describe("release evidence report gate (flyingrobots/parley-vous#595)", () => {
     expect(res.passed).toBe(true);
     expect(res.problems).toEqual([]);
   });
+});
+
+describe("parley-vous-py wheel core verification on clean checkouts (flyingrobots/parley-vous#804)", () => {
+  const CORE_VERSION = "0.3.0";
+  const BRIDGE_DIGEST = "b".repeat(64);
+  const RELEASED_PAIRS: [string, string][] = [
+    ["parley-vous.error", "2.0.0"],
+    ["parley-vous.query", "1.1.0"],
+    ["parley-vous.lens", "1.1.0"],
+  ];
+
+  const leb128 = (n: number): number[] => {
+    const out: number[] = [];
+    let v = n;
+    do {
+      let b = v & 0x7f;
+      v >>>= 7;
+      if (v !== 0) b |= 0x80;
+      out.push(b);
+    } while (v !== 0);
+    return out;
+  };
+  const wasmStr = (s: string): number[] => {
+    const bytes = [...new TextEncoder().encode(s)];
+    return [...leb128(bytes.length), ...bytes];
+  };
+  const wasmSection = (id: number, body: number[]): number[] => [id, ...leb128(body.length), ...body];
+
+  /** Minimal valid WebAssembly module implementing the canonical ABI `parley-vous:core/bridge#identity` export. */
+  function buildIdentityWasm(
+    identity: { core: string; schemaSetDigest: string; bridgeSetDigest: string },
+    salt = "",
+  ): Uint8Array {
+    const payload = new TextEncoder().encode(JSON.stringify(identity));
+    const data = new Uint8Array(16 + payload.length);
+    const view = new DataView(data.buffer);
+    view.setUint32(0, 16, true);
+    view.setUint32(4, payload.length, true);
+    data.set(payload, 16);
+
+    const bytes: number[] = [
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      // Type section: type 0 = () -> i32; type 1 = (i32) -> ()
+      ...wasmSection(1, [0x02, 0x60, 0x00, 0x01, 0x7f, 0x60, 0x01, 0x7f, 0x00]),
+      // Function section: func 0 -> type 0, func 1 -> type 1
+      ...wasmSection(3, [0x02, 0x00, 0x01]),
+      // Memory section: 1 memory, min 1 page
+      ...wasmSection(5, [0x01, 0x00, 0x01]),
+      // Export section: memory + identity + cabi_post_identity
+      ...wasmSection(7, [
+        0x03,
+        ...wasmStr("memory"), 0x02, 0x00,
+        ...wasmStr("parley-vous:core/bridge#identity"), 0x00, 0x00,
+        ...wasmStr("cabi_post_parley-vous:core/bridge#identity"), 0x00, 0x01,
+      ]),
+      // Code section: func 0 returns 0; func 1 is a no-op
+      ...wasmSection(10, [0x02, 0x04, 0x00, 0x41, 0x00, 0x0b, 0x02, 0x00, 0x0b]),
+      // Data section: active segment at memory 0 offset 0
+      ...wasmSection(11, [0x01, 0x00, 0x41, 0x00, 0x0b, ...leb128(data.length), ...data]),
+    ];
+    if (salt.length > 0) {
+      bytes.push(...wasmSection(0, [...wasmStr("salt"), ...new TextEncoder().encode(salt)]));
+    }
+    return new Uint8Array(bytes);
+  }
+
+  const bytesSha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
+
+  const schemaSetDigestOf = (dir: string) => bytesSha256(
+    readdirSync(join(dir, "schemas"))
+      .filter((f) => f.endsWith(".schema.json"))
+      .sort()
+      .map((f) => `schemas/${f} ${bytesSha256(readFileSync(join(dir, "schemas", f)))}\n`)
+      .join(""),
+  );
+
+  const pyMessagesFor = (pairs: [string, string][]) => pairs.map(([id, version], i) =>
+    `_Message${i}SchemaRefRequired = TypedDict('_Message${i}SchemaRefRequired', {'id': Literal['${id}'], 'version': Literal['${version}']})\n`,
+  ).join("");
+
+  /** Build a valid PEP 561 wheel with accurate RECORD digests and optional custom Wasm/identity bytes. */
+  function packWheelFixture(
+    destPath: string,
+    opts: {
+      messagesPy: string;
+      bridgePy: string;
+      wasmBytes: Uint8Array;
+      identityJson: string;
+    },
+  ): string {
+    const stage = join(scratch, `py-wheel-stage-${++made}`);
+    const writeFile = (rel: string, content: string | Uint8Array) => {
+      const full = join(stage, rel);
+      mkdirSync(join(full, ".."), { recursive: true });
+      writeFileSync(full, content);
+    };
+    writeFile("parley_vous/__init__.py", "");
+    writeFile("parley_vous/py.typed", "");
+    writeFile("parley_vous/core/parley-vous.wasm", opts.wasmBytes);
+    writeFile("parley_vous/core/identity.json", opts.identityJson);
+    writeFile("parley_vous_messages.py", opts.messagesPy);
+    writeFile("parley_vous_messages.pyi", opts.messagesPy);
+    writeFile("parley_vous_bridge.py", opts.bridgePy);
+    writeFile("parley_vous_bridge.pyi", opts.bridgePy);
+    writeFile(`parley_vous-${CORE_VERSION}.dist-info/METADATA`, `Metadata-Version: 2.1\nName: parley-vous\nVersion: ${CORE_VERSION}\n`);
+    writeFile(`parley_vous-${CORE_VERSION}.dist-info/WHEEL`, "Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n");
+
+    const buildScript = `
+import base64, csv, hashlib, io, os, sys, zipfile
+root, out = sys.argv[1], sys.argv[2]
+record_rel = sys.argv[3]
+rows = []
+members = []
+for d, _, fs in sorted(os.walk(root)):
+    for f in sorted(fs):
+        p = os.path.join(d, f)
+        rel = os.path.relpath(p, root).replace("\\\\", "/")
+        data = open(p, "rb").read()
+        digest = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+        rows.append((rel, digest, str(len(data))))
+        members.append((rel, data))
+rows.append((record_rel, "", ""))
+buf = io.StringIO()
+csv.writer(buf, lineterminator="\\n").writerows(rows)
+members.append((record_rel, buf.getvalue().encode("utf-8")))
+with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+    for rel, data in sorted(members):
+        z.writestr(rel, data)
+`;
+    const r = spawnSync("python3", ["-I", "-c", buildScript, stage, destPath, `parley_vous-${CORE_VERSION}.dist-info/RECORD`], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`failed to build synthetic wheel: ${r.stderr}`);
+    return destPath;
+  }
+
+  /** Clean checkout repository fixture with tracked `packages/parley-vous/core/identity.json` and NO untracked `packages/parley-vous-py/parley_vous/core/identity.json`. */
+  function cleanWheelCheckout() {
+    const dir = fixture("released");
+    const schemaSetDigest = schemaSetDigestOf(dir);
+    const messagesPy = pyMessagesFor(RELEASED_PAIRS);
+    const bridgePy = "Identity = dict\n";
+    const expectedIdentity = { core: CORE_VERSION, schemaSetDigest, bridgeSetDigest: BRIDGE_DIGEST };
+    const goodWasm = buildIdentityWasm(expectedIdentity);
+    const goodPin = { ...expectedIdentity, coreSha256: bytesSha256(goodWasm) };
+    const tamperedWasm = buildIdentityWasm(expectedIdentity, "tampered-core-bytes");
+    const tamperedPin = { ...expectedIdentity, coreSha256: bytesSha256(tamperedWasm) };
+
+    // Convert packages/parley-vous-py into a wheel package (as on main) with NO untracked core/identity.json.
+    rmSync(join(dir, "packages/parley-vous-py/parley_emit.py"), { force: true });
+    put(dir, "packages/parley-vous-py/package.json", text({ name: "parley-vous-py", version: CORE_VERSION, private: true }));
+    put(dir, "packages/parley-vous-py/pyproject.toml", `[project]\nname = "parley-vous"\nversion = "${CORE_VERSION}"\n`);
+    put(dir, "packages/parley-vous-py/parley_vous/__init__.py", "");
+    put(dir, "packages/parley-vous-py/parley_vous/py.typed", "");
+    put(dir, "packages/parley-vous-py/parley_vous_messages.py", messagesPy);
+    put(dir, "packages/parley-vous-py/parley_vous_bridge.py", bridgePy);
+    put(dir, "crates/parley-vous-core/Cargo.toml", `[package]\nname = "parley-vous-core"\nversion = "${CORE_VERSION}"\n`);
+    put(dir, "generated/manifest.json", text({
+      bundle: { path: "generated/parley-vous.schema.json", schemaSetDigest },
+      bridge: { bridgeSetDigest: BRIDGE_DIGEST },
+      python: { path: "packages/parley-vous-py/parley_vous_messages.py", sha256: bytesSha256(messagesPy) },
+    }));
+    // Tracked canonical core pin lives ONLY under packages/parley-vous/core/identity.json.
+    put(dir, "packages/parley-vous/core/identity.json", text(goodPin));
+    commit(dir, "wheel package and tracked canonical core identity pin");
+    acceptOnMain(dir);
+
+    expect(existsSync(join(dir, "packages/parley-vous/core/identity.json"))).toBe(true);
+    expect(existsSync(join(dir, "packages/parley-vous-py/parley_vous/core/identity.json"))).toBe(false);
+
+    const wheelsDir = join(scratch, `py-wheels-${++made}`);
+    mkdirSync(wheelsDir, { recursive: true });
+    const goodWheel = packWheelFixture(join(wheelsDir, `parley_vous-${CORE_VERSION}-py3-none-any.whl`), {
+      messagesPy,
+      bridgePy,
+      wasmBytes: goodWasm,
+      identityJson: text(goodPin),
+    });
+    // Coordinated tampering: wheel's own identity.json and RECORD match tamperedWasm,
+    // so only verification against the tracked repository pin catches the mismatch.
+    const tamperedWheel = packWheelFixture(join(wheelsDir, `parley_vous-${CORE_VERSION}-tampered-py3-none-any.whl`), {
+      messagesPy,
+      bridgePy,
+      wasmBytes: tamperedWasm,
+      identityJson: text(tamperedPin),
+    });
+    return { dir, goodWheel, tamperedWheel, goodPin, tamperedPin };
+  }
+
+  test.failing("runGate unconditionally verifies wheel Wasm core against tracked pin on a clean checkout", () => {
+    const { dir, goodWheel, tamperedWheel } = cleanWheelCheckout();
+
+    const bad = runGate({ package: "parley-vous-py", repo: dir, artifact: tamperedWheel });
+    expect(bad.passed).toBe(false);
+    expect(refused(bad)).toContain("gate.artifact_mismatch");
+    expect(bad.report.gate.refusals.some((r) => r.code === "gate.artifact_mismatch" && r.problem.includes("bundled core check"))).toBe(true);
+
+    const ok = runGate({ package: "parley-vous-py", repo: dir, artifact: goodWheel });
+    expect(refused(ok)).toEqual([]);
+    expect(ok.passed).toBe(true);
+  }, SLOW);
+
+  test.failing("verify-core verifies a wheel on a clean checkout without ENOENT and refuses tampered cores", () => {
+    const { dir, goodWheel, tamperedWheel, tamperedPin } = cleanWheelCheckout();
+
+    const ok = cli(["verify-core", goodWheel], dir);
+    expect(ok.status, ok.stdout + ok.stderr).toBe(0);
+    expect(JSON.parse(ok.stdout.trim())).toMatchObject({ event: "core.checked", file: basename(goodWheel) });
+
+    const bad = cli(["verify-core", tamperedWheel], dir);
+    expect(bad.status).toBe(1);
+    const badLine = JSON.parse(bad.stdout.trim()) as { event?: string; code?: string; problem?: string };
+    expect(badLine).toMatchObject({ event: "error", code: "gate.artifact_mismatch" });
+    expect(badLine.problem).toContain("different core SHA-256");
+    expect(badLine.problem).not.toContain("ENOENT");
+
+    // Even if an untracked stale packages/parley-vous-py/parley_vous/core/identity.json exists,
+    // the tracked canonical packages/parley-vous/core/identity.json still governs verification.
+    put(dir, "packages/parley-vous-py/parley_vous/core/identity.json", text(tamperedPin));
+    expect(() => checkCoreArchive(dir, tamperedWheel)).toThrow(/different core SHA-256/);
+    expect(() => checkCoreArchive(dir, goodWheel)).not.toThrow();
+  }, SLOW);
+
+  test("runGate with --artifact already inside --out does not rebuild the wheel and writes SHA256SUMS and release-report.json", () => {
+    const { dir, goodWheel } = cleanWheelCheckout();
+    const out = outDir();
+    mkdirSync(out, { recursive: true });
+    const wheelInOut = join(out, basename(goodWheel));
+    cpSync(goodWheel, wheelInOut);
+    const beforeBytes = readFileSync(wheelInOut);
+    const beforeSha = bytesSha256(beforeBytes);
+
+    const g = runGate({ package: "parley-vous-py", repo: dir, artifact: wheelInOut, out });
+    expect(refused(g)).toEqual([]);
+    expect(g.passed).toBe(true);
+    const artifactLine = g.lines.find((l) => l.event === "gate.artifact");
+    expect(artifactLine).toMatchObject({ file: basename(wheelInOut), path: wheelInOut, sha256: beforeSha, packed: false });
+    expect(readFileSync(wheelInOut).equals(beforeBytes)).toBe(true);
+    expect(readdirSync(out).sort()).toEqual(["SHA256SUMS", basename(wheelInOut), "release-report.json"].sort());
+    expect(get(out, "SHA256SUMS")).toBe(`${beforeSha}  ${basename(wheelInOut)}\n`);
+    expect(JSON.parse(readFileSync(join(out, "release-report.json"), "utf8"))).toEqual(JSON.parse(JSON.stringify(g.report)));
+  }, SLOW);
 });
