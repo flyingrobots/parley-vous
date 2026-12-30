@@ -17,18 +17,23 @@ name: Release lockstep
 #
 # Pipeline:
 #   gate              verifies lockstep versions/metadata across packages/ and crates/,
-#                     runs generate:check, validates candidate_run_id commit binding (when given),
-#                     and for live runs (`dry_run: false`) verifies the dated root CHANGELOG.md
-#                     heading (`REL-3a`), `publish != false`, and `refs/tags/vX.Y.Z == HEAD`.
+#                     runs generate:check, checks package.json required fields, sync-schemas
+#                     freshness, bun run check, and bun run typecheck, validates candidate_run_id
+#                     and resume_run_id commit binding (when given), and for live runs
+#                     (`dry_run: false`) verifies the dated root CHANGELOG.md heading (`REL-3a`),
+#                     `publish != false`, and `refs/tags/vX.Y.Z == HEAD`.
 #   build-core        compiles the parley-vous-wasm core module once (skipped when reusing a
 #                     pre-built `candidate_run_id`).
 #   build-directories compiles the darwin-arm64 and linux-x64 native N-API directory bindings
 #                     (skipped when reusing a pre-built `candidate_run_id`).
-#   build-npm         packs parley-vous once (or downloads and re-verifies `lockstep-npm` from
-#                     `candidate_run_id`), runs release-gate + §2 archive inventory check.
-#   build-python      builds the parley_vous wheel deterministically once (or downloads and
-#                     re-verifies `lockstep-python` from `candidate_run_id`), runs release-gate +
-#                     §2 archive inventory check.
+#   build-npm         stages the verified core, runs bun test and npm publish --dry-run manifest
+#                     rewrite verification, packs parley-vous once (or downloads and re-verifies
+#                     `lockstep-npm` from `candidate_run_id`), runs release-gate with --tag vX.Y.Z
+#                     + §2 archive inventory check.
+#   build-python      stages the verified core, runs the Python unittest suite, builds the
+#                     parley_vous wheel deterministically once (or downloads and re-verifies
+#                     `lockstep-python` from `candidate_run_id`), runs release-gate with
+#                     --tag vX.Y.Z + §2 archive inventory check.
 #   build-crates      packages parley-vous-core, parley-vous, and wesley-parley-vous (or downloads
 #                     and re-verifies `lockstep-crates` from `candidate_run_id`) and runs §2
 #                     archive inventory checks on all three crates.
@@ -198,6 +203,43 @@ jobs:
       - name: Verify generated schemas match SDL
         run: bun run generate:check
 
+      - name: Verify package.json has required publishable fields
+        run: |
+          bun -e "
+            const pkg = JSON.parse(await Bun.file('packages/parley-vous/package.json').text());
+            const required = ['name', 'version', 'description', 'license', 'repository', 'files', 'engines', 'publishConfig'];
+            const missing = required.filter((f) => !pkg[f]);
+            if (missing.length) { console.error('::error::missing package.json fields:', missing.join(', ')); process.exit(1); }
+            if (!Array.isArray(pkg.files) || !pkg.files.length) { console.error('::error::package.json files is empty'); process.exit(1); }
+            if (pkg.publishConfig.access !== 'public') { console.error('::error::publishConfig.access must be public'); process.exit(1); }
+            for (const map of [pkg.dependencies, pkg.peerDependencies, pkg.optionalDependencies]) {
+              for (const [dep, range] of Object.entries(map ?? {})) {
+                if (String(range).startsWith('workspace:')) { console.error('::error::workspace: range would be published verbatim:', dep, range); process.exit(1); }
+              }
+            }
+            console.log('package.json required fields verified');
+          "
+
+      - name: Verify shipped schemas match schemas/ (sync-schemas freshness)
+        run: |
+          set -euo pipefail
+          cd packages/parley-vous
+          cp src/schemas.ts "$RUNNER_TEMP/schemas.before.ts"
+          bun run sync-schemas > /dev/null
+          if ! cmp -s <(grep -v '^export const SCHEMA_SOURCE' src/schemas.ts) <(grep -v '^export const SCHEMA_SOURCE' "$RUNNER_TEMP/schemas.before.ts"); then
+            echo "::error::packages/parley-vous/src/schemas.ts is stale; run bun run sync-schemas in packages/parley-vous" >&2
+            git diff --stat >&2 || true
+            git checkout -- src/schemas.ts
+            exit 1
+          fi
+          git checkout -- src/schemas.ts
+
+      - name: Run example checker
+        run: bun run check
+
+      - name: Run TypeScript typecheck
+        run: bun run typecheck
+
       - name: Check lockstep metadata and version alignment
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -294,6 +336,13 @@ jobs:
         with:
           node-version: 22
       - if: inputs.candidate_run_id == ''
+        uses: astral-sh/setup-uv@v6
+      - name: Install Python 3.9 for bun test
+        if: inputs.candidate_run_id == ''
+        run: |
+          uv python install 3.9
+          dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
+      - if: inputs.candidate_run_id == ''
         run: bun install --frozen-lockfile
       - if: inputs.candidate_run_id == ''
         uses: actions/download-artifact@v4
@@ -316,11 +365,40 @@ jobs:
             test -s "$sha_file" || { echo "::error::missing $sha_file"; exit 1; }
             echo "$(tr -d '\r\n' < "$sha_file")  $node_file" | sha256sum -c -
           done
+      - name: Stage verified core for release-time test suite
+        if: inputs.candidate_run_id == ''
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
+      - name: Run full repository test suite
+        if: inputs.candidate_run_id == ''
+        run: bun test
+      - name: Verify npm publishes the manifest as written
+        if: inputs.candidate_run_id == ''
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: |
+          set -euo pipefail
+          cd packages/parley-vous
+          set +e
+          npx -y npm@latest publish --dry-run --access public > "$RUNNER_TEMP/publish-dry-run.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/publish-dry-run.log"
+          if grep -Eqi "auto-corrected|errors corrected|was invalid and removed|was changed from|was normalized|was removed" "$RUNNER_TEMP/publish-dry-run.log"; then
+            echo "::error::npm would rewrite or remove part of packages/parley-vous/package.json when publishing; run npm pkg fix there and commit the result" >&2
+            exit 1
+          fi
+          if [ "$status" -ne 0 ] && ! grep -q "cannot publish over the previously published" "$RUNNER_TEMP/publish-dry-run.log"; then
+            echo "::error::npm publish --dry-run failed (exit $status)" >&2
+            exit 1
+          fi
       - name: Pack once and run release-gate for parley-vous
         if: inputs.candidate_run_id == ''
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
-        run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release-npm"
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: bun run release-gate -- parley-vous --tag "v${VERSION}" --out "$RUNNER_TEMP/release-npm"
       - name: Download pre-built candidate npm artifact (when candidate_run_id is provided)
         if: inputs.candidate_run_id != ''
         uses: actions/download-artifact@v4
@@ -374,6 +452,17 @@ jobs:
         with:
           name: lockstep-core-wasm
           path: ${{ runner.temp }}/parley-core
+      - name: Stage core resources for Python tests
+        if: inputs.candidate_run_id == ''
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts "$PARLEY_VOUS_WASM_MODULE" "$RUNNER_TEMP/py-core"
+      - name: Run Python adapter unittest suite
+        if: inputs.candidate_run_id == ''
+        env:
+          PARLEY_VOUS_CORE_DIR: ${{ runner.temp }}/py-core
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: cd packages/parley-vous-py && uv run --no-project --python 3.9 --with wasmtime==50.0.1 python -m unittest discover -s tests
       - name: Build and verify the parley_vous wheel
         if: inputs.candidate_run_id == ''
         env:
@@ -381,6 +470,8 @@ jobs:
         run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release-py" --wasm "$PARLEY_VOUS_WASM_MODULE"
       - name: Run release-gate for parley-vous-py
         if: inputs.candidate_run_id == ''
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -389,7 +480,7 @@ jobs:
             echo "::error::expected exactly one wheel in $RUNNER_TEMP/release-py, found ${#wheels[@]}" >&2
             exit 1
           fi
-          bun run release-gate -- parley-vous-py --artifact "${wheels[0]}" --out "$RUNNER_TEMP/release-py"
+          bun run release-gate -- parley-vous-py --tag "v${VERSION}" --artifact "${wheels[0]}" --out "$RUNNER_TEMP/release-py"
       - name: Download pre-built candidate Python wheel artifact (when candidate_run_id is provided)
         if: inputs.candidate_run_id != ''
         uses: actions/download-artifact@v4
@@ -831,13 +922,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.gate.outputs.version }}
+          NPM_TARBALL: ${{ needs.build-npm.outputs.tarball }}
+          PY_WHEEL: ${{ needs.build-python.outputs.wheel }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           STAGE="$RUNNER_TEMP/github-release-assets"
-          mkdir -p "$STAGE"
-          cp "release-assets/npm/${{ needs.build-npm.outputs.tarball }}" "$STAGE/"
+          EXISTING_DIR="$RUNNER_TEMP/github-release-existing"
+          EXISTING_NAMES="$RUNNER_TEMP/github-release-existing-names.txt"
+          mkdir -p "$STAGE" "$EXISTING_DIR"
+          cp "release-assets/npm/${NPM_TARBALL}" "$STAGE/"
           cp release-assets/npm/SHA256SUMS "$STAGE/npm-SHA256SUMS"
           cp release-assets/npm/release-report.json "$STAGE/npm-release-report.json"
-          cp "release-assets/python/${{ needs.build-python.outputs.wheel }}" "$STAGE/"
+          cp "release-assets/python/${PY_WHEEL}" "$STAGE/"
           cp release-assets/python/SHA256SUMS "$STAGE/py-SHA256SUMS"
           cp release-assets/python/release-report.json "$STAGE/py-release-report.json"
           cp release-assets/crates/*.crate "$STAGE/"
@@ -853,7 +950,32 @@ jobs:
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               --verify-tag
           fi
-          gh release upload "$TAG" --clobber "$STAGE"/*
+
+          gh release view "$TAG" --json assets --jq '.assets[].name' > "$EXISTING_NAMES"
+          to_upload=()
+          for file in "$STAGE"/*; do
+            [ -f "$file" ] || continue
+            name="$(basename -- "$file")"
+            if grep -Fxq -- "$name" "$EXISTING_NAMES"; then
+              asset_dir="$(mktemp -d "$EXISTING_DIR/asset.XXXXXX")"
+              gh release download "$TAG" --pattern "$name" --dir "$asset_dir"
+              if [ ! -f "$asset_dir/$name" ]; then
+                echo "::error::existing release $TAG listed asset $name, but download did not produce $asset_dir/$name" >&2
+                exit 1
+              fi
+              if ! cmp -s "$asset_dir/$name" "$file"; then
+                echo "::error::release $TAG already carries asset $name with different bytes than this run staged; refusing to overwrite" >&2
+                exit 1
+              fi
+              echo "asset $name on release $TAG matches staged bytes; skipping upload"
+            else
+              to_upload+=("$file")
+            fi
+          done
+
+          if [ "${#to_upload[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${to_upload[@]}"
+          fi
 
   dry-run-verify:
     needs: [gate, build-npm, build-python, build-crates]

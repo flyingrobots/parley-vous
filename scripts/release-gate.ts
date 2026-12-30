@@ -414,8 +414,9 @@ export function runGate(o: GateOptions): Gate {
   const changelog = (() => { try { return readFileSync(join(pkg.path, "CHANGELOG.md"), "utf8"); } catch { return ""; } })();
   const headingWhy = pkg.version === null ? "the manifest has no version" : whyNotReleasable(changelog, pkg.version);
   if (headingWhy !== null) refuse("gate.changelog_heading_missing", `packages/${pkg.dir}/CHANGELOG.md: ${headingWhy}`);
-  if (o.tag !== undefined && o.tag !== `${pkg.dir}-v${pkg.version ?? ""}`)
-    refuse("gate.tag_mismatch", `the tag ${JSON.stringify(o.tag)} is not ${pkg.dir}-v${pkg.version ?? "?"}, the tag of the version packages/${pkg.dir} is at`);
+  const validTags = pkg.version === null ? [] : [`v${pkg.version}`, `${pkg.dir}-v${pkg.version}`];
+  if (o.tag !== undefined && !validTags.includes(o.tag))
+    refuse("gate.tag_mismatch", `the tag ${JSON.stringify(o.tag)} is not v${pkg.version ?? "?"} or ${pkg.dir}-v${pkg.version ?? "?"}, the tag of the version packages/${pkg.dir} is at`);
 
   // ---- the artifact: built once ----------------------------------------------------------------
   const out = o.out === undefined ? null : resolve(o.out);

@@ -270,6 +270,39 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(off.report.source.on_default_branch).toBe(false);
   }, 2 * SLOW);
 
+  test("GATE-5b: --tag accepts lockstep vX.Y.Z and legacy <pkg>-vX.Y.Z tags and refuses mismatched or malformed tags (#806)", () => {
+    const dir = fixture("released");
+    // Lockstep vX.Y.Z tag accepted for npm and Python packages, and recorded in the release report.
+    const npmLockstep = gate({ package: "parley-vous", repo: dir, tag: "v0.4.0" });
+    expect(refused(npmLockstep)).toEqual([]);
+    expect(npmLockstep.passed).toBe(true);
+    expect(npmLockstep.report.tag).toBe("v0.4.0");
+
+    const pyLockstep = gate({ package: "parley-vous-py", repo: dir, tag: "v0.3.0" });
+    expect(refused(pyLockstep)).toEqual([]);
+    expect(pyLockstep.passed).toBe(true);
+    expect(pyLockstep.report.tag).toBe("v0.3.0");
+
+    // Legacy <pkg>-vX.Y.Z tag remains accepted.
+    const npmLegacy = gate({ package: "parley-vous", repo: dir, tag: "parley-vous-v0.4.0" });
+    expect(refused(npmLegacy)).toEqual([]);
+    expect(npmLegacy.passed).toBe(true);
+
+    // Mismatched version or malformed tags are refused with gate.tag_mismatch.
+    for (const badTag of ["v9.9.9", "bad-tag", "v0.4.0-rc.1", "0.4.0", ""]) {
+      const bad = gate({ package: "parley-vous", repo: dir, tag: badTag });
+      expect(refused(bad), badTag).toEqual(["gate.tag_mismatch"]);
+      expect(bad.passed, badTag).toBe(false);
+    }
+
+    // CLI invocation validates lockstep vX.Y.Z tags end to end.
+    const cliOk = cli(["parley-vous-py", "--repo", dir, "--tag", "v0.3.0"]);
+    expect(cliOk.status, cliOk.stdout + cliOk.stderr).toBe(0);
+    const cliBad = cli(["parley-vous-py", "--repo", dir, "--tag", "v9.9.9"]);
+    expect(cliBad.status).toBe(1);
+    expect(cliBad.stdout).toContain('"code":"gate.tag_mismatch"');
+  }, 2 * SLOW);
+
   test("GATE-6: the gate judges the artifact it is given: another package's, a manifest npm would not publish as written, a file that is not there", () => {
     const dir = fixture("released");
     const out = outDir();
@@ -394,7 +427,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
 });
 
 describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", () => {
-  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string; with?: Record<string, string> }
+  interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string; env?: Record<string, string>; with?: Record<string, string> }
   interface Job { if?: string; needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] }
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
 
@@ -586,6 +619,52 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     const gateRun = buildPython.steps[gateIdx]!.run ?? "";
     expect(gateRun).toContain("--artifact");
     expect(gateRun).toContain('--out "$RUNNER_TEMP/release-py"');
+  });
+
+  test("GATE-10g: release-lockstep.yml restores pre-publish sanity checks, wires lockstep --tag, checks root changelog on live dispatch, and removes --clobber (#806)", () => {
+    const all = jobs("release-lockstep.yml");
+
+    // gate job runs check, typecheck, sync-schemas freshness, package.json required fields, and live root changelog check.
+    const gate = all.gate!;
+    const gateRuns = gate.steps.map((s) => s.run ?? "").join("\n");
+    expect(gateRuns, "gate missing bun run check").toContain("bun run check");
+    expect(gateRuns, "gate missing bun run typecheck").toContain("bun run typecheck");
+    expect(gateRuns, "gate missing sync-schemas freshness check").toContain("sync-schemas");
+    expect(gateRuns, "gate missing package.json required-field check").toContain("publishConfig");
+    const changelogStep = gate.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
+    expect(changelogStep?.if).toBe("steps.meta.outputs.dry_run != 'true'");
+
+    // build-npm stages core, runs bun test, verifies npm publish --dry-run manifest rewrite, and passes --tag "v${VERSION}" to release-gate.
+    const buildNpm = all["build-npm"]!;
+    const stageCoreIdx = buildNpm.steps.findIndex((s) => (s.run ?? "").includes("scripts/pack-core.ts --npm"));
+    const bunTestIdx = buildNpm.steps.findIndex((s) => /\bbun test\b/.test(s.run ?? ""));
+    const dryRunIdx = buildNpm.steps.findIndex((s) => (s.run ?? "").includes("publish --dry-run"));
+    const npmGateIdx = buildNpm.steps.findIndex((s) => (s.run ?? "").includes("release-gate -- parley-vous"));
+    expect(stageCoreIdx, "build-npm missing pack-core.ts --npm before bun test").toBeGreaterThanOrEqual(0);
+    expect(bunTestIdx, "build-npm missing bun test").toBeGreaterThan(stageCoreIdx);
+    expect(dryRunIdx, "build-npm missing npm publish --dry-run manifest check").toBeGreaterThan(bunTestIdx);
+    expect(npmGateIdx, "build-npm release-gate must run after pre-publish checks").toBeGreaterThan(dryRunIdx);
+    expect(buildNpm.steps[npmGateIdx]!.run).toContain('--tag "v${VERSION}"');
+    expect(buildNpm.steps[npmGateIdx]!.env?.VERSION).toBe("${{ needs.gate.outputs.version }}");
+
+    // build-python stages core, runs Python unittest, and passes --tag "v${VERSION}" to release-gate.
+    const buildPython = all["build-python"]!;
+    const pyCoreIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("scripts/pack-core.ts"));
+    const pyUnitIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("unittest discover -s tests"));
+    const pyGateIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("release-gate -- parley-vous-py"));
+    expect(pyCoreIdx, "build-python missing core staging for Python tests").toBeGreaterThanOrEqual(0);
+    expect(pyUnitIdx, "build-python missing Python unittest suite").toBeGreaterThan(pyCoreIdx);
+    expect(pyGateIdx, "build-python release-gate must run after Python unittest").toBeGreaterThan(pyUnitIdx);
+    expect(buildPython.steps[pyGateIdx]!.run).toContain('--tag "v${VERSION}"');
+    expect(buildPython.steps[pyGateIdx]!.env?.VERSION).toBe("${{ needs.gate.outputs.version }}");
+
+    // github-release never uses --clobber and compares existing assets via gh release download + cmp.
+    const ghRelease = all["github-release"]!;
+    const ghReleaseRuns = ghRelease.steps.map((s) => s.run ?? "").join("\n");
+    expect(ghReleaseRuns, "github-release must not use --clobber").not.toContain("--clobber");
+    expect(ghReleaseRuns, "github-release must list existing release assets").toContain("gh release view");
+    expect(ghReleaseRuns, "github-release must download existing assets for comparison").toContain("gh release download");
+    expect(ghReleaseRuns, "github-release must compare existing assets byte-for-byte with cmp").toContain("cmp -s");
   });
 });
 
