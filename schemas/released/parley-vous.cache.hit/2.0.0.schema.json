@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.cache.hit/2.0.0",
+  "title": "parley-vous cache hit",
+  "description": "Emitted when a program answers from a prior receipt instead of recomputing (spec §2.3).",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "inv",
+    "inv_derivation",
+    "served_run",
+    "receipt_id",
+    "_schema",
+    "producer"
+  ],
+  "properties": {
+    "event": {
+      "const": "cache.hit"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "POSIX time in milliseconds (spec §1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "The run's single counter (spec §1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (spec §2.1)."
+    },
+    "inv": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inv_derivation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The derivation that produced inv, as <name>/<version>. Required because cache.hit.inv is required (contracts Table 4)."
+    },
+    "served_run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run whose receipt supplied the answer."
+    },
+    "receipt_id": {
+      "type": "object",
+      "required": [
+        "over",
+        "alg",
+        "hex"
+      ],
+      "properties": {
+        "over": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+        },
+        "alg": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+        },
+        "hex": {
+          "type": "string",
+          "format": "parley-vous-hex",
+          "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+        }
+      },
+      "description": "Identity of the receipt bytes served (over is receipt-bytes/1). In this version it asserts identification only, never verification against an expected commitment (spec §2.3, contracts Table 4, ruling B6)."
+    },
+    "receipt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "That receipt's path. Optional: a locator, absent where the policy withholds it."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "parley-vous.cache.hit"
+        },
+        "version": {
+          "const": "2.0.0",
+          "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
+        }
+      }
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "tool",
+        "v",
+        "hostname"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The program that emitted this line (spec §1.3)."
+        },
+        "v": {
+          "type": "string",
+          "minLength": 1,
+          "description": "That program's own version (spec §1.3)."
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Host, container, or pod hostname where the process ran (spec §1.3)."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "OS process ID when running in a host process; absent in browser/worker/WASM runtimes."
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional logical instance or worker ID when one process hosts multiple independent workers."
+        }
+      },
+      "description": "The process that emitted this line (spec §1.3)."
+    }
+  }
+}

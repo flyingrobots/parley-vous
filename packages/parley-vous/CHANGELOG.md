@@ -10,6 +10,12 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-30
+
+### Changed
+
+- Lockstep `0.5.0` release shipping the frozen `2.0.0` schemas (`parley-vous.cache.hit`, `parley-vous.doctor.summary`, `parley-vous.end`, `parley-vous.history.transform`, `parley-vous.lens`, `parley-vous.query`, `parley-vous.redaction`) alongside all 21 frozen `1.0.0` snapshots for exact `(id, version)` multi-version validation (spec §4.5), updated `parley-vous-core` `0.5.0`, and version-scoped `2.0.0` lens validation rules.
+
 ## [0.4.0] — 2026-12-26
 
 ### Added

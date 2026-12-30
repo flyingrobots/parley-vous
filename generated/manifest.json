@@ -11,14 +11,14 @@
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.4.0",
+    "wesleyParleyVous": "0.5.0",
     "wesleyParleyVousPy": "0.1.0a3",
     "wesleyPython": "0.1.0a1"
   },
   "contracts": {
     "irVersion": "1.0.0",
     "wesleyCore": "0.3.0-alpha.4",
-    "targetVersion": "0.4.0"
+    "targetVersion": "0.5.0"
   },
   "schemas": {
     "schemas/EvidenceManifest.schema.json": "a1f19d2103672a3391c59b63dc8470307976e9ccb24aa7148a2dad988c905fc6",

@@ -201,7 +201,7 @@ if (modulePath === undefined) {
       const manifest = JSON.parse(readFileSync(new URL("../../../generated/manifest.json", import.meta.url), "utf8"));
       const identity = strict.decode(instantiateBridge(module, new MemoryHost().ports()).identity());
       expect(identity).toBe(
-        `{"core":"0.4.0","schemaSetDigest":"${manifest.bundle.schemaSetDigest}","bridgeSetDigest":"${manifest.bridge.bridgeSetDigest}"}`,
+        `{"core":"0.5.0","schemaSetDigest":"${manifest.bundle.schemaSetDigest}","bridgeSetDigest":"${manifest.bridge.bridgeSetDigest}"}`,
       );
     });
   });

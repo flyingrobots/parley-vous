@@ -303,7 +303,7 @@ describe("the generator versions are exact, and the build args come from them (M
     writeFileSync(join(r, "package.json"), JSON.stringify(p));
     return r;
   };
-  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.4.0", wesleyParleyVousPy: "0.1.0a3", wesleyPython: "0.1.0a1" };
+  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.5.0", wesleyParleyVousPy: "0.1.0a3", wesleyPython: "0.1.0a1" };
   test("exact versions are read", () => {
     expect(readConfig(withConfig(ok))).toEqual(ok);
     expect(readConfig(".")).toEqual(ok);
@@ -679,7 +679,7 @@ describe("the generator versions are exact, and the build args come from them (M
   test("the docker build args are the four config versions, under the names the Dockerfile's ARGs declare", () => {
     const args = dockerBuildArgs(ok, "/out");
     expect(args).toContain("WESLEY=0.3.0-alpha.4");
-    expect(args).toContain("WESLEY_PARLEY_VOUS=0.4.0");
+    expect(args).toContain("WESLEY_PARLEY_VOUS=0.5.0");
     expect(args).toContain("WESLEY_PARLEY_VOUS_PY=0.1.0a3");
     expect(args).toContain("WESLEY_PYTHON=0.1.0a1");
     expect(args).toContain("type=local,dest=/out");
@@ -702,7 +702,7 @@ describe("runImage", () => {
     expect("dir" in r).toBe(true);
     const build = calls.find((c) => c[1] === "build")!;
     expect(build).toContain("WESLEY=0.3.0-alpha.4");
-    expect(build).toContain("WESLEY_PARLEY_VOUS=0.4.0");
+    expect(build).toContain("WESLEY_PARLEY_VOUS=0.5.0");
     expect(build.join(" ")).toContain(`type=local,dest=${(r as { dir: string }).dir}`);
   });
   test("no Docker is an error naming it, and nothing is built", () => {
