@@ -2,7 +2,7 @@
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { headingState, stalePending, versionHeadings, whyNotReleasable, whyUnstated } from "./changelog-heading.ts";
@@ -519,6 +519,262 @@ esac
       expect(resC.err).toContain("::error::");
       expect(resC.err).toContain("parley-vous-0.4.0.tgz");
       expect(resC.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.skip("REL-8e: github-release creates a draft, uploads all assets, and publishes only after assets are attached so immutable releases never 422 (#856)", () => {
+    const w = workflow("release-lockstep.yml");
+    const step = w.jobs["github-release"]!.steps.find((s) => s.name === "Create GitHub release");
+    expect(step?.run, "github-release missing Create GitHub release step").toBeDefined();
+    const script = step!.run!;
+
+    const root = mkdtempSync(join(tmpdir(), "parley-gh-immutable-release-"));
+    try {
+      const fakeBin = join(root, "bin");
+      const store = join(root, "store");
+      const logFile = join(root, "gh.log");
+      mkdirSync(fakeBin, { recursive: true });
+      mkdirSync(store, { recursive: true });
+
+      // Fake `gh` CLI enforcing GitHub Immutable Releases semantics:
+      // - non-draft `release create` or `release edit --draft=false` locks the release immutable;
+      // - `release upload` against a published immutable release fails with HTTP 422;
+      // - `release view --json ...` emits real JSON so jq expressions are exercised verbatim.
+      const fakeGh = join(fakeBin, "gh");
+      writeFileSync(fakeGh, `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$FAKE_GH_LOG"
+for arg in "$@"; do
+  if [ "$arg" = "--clobber" ]; then
+    echo "FORBIDDEN --clobber passed to gh" >&2
+    exit 99
+  fi
+done
+if [ "$1" != "release" ]; then
+  echo "unexpected gh command: $*" >&2
+  exit 2
+fi
+sub="$2"; shift 2
+case "$sub" in
+  view)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    is_draft="false"
+    is_immutable="true"
+    if [ -f "$rel_dir/is_draft" ]; then
+      is_draft="true"
+      is_immutable="false"
+    fi
+    jq_filter=""
+    want_json="false"
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --json) want_json="true"; shift 2 ;;
+        --jq) jq_filter="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "$want_json" = "true" ]; then
+      assets_json="[]"
+      shopt -s nullglob
+      for f in "$rel_dir/assets"/*; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        assets_json="$(jq -c --arg n "$n" '. + [{"name": $n}]' <<< "$assets_json")"
+      done
+      payload="$(jq -nc --argjson d "$is_draft" --argjson i "$is_immutable" --argjson a "$assets_json" '{isDraft: $d, isImmutable: $i, assets: $a}')"
+      if [ -n "$jq_filter" ]; then
+        jq -r "$jq_filter" <<< "$payload"
+      else
+        printf '%s\\n' "$payload"
+      fi
+    fi
+    ;;
+  create)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ -d "$rel_dir" ]; then
+      echo "HTTP 422: release already exists for $tag" >&2
+      exit 1
+    fi
+    mkdir -p "$rel_dir/assets"
+    draft="false"
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --draft) draft="true"; shift ;;
+        --title|--notes-file) shift 2 ;;
+        --verify-tag) shift ;;
+        *) shift ;;
+      esac
+    done
+    if [ "$draft" = "true" ]; then
+      touch "$rel_dir/is_draft"
+    fi
+    ;;
+  edit)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --draft=false)
+          rm -f "$rel_dir/is_draft"
+          shift
+          ;;
+        *) shift ;;
+      esac
+    done
+    ;;
+  download)
+    tag="$1"; shift
+    pattern=""
+    dir="."
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --pattern) pattern="$2"; shift 2 ;;
+        --dir) dir="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    src="$FAKE_GH_STORE/$tag/assets/$pattern"
+    if [ ! -f "$src" ]; then
+      echo "asset not found: $pattern" >&2
+      exit 1
+    fi
+    mkdir -p "$dir"
+    cp "$src" "$dir/$pattern"
+    ;;
+  upload)
+    tag="$1"; shift
+    rel_dir="$FAKE_GH_STORE/$tag"
+    if [ ! -d "$rel_dir/assets" ]; then exit 1; fi
+    if [ ! -f "$rel_dir/is_draft" ]; then
+      echo "HTTP 422: Cannot upload assets to an immutable release." >&2
+      exit 1
+    fi
+    for f in "$@"; do
+      name="$(basename -- "$f")"
+      if [ -f "$rel_dir/assets/$name" ]; then
+        echo "asset already exists: $name" >&2
+        exit 1
+      fi
+      cp "$f" "$rel_dir/assets/$name"
+    done
+    ;;
+  *)
+    echo "unexpected gh release subcommand: $sub" >&2
+    exit 2
+    ;;
+esac
+`);
+      chmodSync(fakeGh, 0o755);
+
+      const prepareWork = (name: string) => {
+        const work = join(root, name);
+        const runnerTemp = join(work, "runner-temp");
+        mkdirSync(join(work, "release-assets/npm"), { recursive: true });
+        mkdirSync(join(work, "release-assets/python"), { recursive: true });
+        mkdirSync(join(work, "release-assets/crates"), { recursive: true });
+        mkdirSync(join(work, "release-meta/receipts"), { recursive: true });
+        mkdirSync(runnerTemp, { recursive: true });
+        writeFileSync(join(work, "release-assets/npm/parley-vous-0.5.0.tgz"), "npm-tarball-bytes-v050\n");
+        writeFileSync(join(work, "release-assets/npm/SHA256SUMS"), "1111  parley-vous-0.5.0.tgz\n");
+        writeFileSync(join(work, "release-assets/npm/release-report.json"), '{"pkg":"npm"}\n');
+        writeFileSync(join(work, "release-assets/python/parley_vous-0.5.0-py3-none-any.whl"), "wheel-bytes-v050\n");
+        writeFileSync(join(work, "release-assets/python/SHA256SUMS"), "2222  parley_vous-0.5.0-py3-none-any.whl\n");
+        writeFileSync(join(work, "release-assets/python/release-report.json"), '{"pkg":"py"}\n');
+        writeFileSync(join(work, "release-assets/crates/parley-vous-core-0.5.0.crate"), "crate-core-bytes\n");
+        writeFileSync(join(work, "release-assets/crates/SHA256SUMS"), "3333  parley-vous-core-0.5.0.crate\n");
+        writeFileSync(join(work, "release-meta/artifacts.json"), '{"artifacts":[]}\n');
+        writeFileSync(join(work, "release-meta/verdict.json"), '{"status":"complete"}\n');
+        writeFileSync(join(work, "release-meta/receipts/npm.json"), '{"surface":"npm"}\n');
+        writeFileSync(join(runnerTemp, "release-notes.md"), "Release v0.5.0\n");
+        return { work, runnerTemp };
+      };
+
+      const runStep = (work: string, runnerTemp: string) => {
+        writeFileSync(logFile, "");
+        const r = Bun.spawnSync({
+          cmd: ["bash", "-c", script],
+          cwd: work,
+          env: {
+            ...process.env,
+            PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+            RUNNER_TEMP: runnerTemp,
+            FAKE_GH_STORE: store,
+            FAKE_GH_LOG: logFile,
+            VERSION: "0.5.0",
+            NPM_TARBALL: "parley-vous-0.5.0.tgz",
+            PY_WHEEL: "parley_vous-0.5.0-py3-none-any.whl",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        return {
+          code: r.exitCode,
+          out: r.stdout.toString(),
+          err: r.stderr.toString(),
+          calls: readFileSync(logFile, "utf8").split("\n").filter(Boolean),
+        };
+      };
+
+      // (a) Fresh release on an immutable-releases repo: creates draft -> uploads all assets -> publishes (--draft=false).
+      const runA = prepareWork("run-a");
+      const resA = runStep(runA.work, runA.runnerTemp);
+      expect(resA.code, resA.err + resA.out).toBe(0);
+      const createIdx = resA.calls.findIndex((c) => c.startsWith("release create v0.5.0") && c.includes("--draft"));
+      const uploadIdx = resA.calls.findIndex((c) => c.startsWith("release upload v0.5.0"));
+      const editIdx = resA.calls.findIndex((c) => c.startsWith("release edit v0.5.0") && c.includes("--draft=false"));
+      expect(createIdx, "must create release as draft first").toBeGreaterThanOrEqual(0);
+      expect(uploadIdx, "must upload assets while release is still a draft").toBeGreaterThan(createIdx);
+      expect(editIdx, "must publish draft only after assets are uploaded").toBeGreaterThan(uploadIdx);
+      expect(existsSync(join(store, "v0.5.0/is_draft")), "release must be published (no longer draft)").toBe(false);
+      expect(readdirSync(join(store, "v0.5.0/assets"))).toContain("parley-vous-0.5.0.tgz");
+      expect(readdirSync(join(store, "v0.5.0/assets"))).toContain("verdict.json");
+
+      // (b1) Re-run on an already-published immutable release with all identical assets: succeeds without upload or edit.
+      const runB1 = prepareWork("run-b1");
+      const resB1 = runStep(runB1.work, runB1.runnerTemp);
+      expect(resB1.code, resB1.err + resB1.out).toBe(0);
+      expect(resB1.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+      expect(resB1.calls.some((c) => c.startsWith("release edit"))).toBe(false);
+
+      // (b2) Published immutable release missing an asset: fails closed with diagnostic before calling upload.
+      rmSync(join(store, "v0.5.0/assets/verdict.json"));
+      const runB2 = prepareWork("run-b2");
+      const resB2 = runStep(runB2.work, runB2.runnerTemp);
+      expect(resB2.code).not.toBe(0);
+      expect(resB2.err).toContain("::error::");
+      expect(resB2.err).toContain("immutable");
+      expect(resB2.err).toContain("verdict.json");
+      expect(resB2.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+
+      // (b3) Interrupted partial draft release: uploads only missing asset and then publishes draft.
+      writeFileSync(join(store, "v0.5.0/is_draft"), "");
+      const runB3 = prepareWork("run-b3");
+      const resB3 = runStep(runB3.work, runB3.runnerTemp);
+      expect(resB3.code, resB3.err + resB3.out).toBe(0);
+      const uploadCallsB3 = resB3.calls.filter((c) => c.startsWith("release upload v0.5.0"));
+      expect(uploadCallsB3).toHaveLength(1);
+      expect(uploadCallsB3[0]).toContain("verdict.json");
+      expect(uploadCallsB3[0]).not.toContain("parley-vous-0.5.0.tgz");
+      expect(resB3.calls.some((c) => c.startsWith("release edit v0.5.0") && c.includes("--draft=false"))).toBe(true);
+      expect(existsSync(join(store, "v0.5.0/is_draft"))).toBe(false);
+
+      // (c) Draft release with tampered asset bytes: fails closed, never uploads or publishes draft.
+      writeFileSync(join(store, "v0.5.0/is_draft"), "");
+      writeFileSync(join(store, "v0.5.0/assets/parley-vous-0.5.0.tgz"), "TAMPERED\n");
+      const runC = prepareWork("run-c");
+      const resC = runStep(runC.work, runC.runnerTemp);
+      expect(resC.code).not.toBe(0);
+      expect(resC.err).toContain("::error::");
+      expect(resC.err).toContain("parley-vous-0.5.0.tgz");
+      expect(resC.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+      expect(resC.calls.some((c) => c.startsWith("release edit"))).toBe(false);
+      expect(existsSync(join(store, "v0.5.0/is_draft")), "failed check must leave draft unpublished").toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
