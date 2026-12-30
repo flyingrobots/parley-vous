@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildArtifactManifest,
+  cratesSparseIndexUrl,
+  createLiveAdapter,
+  formatStepSummary,
   LOCKSTEP_SURFACES,
   loadArtifactManifest,
   runLockstepPublish,
@@ -13,6 +16,7 @@ import {
   type ObservedVersion,
   type PublicationReceipt,
   type RegistryAdapter,
+  type RetryPolicy,
 } from "./lockstep-publish.ts";
 
 const tempDirs: string[] = [];
@@ -397,5 +401,656 @@ describe("lockstep-publish fault-injection and resume (#224)", () => {
     });
     expect(verifyLegacy.exitCode).toBe(1);
     expect(verifyLegacy.stderr.toString() + verifyLegacy.stdout.toString()).toContain("crates-wesley-parley-vous");
+  });
+});
+
+const NO_SLEEP_RETRY: RetryPolicy = {
+  maxAttempts: 4,
+  baseDelayMs: 1,
+  maxDelayMs: 10,
+  sleep: async () => {},
+};
+
+const jsonResponse = (status: number, body?: unknown, headers?: Record<string, string>): Response =>
+  new Response(body === undefined ? "" : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+describe.skip("lockstep-publish resilient retries, staging resume, and verification (#805)", () => {
+  test("live adapter retries transient HTTP 500, HTTP 429, and network errors in inspect and verify", async () => {
+    const dir = makeTmp("lockstep-http-retry-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const cratesCore = manifest.artifacts.find((a) => a.id === "crates-parley-vous-core")!;
+
+    let calls = 0;
+    const sleepCalls: number[] = [];
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        if (calls === 1) return new Response("upstream error", { status: 500 });
+        if (calls === 2) return new Response("rate limited", { status: 429, headers: { "retry-after": "0" } });
+        if (calls === 3) throw new TypeError("fetch failed: ECONNRESET");
+        return jsonResponse(200, { version: { checksum: cratesCore.sha256 } });
+      },
+      retryPolicy: {
+        maxAttempts: 4,
+        baseDelayMs: 5,
+        maxDelayMs: 50,
+        sleep: async (ms) => {
+          sleepCalls.push(ms);
+        },
+      },
+      verifyPoll: { attempts: 2, delayMs: 1, sleep: async () => {} },
+    });
+
+    const observed = await adapter.inspect(cratesCore, "0.4.0");
+    expect(observed).toEqual({ published: true, sha256: cratesCore.sha256 });
+    expect(calls).toBe(4);
+    expect(sleepCalls).toEqual([5, 10, 20]);
+  });
+
+  test("live adapter does not retry permanent HTTP 403 errors", async () => {
+    const dir = makeTmp("lockstep-http-403-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const cratesCore = manifest.artifacts.find((a) => a.id === "crates-parley-vous-core")!;
+
+    let calls = 0;
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        return new Response("forbidden", { status: 403 });
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    await expect(adapter.inspect(cratesCore, "0.4.0")).rejects.toThrow(/HTTP 403/);
+    expect(calls).toBe(1);
+  });
+
+  test("runLockstepPublish retries transient inspect and verify throws without losing receipts", async () => {
+    const dir = makeTmp("lockstep-adapter-retry-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const base = createFakeRegistry();
+    let inspectFlakes = 0;
+    let verifyFlakes = 0;
+    const flakyAdapter: RegistryAdapter = {
+      preflight: base.adapter.preflight,
+      async inspect(surface, version) {
+        if (surface.id === "pypi-parley-vous" && inspectFlakes < 2) {
+          inspectFlakes++;
+          throw new Error("HTTP 503 for https://pypi.org/pypi/parley-vous/0.4.0/json");
+        }
+        return base.adapter.inspect(surface, version);
+      },
+      publish: base.adapter.publish,
+      async verify(entry, version) {
+        if (entry.id === "crates-parley-vous-core" && verifyFlakes < 2) {
+          verifyFlakes++;
+          throw new Error("HTTP 429 for https://crates.io/api/v1/crates/parley-vous-core/0.4.0");
+        }
+        return base.adapter.verify(entry, version);
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: flakyAdapter,
+      retryPolicy: NO_SLEEP_RETRY,
+      now: () => "2026-12-30T00:00:00.000Z",
+    });
+
+    expect(res.exitCode).toBe(0);
+    expect(res.verdict.status).toBe("complete");
+    expect(inspectFlakes).toBe(2);
+    expect(verifyFlakes).toBe(2);
+    for (const s of LOCKSTEP_SURFACES) {
+      expect(readReceipt(receiptsDir, s.id).status).toBe("published");
+    }
+  });
+
+  test("runLockstepPublish catches final adapter throws and still writes failing receipt and incomplete verdict", async () => {
+    const dir = makeTmp("lockstep-catch-throw-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const base = createFakeRegistry();
+    const failingAdapter: RegistryAdapter = {
+      preflight: base.adapter.preflight,
+      async inspect(surface, version) {
+        if (surface.id === "pypi-parley-vous") {
+          throw new Error("HTTP 502 for https://pypi.org/pypi/parley-vous/0.4.0/json");
+        }
+        return base.adapter.inspect(surface, version);
+      },
+      publish: base.adapter.publish,
+      verify: base.adapter.verify,
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: failingAdapter,
+      retryPolicy: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.verdict.status).toBe("incomplete");
+    expect(JSON.parse(readFileSync(verdictPath, "utf8")).status).toBe("incomplete");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("published");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").status).toBe("failed");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").error).toContain("HTTP 502");
+  });
+
+  test("runVerifyOnly retries transient verify throws and writes failing receipt and verdict when exhausted", async () => {
+    const dir = makeTmp("lockstep-verify-retry-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+    mkdirSync(receiptsDir, { recursive: true });
+
+    const allPublished = Object.fromEntries(
+      manifest.artifacts.map((a) => [a.id, { published: true, sha256: a.sha256 }]),
+    );
+    const base = createFakeRegistry(allPublished);
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    // Pre-seed a stale positive receipt for npm-parley-vous.
+    writeFileSync(
+      join(receiptsDir, "npm-parley-vous.json"),
+      JSON.stringify({
+        schema: "parley-lockstep-receipt/1",
+        id: "npm-parley-vous",
+        package: "parley-vous",
+        registry: "npm",
+        version: "0.4.0",
+        artifactSha256: npmEntry.sha256,
+        observedSha256: npmEntry.sha256,
+        status: "published",
+      }),
+    );
+
+    let pypiAttempts = 0;
+    const adapter: Pick<RegistryAdapter, "verify"> = {
+      async verify(entry, version) {
+        if (entry.id === "npm-parley-vous") {
+          throw new Error("HTTP 503 for https://registry.npmjs.org/parley-vous/0.4.0");
+        }
+        if (entry.id === "pypi-parley-vous" && pypiAttempts < 2) {
+          pypiAttempts++;
+          throw new Error("ECONNRESET");
+        }
+        return base.adapter.verify(entry, version);
+      },
+    };
+
+    const res = await runVerifyOnly({
+      manifest,
+      verdictPath,
+      receiptsDir,
+      adapter,
+      retryPolicy: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0, sleep: async () => {} },
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.verdict.status).toBe("incomplete");
+    expect(pypiAttempts).toBe(2);
+    expect(JSON.parse(readFileSync(verdictPath, "utf8")).status).toBe("incomplete");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("failed");
+    expect(readReceipt(receiptsDir, "npm-parley-vous").error).toContain("HTTP 503");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").status).toBe("verified");
+  });
+
+  test("live adapter verify preserves published: true without sha256 instead of collapsing to published: false", async () => {
+    const dir = makeTmp("lockstep-missing-digest-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+
+    let calls = 0;
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        // Registry reports version exists, but dist.tarball is omitted -> sha256 undefined.
+        return jsonResponse(200, { name: "parley-vous", version: "0.4.0", dist: {} });
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      verifyPoll: { attempts: 3, delayMs: 0, sleep: async () => {} },
+    });
+
+    const res = await adapter.verify(npmEntry, "0.4.0");
+    expect(calls).toBe(3);
+    expect(res.published).toBe(true);
+    expect(res.sha256).toBeUndefined();
+  });
+
+  test("runLockstepPublish step 4 overwrites stale positive receipt when final verify fails", async () => {
+    const dir = makeTmp("lockstep-stale-receipt-pub-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const base = createFakeRegistry();
+    const verifyCount = new Map<string, number>();
+    const badDigest = "f".repeat(64);
+    const adapter: RegistryAdapter = {
+      preflight: base.adapter.preflight,
+      inspect: base.adapter.inspect,
+      publish: base.adapter.publish,
+      async verify(entry, version) {
+        const count = (verifyCount.get(entry.id) ?? 0) + 1;
+        verifyCount.set(entry.id, count);
+        // Step 3 post-publish verify succeeds; Step 4 independent final verify detects mismatch on pypi and unavailable on wesley.
+        if (entry.id === "pypi-parley-vous" && count >= 2) {
+          return { published: true, sha256: badDigest };
+        }
+        if (entry.id === "crates-wesley-parley-vous" && count >= 2) {
+          return { published: false };
+        }
+        return base.adapter.verify(entry, version);
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.verdict.status).toBe("incomplete");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").status).toBe("digest_mismatch");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").observedSha256).toBe(badDigest);
+    expect(readReceipt(receiptsDir, "crates-wesley-parley-vous").status).toBe("failed");
+    expect(readReceipt(receiptsDir, "crates-wesley-parley-vous").error).toContain("not available");
+  });
+
+  test("runVerifyOnly overwrites stale positive receipt when verify reports unavailable or digest mismatch", async () => {
+    const dir = makeTmp("lockstep-stale-receipt-verify-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    mkdirSync(receiptsDir, { recursive: true });
+
+    for (const entry of manifest.artifacts) {
+      writeFileSync(
+        join(receiptsDir, `${entry.id}.json`),
+        JSON.stringify({
+          schema: "parley-lockstep-receipt/1",
+          id: entry.id,
+          package: entry.package,
+          registry: entry.registry,
+          version: "0.4.0",
+          artifactSha256: entry.sha256,
+          observedSha256: entry.sha256,
+          status: "published",
+          publishedAt: "2026-12-30T00:00:00.000Z",
+        }),
+      );
+    }
+
+    const badDigest = "e".repeat(64);
+    const state: Record<string, ObservedVersion> = Object.fromEntries(
+      manifest.artifacts.map((a) => [a.id, { published: true, sha256: a.sha256 }]),
+    );
+    state["pypi-parley-vous"] = { published: true, sha256: badDigest };
+    state["crates-parley-vous"] = { published: false };
+    const fake = createFakeRegistry(state);
+
+    const res = await runVerifyOnly({
+      manifest,
+      verdictPath: join(dir, "verdict.json"),
+      receiptsDir,
+      adapter: fake.adapter,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").status).toBe("digest_mismatch");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").observedSha256).toBe(badDigest);
+    expect(readReceipt(receiptsDir, "crates-parley-vous").status).toBe("failed");
+    expect(readReceipt(receiptsDir, "crates-parley-vous").observedSha256).toBeUndefined();
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("published");
+  });
+
+  test("live adapter PyPI inspect and verify match exact entry.file and reject a different bdist_wheel", async () => {
+    const dir = makeTmp("lockstep-pypi-exact-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const pypiEntry = manifest.artifacts.find((a) => a.id === "pypi-parley-vous")!;
+    const otherDigest = "a".repeat(64);
+
+    // PyPI serves a different wheel filename first, and does NOT serve entry.file.
+    const wrongWheelAdapter = createLiveAdapter({
+      fetchImpl: async () =>
+        jsonResponse(200, {
+          urls: [
+            {
+              filename: "parley_vous-0.4.0-cp312-cp312-manylinux_2_17_x86_64.whl",
+              packagetype: "bdist_wheel",
+              digests: { sha256: pypiEntry.sha256 },
+            },
+          ],
+        }),
+      retryPolicy: NO_SLEEP_RETRY,
+      verifyPoll: { attempts: 2, delayMs: 0, sleep: async () => {} },
+    });
+
+    const wrongObserved = await wrongWheelAdapter.inspect(pypiEntry, "0.4.0");
+    expect(wrongObserved.published).toBe(true);
+    expect(wrongObserved.sha256).toBeUndefined();
+
+    // PyPI serves another bdist_wheel FIRST, and the exact entry.file SECOND -> must select entry.file's digest.
+    const secondWheelAdapter = createLiveAdapter({
+      fetchImpl: async () =>
+        jsonResponse(200, {
+          urls: [
+            {
+              filename: "parley_vous-0.4.0-cp312-cp312-manylinux_2_17_x86_64.whl",
+              packagetype: "bdist_wheel",
+              digests: { sha256: otherDigest },
+            },
+            {
+              filename: pypiEntry.file,
+              packagetype: "bdist_wheel",
+              digests: { sha256: pypiEntry.sha256 },
+            },
+          ],
+        }),
+      retryPolicy: NO_SLEEP_RETRY,
+      verifyPoll: { attempts: 2, delayMs: 0, sleep: async () => {} },
+    });
+
+    const exactObserved = await secondWheelAdapter.verify(pypiEntry, "0.4.0");
+    expect(exactObserved).toEqual({ published: true, sha256: pypiEntry.sha256 });
+  });
+
+  test("cratesSparseIndexUrl computes canonical Cargo sparse index paths", () => {
+    expect(cratesSparseIndexUrl("a")).toBe("https://index.crates.io/1/a");
+    expect(cratesSparseIndexUrl("ab")).toBe("https://index.crates.io/2/ab");
+    expect(cratesSparseIndexUrl("abc")).toBe("https://index.crates.io/3/a/abc");
+    expect(cratesSparseIndexUrl("parley-vous-core")).toBe("https://index.crates.io/pa/rl/parley-vous-core");
+    expect(cratesSparseIndexUrl("Parley-Vous")).toBe("https://index.crates.io/pa/rl/parley-vous");
+  });
+
+  test("live adapter waitForIndexReady polls sparse index until parley-vous-core version and checksum match", async () => {
+    const dir = makeTmp("lockstep-sparse-index-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const coreEntry = manifest.artifacts.find((a) => a.id === "crates-parley-vous-core")!;
+
+    const requestedUrls: string[] = [];
+    let attempt = 0;
+    const adapter = createLiveAdapter({
+      fetchImpl: async (input) => {
+        requestedUrls.push(String(input));
+        attempt++;
+        if (attempt === 1) return new Response("not found", { status: 404 });
+        if (attempt === 2) {
+          return new Response(
+            JSON.stringify({ name: "parley-vous-core", vers: "0.3.9", cksum: "1".repeat(64), yanked: false }) + "\n",
+            { status: 200 },
+          );
+        }
+        return new Response(
+          [
+            JSON.stringify({ name: "parley-vous-core", vers: "0.3.9", cksum: "1".repeat(64), yanked: false }),
+            JSON.stringify({ name: "parley-vous-core", vers: "0.4.0", cksum: coreEntry.sha256, yanked: false }),
+          ].join("\n") + "\n",
+          { status: 200 },
+        );
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      indexPoll: { attempts: 5, delayMs: 0, sleep: async () => {} },
+    });
+
+    const readiness = await adapter.waitForIndexReady!(coreEntry, "0.4.0");
+    expect(readiness).toEqual({ ready: true, sha256: coreEntry.sha256 });
+    expect(requestedUrls).toEqual([
+      "https://index.crates.io/pa/rl/parley-vous-core",
+      "https://index.crates.io/pa/rl/parley-vous-core",
+      "https://index.crates.io/pa/rl/parley-vous-core",
+    ]);
+  });
+
+  test("live adapter waitForIndexReady fails closed immediately on sparse index checksum mismatch", async () => {
+    const dir = makeTmp("lockstep-sparse-mismatch-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const coreEntry = manifest.artifacts.find((a) => a.id === "crates-parley-vous-core")!;
+    const badCksum = "b".repeat(64);
+
+    let calls = 0;
+    const adapter = createLiveAdapter({
+      fetchImpl: async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({ name: "parley-vous-core", vers: "0.4.0", cksum: badCksum, yanked: false }) + "\n",
+          { status: 200 },
+        );
+      },
+      retryPolicy: NO_SLEEP_RETRY,
+      indexPoll: { attempts: 5, delayMs: 0, sleep: async () => {} },
+    });
+
+    const readiness = await adapter.waitForIndexReady!(coreEntry, "0.4.0");
+    expect(calls).toBe(1);
+    expect(readiness.ready).toBe(false);
+    expect(readiness.sha256).toBe(badCksum);
+    expect(readiness.error).toContain("checksum mismatch");
+  });
+
+  test("runLockstepPublish waits for parley-vous-core sparse index readiness before publishing crates-parley-vous", async () => {
+    const dir = makeTmp("lockstep-index-order-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const base = createFakeRegistry();
+    const adapter: RegistryAdapter = {
+      ...base.adapter,
+      async waitForIndexReady(entry, version) {
+        base.events.push(`index-ready:${entry.id}@${version}`);
+        return { ready: true, sha256: entry.sha256 };
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(0);
+    const verifyCoreIdx = base.events.indexOf("verify:crates-parley-vous-core");
+    const indexReadyIdx = base.events.indexOf("index-ready:crates-parley-vous-core@0.4.0");
+    const pubMainIdx = base.events.indexOf("publish:crates-parley-vous");
+    expect(verifyCoreIdx).toBeGreaterThanOrEqual(0);
+    expect(indexReadyIdx).toBeGreaterThan(verifyCoreIdx);
+    expect(pubMainIdx).toBeGreaterThan(indexReadyIdx);
+  });
+
+  test("runLockstepPublish refuses to publish crates-parley-vous when sparse index readiness fails", async () => {
+    const dir = makeTmp("lockstep-index-fail-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const base = createFakeRegistry();
+    const adapter: RegistryAdapter = {
+      ...base.adapter,
+      async waitForIndexReady() {
+        return { ready: false, error: "parley-vous-core@0.4.0 not yet visible in crates.io sparse index" };
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.verdict.status).toBe("incomplete");
+    expect(base.events).not.toContain("publish:crates-parley-vous");
+    expect(readReceipt(receiptsDir, "crates-parley-vous").status).toBe("failed");
+    expect(readReceipt(receiptsDir, "crates-parley-vous").error).toContain("sparse index");
+  });
+
+  test("allowStaged returns exitCode 0 with verdict status incomplete and staged list when only npm is staged", async () => {
+    const dir = makeTmp("lockstep-allow-staged-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const state = new Map<string, ObservedVersion>();
+    const makeAdapter = (): RegistryAdapter => ({
+      async preflight(surface) {
+        return { ok: true, firstPublication: !state.get(surface.id)?.published, authMode: "oidc" };
+      },
+      async inspect(surface) {
+        return state.get(surface.id) ?? { published: false };
+      },
+      async publish(entry) {
+        if (entry.registry === "npm") return { staged: true };
+        state.set(entry.id, { published: true, sha256: entry.sha256 });
+      },
+      async verify(entry) {
+        return state.get(entry.id) ?? { published: false };
+      },
+    });
+
+    // Run 1: npm staged, other 4 published and verified -> exitCode 0, verdict incomplete with staged list.
+    const run1 = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: makeAdapter(),
+      allowStaged: true,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+    expect(run1.exitCode).toBe(0);
+    expect(run1.verdict.status).toBe("incomplete");
+    expect(run1.verdict.staged).toEqual(["npm-parley-vous"]);
+    expect(run1.errors).toEqual([]);
+    expect(readReceipt(receiptsDir, "npm-parley-vous").status).toBe("staged");
+    expect(readReceipt(receiptsDir, "pypi-parley-vous").status).toBe("published");
+    expect(readReceipt(receiptsDir, "crates-wesley-parley-vous").status).toBe("published");
+
+    // Run 2 after human 2FA approval -> exitCode 0, verdict complete, staged omitted.
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    state.set("npm-parley-vous", { published: true, sha256: npmEntry.sha256 });
+    const run2 = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter: makeAdapter(),
+      allowStaged: true,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+    expect(run2.exitCode).toBe(0);
+    expect(run2.verdict.status).toBe("complete");
+    expect(run2.verdict.staged).toBeUndefined();
+  });
+
+  test("allowStaged still returns exitCode 1 when a non-staged surface fails", async () => {
+    const dir = makeTmp("lockstep-allow-staged-fail-");
+    const { artifactsDir, manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    const verdictPath = join(dir, "verdict.json");
+
+    const state = new Map<string, ObservedVersion>();
+    const adapter: RegistryAdapter = {
+      async preflight() {
+        return { ok: true, firstPublication: true, authMode: "oidc" };
+      },
+      async inspect(surface) {
+        return state.get(surface.id) ?? { published: false };
+      },
+      async publish(entry) {
+        if (entry.registry === "npm") return { staged: true };
+        if (entry.id === "pypi-parley-vous") throw new Error("PyPI rejected wheel");
+        state.set(entry.id, { published: true, sha256: entry.sha256 });
+      },
+      async verify(entry) {
+        return state.get(entry.id) ?? { published: false };
+      },
+    };
+
+    const res = await runLockstepPublish({
+      manifest,
+      artifactsDir,
+      receiptsDir,
+      verdictPath,
+      adapter,
+      allowStaged: true,
+      retryPolicy: NO_SLEEP_RETRY,
+    });
+
+    expect(res.exitCode).toBe(1);
+    expect(res.verdict.status).toBe("incomplete");
+    expect(res.errors.some((e) => e.includes("PyPI rejected wheel"))).toBe(true);
+  });
+
+  test("formatStepSummary renders 5-surface Markdown digest table and resume guidance when staged", () => {
+    const dir = makeTmp("lockstep-summary-");
+    const { manifest } = stageArtifacts(dir, "0.4.0");
+    const receiptsDir = join(dir, "receipts");
+    mkdirSync(receiptsDir, { recursive: true });
+    const npmEntry = manifest.artifacts.find((a) => a.id === "npm-parley-vous")!;
+    writeFileSync(
+      join(receiptsDir, "npm-parley-vous.json"),
+      JSON.stringify({
+        schema: "parley-lockstep-receipt/1",
+        ...npmEntry,
+        version: "0.4.0",
+        artifactSha256: npmEntry.sha256,
+        status: "staged",
+      }),
+    );
+
+    const md = formatStepSummary({
+      manifest,
+      receiptsDir,
+      verdict: {
+        schema: "parley-lockstep-verdict/1",
+        status: "incomplete",
+        version: "0.4.0",
+        checkedAt: "2026-12-30T00:00:00.000Z",
+        staged: ["npm-parley-vous"],
+        surfaces: manifest.artifacts.map((a) => ({
+          id: a.id,
+          package: a.package,
+          registry: a.registry,
+          verified: a.id !== "npm-parley-vous",
+          artifactSha256: a.sha256,
+          ...(a.id !== "npm-parley-vous" ? { observedSha256: a.sha256 } : {}),
+        })),
+      },
+      runId: "123456789",
+    });
+
+    expect(md).toContain("| Surface | Package | Registry | File | Status | Artifact SHA-256 | Observed SHA-256 |");
+    for (const a of manifest.artifacts) {
+      expect(md).toContain(a.id);
+      expect(md).toContain(a.sha256);
+    }
+    expect(md).toContain("staged");
+    expect(md).toContain("resume_run_id");
+    expect(md).toContain("123456789");
   });
 });

@@ -61,11 +61,41 @@ export interface PublicationReceipt extends SurfaceId {
   error?: string;
 }
 
+export interface RetryPolicy {
+  maxAttempts: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface PollPolicy {
+  attempts: number;
+  delayMs: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface IndexReadiness {
+  ready: boolean;
+  sha256?: string;
+  error?: string;
+}
+
+export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+export interface LiveAdapterOptions {
+  fetchImpl?: FetchLike;
+  retryPolicy?: RetryPolicy;
+  verifyPoll?: PollPolicy;
+  indexPoll?: PollPolicy;
+  runCmdImpl?: (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => void;
+}
+
 export interface CompletionVerdict {
   schema: "parley-lockstep-verdict/1";
   status: "complete" | "incomplete";
   version: string;
   checkedAt: string;
+  staged?: string[];
   surfaces: Array<{
     id: string;
     package: string;
@@ -96,9 +126,10 @@ export interface PublishOutcome {
 
 export interface RegistryAdapter {
   preflight(surface: SurfaceId, version: string): Promise<PreflightResult>;
-  inspect(surface: SurfaceId, version: string): Promise<ObservedVersion>;
+  inspect(surface: SurfaceId & { file?: string }, version: string): Promise<ObservedVersion>;
   publish(entry: ArtifactEntry, artifactPath: string, version: string): Promise<PublishOutcome | void>;
   verify(entry: ArtifactEntry, version: string): Promise<ObservedVersion>;
+  waitForIndexReady?(entry: ArtifactEntry, version: string): Promise<IndexReadiness>;
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -253,6 +284,8 @@ export async function runLockstepPublish(options: {
   verdictPath?: string;
   adapter: RegistryAdapter;
   now?: () => string;
+  allowStaged?: boolean;
+  retryPolicy?: RetryPolicy;
 }): Promise<LockstepRunResult> {
   const { manifest, artifactsDir, receiptsDir, adapter } = options;
   const now = options.now ?? (() => new Date().toISOString());
@@ -505,6 +538,7 @@ export async function runVerifyOnly(options: {
   receiptsDir?: string;
   adapter: Pick<RegistryAdapter, "verify">;
   now?: () => string;
+  retryPolicy?: RetryPolicy;
 }): Promise<{ exitCode: 0 | 1; verdict: CompletionVerdict; errors: string[] }> {
   const now = options.now ?? (() => new Date().toISOString());
   const errors: string[] = [];
@@ -638,7 +672,21 @@ function runCmd(cmd: string, args: string[], env?: NodeJS.ProcessEnv): void {
   }
 }
 
-export function createLiveAdapter(): RegistryAdapter {
+export function cratesSparseIndexUrl(_crateName: string): string {
+  throw new Error("not implemented");
+}
+
+export function formatStepSummary(_options: {
+  manifest: ArtifactManifest;
+  receiptsDir?: string;
+  verdict?: CompletionVerdict;
+  runId?: string;
+}): string {
+  throw new Error("not implemented");
+}
+
+export function createLiveAdapter(_options?: LiveAdapterOptions): RegistryAdapter {
+  if (_options) throw new Error("not implemented: LiveAdapterOptions");
   const hasOidc = Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
   return {
     async preflight(surface, _version) {

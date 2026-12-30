@@ -538,6 +538,43 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(lockstep["build-npm"]!.if).toContain("inputs.candidate_run_id != ''");
     expect(lockstep["build-python"]!.if).toContain("inputs.candidate_run_id != ''");
   });
+
+  test.skip("GATE-10e: release-lockstep.yml supports resume_run_id receipt restore, overwrite uploads, crate publication checks, and step summary (#805)", () => {
+    const parsed = Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows/release-lockstep.yml"), "utf8")) as {
+      on: { workflow_dispatch: { inputs: Record<string, { type?: string; default?: unknown }> } };
+      jobs: Record<string, Job & { outputs?: Record<string, string> }>;
+    };
+    expect(parsed.on.workflow_dispatch.inputs.resume_run_id).toBeDefined();
+
+    const gateRuns = parsed.jobs.gate!.steps.map((s) => s.run ?? "").join("\n");
+    expect(gateRuns).toContain("RESUME_RUN_ID");
+
+    const buildCrates = parsed.jobs["build-crates"]!;
+    const cratesCheckout = buildCrates.steps.find((s) => (s.uses ?? "").startsWith("actions/checkout@"));
+    expect((cratesCheckout?.with as Record<string, unknown> | undefined)?.["fetch-depth"]).toBe(0);
+    const cratesRuns = buildCrates.steps.map((s) => s.run ?? "").join("\n");
+    expect(cratesRuns).toContain("release-check -- --phase publication");
+    expect(cratesRuns).toContain("release-gate -- verify-core");
+
+    const publish = parsed.jobs.publish!;
+    const publishRuns = publish.steps.map((s) => s.run ?? "").join("\n");
+    expect(publishRuns).toContain("--allow-staged");
+    expect(publishRuns).toContain("GITHUB_STEP_SUMMARY");
+    const uploadMeta = publish.steps.find(
+      (s) => (s.uses ?? "").startsWith("actions/upload-artifact@") && s.with?.name === "lockstep-meta",
+    );
+    expect((uploadMeta?.with as Record<string, unknown> | undefined)?.overwrite).toBe(true);
+
+    const verify = parsed.jobs.verify!;
+    expect(verify.if).toContain("needs.publish.outputs.verdict_status == 'complete'");
+    const uploadVerified = verify.steps.find(
+      (s) => (s.uses ?? "").startsWith("actions/upload-artifact@") && s.with?.name === "lockstep-verified-meta",
+    );
+    expect((uploadVerified?.with as Record<string, unknown> | undefined)?.overwrite).toBe(true);
+
+    const dryRunRuns = parsed.jobs["dry-run-verify"]!.steps.map((s) => s.run ?? "").join("\n");
+    expect(dryRunRuns).toContain("GITHUB_STEP_SUMMARY");
+  });
 });
 
 describe("the clean consumer (flyingrobots/parley#147)", () => {
