@@ -661,9 +661,12 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     // github-release never uses --clobber, creates a draft before uploading assets for immutable releases (#856), and compares existing assets via gh release download + cmp.
     const ghRelease = all["github-release"]!;
     const ghReleaseRuns = ghRelease.steps.map((s) => s.run ?? "").join("\n");
+    const createCmd = ghReleaseRuns.match(/\bgh release create\b(?:\\\n|[^\n])*/)?.[0] ?? "";
     expect(ghReleaseRuns, "github-release must not use --clobber").not.toContain("--clobber");
-    expect(ghReleaseRuns, "github-release must create a draft release before uploading assets").toContain("--draft");
-    expect(ghReleaseRuns, "github-release must publish draft release after uploading assets").toContain("--draft=false");
+    expect(createCmd, "github-release must create a draft release before uploading assets").toMatch(/(?:^|\s)--draft(?:\s|$)/);
+    expect(ghReleaseRuns, "github-release must publish draft release after uploading assets").toMatch(
+      /\bgh release edit\b[^\n]*--draft=false(?:\s|$)/,
+    );
     expect(ghReleaseRuns, "github-release must list existing release assets").toContain("gh release view");
     expect(ghReleaseRuns, "github-release must download existing assets for comparison").toContain("gh release download");
     expect(ghReleaseRuns, "github-release must compare existing assets byte-for-byte with cmp").toContain("cmp -s");

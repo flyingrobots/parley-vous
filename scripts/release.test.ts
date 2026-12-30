@@ -236,7 +236,7 @@ function upstream(w: Workflow, name: string, seen = new Set<string>()): Set<stri
   return seen;
 }
 /** A step that makes something public: a GitHub release, or anything sent to npm that is not a dry run. */
-const PUBLIC = /\bgh release (create|upload)\b|\bnpm@?\S* (stage )?publish\b(?![^\n]*--dry-run)/;
+const PUBLIC = /\bgh release (create|upload|edit)\b|\bnpm@?\S* (stage )?publish\b(?![^\n]*--dry-run)/;
 const runs = (j: Job) => j.steps.map((s) => s.run ?? "");
 
 describe("REL-9 one spec version", () => {
@@ -377,26 +377,42 @@ case "$sub" in
   view)
     tag="$1"; shift
     rel_dir="$FAKE_GH_STORE/$tag"
-    if [ ! -d "$rel_dir" ]; then exit 1; fi
-    is_draft="false"
-    if [ -f "$rel_dir/is_draft" ]; then is_draft="true"; fi
     jq_filter=""
-    want_json="false"
+    json_fields=""
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        --json) want_json="true"; shift 2 ;;
+        --json) json_fields="$2"; shift 2 ;;
         --jq) jq_filter="$2"; shift 2 ;;
         *) shift ;;
       esac
     done
-    if [ "$want_json" = "true" ]; then
-      assets_json="[]"
+    if [ -n "$json_fields" ]; then
+      IFS=',' read -r -a _fields <<< "$json_fields"
+      for _f in "\${_fields[@]}"; do
+        case "$_f" in
+          isDraft|isImmutable|assets) ;;
+          *) echo "Unknown JSON field: \"$_f\"" >&2; exit 1 ;;
+        esac
+      done
+    fi
+    if [ ! -d "$rel_dir" ]; then
+      echo "release not found" >&2
+      exit 1
+    fi
+    is_draft="false"
+    if [ -f "$rel_dir/is_draft" ]; then is_draft="true"; fi
+    if [ -n "$json_fields" ]; then
       shopt -s nullglob
+      names=()
       for f in "$rel_dir/assets"/*; do
         [ -f "$f" ] || continue
-        n="$(basename -- "$f")"
-        assets_json="$(jq -c --arg n "$n" '. + [{"name": $n}]' <<< "$assets_json")"
+        names+=("$(basename -- "$f")")
       done
+      if [ "\${#names[@]}" -gt 0 ]; then
+        assets_json="$(printf '%s\\n' "\${names[@]}" | jq -Rsc 'split("\\n")[:-1] | map({name: .})')"
+      else
+        assets_json="[]"
+      fi
       payload="$(jq -nc --argjson d "$is_draft" --argjson a "$assets_json" '{isDraft: $d, isImmutable: false, assets: $a}')"
       if [ -n "$jq_filter" ]; then
         jq -r "$jq_filter" <<< "$payload"
@@ -596,30 +612,56 @@ case "$sub" in
   view)
     tag="$1"; shift
     rel_dir="$FAKE_GH_STORE/$tag"
-    if [ ! -d "$rel_dir" ]; then exit 1; fi
+    jq_filter=""
+    json_fields=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --json) json_fields="$2"; shift 2 ;;
+        --jq) jq_filter="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ -n "$json_fields" ]; then
+      IFS=',' read -r -a _fields <<< "$json_fields"
+      for _f in "\${_fields[@]}"; do
+        case "$_f" in
+          isDraft|isImmutable|assets) ;;
+          *) echo "Unknown JSON field: \"$_f\"" >&2; exit 1 ;;
+        esac
+      done
+    fi
+    if [ -n "\${FAKE_GH_VIEW_FAIL_STDERR:-}" ]; then
+      printf '%s\\n' "$FAKE_GH_VIEW_FAIL_STDERR" >&2
+      exit 1
+    fi
+    if [ -n "\${FAKE_GH_VIEW_STDOUT_MODE:-}" ]; then
+      case "$FAKE_GH_VIEW_STDOUT_MODE" in
+        empty) exit 0 ;;
+        malformed) printf '{not-json\\n'; exit 0 ;;
+      esac
+    fi
+    if [ ! -d "$rel_dir" ]; then
+      echo "release not found" >&2
+      exit 1
+    fi
     is_draft="false"
     is_immutable="true"
     if [ -f "$rel_dir/is_draft" ]; then
       is_draft="true"
       is_immutable="false"
     fi
-    jq_filter=""
-    want_json="false"
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --json) want_json="true"; shift 2 ;;
-        --jq) jq_filter="$2"; shift 2 ;;
-        *) shift ;;
-      esac
-    done
-    if [ "$want_json" = "true" ]; then
-      assets_json="[]"
+    if [ -n "$json_fields" ]; then
       shopt -s nullglob
+      names=()
       for f in "$rel_dir/assets"/*; do
         [ -f "$f" ] || continue
-        n="$(basename -- "$f")"
-        assets_json="$(jq -c --arg n "$n" '. + [{"name": $n}]' <<< "$assets_json")"
+        names+=("$(basename -- "$f")")
       done
+      if [ "\${#names[@]}" -gt 0 ]; then
+        assets_json="$(printf '%s\\n' "\${names[@]}" | jq -Rsc 'split("\\n")[:-1] | map({name: .})')"
+      else
+        assets_json="[]"
+      fi
       payload="$(jq -nc --argjson d "$is_draft" --argjson i "$is_immutable" --argjson a "$assets_json" '{isDraft: $d, isImmutable: $i, assets: $a}')"
       if [ -n "$jq_filter" ]; then
         jq -r "$jq_filter" <<< "$payload"
@@ -730,7 +772,7 @@ esac
         return { work, runnerTemp };
       };
 
-      const runStep = (work: string, runnerTemp: string) => {
+      const runStep = (work: string, runnerTemp: string, extraEnv: Record<string, string> = {}) => {
         writeFileSync(logFile, "");
         const r = Bun.spawnSync({
           cmd: ["bash", "-c", script],
@@ -744,6 +786,7 @@ esac
             VERSION: "0.5.0",
             NPM_TARBALL: "parley-vous-0.5.0.tgz",
             PY_WHEEL: "parley_vous-0.5.0-py3-none-any.whl",
+            ...extraEnv,
           },
           stdout: "pipe",
           stderr: "pipe",
@@ -810,10 +853,53 @@ esac
       expect(resC.calls.some((c) => c.startsWith("release upload"))).toBe(false);
       expect(resC.calls.some((c) => c.startsWith("release edit"))).toBe(false);
       expect(existsSync(join(store, "v0.5.0/is_draft")), "failed check must leave draft unpublished").toBe(true);
+
+      // (d) Complete draft resume (all assets already uploaded while draft): skips upload, publishes draft.
+      writeFileSync(join(store, "v0.5.0/assets/parley-vous-0.5.0.tgz"), "npm-tarball-bytes-v050\n");
+      const runD = prepareWork("run-d");
+      const resD = runStep(runD.work, runD.runnerTemp);
+      expect(resD.code, resD.err + resD.out).toBe(0);
+      expect(resD.calls.some((c) => c.startsWith("release create"))).toBe(false);
+      expect(resD.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+      expect(resD.calls.some((c) => c.startsWith("release edit v0.5.0") && c.includes("--draft=false"))).toBe(true);
+      expect(existsSync(join(store, "v0.5.0/is_draft"))).toBe(false);
+
+      // (e) Published immutable release with tampered asset bytes: fails closed with 0 upload and 0 edit.
+      writeFileSync(join(store, "v0.5.0/assets/parley-vous-0.5.0.tgz"), "TAMPERED\n");
+      const runE = prepareWork("run-e");
+      const resE = runStep(runE.work, runE.runnerTemp);
+      expect(resE.code).not.toBe(0);
+      expect(resE.err).toContain("::error::");
+      expect(resE.err).toContain("parley-vous-0.5.0.tgz");
+      expect(resE.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+      expect(resE.calls.some((c) => c.startsWith("release edit"))).toBe(false);
+
+      // (f) Non-404 gh release view failure (e.g. HTTP 502): fails closed without creating a duplicate draft.
+      const runF = prepareWork("run-f");
+      const resF = runStep(runF.work, runF.runnerTemp, {
+        FAKE_GH_VIEW_FAIL_STDERR: "HTTP 502: Bad Gateway",
+      });
+      expect(resF.code).not.toBe(0);
+      expect(resF.err).toContain("HTTP 502: Bad Gateway");
+      expect(resF.err).toContain("::error::");
+      expect(resF.calls.some((c) => c.startsWith("release create"))).toBe(false);
+      expect(resF.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+      expect(resF.calls.some((c) => c.startsWith("release edit"))).toBe(false);
+
+      // (g) Empty or malformed stdout from exit-0 gh release view: fails closed with 0 create/upload/edit.
+      for (const mode of ["empty", "malformed"] as const) {
+        const runG = prepareWork(`run-g-${mode}`);
+        const resG = runStep(runG.work, runG.runnerTemp, { FAKE_GH_VIEW_STDOUT_MODE: mode });
+        expect(resG.code, `mode=${mode}`).not.toBe(0);
+        expect(resG.err, `mode=${mode}`).toContain("::error::");
+        expect(resG.calls.some((c) => c.startsWith("release create"))).toBe(false);
+        expect(resG.calls.some((c) => c.startsWith("release upload"))).toBe(false);
+        expect(resG.calls.some((c) => c.startsWith("release edit"))).toBe(false);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   test("REL-8d: gate package.json/sync-schemas steps and build-npm manifest dry-run step execute and fail closed on defects (#806)", () => {
     const w = workflow("release-lockstep.yml");

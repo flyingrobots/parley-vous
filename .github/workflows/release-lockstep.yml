@@ -930,6 +930,7 @@ jobs:
           STAGE="$RUNNER_TEMP/github-release-assets"
           EXISTING_DIR="$RUNNER_TEMP/github-release-existing"
           RELEASE_META="$RUNNER_TEMP/github-release-meta.json"
+          RELEASE_VIEW_ERR="$RUNNER_TEMP/github-release-view.err"
           EXISTING_NAMES="$RUNNER_TEMP/github-release-existing-names.txt"
           mkdir -p "$STAGE" "$EXISTING_DIR"
           cp "release-assets/npm/${NPM_TARBALL}" "$STAGE/"
@@ -945,11 +946,15 @@ jobs:
           cp release-meta/receipts/*.json "$STAGE/"
 
           TAG="v${VERSION}"
-          if gh release view "$TAG" --json isDraft,isImmutable,assets > "$RELEASE_META" 2>/dev/null; then
-            is_draft="$(jq -r '.isDraft // false' "$RELEASE_META")"
+          if gh release view "$TAG" --json isDraft,isImmutable,assets > "$RELEASE_META" 2> "$RELEASE_VIEW_ERR"; then
+            if [ ! -s "$RELEASE_META" ] || ! jq -e 'type == "object" and (.isDraft | type == "boolean") and ((.isImmutable // false) | type == "boolean") and (.assets | type == "array" and all(type == "object" and (.name | type == "string")))' "$RELEASE_META" >/dev/null; then
+              echo "::error::gh release view $TAG returned invalid or empty JSON metadata" >&2
+              exit 1
+            fi
+            is_draft="$(jq -r '.isDraft' "$RELEASE_META")"
             is_immutable="$(jq -r '.isImmutable // false' "$RELEASE_META")"
             jq -r '.assets[].name' "$RELEASE_META" > "$EXISTING_NAMES"
-          else
+          elif grep -Fqi "release not found" "$RELEASE_VIEW_ERR"; then
             gh release create "$TAG" \
               --draft \
               --title "parley-vous v${VERSION}" \
@@ -958,6 +963,10 @@ jobs:
             is_draft="true"
             is_immutable="false"
             : > "$EXISTING_NAMES"
+          else
+            cat "$RELEASE_VIEW_ERR" >&2
+            echo "::error::failed to inspect GitHub release $TAG; refusing to create a draft release" >&2
+            exit 1
           fi
 
           to_upload=()
