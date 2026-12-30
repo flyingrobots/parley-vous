@@ -1150,6 +1150,35 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
     const refused = check({ phase: "publication", repo: dir, artifacts: [withProdDraft] });
     expect(line(refused, withProdDraft).eligible).toBe(false);
     expect(refusals(refused).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
+
+    // #[cfg(test)] struct fields and enum variants (with or without trailing comma) must stop at
+    // their field/variant boundary and never strip a subsequent production schema declaration.
+    const withGatedFields = coreCrate(dir, (root) => {
+      put(
+        root,
+        "src/read/gated.rs",
+        [
+          "pub struct Holder {",
+          "  #[cfg(test)] pub counter: usize,",
+          "  #[cfg(test)] last_only: u8",
+          "}",
+          "pub enum Kind {",
+          "  #[cfg(test)] Tuple(u8, u8),",
+          "  #[cfg(test)] Struct { a: u8, b: u8 },",
+          "  Prod,",
+          "}",
+          "pub struct DraftMsg;",
+          "impl DraftMsg {",
+          '  pub const SCHEMA_ID: &\'static str = "parley-vous.lens";',
+          '  pub const SCHEMA_VERSION: &\'static str = "1.2.0";',
+          "}",
+          "",
+        ].join("\n"),
+      );
+    });
+    const gatedRefused = check({ phase: "publication", repo: dir, artifacts: [withGatedFields] });
+    expect(line(gatedRefused, withGatedFields).eligible).toBe(false);
+    expect(refusals(gatedRefused).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
   }, SLOW);
 
   test("RLC-49: a draft only in the core is refused: the set a crate embeds or links, and a wheel's core embeds, holds it", () => {

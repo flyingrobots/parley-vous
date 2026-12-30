@@ -622,8 +622,14 @@ export function stripRustCfgTest(source: string): { code: string; externalMods: 
         i = p + extMod[0].length;
         continue;
       }
-      // Skip the gated item up to matching `;` (at brace depth 0) or closing `}` of its body.
+      // Distinguish module/block-level Rust items (mod, fn, struct, enum, impl, const, etc.) from
+      // comma-delimited struct fields, enum variants, or arguments after optional visibility.
+      const afterVis = source.slice(p).replace(/^pub(?:\s*\([^)]*\))?\s+/, "");
+      const isItem = /^(?:(?:default\s+)?(?:unsafe\s+)?(?:async\s+)?(?:const\s+)?(?:extern(?:\s+"[^"]*")?\s+)?(?:fn|mod|struct|enum|union|trait|impl|type|const|static|use|macro_rules\s*!))\b/.test(afterVis);
+
       let braceDepth = 0;
+      let parenDepth = 0;
+      let bracketDepth = 0;
       let sawBrace = false;
       while (p < n) {
         const inner = skipCommentOrLiteral(p);
@@ -631,10 +637,31 @@ export function stripRustCfgTest(source: string): { code: string; externalMods: 
         const c = source[p];
         if (c === "{") { braceDepth++; sawBrace = true; p++; }
         else if (c === "}") {
+          if (braceDepth === 0) break; // Enclosing block/struct/enum end: do not consume.
           braceDepth--;
           p++;
-          if (sawBrace && braceDepth <= 0) break;
-        } else if (c === ";" && braceDepth === 0) {
+          if (sawBrace && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+            if (!isItem) {
+              // Consume optional trailing comma on a struct-style enum variant (`#[cfg(test)] V { ... },`).
+              const nextNonWs = skipWsAndAttrs(p);
+              if (source[nextNonWs] === ",") p = nextNonWs + 1;
+            }
+            break;
+          }
+        } else if (c === "(") { parenDepth++; p++; }
+        else if (c === ")") {
+          if (parenDepth === 0) break; // Enclosing call/tuple end: do not consume.
+          parenDepth--;
+          p++;
+        } else if (c === "[") { bracketDepth++; p++; }
+        else if (c === "]") {
+          if (bracketDepth === 0) break;
+          bracketDepth--;
+          p++;
+        } else if (c === ";" && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+          p++;
+          break;
+        } else if (!isItem && c === "," && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
           p++;
           break;
         } else {
