@@ -10,6 +10,12 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-30
+
+### Changed
+
+- Lockstep `0.5.0` release shipping updated `parley-vous-core` `0.5.0`, generated `2.0.0` `TypedDict` bindings (`parley_vous_messages.py` and `parley_vous_bridge.py`), and multi-version `1.0.0` / `2.0.0` schema validation.
+
 ## [0.4.0] — 2026-12-26
 
 ### Added

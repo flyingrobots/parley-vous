@@ -61,10 +61,10 @@ describe("PV-1 one package, two subpaths", () => {
 });
 
 describe("PV-2 the manifest", () => {
-  test("is the unscoped parley-vous at 0.4.0, Apache-2.0, with the three entry points and no dependency on a former package", () => {
+  test("is the unscoped parley-vous at 0.5.0, Apache-2.0, with the three entry points and no dependency on a former package", () => {
     const m = manifest();
     expect(m.name).toBe("parley-vous");
-    expect(m.version).toBe("0.4.0");
+    expect(m.version).toBe("0.5.0");
     expect(m.private).toBeUndefined();
     expect(m.license).toBe("Apache-2.0");
     expect(m.exports).toEqual({
@@ -98,11 +98,11 @@ describe("PV-3 one changelog", () => {
     for (const v of ["0.3.0", "0.1.0"]) expect(text, `parley-read ${v}`).toMatch(new RegExp(`^#### \\[${v.replace(/\./g, "\\.")}\\] — \\d{4}-\\d{2}-\\d{2}$`, "m"));
   });
 
-  test("no former release reads as a release of parley-vous: only parley-vous's own dated release heading (0.4.0) is found", () => {
+  test("no former release reads as a release of parley-vous: only parley-vous's own dated release headings are found", () => {
     // The former packages' releases are kept at level 4 so none of them satisfies the release gate's
     // gate.changelog_heading_missing for a version of parley-vous that was never released.
     const entries = changelogEntries(log());
-    expect(entries.releases.map((r) => r.version)).toEqual(["0.4.0"]);
+    expect(entries.releases.map((r) => r.version)).toEqual(["0.5.0", "0.4.0"]);
     expect(log()).toMatch(/^## \[Unreleased\]$/m);
   });
 });

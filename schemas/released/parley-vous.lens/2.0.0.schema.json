@@ -1,0 +1,975 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.lens/2.0.0",
+  "title": "parley-vous lens",
+  "description": "The lens a result carries: the asker, the view, the budget and the window that produced it, the query it answers, a stated bound on what the view loses, and the records it was built from by (run, seq) (spec §9, informative; decided in flyingrobots/parley#46). One lens line precedes the result it describes, so a later reader knows what it is looking at and can get back to the records.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "query",
+    "asker",
+    "authority",
+    "evidence",
+    "coverage",
+    "validation",
+    "view",
+    "budget",
+    "window",
+    "loss",
+    "records",
+    "_schema",
+    "producer"
+  ],
+  "properties": {
+    "event": {
+      "const": "lens"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "POSIX time in milliseconds (spec §1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "The run's single counter (spec §1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to: the read itself, not the runs being read (spec §2.1)."
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Working period spanning runs. Supplied by the caller or inherited; never invented (spec §2.1)."
+    },
+    "query": {
+      "type": "object",
+      "required": [
+        "run",
+        "seq"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "description": "The recorded query this result answers, by (run, seq). Required: §9 records every query, and a result whose query was not recorded cannot be audited."
+    },
+    "asker": {
+      "type": "object",
+      "required": [
+        "tool"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "format": "parley-vous-absolute-path"
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1
+        },
+        "on_behalf_of": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An asserted, unauthenticated principal. Grants nothing, and is never copied into authority."
+        }
+      },
+      "description": "Echoed from the query: who the result is for."
+    },
+    "authority": {
+      "type": "object",
+      "required": [
+        "policy",
+        "disclosure",
+        "narrowing"
+      ],
+      "properties": {
+        "policy": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "disclosure": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reserved-open. Known: authorized_scope (every result field may describe the authorized scope), restricted (the policy withholds some result fields; fixed markers stand in for them). A reader that does not know the value reads it as restricted."
+        },
+        "narrowing": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. possible never depends on, and does not establish, that excluded evidence exists (B5, ruled)."
+        }
+      },
+      "description": "The effective authority context the host applied. narrowing is meaningful here only, never on parley-vous.query."
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "identity",
+        "stable",
+        "sources"
+      ],
+      "properties": {
+        "identity": {
+          "enum": [
+            "identified",
+            "unidentified",
+            "withheld"
+          ],
+          "description": "Closed: identified, unidentified, withheld. id is required exactly when identified. Under a policy that discloses identity: identified when a valid manifest identity was established, unidentified otherwise. Under a policy that withholds identity: withheld always."
+        },
+        "id": {
+          "type": "object",
+          "required": [
+            "over",
+            "alg",
+            "hex"
+          ],
+          "properties": {
+            "over": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+            },
+            "alg": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+            },
+            "hex": {
+              "type": "string",
+              "format": "parley-vous-hex",
+              "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+            }
+          },
+          "description": "A commitment over evidence-set/1 naming the reader's manifest. Present exactly when identity is identified."
+        },
+        "stable": {
+          "enum": [
+            "stable",
+            "unstable",
+            "unknown"
+          ],
+          "description": "Closed: stable, unstable, unknown. stable and unstable need a named snapshot mechanism. A reader with no such mechanism writes unknown."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "kind",
+              "location"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A label unique within the manifest, assigned by the host configuration, that names no path: repository, state, configured-1, configured-2 and so on. Reserved-open; an unknown token is read as \"a source this reader cannot describe\"."
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reserved-open. Known: receipts, history. An unknown token is read as \"a source this reader cannot describe\"."
+              },
+              "location": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reserved-open. Known: repository, state, configured. An unknown token is read as \"a source this reader cannot describe\"."
+              }
+            }
+          },
+          "description": "Logical tokens for the authorized sources, never paths; key as in the manifest (Table 8). Reserved-open: kind is receipts or history; location is repository, state or configured. An unknown token is read as \"a source this reader cannot describe\"."
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": [
+          "identity"
+        ],
+        "properties": {
+          "identity": {
+            "const": "identified"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "object",
+            "required": [
+              "over",
+              "alg",
+              "hex"
+            ],
+            "properties": {
+              "over": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+              },
+              "alg": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+              },
+              "hex": {
+                "type": "string",
+                "format": "parley-vous-hex",
+                "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "object",
+              "required": [
+                "over",
+                "alg",
+                "hex"
+              ],
+              "properties": {
+                "over": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The domain. Reserved-open. Known: receipt-bytes/1, artifact-bytes/1, evidence-set/1. A reader that does not know the value cannot check the commitment and treats it as unverifiable, never as matching."
+                },
+                "alg": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The digest algorithm. Reserved-open. Known: sha256. Same fallback."
+                },
+                "hex": {
+                  "type": "string",
+                  "format": "parley-vous-hex",
+                  "description": "Lowercase hexadecimal, an even number of digits. For alg sha256, exactly 64 (Codex 16: a sha256-only format here would make a second algorithm a major version)."
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "The evidence the lens was built from (RFC 0001 C2, contracts Table 2)."
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "scope",
+        "basis",
+        "inventory",
+        "examined"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reserved-open. Known: window, records. window means the authorized sources, cut by the lens's window on its axis. Stated before loading, never derived from what loaded. A reader that does not know the value treats coverage as unknown throughout (Table 3a-v)."
+        },
+        "basis": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reserved-open. Known: listing. What the inventory rests on. A reader that does not know the value treats inventory as unknown (Table 3a-v)."
+        },
+        "inventory": {
+          "enum": [
+            "established",
+            "unknown"
+          ],
+          "description": "Closed: established, unknown. established means every authorized source was enumerated without an enumeration error, relative to coverage.basis."
+        },
+        "examined": {
+          "enum": [
+            "whole",
+            "partial",
+            "unknown"
+          ],
+          "description": "Closed: whole, partial, unknown. Decided by Table 3a-ii and nothing else. whole is listing-relative when basis is listing and may stand beside stable: unknown."
+        }
+      },
+      "description": "Coverage of the authorized sources in scope (RFC 0001 C2, contracts Table 2)."
+    },
+    "validation": {
+      "type": "object",
+      "required": [
+        "unvalidated"
+      ],
+      "properties": {
+        "unvalidated": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Distinct record occurrences (run, seq) in scope, other than those of a withheld run (Table 3d row 4), that carry a protocol id (parley-vous.*), were obtained and read, and were left partial under spec §4.5 (record.unknown_pair, record.number_undecided). Always exact."
+        }
+      },
+      "description": "Validation status of protocol records obtained and read in scope (RFC 0001 C10, contracts Table 2)."
+    },
+    "view": {
+      "enum": [
+        "what-ran",
+        "what-failed",
+        "what-changed",
+        "how-it-decided",
+        "everything"
+      ],
+      "description": "The view this result is. Echoed from the query, from the same closed set."
+    },
+    "budget": {
+      "type": "object",
+      "required": [
+        "records"
+      ],
+      "properties": {
+        "records": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "description": "The budget actually applied, including a default the query did not supply. Constitutive, not decoration: two results computed under different budgets are not comparable, so a lens without it does not identify the view that produced the result."
+    },
+    "window": {
+      "type": "object",
+      "required": [
+        "axis"
+      ],
+      "properties": {
+        "axis": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The axis the window is cut on. Reserved-open. Known: writer_t (POSIX milliseconds, both ends inclusive, 0 the start of history, to at least from). A consumer that does not know the axis interprets nothing else in the window."
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Inclusive lower bound of the window, POSIX time in milliseconds, when axis is writer_t. 0 means \"from the start of the history\"."
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Inclusive upper bound of the window, POSIX time in milliseconds, when axis is writer_t. Never below from."
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": [
+          "axis"
+        ],
+        "properties": {
+          "axis": {
+            "const": "writer_t"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "description": "The stretch of history the result covers, echoed from the query."
+    },
+    "fold": {
+      "type": "boolean",
+      "description": "Echoed from the query, present exactly when the query states it (flyingrobots/parley#133). false: the read folded nothing, so loss.folded is 0 and no runs section carries folded because none was allowed to, not because no runs repeated. Two results over one window, one folded and one not, are not comparable, so a lens says which it is."
+    },
+    "loss": {
+      "type": "object",
+      "required": [
+        "bound",
+        "by",
+        "excluded"
+      ],
+      "properties": {
+        "bound": {
+          "enum": [
+            "none_in_scope",
+            "count_only",
+            "unknown"
+          ],
+          "description": "Closed: none_in_scope, count_only, unknown. Decided by Table 3a-iii and nothing else. none_in_scope requires excluded 0, folded 0, an empty by, and coverage.examined whole (the empty by and coverage.examined whole rules are reader checks until enforced by T4c)."
+        },
+        "by": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "unit",
+              "quantity"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reserved-open. Known: budget, folded, filtered, unavailable, invalid, conflicting, redacted, not_permitted, not_retained, unknown. A reader that does not know the value reads the entry as kind unknown."
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What is counted. Reserved-open. Known: record, line, run, receipt, sidecar, segment. Counts in different units are never added, and a count in a unit the reader does not know is compared with nothing."
+              },
+              "quantity": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reserved-open. Known: exact (count is the number), unknown (the number is not established, and count is absent). A later contract may add a bounded quantity (RFC C3). A reader that does not know the value reads it as unknown and ignores count. count is required with exact; it is forbidden with unknown and on a not_permitted entry, as reader checks, and is left open under a later quantity, which may carry one."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "At least 1: a counted entry states that something was affected, and an entry with nothing to count is not written. The fixed marker of Table 3a-iv's fourth case carries no count and asserts no affected unit."
+              }
+            },
+            "if": {
+              "type": "object",
+              "required": [
+                "quantity"
+              ],
+              "properties": {
+                "quantity": {
+                  "const": "exact"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "count"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              }
+            }
+          },
+          "description": "The loss ledger, one entry per kind and unit; may be empty. Empty is a claim, not a default."
+        },
+        "excluded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How many records the reader loaded and examined, other than those of a withheld run (Table 3d row 4), the answer does not name (the budget's cut and the fold's). Always exact."
+        },
+        "folded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How many of excluded the fold left out. Always exact; at most excluded, which a schema cannot check; a reader can."
+        }
+      },
+      "description": "What the view loses against the records it was built from, so a later reader knows which questions this result can still answer and cannot mistake a digest for the whole. A digest that folded runs names fewer records than it stands for, and says how many in folded."
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "run",
+          "reported",
+          "assessment"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run this section is about: one that records names."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run's receipt head's tool (spec §5), as the loader read it."
+          },
+          "v": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run's receipt head's v (spec §5), as the loader read it."
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The run's receipt head's argv (spec §5), already redacted there (spec §5.3). Never cut part-way: when it does not fit the section's bound it is dropped whole and named in dropped."
+          },
+          "resolved": {
+            "type": "object",
+            "description": "The run's receipt head's resolved (spec §5): its interpretation after defaults, environment and path resolution, copied whole and already redacted there (spec §5.3), so a reader can tell, say, which commits a run compared without opening the head (flyingrobots/parley#90). Its shape is the tool's; the reader chooses none of its keys. Never cut part-way: when it does not fit the section's bound it is dropped whole, first of all fields, and named in dropped. Absent when the window does not hold the head or the head's resolved is not an object."
+          },
+          "inv": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The run's inv (spec §2.2): the established invocation identity across the window's carriers for the run (contracts Table 5). Absent when no valid pair is established or carriers conflict; never a placeholder."
+          },
+          "inv_derivation": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The derivation that produced inv, as <name>/<version>. Required when inv is present; that presence rule is a reader check (contracts Table 5)."
+          },
+          "reported": {
+            "type": "object",
+            "required": [
+              "terminal"
+            ],
+            "properties": {
+              "terminal": {
+                "enum": [
+                  "conflicting",
+                  "end_unusable",
+                  "end",
+                  "startup_failed",
+                  "not_interpreted",
+                  "none_in_window"
+                ],
+                "description": "Closed; decided by Table 3b-ii. A new terminal kind is a change to the specification and a major version of the lens."
+              },
+              "code": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "The end's status, transcribed, when terminal is end: an integer 0 to 255 other than 3 (a reader check; 3 is never an end's status, spec §3.4)."
+              },
+              "codes": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "description": "Present exactly when terminal is conflicting: every distinct status among the usable ends in conflict, ascending. It may be empty: two startup.failed records, or unusable ends, conflict with no usable status between them. No copy is preferred."
+              },
+              "source": {
+                "type": "object",
+                "required": [
+                  "run",
+                  "seq"
+                ],
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
+                  },
+                  "event": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The named record's event token as the loader read it, a tool's own token included verbatim (flyingrobots/parley#77). Absent when the record carries none; never filled in."
+                  },
+                  "t": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one."
+                  },
+                  "code": {
+                    "type": "string",
+                    "format": "parley-vous-code",
+                    "description": "On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in."
+                  }
+                },
+                "description": "The one terminal record transcribed, when terminal is end, end_unusable or startup_failed. Absent otherwise."
+              },
+              "unread": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "run",
+                    "seq"
+                  ],
+                  "properties": {
+                    "run": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
+                    },
+                    "event": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The named record's event token as the loader read it, a tool's own token included verbatim (flyingrobots/parley#77). Absent when the record carries none; never filled in."
+                    },
+                    "t": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one."
+                    },
+                    "code": {
+                      "type": "string",
+                      "format": "parley-vous-code",
+                      "description": "On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in."
+                    }
+                  }
+                },
+                "minItems": 1,
+                "description": "Every record of the run in the window that carries a terminal id and is not interpreted, whatever terminal says. Absent when there is none. This is how an interpretation limit survives beside a conflict or a usable end."
+              }
+            },
+            "description": "The producer's testimony from the run's terminal records in the window, transcribed (contracts Table 3b-ii)."
+          },
+          "assessment": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "not_established",
+                  "not_assessed"
+                ],
+                "description": "Closed; a further verdict is a major version. succeeded, failed: the rule was applied and yields it. not_established: the rule was applied and the reader writes neither, for the reason given. not_assessed: the reader did not apply the rule, and claims nothing about the records."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Present exactly when status is not_established. Reserved-open. Known: records_conflict, terminal_unusable, records_not_interpreted, tool_defined_status, no_terminal_in_window, support_withheld. An unknown reason is read as not_established with no further claim."
+              },
+              "support": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "run",
+                    "seq"
+                  ],
+                  "properties": {
+                    "run": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
+                    },
+                    "event": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The named record's event token as the loader read it, a tool's own token included verbatim (flyingrobots/parley#77). Absent when the record carries none; never filled in."
+                    },
+                    "t": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one."
+                    },
+                    "code": {
+                      "type": "string",
+                      "format": "parley-vous-code",
+                      "description": "On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in."
+                    }
+                  }
+                },
+                "minItems": 1,
+                "description": "Sufficient witnesses for this assessment, beyond reported.source and reported.unread: the records Table 3b-iii names for the row applied, less any the policy forbids disclosing, and no others. It is not an exhaustive list of related records. Absent when the row names none, or when every record it names may not be disclosed."
+              }
+            },
+            "if": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "const": "not_established"
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "reason"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "description": "The reader's conclusion under the outcome rule of this lens version (contracts Table 3b-iii)."
+          },
+          "head": {
+            "const": "not_in_window",
+            "description": "Present when the window does not hold the run's receipt head, so tool, v and argv are not known from it. Absent when it does."
+          },
+          "folded": {
+            "type": "object",
+            "required": [
+              "others",
+              "records"
+            ],
+            "properties": {
+              "others": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "How many other runs this section stands for, this run excluded: the section reads as this run plus others like it, so it stands for others + 1 runs (flyingrobots/parley#100)."
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many records of those other runs, in the window, the fold left out of records, this run's own excluded; each is counted in loss.excluded and loss.folded."
+              },
+              "stands_for": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "description": "The run ids of the other runs this section stands for, this run excluded, most recent first by the rule that makes this run the most recent of them: the latest t among each run's records in the window, then the greater run id, a run with no dated record last (flyingrobots/parley#133). It names runs, not records: the others' seq numbers are not listed and need not be this run's, so their records are read under a window that holds them with fold false, or opened by (run, seq) once their seq is known. As many as others, which a schema cannot check; a reader can. Optional, as every field a minor version adds is (spec §4.5); parley-read always writes it, never shortens it, never drops it to fit the section's bound and does not count it against that bound. It is part of the line budget.bytes bounds: when the line cannot hold it whole, no record of this run is named and this section is absent, and loss.folded still counts the fold."
+              }
+            },
+            "description": "Present when this run stands for other runs of the same invocation and the same result (flyingrobots/parley#79): runs with an equal inv (spec §2.2) whose outcome, reason, end status, error, warning and startup-failure codes and head's resolved are equal too, and whose result records are equal one for one in seq order: the tool's own records and any other record the protocol does not define, each page, each sidecar by its bytes and sha256, and a read's own lens without its session and the query it names, compared without the envelope's t, seq and run (flyingrobots/parley#133). A top-level session on a record of the tool's own or on a page is that record's own field and is compared (flyingrobots/parley#146). Under a view whose surface holds decision records those are equal as well, compared the same way: receipt.step under how-it-decided and everything, cache.hit under those two and what-ran. A decision record of a kind the view's surface does not hold is not compared, so runs that differ only in such records still stand for one another. Every comparison here is of the records the window holds: two runs whose results in the window differ are a divergence (spec §2.3) and do not stand for one another, and a run only partly inside the window is compared by the part the window holds, so runs that stand for one another under one window can differ under a wider one. A section marks a run the window did not hold whole in two cases: head not_in_window when the window does not hold the run's head, and outcome undetermined with reason no_end_in_window when it holds no end for the run and no failure either; a run the window shows to have failed is failed with or without its end, so its section does not say whether the window holds the end. This run is the most recent of them, by the latest t among each run's records in the window and, where those are equal, the greater run id; the others' records are not named, and stands_for lists the others' run ids. A run with no inv in the window, a run the window shows to be redacted (its head carries redacted, an end in the window states redacted true, or the window holds a redaction event of the run), and a run the window does not show to be unredacted, because it holds neither the run's receipt head nor an end that states redacted false, do not stand for another (spec §1.2a, §2.3). A run that stands for no other has no folded. Never dropped to fit the section's bound."
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "resolved",
+                "argv",
+                "inv",
+                "v",
+                "tool"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true,
+            "description": "The fields left out, whole, to bound the section's serialised JSON, in the order they were dropped, each at most once: resolved, then argv, then inv, then v, then tool. The bound is the reader's to state (parley-read: 512 UTF-8 bytes); a string or an object is never cut part-way."
+          }
+        }
+      },
+      "description": "One section per run that records names, in the order records first names it, and none for any other run (flyingrobots/parley#83). It states once what is true of every record of the run — which invocation it was and what became of it — rather than on each entry. Read off the window's records when the lens is built, so it cannot drift from the head it summarises. Part of the line budget.bytes bounds. Optional so that lines written under the earlier drafts still validate; parley-read always writes it."
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "run",
+          "seq"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
+          },
+          "event": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The named record's event token as the loader read it, a tool's own token included verbatim (flyingrobots/parley#77). Absent when the record carries none; never filled in."
+          },
+          "t": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one."
+          },
+          "code": {
+            "type": "string",
+            "format": "parley-vous-code",
+            "description": "On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in."
+          }
+        }
+      },
+      "description": "The records this result was built from, by (run, seq), never more than budget.records of them. Stored rather than recomputed: projecting down to a result is cheap and expanding back up may be impossible within a budget, so the way back has to be written here. A result is built from records, never from another result. Each entry may also carry a fixed summary of the record it names — event, t and, on an error or warning, its code — so a reader can choose what to open without opening it (flyingrobots/parley#77, flyingrobots/parley#83). What is true of the entry's whole run, its identity and outcome, is stated once in runs. The summary is read off the record when the lens is built and is part of the line budget.bytes bounds."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "parley-vous.lens"
+        },
+        "version": {
+          "const": "2.0.0",
+          "description": "Full validation is against the schema for this exact id and version (spec §4.5, §4.6)."
+        }
+      }
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "tool",
+        "v",
+        "hostname"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The program that emitted this line (spec §1.3)."
+        },
+        "v": {
+          "type": "string",
+          "minLength": 1,
+          "description": "That program's own version (spec §1.3)."
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Host, container, or pod hostname where the process ran (spec §1.3)."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "OS process ID when running in a host process; absent in browser/worker/WASM runtimes."
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional logical instance or worker ID when one process hosts multiple independent workers."
+        }
+      },
+      "description": "The process that emitted this line (spec §1.3)."
+    }
+  },
+  "if": {
+    "type": "object",
+    "required": [
+      "loss"
+    ],
+    "properties": {
+      "loss": {
+        "type": "object",
+        "required": [
+          "bound"
+        ],
+        "properties": {
+          "bound": {
+            "const": "none_in_scope"
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "type": "object",
+    "properties": {
+      "loss": {
+        "type": "object",
+        "properties": {
+          "excluded": {
+            "const": 0
+          },
+          "folded": {
+            "const": 0
+          }
+        }
+      }
+    }
+  }
+}

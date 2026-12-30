@@ -123,7 +123,7 @@ fn the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else(
             want.insert(format!("{name}@{version} {}", pointer(&place)));
         }
     }
-    assert_eq!(files, 42);
+    assert_eq!(files, 49);
     let have: BTreeSet<String> = integer_places()
         .map(|(id, version, pointer, min, max)| format!("{id}@{version} {pointer} [{min}, {max}]"))
         .collect();

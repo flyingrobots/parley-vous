@@ -7,6 +7,24 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-30
+
+Coordinated lockstep Parley-vous release aligning all five distribution surfaces (`parley-vous` on
+npm, `parley-vous` on PyPI, `parley-vous-core`, `parley-vous`, and `wesley-parley-vous` on
+crates.io) at `0.5.0` and freezing the 7 `2.0.0` `parley-vous.*` message schemas alongside their
+immutable `1.0.0` snapshots for multi-version validation.
+
+Released schema versions, snapshotted byte for byte at
+`schemas/released/<id>/<version>.schema.json` and immutable from this entry on (spec §4.5, §4.6):
+
+- `parley-vous.cache.hit` 2.0.0
+- `parley-vous.doctor.summary` 2.0.0
+- `parley-vous.end` 2.0.0
+- `parley-vous.history.transform` 2.0.0
+- `parley-vous.lens` 2.0.0
+- `parley-vous.query` 2.0.0
+- `parley-vous.redaction` 2.0.0
+
 ### Changed
 
 - **`parley-vous.doctor.summary` 2.0.0** names its claim, inputs, obligations and limitations (flyingrobots/parley-vous#592, RFC 0001 task T9, gate row F16, C10 Law of Non-Overstatement, OG-32). Adds `verdict` (`CONFORMS`, `PARTIAL`, `NON_CONFORMING`), `claim`, `inputs` (`stdout`, `stderr`, `receipt`, optional `exit_status`), `obligations` (`checked`, `skipped`), and `limitations` to `DoctorSummary`. `parley-vous doctor` adds `--claim CLAIM` (`run.conformance`, `receipt.conformance`, `schema.validation`, `protocol.envelope`), `--exit-status N` (reporting `R7.exit_status_mismatch` under spec §3.3 when it disagrees with the delivered `end.status`), and `--human` / `--humanize` rendered directly from the JSON verdict records. Exits `0` only on `CONFORMS` and `1` on `PARTIAL` or `NON_CONFORMING`. Hand-written fixtures live under `conformance/og/OG-32/`.

@@ -205,7 +205,7 @@ class Identity(unittest.TestCase):
         identity = Probe(ENGINE, MODULE, MemoryHost()).bridge_identity().decode("utf-8")
         self.assertEqual(
             identity,
-            '{"core":"0.4.0","schemaSetDigest":"%s","bridgeSetDigest":"%s"}'
+            '{"core":"0.5.0","schemaSetDigest":"%s","bridgeSetDigest":"%s"}'
             % (manifest["bundle"]["schemaSetDigest"], manifest["bridge"]["bridgeSetDigest"]),
         )
 
