@@ -14,7 +14,8 @@ mod read_query_common;
 
 use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
-    LoadedRecord, Outcome, QueryAnswer, Tier, View, on_failure_surface, rank_records,
+    LoadedRecord, Outcome, QueryAnswer, SchemaRef, Tier, UnvalidatedWhy, Validation, View,
+    on_failure_surface, rank_records,
 };
 use read_query_common::{
     DAY, Kind, T0, WIDE, World, at, dated, end, error, events, head, ids, millis, placed, request,
@@ -607,6 +608,34 @@ fn like(template: &LoadedRecord, run: &str, seq: u64, t: u64, members: &Value) -
     value["seq"] = json!(seq);
     value["t"] = json!(t);
     r.event = value["event"].as_str().map(str::to_owned);
+    r.validation = match value.get("_schema").and_then(Value::as_object) {
+        Some(s) => {
+            let id = s
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let version = s
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            if id.starts_with("parley-vous.") {
+                Validation::Validated {
+                    schema: SchemaRef { id, version },
+                }
+            } else {
+                Validation::Unvalidated {
+                    schema: Some(SchemaRef { id, version }),
+                    why: UnvalidatedWhy::ToolOwned,
+                }
+            }
+        }
+        None => Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef,
+        },
+    };
     r.value = value;
     r
 }

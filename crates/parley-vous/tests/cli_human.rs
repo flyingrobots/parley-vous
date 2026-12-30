@@ -677,3 +677,125 @@ fn query_human_states_unvalidated_count_when_nonzero() {
     let step = find_tally_step(&scene.receipts());
     assert_eq!(step["detail"]["validation"]["unvalidated"], 1);
 }
+
+fn seed_outcome_receipt(
+    dir: &Path,
+    run: &str,
+    base_t: u64,
+    with_error: bool,
+    end_status: u64,
+    end_version: &str,
+) {
+    let head = format!(
+        "{{\"event\":\"receipt.head\",\"t\":{base_t},\"seq\":1,\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"tool\":\"t\",\"v\":\"0.0.1\",\"argv\":[\"t\",\"run\"],\"resolved\":{{\"command\":\"run\"}},\"inputs\":[],\"effects\":{{\"reads\":[],\"writes\":[],\"network\":false,\"idempotent\":true}},\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}"
+    );
+    let mut lines = vec![head];
+    let mut seq = 2_u64;
+    if with_error {
+        lines.push(format!(
+            "{{\"event\":\"error\",\"t\":{},\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"code\":\"tool.boom\",\"problem\":\"failed\",\"_schema\":{{\"id\":\"parley-vous.error\",\"version\":\"1.0.0\"}}}}",
+            base_t + 1
+        ));
+        seq += 1;
+    }
+    lines.push(format!(
+        "{{\"event\":\"end\",\"t\":{},\"seq\":{seq},\"run\":\"{run}\",\"producer\":{{\"tool\":\"t\",\"v\":\"0.0.1\",\"hostname\":\"localhost\"}},\"status\":{end_status},\"receipt\":\"/work/.parley-vous/receipts/{run}.jsonl\",\"redacted\":false,\"_schema\":{{\"id\":\"parley-vous.end\",\"version\":\"{end_version}\"}}}}",
+        base_t + seq
+    ));
+    std::fs::write(
+        dir.join(format!("{run}.jsonl")),
+        format!("{}\n", lines.join("\n")),
+    )
+    .unwrap();
+}
+
+#[test]
+fn query_human_renders_200_reported_and_assessment_outcomes_on_every_run_line() {
+    let scene = Scene::new();
+    let receipts_dir = scene.dir("work").join(".parley-vous/receipts");
+    std::fs::create_dir_all(&receipts_dir).unwrap();
+
+    let runs = [
+        (
+            "01M826NYC9E28S33150VJB0001",
+            1_767_225_600_000_u64,
+            false,
+            0_u64,
+            "1.0.0",
+            &["reported=end(0)", "assessment=succeeded"][..],
+        ),
+        (
+            "01M826NYC9E28S33150VJB0002",
+            1_767_225_600_010,
+            false,
+            1,
+            "1.0.0",
+            &[
+                "reported=end(1)",
+                "assessment=not_established",
+                "tool_defined_status",
+            ],
+        ),
+        (
+            "01M826NYC9E28S33150VJB0003",
+            1_767_225_600_020,
+            true,
+            0,
+            "1.0.0",
+            &[
+                "reported=end(0)",
+                "assessment=not_established",
+                "records_conflict",
+            ],
+        ),
+        (
+            "01M826NYC9E28S33150VJB0004",
+            1_767_225_600_030,
+            true,
+            2,
+            "1.0.0",
+            &["reported=end(2)", "assessment=failed"],
+        ),
+        (
+            "01M826NYC9E28S33150VJB0005",
+            1_767_225_600_040,
+            false,
+            0,
+            "99.0.0",
+            &[
+                "reported=not_interpreted",
+                "unread",
+                "assessment=not_established",
+                "records_not_interpreted",
+            ],
+        ),
+    ];
+    for (run, t, with_err, status, ver, _) in runs {
+        seed_outcome_receipt(&receipts_dir, run, t, with_err, status, ver);
+    }
+
+    let out = scene.cli_raw(&[
+        "query",
+        "--human",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_eq!(out.status, Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+
+    for (run, _, _, _, _, expected) in runs {
+        let line = out
+            .stdout
+            .lines()
+            .find(|l| l.starts_with(&format!("  {run} ")))
+            .unwrap_or_else(|| panic!("missing run line for {run} in:\n{}", out.stdout));
+        for needle in expected {
+            assert!(
+                line.contains(needle),
+                "expected {needle:?} on run line for {run}: {line}"
+            );
+        }
+    }
+}

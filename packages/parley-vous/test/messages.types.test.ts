@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type { Messages } from "../src/index.ts";
 import type { InputDescriptor, Messages as WriteMessages } from "../src/write/index.ts";
 import type { Bookkeeping } from "../src/core/contracts.ts";
-import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
+import { DROPPABLE, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type LossBound, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
 
 // Oracle: the line shapes are spec §1.3 and each message's schema under `schemas/`; the run id and
 // receipt path follow the `parley-vous-run-id` and `parley-vous-absolute-path` formats.
@@ -92,19 +92,41 @@ export const windowNullTo: QueryWindow = { from: 0, to: null };
 export const ref: RecordRef = { run: RUN, seq: 1 };
 // @ts-expect-error a lens entry's `code` is absent when unknown, never null.
 export const entryNullCode: LensEntry = { run: RUN, seq: 1, code: null };
-// @ts-expect-error a run section's `reason` is one of the lens's reasons.
-export const sectionReason: RunSection = { run: RUN, outcome: "undetermined", reason: "lost" };
+const validReported: Messages.ReportedOutcome = { terminal: "end", code: 0 };
+const validAssessment: Messages.OutcomeAssessment = { status: "succeeded" };
+// @ts-expect-error a run section's `assessment.status` is one of the lens 2.0.0 closed statuses.
+export const sectionAssessmentStatus: RunSection = { run: RUN, reported: validReported, assessment: { status: "undetermined" } };
+// @ts-expect-error a run section's `reported.terminal` is one of the lens 2.0.0 closed terminal kinds.
+export const sectionReportedTerminal: RunSection = { run: RUN, reported: { terminal: "unknown" }, assessment: validAssessment };
 // @ts-expect-error a run section's `tool` is absent when unknown, never null.
-export const sectionNullTool: RunSection = { run: RUN, tool: null };
+export const sectionNullTool: RunSection = { run: RUN, reported: validReported, assessment: validAssessment, tool: null };
 
-// --- The reader's runtime vocabularies list every token of the generated unions. ---
-// Each list `satisfies` its union, so it holds no other token; these hold when it leaves none out.
+// --- The reader's runtime vocabularies and contract unions match the generated message unions. ---
+// Each pair checks coverage without self-tautologies so a generated union cannot drift silently.
 type Covers<Union, Listed> = [Exclude<Union, Listed>] extends [never] ? true : false;
 export const viewsCovered: Covers<Messages.ReadQuery["view"], (typeof VIEWS)[number]> = true;
 export const lensViewsCovered: Covers<Messages.Lens["view"], (typeof VIEWS)[number]> = true;
-export const outcomesCovered: Covers<typeof OUTCOMES[number], (typeof OUTCOMES)[number]> = true;
-export const reasonsCovered: Covers<typeof UNDETERMINED_REASONS[number], (typeof UNDETERMINED_REASONS)[number]> = true;
 export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;
+export const bookkeepingOpsCovered: Covers<Messages.BookkeepingOp, Bookkeeping["op"]> = true;
+export const bookkeepingOpsExact: Covers<Bookkeeping["op"], Messages.BookkeepingOp> = true;
+export const lossBoundsCovered: Covers<Messages.LensLoss["bound"], LossBound> = true;
+export const lossBoundsExact: Covers<LossBound, Messages.LensLoss["bound"]> = true;
+export const assessmentStatusesCovered: Covers<
+  Messages.OutcomeAssessment["status"],
+  "succeeded" | "failed" | "not_established" | "not_assessed"
+> = true;
+export const assessmentStatusesExact: Covers<
+  "succeeded" | "failed" | "not_established" | "not_assessed",
+  Messages.OutcomeAssessment["status"]
+> = true;
+export const reportedTerminalsCovered: Covers<
+  Messages.ReportedOutcome["terminal"],
+  "conflicting" | "end_unusable" | "end" | "startup_failed" | "not_interpreted" | "none_in_window"
+> = true;
+export const reportedTerminalsExact: Covers<
+  "conflicting" | "end_unusable" | "end" | "startup_failed" | "not_interpreted" | "none_in_window",
+  Messages.ReportedOutcome["terminal"]
+> = true;
 
 // --- The reader's types stay readonly where they were before they were generated: every named
 // field, nested object and array below. Values inside `resolved` are unknown JSON and are not. ---

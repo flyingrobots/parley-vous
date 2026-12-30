@@ -1310,6 +1310,249 @@ fn read_preserves_explicit_sources_when_builtin_discovery_enabled() {
 }
 
 #[test]
+fn direct_bootstrap_with_inv_emits_inv_derivation_in_canonical_order_and_matches_receipt_inputs() {
+    // Oracle: RFC 0001 Table 5 (`parley-vous.run.bootstrap` carries `inv_derivation: "core/1"`
+    // whenever `inv` is present, in canonical key order, passing `Validator::shipped()` and
+    // agreeing with `receipt.inputs` in the same direct run).
+    use parley_vous_core::digest::sha256_hex;
+    use parley_vous_core::messages::InputDescriptor;
+    use parley_vous_core::port::Access;
+    use parley_vous_core::read::{SchemaRef as ReadSchemaRef, Validation, Validator};
+    use parley_vous_core::write::{INV_DERIVATION, Question, SecretSet};
+
+    let mut w = World::new();
+    let input_bytes = b"hello direct bootstrap\n";
+    w.fs.create_new("/work/data.txt", input_bytes, Access::Default)
+        .unwrap();
+    let receipt_path = "/work/receipt.jsonl";
+    w.fs.create_new(receipt_path, b"", Access::OwnerOnly)
+        .unwrap();
+
+    let resolved = json!({"command": "count", "file": "data.txt"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let expected_inv = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    }
+    .inv(
+        &SecretSet::none(),
+        &[InputDescriptor {
+            path: "data.txt".to_owned(),
+            role: Some("file".to_owned()),
+            sha256: Some(sha256_hex(input_bytes)),
+            error: None,
+            from: None,
+            origin: None,
+            extra: serde_json::Map::new(),
+        }],
+    )
+    .unwrap()
+    .expect("bound input produces inv");
+
+    let mut b = Bridge::new();
+    let direct_req = json!({
+        "tool": "count",
+        "version": "0.1.0",
+        "runId": "01M81NYC9E28S33150VJB8ZP7E",
+        "session": "ses-direct",
+        "dryRun": true,
+        "cwd": "/work",
+        "receiptPath": receipt_path,
+        "receiptDir": "/work",
+        "command": "count",
+        "resolvedJson": "{\"command\":\"count\",\"file\":\"data.txt\"}",
+        "inputs": [{"path": "data.txt", "role": "file"}],
+        "secretValues": [],
+        "headRedacted": false,
+        "schemas": []
+    });
+    let begun = value(b.direct_run(&mut w.host(), &serde_json::to_vec(&direct_req).unwrap()));
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+
+    let boot = value(b.writer_operation(
+        &mut w.host(),
+        run,
+        &serde_json::to_vec(&json!({"operation": "bootstrap", "inv": expected_inv})).unwrap(),
+    ));
+    assert_eq!(code(&boot), "write.written", "{boot}");
+
+    let head = value(
+        b.writer_operation(
+            &mut w.host(),
+            run,
+            &serde_json::to_vec(&json!({
+                "operation": "head",
+                "record": {
+                    "event": "receipt.head",
+                    "tool": "count",
+                    "v": "0.1.0",
+                    "inv": expected_inv,
+                    "inv_derivation": INV_DERIVATION,
+                    "session": "ses-direct",
+                    "argv": ["count", "data.txt"],
+                    "resolved": {"command": "count", "file": "data.txt"},
+                    "inputs": [{"path": "data.txt", "role": "file"}],
+                    "effects": {
+                        "reads": ["<cwd>/**"],
+                        "writes": [],
+                        "network": false,
+                        "idempotent": true
+                    },
+                    "dry_run": true,
+                    "_schema": {"id": "parley-vous.receipt.head", "version": "1.0.0"}
+                }
+            }))
+            .unwrap(),
+        ),
+    );
+    assert_eq!(code(&head), "write.written", "{head}");
+
+    let read_in = value(b.input(
+        &mut w.host(),
+        run,
+        &serde_json::to_vec(&json!({"action": "read", "path": "data.txt"})).unwrap(),
+    ));
+    assert_eq!(code(&read_in), "input.read", "{read_in}");
+
+    let finalised = value(b.input(
+        &mut w.host(),
+        run,
+        &serde_json::to_vec(&json!({"action": "finalise"})).unwrap(),
+    ));
+    assert_eq!(code(&finalised), "input.finalised", "{finalised}");
+
+    let ended = value(b.end(&mut w.host(), run, 0));
+    assert_eq!(code(&ended), "run.ended", "{ended}");
+
+    let stdout = w.stdout();
+    let bootstrap_raw = stdout.lines().next().expect("bootstrap line on stdout");
+    let bootstrap: Value = serde_json::from_str(bootstrap_raw).unwrap();
+    assert_eq!(bootstrap["event"], "run");
+    assert_eq!(bootstrap["inv"].as_str(), Some(expected_inv.as_str()));
+    assert_eq!(bootstrap["inv_derivation"].as_str(), Some(INV_DERIVATION));
+
+    let top_level_keys: Vec<&str> = bootstrap
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        top_level_keys,
+        [
+            "event",
+            "t",
+            "seq",
+            "run",
+            "producer",
+            "tool",
+            "v",
+            "inv",
+            "inv_derivation",
+            "session",
+            "paths",
+            "dry_run",
+            "_schema",
+        ],
+        "bootstrap top-level keys out of canonical order: {bootstrap_raw}"
+    );
+
+    let validator = Validator::shipped();
+    assert_eq!(
+        validator.validate(&bootstrap),
+        Validation::Validated {
+            schema: ReadSchemaRef {
+                id: "parley-vous.run.bootstrap".to_owned(),
+                version: "1.0.0".to_owned(),
+            },
+        }
+    );
+
+    let receipt_text = String::from_utf8(w.fs.read(receipt_path).unwrap()).unwrap();
+    let receipt_inputs = receipt_text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|line| line["event"] == "receipt.inputs")
+        .expect("receipt.inputs emitted in direct run");
+    assert_eq!(
+        validator.validate(&receipt_inputs),
+        Validation::Validated {
+            schema: ReadSchemaRef {
+                id: "parley-vous.receipt.inputs".to_owned(),
+                version: "1.0.0".to_owned(),
+            },
+        }
+    );
+    assert_eq!(bootstrap["inv"], receipt_inputs["inv"]);
+    assert_eq!(
+        bootstrap["inv_derivation"],
+        receipt_inputs["inv_derivation"]
+    );
+}
+
+#[test]
+fn direct_bootstrap_without_inv_omits_inv_and_inv_derivation_and_validates() {
+    // Oracle: RFC 0001 Table 5: omitting `inv` omits both `inv` and `inv_derivation` and passes
+    // `Validator::shipped()`.
+    use parley_vous_core::port::Access;
+    use parley_vous_core::read::{SchemaRef as ReadSchemaRef, Validation, Validator};
+
+    let mut w = World::new();
+    let receipt_path = "/work/receipt.jsonl";
+    w.fs.create_new(receipt_path, b"", Access::OwnerOnly)
+        .unwrap();
+
+    let mut b = Bridge::new();
+    let direct_req = json!({
+        "tool": "count",
+        "version": "0.1.0",
+        "runId": "01M81NYC9E28S33150VJB8ZP7F",
+        "session": "ses-direct",
+        "dryRun": false,
+        "cwd": "/work",
+        "receiptPath": receipt_path,
+        "receiptDir": "/work",
+        "command": "count",
+        "resolvedJson": "{\"command\":\"count\"}",
+        "inputs": [],
+        "secretValues": [],
+        "headRedacted": false,
+        "schemas": []
+    });
+    let begun = value(b.direct_run(&mut w.host(), &serde_json::to_vec(&direct_req).unwrap()));
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+
+    let boot = value(b.writer_operation(
+        &mut w.host(),
+        run,
+        &serde_json::to_vec(&json!({"operation": "bootstrap"})).unwrap(),
+    ));
+    assert_eq!(code(&boot), "write.written", "{boot}");
+
+    let stdout = w.stdout();
+    let bootstrap_raw = stdout.lines().next().expect("bootstrap line on stdout");
+    let bootstrap: Value = serde_json::from_str(bootstrap_raw).unwrap();
+    assert_eq!(bootstrap["event"], "run");
+    assert!(bootstrap.get("inv").is_none(), "{bootstrap_raw}");
+    assert!(bootstrap.get("inv_derivation").is_none(), "{bootstrap_raw}");
+    assert_eq!(
+        Validator::shipped().validate(&bootstrap),
+        Validation::Validated {
+            schema: ReadSchemaRef {
+                id: "parley-vous.run.bootstrap".to_owned(),
+                version: "1.0.0".to_owned(),
+            },
+        }
+    );
+}
+
+#[test]
 fn a_read_accepts_schema_valid_query_200_with_asker_on_behalf_of_and_matching_authority() {
     use parley_vous_core::read::{Validation, Validator};
 

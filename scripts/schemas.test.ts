@@ -299,7 +299,8 @@ describe("schemas/", () => {
       expect(lens({ ...okLens, loss: { bound: "count_only", by: [], excluded: -1 } })).toBe(false);
       // A lossless view is the identity on its window: nothing excluded, and it must say 0.
       expect(lens({ ...okLens, view: "everything", loss: { bound: "none_in_scope", by: [], excluded: 0, folded: 0 } })).toBe(true);
-      expect(lens({ ...okLens, view: "everything", loss: { bound: "none", excluded: 1 } })).toBe(false);
+      expect(lens({ ...okLens, view: "everything", loss: { bound: "none_in_scope", by: [], excluded: 1, folded: 0 } })).toBe(false);
+      expect(lens({ ...okLens, view: "everything", loss: { bound: "none_in_scope", by: [], excluded: 0, folded: 1 } })).toBe(false);
       // The way back to the records is (run, seq) pairs; seq 0 is the bootstrap line.
       expect(lens({ ...okLens, records: [] })).toBe(true);
       expect(lens({ ...okLens, records: [{ run: "q", seq: 0 }] })).toBe(true);
