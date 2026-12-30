@@ -417,7 +417,7 @@ const jsonResponse = (status: number, body?: unknown, headers?: Record<string, s
     headers: { "content-type": "application/json", ...headers },
   });
 
-describe.skip("lockstep-publish resilient retries, staging resume, and verification (#805)", () => {
+describe("lockstep-publish resilient retries, staging resume, and verification (#805)", () => {
   test("live adapter retries transient HTTP 500, HTTP 429, and network errors in inspect and verify", async () => {
     const dir = makeTmp("lockstep-http-retry-");
     const { manifest } = stageArtifacts(dir, "0.4.0");

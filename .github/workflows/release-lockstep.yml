@@ -92,6 +92,10 @@ on:
         description: "Optional upload-release-evidence.yml run ID holding artifact `release-evidence` with root file `release-evidence.json` (mutually exclusive with evidence_report_path)"
         type: string
         default: ""
+      resume_run_id:
+        description: "Optional prior release-lockstep.yml run ID at this same commit whose lockstep-meta receipts should be restored before resuming publication (e.g. after approving staged npm 2FA)"
+        type: string
+        default: ""
       publish_pypi_only:
         description: "Publish only the verified Python wheel to PyPI via OIDC (requires dry_run: false and reviewed evidence with artifact pypi-parley-vous and cell pypi)"
         type: boolean
@@ -165,6 +169,29 @@ jobs:
           fi
           if [ "$run_status" != "completed" ] || [ "$run_conclusion" != "success" ]; then
             echo "::error::candidate_run_id ${CANDIDATE_RUN_ID} did not complete successfully (status=${run_status}, conclusion=${run_conclusion})" >&2
+            exit 1
+          fi
+
+      - name: Verify resume_run_id commit and workflow binding (if provided)
+        if: inputs.resume_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$RESUME_RUN_ID" | grep -Eq '^[0-9]+$'; then
+            echo "::error::resume_run_id must be a numeric GitHub Actions workflow run ID" >&2
+            exit 1
+          fi
+          meta="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RESUME_RUN_ID}" --jq '[.head_sha, .path] | @tsv')"
+          IFS=$'\t' read -r run_sha run_path <<< "$meta"
+          if [ "$run_sha" != "$EXPECTED_SHA" ]; then
+            echo "::error::resume_run_id ${RESUME_RUN_ID} ran on commit ${run_sha}, expected ${EXPECTED_SHA}" >&2
+            exit 1
+          fi
+          if [ "$run_path" != ".github/workflows/release-lockstep.yml" ]; then
+            echo "::error::resume_run_id ${RESUME_RUN_ID} came from ${run_path}, expected .github/workflows/release-lockstep.yml" >&2
             exit 1
           fi
 
@@ -399,6 +426,8 @@ jobs:
       packaged: ${{ steps.pack.outputs.packaged }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
@@ -459,6 +488,16 @@ jobs:
             --manifest scripts/inventories/parley-vous.crate.json --human
           bun run release-gate -- check-inventory "$RUNNER_TEMP/release-crates/wesley-parley-vous-${VERSION}.crate" \
             --manifest scripts/inventories/wesley-parley-vous.crate.json --human
+      - name: Verify crate schema eligibility and core identity
+        if: steps.pack.outputs.packaged == 'true'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          bun run release-check -- --phase publication \
+            --artifact "$RUNNER_TEMP/release-crates/parley-vous-core-${VERSION}.crate" \
+            --artifact "$RUNNER_TEMP/release-crates/parley-vous-${VERSION}.crate" \
+            --human
+          bun run release-gate -- verify-core "$RUNNER_TEMP/release-crates/parley-vous-${VERSION}.crate"
       - uses: actions/upload-artifact@v4
         with:
           name: lockstep-crates
@@ -576,6 +615,9 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: read
+    outputs:
+      verdict_status: ${{ steps.publish-lockstep.outputs.verdict_status }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -626,6 +668,24 @@ jobs:
             --manifest release-meta/artifacts.json \
             --artifacts-dir release-assets
 
+      - name: Download prior lockstep-meta receipts (when resume_run_id is provided)
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lockstep-meta
+          path: release-assets/prior-meta
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore prior receipts for resume (when resume_run_id is provided)
+        if: inputs.resume_run_id != ''
+        run: |
+          set -euo pipefail
+          mkdir -p release-meta/receipts
+          if [ -d release-assets/prior-meta/receipts ]; then
+            cp -f release-assets/prior-meta/receipts/*.json release-meta/receipts/ 2>/dev/null || true
+          fi
+
       - name: Authenticate with crates.io (OIDC trusted publishing)
         uses: rust-lang/crates-io-auth-action@v1
         id: crates-auth
@@ -660,26 +720,43 @@ jobs:
             --cell crates-wesley
 
       - name: Publish all 5 surfaces in order with receipts and digest-verified resume
+        id: publish-lockstep
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: |
+          set -euo pipefail
           bun scripts/lockstep-publish.ts publish \
             --manifest release-meta/artifacts.json \
             --artifacts-dir release-assets \
             --receipts-dir release-meta/receipts \
-            --verdict release-meta/verdict.json
+            --verdict release-meta/verdict.json \
+            --allow-staged
+          verdict_status="$(jq -r '.status // "incomplete"' release-meta/verdict.json)"
+          echo "verdict_status=${verdict_status}" >> "$GITHUB_OUTPUT"
+
+      - name: Emit lockstep publication digest summary
+        if: always()
+        run: |
+          if [ -f release-meta/artifacts.json ]; then
+            bun scripts/lockstep-publish.ts summary \
+              --manifest release-meta/artifacts.json \
+              --receipts-dir release-meta/receipts \
+              --verdict release-meta/verdict.json \
+              --run-id "${{ github.run_id }}" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lockstep-meta
           path: release-meta
+          overwrite: true
           if-no-files-found: warn
           retention-days: 30
 
   verify:
     needs: [gate, publish]
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.publish.result == 'success' && needs.gate.outputs.dry_run != 'true' }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.publish.result == 'success' && needs.publish.outputs.verdict_status == 'complete' && needs.gate.outputs.dry_run != 'true' }}
     # D3: GitHub-hosted runner for independent post-publish verification.
     runs-on: ubuntu-latest
     steps:
@@ -701,6 +778,7 @@ jobs:
         with:
           name: lockstep-verified-meta
           path: release-meta
+          overwrite: true
           if-no-files-found: error
           retention-days: 30
 
@@ -800,6 +878,36 @@ jobs:
           else
             cat release-assets/crates/crates-dry-run.txt
           fi
+      - name: Emit dry-run artifact digest summary
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          NPM_FILE: ${{ needs.build-npm.outputs.tarball }}
+          NPM_SHA: ${{ needs.build-npm.outputs.sha256 }}
+          PY_FILE: ${{ needs.build-python.outputs.wheel }}
+          PY_SHA: ${{ needs.build-python.outputs.sha256 }}
+          CRATES_PACKAGED: ${{ needs.build-crates.outputs.packaged }}
+        run: |
+          {
+            echo "### Lockstep dry-run artifact digests (\`v${VERSION}\`)"
+            echo ""
+            echo "| Surface | Package | Registry | File | SHA-256 |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| \`npm-parley-vous\` | \`parley-vous\` | npm | \`${NPM_FILE}\` | \`${NPM_SHA}\` |"
+            echo "| \`pypi-parley-vous\` | \`parley-vous\` | pypi | \`${PY_FILE}\` | \`${PY_SHA}\` |"
+            if [ "$CRATES_PACKAGED" = "true" ]; then
+              for entry in \
+                "crates-parley-vous-core:parley-vous-core:parley-vous-core-${VERSION}.crate" \
+                "crates-parley-vous:parley-vous:parley-vous-${VERSION}.crate" \
+                "crates-wesley-parley-vous:wesley-parley-vous:wesley-parley-vous-${VERSION}.crate"; do
+                IFS=: read -r sid pkg fname <<< "$entry"
+                digest="$(awk -v f="$fname" '$2 == f { print $1 }' release-assets/crates/SHA256SUMS)"
+                echo "| \`${sid}\` | \`${pkg}\` | crates.io | \`${fname}\` | \`${digest}\` |"
+              done
+            else
+              echo "| \`crates-*\` | \`parley-vous-core\`, \`parley-vous\`, \`wesley-parley-vous\` | crates.io | _(dry-run check only)_ | — |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Offer npm tarball as a dry run
         run: |
           TARBALL="$GITHUB_WORKSPACE/release-assets/npm/${{ needs.build-npm.outputs.tarball }}"

@@ -420,7 +420,7 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
 
   test("GATE-10b: release-lockstep.yml authenticates all cross-run artifact downloads with actions:read and github-token", () => {
     const all = jobs("release-lockstep.yml");
-    for (const jobName of ["build-npm", "build-python", "build-crates", "evidence", "publish-pypi-only"] as const) {
+    for (const jobName of ["build-npm", "build-python", "build-crates", "evidence", "publish", "publish-pypi-only"] as const) {
       const job = all[jobName]!;
       expect(job.permissions?.actions, `${jobName} job must grant actions: read`).toBe("read");
       const downloadSteps = job.steps.filter(
@@ -539,7 +539,7 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(lockstep["build-python"]!.if).toContain("inputs.candidate_run_id != ''");
   });
 
-  test.skip("GATE-10e: release-lockstep.yml supports resume_run_id receipt restore, overwrite uploads, crate publication checks, and step summary (#805)", () => {
+  test("GATE-10e: release-lockstep.yml supports resume_run_id receipt restore, overwrite uploads, crate publication checks, and step summary (#805)", () => {
     const parsed = Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows/release-lockstep.yml"), "utf8")) as {
       on: { workflow_dispatch: { inputs: Record<string, { type?: string; default?: unknown }> } };
       jobs: Record<string, Job & { outputs?: Record<string, string> }>;
