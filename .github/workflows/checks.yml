@@ -517,6 +517,7 @@ jobs:
             --manifest scripts/inventories/parley-vous.crate.json --human
           bun run release-gate -- check-inventory "target/package/wesley-parley-vous-${VERSION}.crate" \
             --manifest scripts/inventories/wesley-parley-vous.crate.json --human
+          PARLEY_VOUS_VERIFY_CRATE_INVENTORIES=1 bun test scripts/artifact-inventory.test.ts -t "cargo package"
 
   cargo-lint-doc:
     needs: [plan]

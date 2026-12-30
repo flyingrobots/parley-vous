@@ -3,12 +3,14 @@
   "kind": "crate",
   "exact": {
     ".cargo_vcs_info.json": "manifest",
+    "Cargo.lock": "manifest",
     "Cargo.toml": "manifest",
     "Cargo.toml.orig": "manifest",
-    "core-identity.json": "wasm-core",
     "LICENSE": "legal",
     "NOTICE": "legal",
-    "README.md": "documentation",
+    "core-identity.json": "wasm-core",
+    "examples/conformance_lines.rs": "documentation",
+    "examples/native_tool.rs": "documentation",
     "src/adapter.rs": "runtime-module",
     "src/bin/parley-vous/main.rs": "entrypoint",
     "src/cli/arguments.rs": "runtime-module",
@@ -25,11 +27,19 @@
     "src/host_context/tests.rs": "runtime-module",
     "src/host_context/unix.rs": "runtime-module",
     "src/lib.rs": "entrypoint",
-    "src/ports.rs": "runtime-module"
+    "src/ports.rs": "runtime-module",
+    "tests/cli.rs": "runtime-module",
+    "tests/cli_doctor_claim.rs": "runtime-module",
+    "tests/cli_human.rs": "runtime-module",
+    "tests/filesystem.rs": "runtime-module",
+    "tests/host_context.rs": "runtime-module",
+    "tests/native.rs": "runtime-module"
   },
   "patterns": [],
   "required": [
     "Cargo.toml",
+    "LICENSE",
+    "NOTICE",
     "core-identity.json",
     "src/lib.rs"
   ]

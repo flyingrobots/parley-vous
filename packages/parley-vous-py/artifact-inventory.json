@@ -20,18 +20,42 @@
   },
   "patterns": [
     {
-      "glob": "parley_vous_py-*.dist-info/*",
+      "glob": "parley_vous-*.dist-info/licenses/*",
+      "reason": "legal"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/LICENSE*",
+      "reason": "legal"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/NOTICE*",
+      "reason": "legal"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/METADATA",
       "reason": "manifest"
     },
     {
-      "glob": "parley_vous_py-*.dist-info/licenses/*",
-      "reason": "legal"
+      "glob": "parley_vous-*.dist-info/WHEEL",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/RECORD",
+      "reason": "manifest"
+    },
+    {
+      "glob": "parley_vous-*.dist-info/top_level.txt",
+      "reason": "manifest"
     }
   ],
   "required": [
     "parley_vous/__init__.py",
     "parley_vous/core/identity.json",
     "parley_vous/core/parley-vous.wasm",
-    "parley_vous/py.typed"
+    "parley_vous/py.typed",
+    "parley_vous_bridge.py",
+    "parley_vous_bridge.pyi",
+    "parley_vous_messages.py",
+    "parley_vous_messages.pyi"
   ]
 }
