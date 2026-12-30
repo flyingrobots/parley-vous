@@ -520,6 +520,200 @@ function declaredUnder(dir: string, code: RegExp, skip: (file: string) => string
 }
 
 /**
+ * Strip `#[cfg(test)]`-gated Rust items (inline `mod tests { ... }`, `fn ... { ... }`,
+ * external `mod foo;`) while respecting Rust strings, raw strings, comments, and nested block
+ * comments. Returns the non-test source plus any external test module names (`mod foo;`).
+ */
+export function stripRustCfgTest(source: string): { code: string; externalMods: string[] } {
+  const n = source.length;
+  const externalMods: string[] = [];
+  let out = "";
+  let i = 0;
+
+  const skipCommentOrLiteral = (pos: number): number => {
+    const ch = source[pos];
+    const next = source[pos + 1];
+    if (ch === "/" && next === "/") {
+      let p = pos + 2;
+      while (p < n && source[p] !== "\n") p++;
+      return p;
+    }
+    if (ch === "/" && next === "*") {
+      let p = pos + 2;
+      let depth = 1;
+      while (p < n && depth > 0) {
+        if (source[p] === "/" && source[p + 1] === "*") { depth++; p += 2; }
+        else if (source[p] === "*" && source[p + 1] === "/") { depth--; p += 2; }
+        else p++;
+      }
+      return p;
+    }
+    // Raw string literals: r"...", r#"..."#, br#"..."#
+    if ((ch === "r" || (ch === "b" && next === "r")) && (pos === 0 || !/[A-Za-z0-9_]/.test(source[pos - 1]!))) {
+      let p = ch === "b" ? pos + 2 : pos + 1;
+      let hashes = 0;
+      while (p < n && source[p] === "#") { hashes++; p++; }
+      if (source[p] === '"') {
+        p++;
+        const close = '"' + "#".repeat(hashes);
+        const end = source.indexOf(close, p);
+        return end === -1 ? n : end + close.length;
+      }
+    }
+    if (ch === '"' || (ch === "b" && next === '"')) {
+      let p = ch === "b" ? pos + 2 : pos + 1;
+      while (p < n) {
+        if (source[p] === "\\") { p += 2; continue; }
+        if (source[p] === '"') return p + 1;
+        p++;
+      }
+      return n;
+    }
+    if (ch === "'" || (ch === "b" && next === "'")) {
+      // Distinguish char literal ('a', '\n', '\x7f', '\u{...}') from lifetime ('static, 'a).
+      const q = ch === "b" ? pos + 1 : pos;
+      if (source[q + 1] === "\\") {
+        let p = q + 2;
+        if (p < n) p++;
+        while (p < n && source[p] !== "'" && source[p] !== "\n") p++;
+        return source[p] === "'" ? p + 1 : pos + 1;
+      }
+      if (q + 2 < n && source[q + 2] === "'") return q + 3;
+    }
+    return pos;
+  };
+
+  const skipWsAndAttrs = (pos: number): number => {
+    let p = pos;
+    while (p < n) {
+      while (p < n && /\s/.test(source[p]!)) p++;
+      const after = skipCommentOrLiteral(p);
+      if (after > p) { p = after; continue; }
+      if (source[p] === "#" && source[p + 1] === "[") {
+        let depth = 0;
+        while (p < n) {
+          const lit = skipCommentOrLiteral(p);
+          if (lit > p) { p = lit; continue; }
+          if (source[p] === "[") depth++;
+          else if (source[p] === "]") { depth--; p++; if (depth === 0) break; continue; }
+          p++;
+        }
+        continue;
+      }
+      break;
+    }
+    return p;
+  };
+
+  while (i < n) {
+    const lit = skipCommentOrLiteral(i);
+    if (lit > i) {
+      out += source.slice(i, lit);
+      i = lit;
+      continue;
+    }
+    if (source[i] === "#" && source.slice(i).match(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/)) {
+      const m = source.slice(i).match(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/)!;
+      let p = skipWsAndAttrs(i + m[0].length);
+      // External test module declaration: `[pub(...)] mod <ident>;`
+      const extMod = source.slice(p).match(/^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/);
+      if (extMod) {
+        externalMods.push(extMod[1]!);
+        i = p + extMod[0].length;
+        continue;
+      }
+      // Distinguish module/block-level Rust items (mod, fn, struct, enum, impl, const, etc.) from
+      // comma-delimited struct fields, enum variants, or arguments after optional visibility.
+      const afterVis = source.slice(p).replace(/^pub(?:\s*\([^)]*\))?\s+/, "");
+      const isItem = /^(?:(?:default\s+)?(?:unsafe\s+)?(?:async\s+)?(?:const\s+)?(?:extern(?:\s+"[^"]*")?\s+)?(?:fn|mod|struct|enum|union|trait|impl|type|const|static|use|macro_rules\s*!))\b/.test(afterVis);
+
+      let braceDepth = 0;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      let sawBrace = false;
+      while (p < n) {
+        const inner = skipCommentOrLiteral(p);
+        if (inner > p) { p = inner; continue; }
+        const c = source[p];
+        if (c === "{") { braceDepth++; sawBrace = true; p++; }
+        else if (c === "}") {
+          if (braceDepth === 0) break; // Enclosing block/struct/enum end: do not consume.
+          braceDepth--;
+          p++;
+          if (sawBrace && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+            if (!isItem) {
+              // Consume optional trailing comma on a struct-style enum variant (`#[cfg(test)] V { ... },`).
+              const nextNonWs = skipWsAndAttrs(p);
+              if (source[nextNonWs] === ",") p = nextNonWs + 1;
+            }
+            break;
+          }
+        } else if (c === "(") { parenDepth++; p++; }
+        else if (c === ")") {
+          if (parenDepth === 0) break; // Enclosing call/tuple end: do not consume.
+          parenDepth--;
+          p++;
+        } else if (c === "[") { bracketDepth++; p++; }
+        else if (c === "]") {
+          if (bracketDepth === 0) break;
+          bracketDepth--;
+          p++;
+        } else if (c === ";" && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+          p++;
+          break;
+        } else if (!isItem && c === "," && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+          p++;
+          break;
+        } else {
+          p++;
+        }
+      }
+      i = p;
+      continue;
+    }
+    out += source[i];
+    i++;
+  }
+  return { code: out, externalMods };
+}
+
+/**
+ * Scan production Rust source under `<crate>/src/` for declared protocol schema pairs, excluding
+ * `#[cfg(test)]` items and `#[cfg(test)] mod <name>;` files.
+ */
+function declaredUnderRustCrate(root: string): Pair[] {
+  const testsPrefix = join(root, "tests") + "/";
+  const files = codeFiles(root, /\.rs$/).filter((f) => !f.startsWith(testsPrefix));
+  const parsed = new Map<string, { code: string; externalMods: string[] }>();
+  const excludedFiles = new Set<string>();
+  const excludedDirs = new Set<string>();
+
+  for (const f of files) {
+    const result = stripRustCfgTest(readFileSync(f, "utf8"));
+    parsed.set(f, result);
+    const parent = join(f, "..");
+    for (const modName of result.externalMods) {
+      excludedFiles.add(join(parent, `${modName}.rs`));
+      excludedDirs.add(join(parent, modName) + "/");
+      // Handle `mod foo;` inside a non-mod.rs file (e.g., `src/read.rs` -> `src/read/foo.rs`).
+      const stem = basename(f, ".rs");
+      if (stem !== "mod" && stem !== "lib" && stem !== "main") {
+        excludedFiles.add(join(parent, stem, `${modName}.rs`));
+        excludedDirs.add(join(parent, stem, modName) + "/");
+      }
+    }
+  }
+
+  const out = new Map<string, Pair>();
+  for (const f of files) {
+    if (excludedFiles.has(f)) continue;
+    if ([...excludedDirs].some((d) => f.startsWith(d))) continue;
+    for (const p of declaredIn(parsed.get(f)!.code)) out.set(key(p), p);
+  }
+  return [...out.values()];
+}
+
+/**
  * An unpacked `.crate`: the directory `cargo package` lays out. The core crate embeds the set as
  * files, `schema-data/schemas/`, beside the generation manifest whose `schemaSetDigest` is the
  * identity the core reports (crates/parley-vous-core/src/bridge/identity.rs). Another crate links
@@ -535,7 +729,7 @@ function readCrateDir(root: string, as: Pick<Inventory, "source" | "path" | "sha
   const name = typeof manifest.package?.name === "string" ? manifest.package.name : base.name;
   const version = typeof manifest.package?.version === "string" ? manifest.package.version : null;
   const home = ctx.crates.get(name);
-  const found = { ...base, name, version, declared: declaredUnder(root, /\.rs$/), modules: modulesIn(root, ctx.wanted), ...(home ? { home } : {}) };
+  const found = { ...base, name, version, declared: declaredUnderRustCrate(root), modules: modulesIn(root, ctx.wanted), ...(home ? { home } : {}) };
   const unreadable = (problem: string): Inventory => ({ ...found, unreadable: { code: "inventory.unreadable", problem } });
   // Only the core crate embeds the set; any other crate is judged by the core it links, whatever copies it carries.
   if (name === CORE_CRATE) {

@@ -32,14 +32,19 @@ verified pre-built candidate artifacts via `candidate_run_id`), records SHA-256 
 `artifacts.json`, validates the independently reviewed `release-evidence.json` in `evidence` (never
 fabricating passing cells or findings), gates publication behind the protected `release` environment
 on GitHub-hosted `ubuntu-latest` runners (required because npm excludes self-hosted runners from
-trusted publishing), publishes all five surfaces in order (`parley-vous` on npm, `parley-vous` on
-PyPI, `parley-vous-core`, `parley-vous` after verifying `parley-vous-core`, and `wesley-parley-vous`
-on crates.io), emits per-surface receipts under `receipts/<id>.json`, and emits `verdict.json`
-(`status: "complete"`) only after independently verifying every published surface.
+trusted publishing), publishes all five surfaces in order (`parley-vous` staged on npm for 2FA
+approval, `parley-vous` on PyPI, `parley-vous-core` confirmed live and in the crates.io sparse index
+before `parley-vous`, and `wesley-parley-vous` on crates.io), emits per-surface receipts under
+`receipts/<id>.json` and a `$GITHUB_STEP_SUMMARY` digest table, and emits `verdict.json`
+(`status: "complete"`) only after independently verifying every published surface. Because npm
+trusted publishing stages `parley-vous` for manual 2FA approval, Run 1 exits cleanly after staging
+npm and publishing PyPI and crates.io (uploading `lockstep-meta` receipts and skipping `verify` /
+`github-release`), and Run 2 resumes with `resume_run_id` after 2FA approval to verify all five
+surfaces and create the GitHub release.
 
 ## After merge
 
 - Before cutting any `vX.Y.Z` release, run the lockstep check and package release gates on `main` at the merge commit, with a clean tree: `bun run release-gate -- check-lockstep --version X.Y.Z --require-publishable`, `bun run release-gate -- parley-vous`, and `bun run release-gate -- parley-vous-py`. Push the tag only after each exits `0`; if any exits `1`, read its blocking output and push nothing.
 - If the merged change aligned all five public surfaces (`parley-vous` npm, `parley-vous` PyPI, `parley-vous-core`, `parley-vous`, and `wesley-parley-vous` on crates.io) at `X.Y.Z` and cut a dated heading in the root `CHANGELOG.md`, run `.github/workflows/release-lockstep.yml` with `dry_run: true` at the candidate commit `C` (recording candidate run ID `CAND_ID` and the five artifact SHA-256 digests), upload the independently reviewed `release-evidence.json` via `.github/workflows/upload-release-evidence.yml` (recording evidence run ID `EVID_ID`), tag `C` as `vX.Y.Z` and push the tag, then dispatch `.github/workflows/release-lockstep.yml` at `vX.Y.Z` with `dry_run: false`, `candidate_run_id: CAND_ID`, and `evidence_run_id: EVID_ID` (a bare `vX.Y.Z` tag push fails closed in `evidence` unless `release-evidence/vX.Y.Z.json` is already present in the checkout).
-- After dispatching the live `vX.Y.Z` release, confirm `gate`, `build-npm`, `build-python`, `build-crates`, `evidence`, `publish`, `verify`, and `github-release` all succeeded, and inspect the attached `artifacts.json`, `receipts/*.json`, and `verdict.json` (`status: "complete"`). On a partial failure, re-run failed jobs against the same approved artifacts; `scripts/lockstep-publish.ts` skips already-published surfaces only when the observed registry digest matches `artifacts.json` and fails closed on any discrepancy.
+- After dispatching the live `vX.Y.Z` release (Run 1, recording run ID `PUB_RUN_1`), approve the staged `parley-vous` release in npm with 2FA (Run 1 stages `npm-parley-vous`, publishes PyPI and the three crates.io packages, uploads `lockstep-meta` receipts, emits the digest summary, and skips `verify`/`github-release` while npm is staged). Then dispatch `.github/workflows/release-lockstep.yml` again at `vX.Y.Z` with `dry_run: false`, `candidate_run_id: CAND_ID`, `evidence_run_id: EVID_ID`, and `resume_run_id: PUB_RUN_1` so `publish` restores the prior receipts, verifies all five live surfaces (skipping already-published surfaces only when the observed registry digest matches `artifacts.json` and failing closed on any discrepancy), and hands off to `verify` and `github-release`. Confirm `gate`, `build-npm`, `build-python`, `build-crates`, `evidence`, `publish`, `verify`, and `github-release` all succeeded, and inspect the attached `artifacts.json`, `receipts/*.json`, and `verdict.json` (`status: "complete"`). On any partial failure, re-dispatch with `resume_run_id` set to the failed run's ID against the same approved `candidate_run_id` and `evidence_run_id`.
 - If the merged change cut a dated heading in the root `CHANGELOG.md`, it released the schemas that entry names: confirm each one's snapshot is under `schemas/released/<id>/<version>.schema.json` on `main`, and tell the consumers that vendor the writers (flyingrobots/taskalisk, flyingrobots/footprint) which versions they can now pin.
