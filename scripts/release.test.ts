@@ -164,6 +164,10 @@ describe("REL-3a a pending changelog heading", () => {
     const w = workflow("release-lockstep.yml");
     const step = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
     expect(step, "the gate job does not use the changelog heading rule").toBeDefined();
+    expect(step!.if, "root changelog gate must run on live workflow_dispatch releases too (R-5 / P-9)").toBe("steps.meta.outputs.dry_run != 'true'");
+    const tagStep = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("refs/tags/"));
+    expect(tagStep, "gate must verify release tag exists at HEAD before live publication").toBeDefined();
+    expect(tagStep!.if).toContain("dry_run != 'true'");
     const root = mkdtempSync(join(tmpdir(), "parley-vous-changelog-"));
     try {
       const attempt = (heading: string, version = "1.2.3") => {

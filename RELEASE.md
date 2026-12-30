@@ -25,18 +25,21 @@ in two commits and a merge commit, are in
 ## Single lockstep release workflow
 
 `.github/workflows/release-lockstep.yml` is the single release workflow (legacy per-package
-workflows `release-parley-vous.yml` and `release-parley-emit-py.yml` have been retired). A single
-tag `vX.Y.Z` on `main` builds each artifact once, records SHA-256 digests in `artifacts.json`,
-gates publication behind the protected `release` environment on GitHub-hosted `ubuntu-latest`
-runners (required because npm excludes self-hosted runners from trusted publishing), publishes all
-four surfaces in order (`parley-vous`, `parley-vous-py`, `parley-vous-core`, then `parley-vous`
-after verifying `parley-vous-core`), emits per-surface receipts under `receipts/<id>.json`, and
-emits `verdict.json` (`status: "complete"`) only after independently verifying every published
-surface.
+workflows `release-parley-vous.yml` and `release-parley-emit-py.yml` have been retired), paired with
+`.github/workflows/upload-release-evidence.yml` for uploading independently reviewed release
+evidence artifacts. A lockstep release at `vX.Y.Z` on `main` builds each artifact once (or reuses
+verified pre-built candidate artifacts via `candidate_run_id`), records SHA-256 digests in
+`artifacts.json`, validates the independently reviewed `release-evidence.json` in `evidence` (never
+fabricating passing cells or findings), gates publication behind the protected `release` environment
+on GitHub-hosted `ubuntu-latest` runners (required because npm excludes self-hosted runners from
+trusted publishing), publishes all five surfaces in order (`parley-vous` on npm, `parley-vous` on
+PyPI, `parley-vous-core`, `parley-vous` after verifying `parley-vous-core`, and `wesley-parley-vous`
+on crates.io), emits per-surface receipts under `receipts/<id>.json`, and emits `verdict.json`
+(`status: "complete"`) only after independently verifying every published surface.
 
 ## After merge
 
-- Before pushing any `vX.Y.Z` tag, run the lockstep check and package release gates on `main` at the merge commit, with a clean tree: `bun run release-gate -- check-lockstep --version X.Y.Z --require-publishable`, `bun run release-gate -- parley-vous`, and `bun run release-gate -- parley-vous-py`. Push the tag only after each exits `0`; if any exits `1`, read its blocking output and push nothing.
-- If the merged change aligned all four public surfaces at `X.Y.Z` and cut a dated heading in the root `CHANGELOG.md`, tag the merge commit on `main` as `vX.Y.Z` and push the tag; `.github/workflows/release-lockstep.yml` builds, gates, publishes, verifies, and creates the GitHub release.
-- After pushing a `vX.Y.Z` tag, confirm the workflow's `gate`, `build-core`, `build-directories`, `build-npm`, `build-python`, `build-crates`, `publish`, `verify`, and `github-release` jobs all succeeded, and inspect the attached `artifacts.json`, `receipts/*.json`, and `verdict.json` (`status: "complete"`). On a partial failure, re-run failed jobs against the same approved artifacts; `scripts/lockstep-publish.ts` skips already-published surfaces only when the observed registry digest matches `artifacts.json` and fails closed on any discrepancy.
+- Before cutting any `vX.Y.Z` release, run the lockstep check and package release gates on `main` at the merge commit, with a clean tree: `bun run release-gate -- check-lockstep --version X.Y.Z --require-publishable`, `bun run release-gate -- parley-vous`, and `bun run release-gate -- parley-vous-py`. Push the tag only after each exits `0`; if any exits `1`, read its blocking output and push nothing.
+- If the merged change aligned all five public surfaces (`parley-vous` npm, `parley-vous` PyPI, `parley-vous-core`, `parley-vous`, and `wesley-parley-vous` on crates.io) at `X.Y.Z` and cut a dated heading in the root `CHANGELOG.md`, run `.github/workflows/release-lockstep.yml` with `dry_run: true` at the candidate commit `C` (recording candidate run ID `CAND_ID` and the five artifact SHA-256 digests), upload the independently reviewed `release-evidence.json` via `.github/workflows/upload-release-evidence.yml` (recording evidence run ID `EVID_ID`), tag `C` as `vX.Y.Z` and push the tag, then dispatch `.github/workflows/release-lockstep.yml` at `vX.Y.Z` with `dry_run: false`, `candidate_run_id: CAND_ID`, and `evidence_run_id: EVID_ID` (a bare `vX.Y.Z` tag push fails closed in `evidence` unless `release-evidence/vX.Y.Z.json` is already present in the checkout).
+- After dispatching the live `vX.Y.Z` release, confirm `gate`, `build-npm`, `build-python`, `build-crates`, `evidence`, `publish`, `verify`, and `github-release` all succeeded, and inspect the attached `artifacts.json`, `receipts/*.json`, and `verdict.json` (`status: "complete"`). On a partial failure, re-run failed jobs against the same approved artifacts; `scripts/lockstep-publish.ts` skips already-published surfaces only when the observed registry digest matches `artifacts.json` and fails closed on any discrepancy.
 - If the merged change cut a dated heading in the root `CHANGELOG.md`, it released the schemas that entry names: confirm each one's snapshot is under `schemas/released/<id>/<version>.schema.json` on `main`, and tell the consumers that vendor the writers (flyingrobots/taskalisk, flyingrobots/footprint) which versions they can now pin.

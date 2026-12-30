@@ -2,13 +2,13 @@
 //
 // Enforces:
 //   1. Build-once immutable artifact manifest (`artifacts.json`) with SHA-256 digests.
-//   2. Preflight verification of registry auth and first-publication prerequisites for all 4 surfaces.
+//   2. Preflight verification of registry auth and first-publication prerequisites for all 5 surfaces.
 //   3. Ordered publication: `parley-vous-core` is published and verified available before `parley-vous`.
 //   4. Per-surface receipt JSON (`receipts/<id>.json`).
 //   5. Partial-publication resume from the same approved artifacts: skip an already-published version
 //      ONLY when its observed artifact SHA-256 matches `artifacts.json`; fail closed on any discrepancy.
 //   6. Completion verdict (`verdict.json` with `status: "complete"`) emitted ONLY after independently
-//      verifying all four published surfaces.
+//      verifying all five published surfaces.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -277,7 +277,7 @@ export async function runLockstepPublish(options: {
     return finishIncomplete();
   }
 
-  // 2. Preflight auth and first-publication prerequisites for all 4 surfaces.
+  // 2. Preflight auth and first-publication prerequisites for all 5 surfaces.
   for (const surface of LOCKSTEP_SURFACES) {
     const pre = await adapter.preflight(surface, manifest.version);
     if (!pre.ok) {

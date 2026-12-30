@@ -1,0 +1,125 @@
+name: Upload release evidence
+
+# Fail-closed producer workflow for independent `release-evidence` artifacts consumed by
+# `.github/workflows/release-lockstep.yml` via `workflow_dispatch` input `evidence_run_id`.
+#
+# A candidate commit cannot embed its own commit SHA and built artifact digests inside itself.
+# Instead, an operator runs `release-lockstep.yml` (`dry_run: true`) on the candidate commit to
+# build and digest all 5 surfaces, performs independent review/verification, and uploads the
+# reviewed `release-evidence.json` through this workflow. This workflow validates the report
+# structure, commit binding, non-empty passing commands, unique passing cells, and verified
+# finding states before uploading artifact `release-evidence` (`release-evidence.json` at root).
+# It never fabricates cells, commands, artifact digests, or findings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: "Full 40-character lowercase Git commit SHA the reviewed evidence report is bound to"
+        type: string
+        required: true
+      mode:
+        description: "Release scope for required surfaces and cells"
+        type: choice
+        default: full
+        options:
+          - full
+          - pypi-only
+      report_json:
+        description: "Full JSON contents of the reviewed release-evidence.json report"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Stage and validate reviewed release-evidence.json (fail closed)
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          MODE: ${{ inputs.mode }}
+          REPORT_JSON: ${{ inputs.report_json }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$EXPECTED_COMMIT" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::expected_commit must be a 40-character lowercase hex SHA" >&2
+            exit 1
+          fi
+          git cat-file -e "${EXPECTED_COMMIT}^{commit}"
+          mkdir -p release-evidence
+          bun -e '
+            import { writeFileSync } from "node:fs";
+            import { checkReleaseEvidenceReport } from "./scripts/release-gate.ts";
+
+            const reportPath = "release-evidence/release-evidence.json";
+            const rawText = process.env.REPORT_JSON ?? "";
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(rawText);
+            } catch (err) {
+              console.error("::error::report_json is not valid JSON: " + (err instanceof Error ? err.message : String(err)));
+              process.exit(1);
+            }
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              console.error("::error::report_json must be a JSON object");
+              process.exit(1);
+            }
+            const mode = process.env.MODE === "pypi-only" ? "pypi-only" : "full";
+            const requiredArtifactIds = mode === "pypi-only"
+              ? ["pypi-parley-vous"]
+              : [
+                  "npm-parley-vous",
+                  "pypi-parley-vous",
+                  "crates-parley-vous-core",
+                  "crates-parley-vous",
+                  "crates-wesley-parley-vous",
+                ];
+            const applicableCells = mode === "pypi-only"
+              ? ["pypi"]
+              : ["npm", "pypi", "crates-core", "crates-main", "crates-wesley"];
+            const artifactsObj = (parsed as { artifacts?: unknown }).artifacts;
+            if (!artifactsObj || typeof artifactsObj !== "object" || Array.isArray(artifactsObj)) {
+              console.error("::error::report_json must declare an `artifacts` map of artifact-id -> 64-hex sha256");
+              process.exit(1);
+            }
+            const expectedArtifacts: Record<string, string> = {};
+            for (const id of requiredArtifactIds) {
+              const sha = (artifactsObj as Record<string, unknown>)[id];
+              if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha)) {
+                console.error(`::error::report_json artifacts[${JSON.stringify(id)}] must be a 64-character lowercase hex SHA-256 digest`);
+                process.exit(1);
+              }
+              expectedArtifacts[id] = sha;
+            }
+            writeFileSync(reportPath, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+            const result = checkReleaseEvidenceReport({
+              reportPath,
+              expectedCommit: process.env.EXPECTED_COMMIT!,
+              expectedArtifacts,
+              applicableCells,
+            });
+            if (!result.passed) {
+              for (const p of result.problems) {
+                console.error(`::error::[${p.code}] ${p.problem}`);
+              }
+              process.exit(1);
+            }
+            console.log(`Validated release-evidence.json for commit ${result.commit} (${result.checkedArtifacts} artifacts, ${result.checkedCells} cells, ${result.checkedCommands} commands, ${result.checkedFindings} findings).`);
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence
+          path: release-evidence/release-evidence.json
+          if-no-files-found: error
+          retention-days: 30

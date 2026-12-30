@@ -3,6 +3,8 @@ name = "parley-vous"
 version = "0.4.0"
 description = "Run Parley-vous tools and read their receipts with the native Rust host."
 publish = true
+# artifact-inventory.json is repository-local release tooling metadata.
+exclude = ["/artifact-inventory.json"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
