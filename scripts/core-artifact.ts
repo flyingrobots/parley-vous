@@ -123,6 +123,8 @@ export function checkCoreArchive(repo: string, archive: string, npmPackage = joi
   const wheel = archive.endsWith(".whl");
   if (!wheel && !archive.endsWith(".tgz") && !archive.endsWith(".tar.gz")) throw new Error("expected an npm tarball, PyPI wheel or Rust .crate");
   const prefix = wheel ? WHEEL_CORE : "package/core";
-  const pinPath = wheel ? join(repo, WHEEL_HOME, WHEEL_CORE, "identity.json") : join(npmPackage, "core/identity.json");
+  const canonicalPin = join(npmPackage, "core/identity.json");
+  const wheelPin = join(repo, WHEEL_HOME, WHEEL_CORE, "identity.json");
+  const pinPath = wheel && !existsSync(canonicalPin) && existsSync(wheelPin) ? wheelPin : canonicalPin;
   checkCoreMembers(repo, pinPath, member(`${prefix}/identity.json`), member(`${prefix}/parley-vous.wasm`));
 }

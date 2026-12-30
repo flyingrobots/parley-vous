@@ -577,7 +577,7 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(dryRunRuns).toContain("GITHUB_STEP_SUMMARY");
   });
 
-  test.failing("GATE-10f: build-python builds the wheel once and passes --artifact to release-gate (#804)", () => {
+  test("GATE-10f: build-python builds the wheel once and passes --artifact to release-gate (#804)", () => {
     const buildPython = jobs("release-lockstep.yml")["build-python"]!;
     const buildIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("scripts/build-py-wheel.ts"));
     const gateIdx = buildPython.steps.findIndex((s) => (s.run ?? "").includes("release-gate -- parley-vous-py"));
@@ -1429,7 +1429,7 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
     return { dir, goodWheel, tamperedWheel, goodPin, tamperedPin };
   }
 
-  test.failing("runGate unconditionally verifies wheel Wasm core against tracked pin on a clean checkout", () => {
+  test("runGate unconditionally verifies wheel Wasm core against tracked pin on a clean checkout", () => {
     const { dir, goodWheel, tamperedWheel } = cleanWheelCheckout();
 
     const bad = runGate({ package: "parley-vous-py", repo: dir, artifact: tamperedWheel });
@@ -1442,7 +1442,7 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
     expect(ok.passed).toBe(true);
   }, SLOW);
 
-  test.failing("verify-core verifies a wheel on a clean checkout without ENOENT and refuses tampered cores", () => {
+  test("verify-core verifies a wheel on a clean checkout without ENOENT and refuses tampered cores", () => {
     const { dir, goodWheel, tamperedWheel, tamperedPin } = cleanWheelCheckout();
 
     const ok = cli(["verify-core", goodWheel], dir);

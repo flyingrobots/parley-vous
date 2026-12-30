@@ -17,7 +17,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { dependencyFootprintOf, loadInventoryManifest, verifyArtifactInventory, type DependencyFootprint, type InventoryResult } from "./artifact-inventory.ts";
@@ -480,13 +480,11 @@ export function runGate(o: GateOptions): Gate {
           const data = readFileSync(join(wheelDir, f));
           files.push({ path: f, sha256: digest("sha256", data), bytes: data.length });
         }
-        if (existsSync(join(repo, pkg.dir === "parley-vous-py" ? "packages/parley-vous-py/parley_vous/core/identity.json" : ""))) {
-          try {
-            checkCoreArchive(repo, path);
-          } catch (error) {
-            refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
-          }
-        }
+      }
+      try {
+        checkCoreArchive(repo, path);
+      } catch (error) {
+        refuse("gate.artifact_mismatch", `${basename(path)} failed its bundled core check: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     else if (bytes && spawnSync("tar", ["-xzf", path, "-C", scratch]).status === 0 && existsSync(join(scratch, "package/package.json"))) {
@@ -613,7 +611,10 @@ export function runGate(o: GateOptions): Gate {
       reportPath = join(out, "release-report.json");
       writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
       // `sha256sum -c` reads this; it names the artifact alone, since the report describes it.
-      if (sha256 && resolve(path, "..") === out) writeFileSync(join(out, "SHA256SUMS"), `${sha256}  ${basename(path)}\n`);
+      const artifactDir = resolve(path, "..");
+      const sameOutDir = artifactDir === out
+        || (existsSync(artifactDir) && existsSync(out) && realpathSync(artifactDir) === realpathSync(out));
+      if (sha256 && sameOutDir) writeFileSync(join(out, "SHA256SUMS"), `${sha256}  ${basename(path)}\n`);
     }
     lines.push({
       event: "gate.result", package: pkg.name, version: pkg.version, passed, file: basename(path), sha256,

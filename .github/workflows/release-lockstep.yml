@@ -381,9 +381,15 @@ jobs:
         run: bun scripts/build-py-wheel.ts --out "$RUNNER_TEMP/release-py" --wasm "$PARLEY_VOUS_WASM_MODULE"
       - name: Run release-gate for parley-vous-py
         if: inputs.candidate_run_id == ''
-        env:
-          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
-        run: bun run release-gate -- parley-vous-py --out "$RUNNER_TEMP/release-py"
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=("$RUNNER_TEMP/release-py"/parley_vous-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one wheel in $RUNNER_TEMP/release-py, found ${#wheels[@]}" >&2
+            exit 1
+          fi
+          bun run release-gate -- parley-vous-py --artifact "${wheels[0]}" --out "$RUNNER_TEMP/release-py"
       - name: Download pre-built candidate Python wheel artifact (when candidate_run_id is provided)
         if: inputs.candidate_run_id != ''
         uses: actions/download-artifact@v4
