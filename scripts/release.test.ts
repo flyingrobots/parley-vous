@@ -341,7 +341,7 @@ describe("REL-8 the release workflows", () => {
     }
   });
 
-  test.skip("REL-8c: github-release step uploads missing assets without --clobber, skips identical existing assets, and fails closed on differing bytes (#806)", () => {
+  test("REL-8c: github-release step uploads missing assets without --clobber, skips identical existing assets, and fails closed on differing bytes (#806)", () => {
     const w = workflow("release-lockstep.yml");
     const step = w.jobs["github-release"]!.steps.find((s) => (s.run ?? "").includes("gh release create"));
     expect(step, "github-release missing Create GitHub release step").toBeDefined();
@@ -524,7 +524,7 @@ esac
     }
   });
 
-  test.skip("REL-8d: gate package.json/sync-schemas steps and build-npm manifest dry-run step execute and fail closed on defects (#806)", () => {
+  test("REL-8d: gate package.json/sync-schemas steps and build-npm manifest dry-run step execute and fail closed on defects (#806)", () => {
     const w = workflow("release-lockstep.yml");
     const pkgStep = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("publishConfig"));
     const syncStep = w.jobs.gate!.steps.find((s) => (s.run ?? "").includes("sync-schemas"));

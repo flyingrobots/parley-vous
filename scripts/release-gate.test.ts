@@ -270,7 +270,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(off.report.source.on_default_branch).toBe(false);
   }, 2 * SLOW);
 
-  test.skip("GATE-5b: --tag accepts lockstep vX.Y.Z and legacy <pkg>-vX.Y.Z tags and refuses mismatched or malformed tags (#806)", () => {
+  test("GATE-5b: --tag accepts lockstep vX.Y.Z and legacy <pkg>-vX.Y.Z tags and refuses mismatched or malformed tags (#806)", () => {
     const dir = fixture("released");
     // Lockstep vX.Y.Z tag accepted for npm and Python packages, and recorded in the release report.
     const npmLockstep = gate({ package: "parley-vous", repo: dir, tag: "v0.4.0" });
@@ -621,7 +621,7 @@ describe("the lockstep workflow's gate steps (flyingrobots/parley-vous#224)", ()
     expect(gateRun).toContain('--out "$RUNNER_TEMP/release-py"');
   });
 
-  test.skip("GATE-10g: release-lockstep.yml restores pre-publish sanity checks, wires lockstep --tag, checks root changelog on live dispatch, and removes --clobber (#806)", () => {
+  test("GATE-10g: release-lockstep.yml restores pre-publish sanity checks, wires lockstep --tag, checks root changelog on live dispatch, and removes --clobber (#806)", () => {
     const all = jobs("release-lockstep.yml");
 
     // gate job runs check, typecheck, sync-schemas freshness, package.json required fields, and live root changelog check.

@@ -105,8 +105,8 @@ two-commit procedure for releasing schema versions are in
 [docs/workflows/release-spec](docs/workflows/release-spec/README.md). A release is merged with a
 merge commit, never squashed: the package copies are pinned to the schema release's commit id.
 `bun run release-gate -- <package>` asks the `publication` question of one package's artifact at
-the current commit; a release tag is pushed only after it exits 0, and each release workflow runs
-it as its `gate` job before anything public is created.
+the current commit; a release tag is pushed only after it exits 0, and `.github/workflows/release-lockstep.yml`
+runs the lockstep `gate` plus per-package `release-gate` checks before anything public is created.
 
 ## Hard don'ts
 
